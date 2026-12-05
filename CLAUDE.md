@@ -5,6 +5,8 @@ Claude Code 向けのプロジェクト前提メモ。作業開始時にまず�
 ## 言語
 
 - 応答・説明・コミットメッセージはすべて日本語で行う。
+- コミットメッセージに `Co-Authored-By: Claude ...` などの共著者の行は付けない
+  （本文だけを書く）。
 - コード内のコメントも日本語で書く。
 - ファイル名・ディレクトリ名・識別子・APIは英語のまま（従来どおり）。
 - **コンソールに出るログは英語**（LOG* マクロの本文と、そこへ流れる診断
@@ -16,11 +18,13 @@ Claude Code 向けのプロジェクト前提メモ。作業開始時にまず�
 
 ## これは何か
 
-**Charon**（製品名。1.x のコードネームが **WizEngine** で、名前空間
+**Charon Core**（システムの名称。内部コードネームが **WizEngine** で、名前空間
 `wizengine`・シーン文書のルート要素 `<wizengine>`
-もそれ。ユーザーに見える名前 - README・起動ログ・ブラウザの見出しと
-About・`/stats` のキー - が Charon。CMake のプロジェクト（VS のソリューション）と
-実行ファイルは **CharonCore**（`CharonCore.sln` / `CharonCore.exe`）。ロゴは `web/logo.png` で README の
+もそれ。README と CLAUDE.md ではシステムを Charon Core と呼ぶ。起動ログ・ブラウザの
+見出しと About・`/stats` のキーに出る名前は `src/core/Versions.h` の `kProductName`
+（いまは "Charon"）。CMake のプロジェクト（VS のソリューション）と
+実行ファイルは **CharonCore**（`CharonCore.sln`、VS 2026 では `CharonCore.slnx` /
+`CharonCore.exe`）。ロゴは `web/logo.png` で README の
 先頭とサイドバーの見出しが同じファイルを使う。依存ライブラリのライセンス
 一覧は `THIRD_PARTY_NOTICES.md` - 依存を足したら 1 行足す）は、サーバー側で **Chrono**（物理）＋ **Filament**（描画）を回し、オフスクリーンで
 描いたフレームを **GStreamer** で H.264 にして RTP/UDP で配信するプロトタイプ。

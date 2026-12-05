@@ -1,19 +1,19 @@
 <p align="center">
-  <img src="web/logo.svg" alt="Charon" width="260">
+  <img src="web/logo.svg" alt="Charon Core" width="260">
 </p>
 
-# Charon
+# Charon Core
 
-**Charon** は、サーバー側で物理シミュレーション（Project Chrono）と描画
+**Charon Core** は、サーバー側で物理シミュレーション（Project Chrono）と描画
 （Google Filament）をヘッドレスに実行し、映像を WebRTC でブラウザへ配信する
 リアルタイム 3D エンジンです。ブラウザからシーンを組み立て、走らせ、
 保存できます。専用クライアントは要りません。
 
 Headless real-time 3D engine: Chrono physics + Filament rendering on the
 server, streamed to browsers over WebRTC with an interactive web editor.
-Codename "WizEngine". (Docs below are in Japanese.)
+Internal codename "WizEngine". (Docs below are in Japanese.)
 
-現在の版: **Charon 1.0.0 "WizEngine"**（WizEngine は 1.x のコードネーム。
+現在の版: **Charon Core 1.0.0**（内部コードネームは **WizEngine**。
 名前空間 `wizengine`・シーン文書のルート要素 `<wizengine>` も
 この名前です）。
 
@@ -145,7 +145,7 @@ cmake -S third_parties/chrono -B chrono_build -G "Visual Studio 17 2022" -A x64 
 Chrono 側の `USE_MSVC_STATIC_RUNTIME` は OFF のまま（/MD）にしてください。
 Filament と GStreamer が /MD 前提なので、ここが食い違うとリンクエラーになります。
 
-### Charon のビルド
+### Charon Core のビルド
 
 ```bash
 cmake -S . -B build -DChrono_DIR=/path/to/chrono-install/lib/cmake/Chrono
@@ -167,7 +167,7 @@ CMake オプション:
 | `WIZ_WITH_CHRONO_MODAL` | OFF | モーダル解析 |
 | `WIZ_WITH_PARDISO` / `WIZ_WITH_MUMPS` | OFF | 直接法ソルバ |
 
-> **重要**: Chrono を Release でインストールしたら、Charon も **Release** で
+> **重要**: Chrono を Release でインストールしたら、Charon Core も **Release** で
 > ビルド・実行してください。Debug / Release が混ざると「リンクは通るが物理
 > だけ動かない」状態になります。実行ファイルは `build/Release/CharonCore.exe`
 > です。
@@ -459,5 +459,5 @@ MSAA・AO・ブルーム・反射・ビネット・被写界深度・露出・�
 
 ## ライセンス
 
-Charon は [MIT License](LICENSE) です。依存ライブラリのライセンスは
+Charon Core は [MIT License](LICENSE) です。依存ライブラリのライセンスは
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) を参照してください。
