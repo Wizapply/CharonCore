@@ -14,7 +14,7 @@ server, streamed to browsers over WebRTC with an interactive web editor.
 Codename "WizEngine". (Docs below are in Japanese.)
 
 現在の版: **Charon 1.0.0 "WizEngine"**（WizEngine は 1.x のコードネーム。
-名前空間・実行ファイル `wizengine`・シーン文書のルート要素 `<wizengine>` も
+名前空間 `wizengine`・シーン文書のルート要素 `<wizengine>` も
 この名前です）。
 
 ## スクリーンショット
@@ -169,19 +169,19 @@ CMake オプション:
 
 > **重要**: Chrono を Release でインストールしたら、Charon も **Release** で
 > ビルド・実行してください。Debug / Release が混ざると「リンクは通るが物理
-> だけ動かない」状態になります。実行ファイルは `build/Release/wizengine.exe`
+> だけ動かない」状態になります。実行ファイルは `build/Release/CharonCore.exe`
 > です。
 
 ## 実行
 
 ```bash
 cd build
-./wizengine                      # web モード（既定）: http://127.0.0.1:8080/cam0/
-./wizengine web 9000             # HTTP ポートを指定
-./wizengine window               # ローカルウィンドウに表示
-./wizengine stream 192.168.1.10 5000   # RTP/UDP 配信
-./wizengine rtsp rtsp://...      # RTSP 配信
-./wizengine --help               # オプション一覧
+./CharonCore                      # web モード（既定）: http://127.0.0.1:8080/cam0/
+./CharonCore web 9000             # HTTP ポートを指定
+./CharonCore window               # ローカルウィンドウに表示
+./CharonCore stream 192.168.1.10 5000   # RTP/UDP 配信
+./CharonCore rtsp rtsp://...      # RTSP 配信
+./CharonCore --help               # オプション一覧
 ```
 
 設定は実行フォルダ（`assets/` と同じ場所）の **`config.json`** にまとまっています

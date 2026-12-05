@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.21)
 # MSVC_RUNTIME_LIBRARY (rather than raw /MT|/MD flags) selects the CRT.
 cmake_policy(SET CMP0091 NEW)
 
-project(WizEngine LANGUAGES CXX)
+project(CharonCore LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -525,7 +525,7 @@ set(WIZ_UI_SOURCES
     src/ui/UiValue.cpp
     src/ui/UiXml.cpp)
 
-add_executable(wizengine
+add_executable(CharonCore
     src/main.cpp
     ${WIZ_APP_SOURCES}
     ${WIZ_CORE_SOURCES}
@@ -546,15 +546,17 @@ add_executable(wizengine
     ${WIZ_UI_SOURCES})
 # ノード式の実行エンジン（LuaJIT）。無ければ C++ の参照インタプリタに落ちる。
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/LuaJIT.cmake)
-wiz_link_luajit(wizengine)
+wiz_link_luajit(CharonCore)
 # Version pins surfaced in the browser's About section (src/core/Versions.cpp).
 # WIZ_CGLTF_VERSION must match the third_parties/cgltf submodule pin (and the
 # wiz_download_header fallback URL above).
-target_compile_definitions(wizengine PRIVATE
+target_compile_definitions(CharonCore PRIVATE
     WIZ_FILAMENT_VERSION="${FILAMENT_VERSION}"
     WIZ_CGLTF_VERSION="1.14")
 
-add_dependencies(wizengine materials)
+add_dependencies(CharonCore materials)
+# Visual Studio でソリューションを開いたとき、F5 で起動するのを ALL_BUILD ではなく本体にする。
+set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT CharonCore)
 
 # Filament's public headers use designated initializers. clang/gcc accept these
 # in C++17, but MSVC requires C++20 for them - so compile the translation units
@@ -568,26 +570,26 @@ if(MSVC)
     # the system code page - on a Japanese Windows that mangles the Japanese
     # text in log messages and comments (and once broke the HTML that used to
     # be embedded as a string literal).
-    target_compile_options(wizengine PRIVATE /utf-8)
+    target_compile_options(CharonCore PRIVATE /utf-8)
 endif()
 
 if(WIZ_USE_MULTICORE)
-    target_compile_definitions(wizengine PRIVATE WIZ_USE_MULTICORE)
+    target_compile_definitions(CharonCore PRIVATE WIZ_USE_MULTICORE)
 endif()
 if(WIZ_WITH_CHRONO_PARSERS)
-    target_compile_definitions(wizengine PRIVATE WIZ_WITH_CHRONO_PARSERS)
+    target_compile_definitions(CharonCore PRIVATE WIZ_WITH_CHRONO_PARSERS)
 endif()
 if(WIZ_WITH_CHRONO_MODAL)
-    target_compile_definitions(wizengine PRIVATE WIZ_WITH_CHRONO_MODAL)
+    target_compile_definitions(CharonCore PRIVATE WIZ_WITH_CHRONO_MODAL)
 endif()
 if(WIZ_WITH_PARDISO)
-    target_compile_definitions(wizengine PRIVATE WIZ_WITH_PARDISO)
+    target_compile_definitions(CharonCore PRIVATE WIZ_WITH_PARDISO)
 endif()
 if(WIZ_WITH_MUMPS)
-    target_compile_definitions(wizengine PRIVATE WIZ_WITH_MUMPS)
+    target_compile_definitions(CharonCore PRIVATE WIZ_WITH_MUMPS)
 endif()
 
-target_include_directories(wizengine PRIVATE
+target_include_directories(CharonCore PRIVATE
     ${FILAMENT_ROOT}/include
     ${CHRONO_INCLUDE_DIRS}
     ${WIZ_DEP_INCLUDE_DIRS}
@@ -619,11 +621,11 @@ if(MSVC)
 
     if(WIZ_MSVC_STATIC_RUNTIME)
         message(STATUS "WizEngine: using the STATIC MSVC runtime (/MT)")
-        set_property(TARGET wizengine PROPERTY
+        set_property(TARGET CharonCore PROPERTY
             MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
     else()
         message(STATUS "WizEngine: using the DYNAMIC MSVC runtime (/MD)")
-        set_property(TARGET wizengine PROPERTY
+        set_property(TARGET CharonCore PROPERTY
             MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
     endif()
 endif()
@@ -655,14 +657,14 @@ if(CHRONO_CXX_FLAGS)
     # Drop /MT, /MTd, /MD, /MDd - handled by MSVC_RUNTIME_LIBRARY above.
     string(REGEX REPLACE "/M[TD]d?" " " _chrono_cxx_flags "${CHRONO_CXX_FLAGS}")
     separate_arguments(_chrono_cxx_flags NATIVE_COMMAND "${_chrono_cxx_flags}")
-    target_compile_options(wizengine PRIVATE ${_chrono_cxx_flags})
+    target_compile_options(CharonCore PRIVATE ${_chrono_cxx_flags})
 endif()
 if(CHRONO_LINKER_FLAGS)
     separate_arguments(_chrono_link_flags NATIVE_COMMAND "${CHRONO_LINKER_FLAGS}")
-    target_link_options(wizengine PRIVATE ${_chrono_link_flags})
+    target_link_options(CharonCore PRIVATE ${_chrono_link_flags})
 endif()
 
-target_link_directories(wizengine PRIVATE ${FILAMENT_LIBDIR})
+target_link_directories(CharonCore PRIVATE ${FILAMENT_LIBDIR})
 
 # Filament static libs, matched to a 1.74.x release's lib/x86_64/md contents.
 # bluevk/bluegl are the Vulkan/GL loaders - bluevk provides the VkFormat symbols
@@ -748,7 +750,7 @@ endforeach()
 if(WIZ_HAVE_GLTFIO)
     message(STATUS "WizEngine: glTF/GLB loading enabled -> ${GLTFIO_LIBS}")
     list(APPEND FILAMENT_LIBS ${GLTFIO_LIBS})
-    target_compile_definitions(wizengine PRIVATE WIZ_HAVE_GLTFIO)
+    target_compile_definitions(CharonCore PRIVATE WIZ_HAVE_GLTFIO)
 else()
     message(WARNING
         "WizEngine: building without glTF/GLB support. Check which libraries "
@@ -756,14 +758,14 @@ else()
         "GLTFIO_REQUIRED/GLTFIO_OPTIONAL in CMakeLists.txt.")
 endif()
 
-target_link_libraries(wizengine PRIVATE
+target_link_libraries(CharonCore PRIVATE
     ${FILAMENT_LIBS}
     ${CHRONO_LIBRARIES}
     PkgConfig::GST)
 
 # cpp-httplib needs a thread library on every platform (header-only).
 find_package(Threads REQUIRED)
-target_link_libraries(wizengine PRIVATE Threads::Threads)
+target_link_libraries(CharonCore PRIVATE Threads::Threads)
 
 # HTTPS（AI のシーン自動構築が OpenAI / Meshy を呼ぶ）。cpp-httplib は
 # OpenSSL 3.x 以降（4.x も可）があれば HTTPS クライアントになる。CPPHTTPLIB_OPENSSL_SUPPORT は
@@ -854,11 +856,11 @@ if(WIZ_WITH_OPENSSL)
     find_package(OpenSSL 3.0 COMPONENTS SSL Crypto)
 endif()
 if(WIZ_WITH_OPENSSL AND OpenSSL_FOUND)
-    target_compile_definitions(wizengine PRIVATE CPPHTTPLIB_OPENSSL_SUPPORT)
-    target_link_libraries(wizengine PRIVATE OpenSSL::SSL OpenSSL::Crypto)
+    target_compile_definitions(CharonCore PRIVATE CPPHTTPLIB_OPENSSL_SUPPORT)
+    target_link_libraries(CharonCore PRIVATE OpenSSL::SSL OpenSSL::Crypto)
     if(WIN32)
         # httplib が Windows の証明書ストアを読む（CertOpenSystemStore）。
-        target_link_libraries(wizengine PRIVATE crypt32)
+        target_link_libraries(CharonCore PRIVATE crypt32)
         # 実行時に要る DLL を exe の隣へ写す。PATH に頼ると、GStreamer の bin に
         # 入っている別の版の DLL を先に拾うことがある（exe の隣が最優先）。
         # DLL 名にはメジャー版が入る（3.x = libssl-3-x64.dll、4.x = libssl-4-x64.dll。
@@ -874,13 +876,13 @@ if(WIZ_WITH_OPENSSL AND OpenSSL_FOUND)
             "${_ossl_found_root}/libssl-${_ossl_major}*.dll"
             "${_ossl_found_root}/libcrypto-${_ossl_major}*.dll")
         if(_ossl_dlls)
-            add_custom_command(TARGET wizengine POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_ossl_dlls} $<TARGET_FILE_DIR:wizengine>
-                COMMENT "Copying OpenSSL DLLs next to wizengine.exe")
+            add_custom_command(TARGET CharonCore POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_ossl_dlls} $<TARGET_FILE_DIR:CharonCore>
+                COMMENT "Copying OpenSSL DLLs next to CharonCore.exe")
         else()
             message(WARNING
                 "WizEngine: OpenSSL DLLs (libssl-${_ossl_major}*.dll / libcrypto-${_ossl_major}*.dll) "
-                "not found under ${_ossl_found_root} - put them next to wizengine.exe or on PATH")
+                "not found under ${_ossl_found_root} - put them next to CharonCore.exe or on PATH")
         endif()
     endif()
     message(STATUS "WizEngine: HTTPS for AI scene generation -> OpenSSL ${OPENSSL_VERSION} (${OPENSSL_INCLUDE_DIR})")
@@ -905,14 +907,14 @@ else()
 endif()
 
 if(UNIX AND NOT APPLE)
-    target_link_libraries(wizengine PRIVATE ${CMAKE_DL_LIBS})
+    target_link_libraries(CharonCore PRIVATE ${CMAKE_DL_LIBS})
 endif()
 
 if(WIN32)
     # Filament's GL loader (bluegl) calls into Windows OpenGL/GDI; ws2_32 for httplib.
     # shlwapi: utils::Path (pulled in by gltfio) calls PathIsRelative.
     # shell32: SHFileOperationW (src/core/Trash.cpp, the recycle bin).
-    target_link_libraries(wizengine PRIVATE opengl32 gdi32 user32 ws2_32 shlwapi shell32)
+    target_link_libraries(CharonCore PRIVATE opengl32 gdi32 user32 ws2_32 shlwapi shell32)
 endif()
 
 # ---------------------------------------------------------------------------

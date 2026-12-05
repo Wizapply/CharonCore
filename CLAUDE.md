@@ -17,9 +17,10 @@ Claude Code 向けのプロジェクト前提メモ。作業開始時にまず�
 ## これは何か
 
 **Charon**（製品名。1.x のコードネームが **WizEngine** で、名前空間
-`wizengine`・実行ファイル `wizengine`・シーン文書のルート要素 `<wizengine>`
+`wizengine`・シーン文書のルート要素 `<wizengine>`
 もそれ。ユーザーに見える名前 - README・起動ログ・ブラウザの見出しと
-About・`/stats` のキー - が Charon。ロゴは `web/logo.png` で README の
+About・`/stats` のキー - が Charon。CMake のプロジェクト（VS のソリューション）と
+実行ファイルは **CharonCore**（`CharonCore.sln` / `CharonCore.exe`）。ロゴは `web/logo.png` で README の
 先頭とサイドバーの見出しが同じファイルを使う。依存ライブラリのライセンス
 一覧は `THIRD_PARTY_NOTICES.md` - 依存を足したら 1 行足す）は、サーバー側で **Chrono**（物理）＋ **Filament**（描画）を回し、オフスクリーンで
 描いたフレームを **GStreamer** で H.264 にして RTP/UDP で配信するプロトタイプ。
@@ -3064,7 +3065,7 @@ third_parties/   サブモジュール（Chrono, Eigen, Blaze, Thrust, LuaJIT, j
 cmake -S . -B build \
   -DChrono_DIR=/path/to/chrono-install/lib/cmake/Chrono
 cmake --build build -j
-cd build && ./wizengine window     # ローカル表示。配信は: ./wizengine stream 127.0.0.1 5000
+cd build && ./CharonCore window     # ローカル表示。配信は: ./CharonCore stream 127.0.0.1 5000
 ```
 
 Filament は `CMakeLists.txt` の FetchContent が OS 別プレビルド `.tgz` を自動
@@ -3130,7 +3131,7 @@ tune=zerolatency ! rtph264pay ! udpsink host=127.0.0.1 port=5000` に置き換�
    ターゲットは使わない（この環境の Chrono は提供しない）。Chrono の flags は
    ターゲットに適用済み。
 3. **ヘッドレス描画のバックエンド** — Linux で GL コンテキスト生成に失敗する場合は
-   `FILAMENT_BACKEND=vulkan ./wizengine ...`、または `Renderer.cpp` の `Engine::create()`
+   `FILAMENT_BACKEND=vulkan ./CharonCore ...`、または `Renderer.cpp` の `Engine::create()`
    を `Engine::create(Engine::Backend::VULKAN)` に。GPU + ドライバ必須。
 4. **マテリアルのシェーダ言語** — Filament が Vulkan を選ぶ環境では、`matc` を
    `-a all -p desktop` で通しておく（SPIR-V を含めないと "material not built for
@@ -3150,7 +3151,7 @@ tune=zerolatency ! rtph264pay ! udpsink host=127.0.0.1 port=5000` に置き換�
    Release だけでインストールした場合、WizEngine も必ず **Release** でビルド・実行する。
    Debug アプリ（/MDd）を Release の Chrono（/MD）にリンクすると、リンクは通っても
    CRT 不整合で実行時に未定義動作になり、物理だけが静かに壊れる（描画は動く）。
-   実行は `build\Release\wizengine.exe`。VS の「フォルダーを開く」では構成を Release に。
+   実行は `build\Release\CharonCore.exe`。VS の「フォルダーを開く」では構成を Release に。
    Debug でも使いたいなら Chrono を Debug でもインストールする。
 9. **最初のステップ後に追加したボディに当たり判定が無い** — Chrono 9 の
    `ChSystem::AddBody` / `ChSystemMulticore::AddBody` は衝突モデルを衝突系に

@@ -119,7 +119,7 @@ int main(int argc, char** argv) {
         LOGE("app", "%s", e.what());
         std::printf(
             "\nCheck the file name (assets/scenes/*.xml or SceneConfig.h) and "
-            "that the file sits under assets/ next to wizengine.exe.\n"
+            "that the file sits under assets/ next to CharonCore.exe.\n"
             "(press Enter to close)\n");
         std::getchar();
         return 1;
@@ -160,7 +160,7 @@ static std::optional<VideoCodec> codecFromName(std::string v) {
 
 static void printUsage() {
     std::printf(
-        "usage: wizengine [web [httpPort] | window | stream [host] [port] | "
+        "usage: CharonCore [web [httpPort] | window | stream [host] [port] | "
         "rtsp [url]]\n"
         "                 [--config FILE] [--physics-cores SPEC] "
         "[--render-cores SPEC]\n"
@@ -227,10 +227,10 @@ int run(int argc, char** argv) {
     wizengine::autogen::fillAiKeysFromEnvironment(cfg.ai);
 
     // ---- 3. exe 引数で上書き（従来の起動スクリプトがそのまま効く）------------
-    //   wizengine web [httpPort]         -> browser only (WebRTC video)
-    //   wizengine window                 -> local preview window on this PC
-    //   wizengine stream [host] [port]   -> RTP/UDP stream
-    //   wizengine rtsp [url]             -> publish to an RTSP server
+    //   CharonCore web [httpPort]         -> browser only (WebRTC video)
+    //   CharonCore window                 -> local preview window on this PC
+    //   CharonCore stream [host] [port]   -> RTP/UDP stream
+    //   CharonCore rtsp [url]             -> publish to an RTSP server
     std::vector<std::string> positional;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -361,9 +361,9 @@ int run(int argc, char** argv) {
             std::printf(
                 "\nThese are produced by the build and live next to the "
                 "executable.\n"
-                "Run wizengine.exe from that folder, for example:\n"
-                "  cd build\\Release  (or wherever wizengine.exe is)\n"
-                "  wizengine.exe\n"
+                "Run CharonCore.exe from that folder, for example:\n"
+                "  cd build\\Release  (or wherever CharonCore.exe is)\n"
+                "  CharonCore.exe\n"
                 "If you started it by double-clicking, set the shortcut's "
                 "\"Start in\" to that folder.\n\n(press Enter to close)\n");
             std::getchar();
