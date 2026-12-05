@@ -237,13 +237,27 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
                 d.mesh.clear();
             }
         }
+        // ソフトボディ車（アセットパネルの 🚙 タイル）。`softcar: true` か
+        // `softcar: {enabled, length, ...}`。代理は geom の無い固定のフレームで、
+        // 原点は床の中心の真下の地面 = カメラ正面の地面に置けばそのまま立つ。
+        bool softCar = false;
+        if (msg.contains("softcar")) {
+            nlohmann::json only;
+            only["softcar"] = msg["softcar"];
+            d = ed::bodyFromJson(only, d);
+            softCar = d.hasSoftCar;
+            if (softCar) {
+                d.color = ed::colorFromHex(msg.value("color", ""), ed::Color3{0.55f, 0.04f, 0.03f});
+                if (d.name.empty()) d.name = "softcar";
+            }
+        }
         d = ed::clampBody(d);
 
         if (msg.contains("x") && msg.contains("y") && msg.contains("z")) {
             d.position = {msg.value("x", 0.0), msg.value("y", 1.0),
                           msg.value("z", 0.0)};
         } else {
-            d.position = placeInFrontOf(scene, camIndex, d.size.y * 0.5);
+            d.position = placeInFrontOf(scene, camIndex, softCar ? 0.0 : d.size.y * 0.5);
         }
 
         EditorState::Op op;
@@ -276,7 +290,7 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
         args["index"] = index;
         for (const char* key : {"name", "shape", "collision", "mass", "fixed",
                                 "color", "size", "position", "rotation",
-                                "soft", "surface", "layer", "nocollide",
+                                "soft", "softcar", "surface", "layer", "nocollide",
                                 "gravity", "velocity", "angularVelocity",
                                 "force", "torque"}) {
             if (msg.contains(key)) args[key] = msg[key];

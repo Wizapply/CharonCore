@@ -9,6 +9,7 @@
 #include "ui/UiValue.h"
 #include "ui/UiXml.h"
 #include "transmission/AtXml.h"
+#include "softcar/SoftCarXml.h"
 #include "vehicle/VehicleXml.h"
 
 #include <algorithm>
@@ -485,6 +486,13 @@ void appendBodyChildren(xml::Element& body, const BodyDesc& b) {
         pf.set("name", b.prefab);
         body.append(std::move(pf));
     }
+    // ソフトボディ車（WizEngine の拡張。書式は softcar/SoftCarXml.h）。車体の色は
+    // geom が無いのでここ（rgba）に持つ。
+    if (b.hasSoftCar) {
+        xml::Element sc = softcar::softCarElement(b.softcar);
+        setColor(sc, "rgba", b.color);
+        body.append(std::move(sc));
+    }
     // ソフトボディ（WizEngine の拡張。書式は EditorTypes.h の SoftDesc）。
     if (b.hasSoft) {
         xml::Element soft("soft");
@@ -590,6 +598,16 @@ BodyDesc bodyFromXml(const xml::Element& e,
                 Warn vw(warn, "<body name=\"" + label + "\"> ");
                 b.vehicle = vehicle::vehicleFromXml(c, vw);
                 b.hasVehicle = true;
+            }
+        } else if (c.name() == "softcar") {
+            // ソフトボディ車。2 個目以降は警告して無視（1 体に 1 台）。
+            if (b.hasSoftCar) {
+                warn("<body name=\"" + label + "\">: extra <softcar> elements are ignored");
+            } else {
+                Warn sw(warn, "<body name=\"" + label + "\"> ");
+                b.softcar = softcar::softCarFromXml(c, sw);
+                b.color = getColor(c, "rgba", b.color);
+                b.hasSoftCar = true;
             }
         } else if (c.name() == "soft") {
             // ソフトボディ。属性は全部既定値付き（<soft/> だけでも有効になる）。
@@ -700,12 +718,22 @@ BodyDesc bodyFromXml(const xml::Element& e,
         b.collision = ShapeKind::None;
         b.mass = e.number("mass", b.mass);
         getSurfaceAttrs(e, b, label, warn);
-        if (b.prefab.empty()) {
+        if (b.prefab.empty() && !b.hasSoftCar) {
             warn("<body name=\"" + label +
                  "\"> has no <geom> and no <prefab> - an invisible frame");
         }
     }
-    if (softBody && (b.shape == ShapeKind::Model || b.shape == ShapeKind::None)) {
+    if (b.hasSoftCar && geoms > 0) {
+        warn("<body name=\"" + label +
+             "\">: a <softcar> body has no <geom> (the car is its nodes and beams) - "
+             "the geom is ignored");
+    }
+    if (b.hasSoftCar && (b.hasVehicle || b.hasSoft)) {
+        warn("<body name=\"" + label +
+             "\">: <softcar> cannot be combined with <vehicle> or <soft> - they are ignored");
+    }
+    if (softBody && !b.hasSoftCar &&
+        (b.shape == ShapeKind::Model || b.shape == ShapeKind::None)) {
         warn("<body name=\"" + label +
              "\">: <soft> needs a box or sphere geom - drawn as a soft box of "
              "its size");

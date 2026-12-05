@@ -925,6 +925,7 @@
           : t.toFixed(2) + ' s';
         document.getElementById('simTime').textContent = 't = ' + label;
       }
+      lastStats = s;  // Inspector のソフトボディ車の節が損傷の数字を読む
       document.getElementById('iterVal').textContent = s.iterations;
       document.getElementById('subVal').textContent = s.substeps;
       document.getElementById('hzVal').textContent = s.physicsTarget;
@@ -959,6 +960,9 @@
             fmt(s.vehicle.rpm) + ' rpm gear <b>' +
             (s.vehicle.gear < 0 ? 'R' : (s.vehicle.gear === 0 ? 'N' : s.vehicle.gear)) +
             '</b> clutch ' + fmt(s.vehicle.clutch, 2) +
+            // ソフトボディ車なら損傷（車体のビームのうちへこんだ / ちぎれた割合）。
+            (s.softcar ? ' damage <b>' + Math.round(s.softcar.damage * 100) + '%</b>' +
+                         (s.softcar.wheels < 4 ? ' wheels ' + s.softcar.wheels + '/4' : '') : '') +
             (gamepadName
               ? ' 🎮 ' + gamepadName.replace(/\s*\(.*$/, '')   // "(Vendor: … Product: …)" を落とす
                            .replace(/&/g, '&amp;').replace(/</g, '&lt;')
@@ -1602,6 +1606,7 @@
       // data-index も付ける（プレハブの編集の入口）。
       const tag = (o.vehicle ? '<span class="tag" title="車両">🚗</span>' : '') +
         (o.soft ? '<span class="tag" title="ソフトボディ">🫧</span>' : '') +
+        (o.softcar ? '<span class="tag" title="ソフトボディ車">🚙</span>' : '') +
         (o.prefab ? '<span class="tag" title="プレハブ: ' + o.prefab + '">🧩</span>' : '');
       html += '<div class="item' + (isMine ? ' sel' : '') + '" data-index="' + o.index +
               '" data-pick="object">' + dot +
@@ -1917,6 +1922,13 @@
     // ソフトボディ（🫧 タイル）: 既定の格子設定で作る。数値は Inspector で。
     if (soft) msg.soft = { enabled: true };
     send('edit.add', msg);
+  }
+
+  // 最後に受けた /stats（Inspector の節が計測値を読む）。
+  let lastStats = null;
+  // ソフトボディ車（🚙 タイル）: 既定の乗用車をカメラ正面の地面に置く。数値は Inspector で。
+  function addSoftCar() {
+    send('edit.add', { shape: 'none', softcar: { enabled: true } });
   }
 
   // 触った項目だけを送る（edit.set は部分更新）。全部まとめて送ると、
@@ -3115,6 +3127,7 @@
     }
     renderVehicleSection(sel);
     renderSoftSection(sel);
+    renderSoftCarSection(sel);
     renderPrefabEditor();
     if (lightSel) renderNodesFor('light', lightSel.index, 'edLightEvents');
     if (camSel) renderNodesFor('camera', camSel.index, 'edCamEvents');
@@ -3332,6 +3345,9 @@
            '🫧', 'Soft Box', 'soft body') +
       tile('onclick="addObject(\'sphere\', null, true)"', '柔らかい球を配置（粒子の格子 + ばね）',
            '🫧', 'Soft Ball', 'soft body') +
+      // ソフトボディ車（BeamNG 風のノード＆ビーム）。ぶつければへこみ、壊れれば車輪が外れる。
+      tile('onclick="addSoftCar()"', 'ソフトボディ車を配置（ノード＆ビームの網。W/S/A/D で運転、ぶつけるとへこむ）',
+           '🚙', 'Soft Car', 'soft car') +
       // 階段: プレハブ stairs（当たり判定付きの箱の部品）を付けた固定の物。
       tile('onclick="addObject(\'stairs\')"', '階段を配置（プレハブ stairs。段は「プレハブを編集」で動かせる）',
            '🪜', 'Stairs', 'prefab') +
@@ -3847,6 +3863,63 @@
       bend: num('edSoftBend', cur.bend !== undefined ? cur.bend : 0.5),
       iterations: Math.round(num('edSoftIter', cur.iterations || 2))
     } });
+  }
+  // ---- ソフトボディ車（Inspector の節）--------------------------------------
+  // edit.set の "softcar" キー 1 個に、触った欄だけを入れて送る（部分更新）。走行中に
+  // 変えると、その車は設計の姿勢から作り直される（へこみも直る）。
+  const SOFTCAR_FIELDS = [
+    // [id, キー, 小数の桁]
+    ['edScMass', 'mass', 0], ['edScTorque', 'torque', 0], ['edScStiff', 'stiffness', 0],
+    ['edScDeform', 'deform', 3], ['edScStrength', 'strength', 3],
+    ['edScSusp', 'suspstiffness', 0], ['edScSuspDamp', 'suspdamping', 0],
+    ['edScTireFric', 'tirefriction', 2], ['edScSteer', 'steer', 0]
+  ];
+  function applySoftCar(field) {
+    const sel = mySelectedDesc();
+    if (!sel) return;
+    const patch = {};
+    if (field === 'enabled') {
+      const on = document.getElementById('edScOn').checked;
+      patch.enabled = on;
+      // 外したら普通の箱へ戻す（geom の無い固定のフレームのままだと何も見えない）。
+      if (!on) { applyEdit({ softcar: patch, shape: 'box', fixed: false }); return; }
+    } else if (field === 'drive') {
+      patch.drive = document.getElementById('edScDrive').value;
+    } else if (field === 'beams') {
+      patch.beams = document.getElementById('edScBeams').checked;
+    } else {
+      for (const f of SOFTCAR_FIELDS) {
+        if (f[0] === field) patch[f[1]] = num(f[0], 0);
+      }
+    }
+    applyEdit({ softcar: patch });
+  }
+  function renderSoftCarSection(sel) {
+    const sec = document.getElementById('edSoftCar');
+    if (!sec) return;
+    const s = sel && sel.softcar;
+    const on = !!(s && s.enabled);
+    // 剛体・ソフトボディの欄はソフトボディ車には効かないので隠す。
+    for (const id of ['edVehicleBlock', 'edSoftBlock']) {
+      const el = document.getElementById(id);
+      if (el) el.hidden = on;
+    }
+    setField('edScOn', on);
+    document.getElementById('edScProps').hidden = !on;
+    if (!on) return;
+    setField('edScDrive', s.drive);
+    setField('edScBeams', !!s.beams);
+    for (const f of SOFTCAR_FIELDS) {
+      const v = s[f[1]];
+      if (v !== undefined) setField(f[0], f[2] ? Number(v).toFixed(f[2]) : Math.round(v));
+    }
+    const st = lastStats && lastStats.softcar;
+    document.getElementById('edScHint').textContent = st
+      ? 'ノード ' + st.nodes + ' / ビーム ' + st.beams + '（' + st.rate + ' Hz、' +
+        Number(st.ms).toFixed(1) + ' ms/step）・損傷 ' + Math.round(st.damage * 100) +
+        '%（へこみ ' + st.deformed + ' 本・破断 ' + st.broken + ' 本）・車輪 ' + st.wheels + '/4'
+      : '寸法・サス・タイヤ・エンジンの残りの数値は 📄 XML の <softcar> で編集します。' +
+        'シミュレート中は W/S/A/D・Space（ハンドブレーキ）で運転、ぶつけるとへこみます。';
   }
   function renderSoftSection(sel) {
     const props = document.getElementById('edSoftProps');

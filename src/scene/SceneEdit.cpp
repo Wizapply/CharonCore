@@ -21,7 +21,10 @@ using namespace scene_detail;
 // clampPart が collide を落としているので来ない）。
 std::vector<PhysicsWorld::ExtraShape> Scene::collisionShapes(const ed::BodyDesc& desc) const {
     std::vector<PhysicsWorld::ExtraShape> out;
-    if (desc.prefab.empty() || desc.hasSoft) return out;
+    // ソフトボディ車の代理には当たり判定の部品を付けない: 代理は固定のフレームなので部品は
+    // 別の固定ボディになり、代理を毎ステップ置き直しても部品は設計の場所に残る（見えない壁）。
+    // プレハブは見た目の飾りとしてだけ代理の姿勢に付いていく。
+    if (desc.prefab.empty() || desc.hasSoft || desc.hasSoftCar) return out;
     for (const ed::PrefabDesc& p : editor_.prefabAssets()) {
         if (p.name != desc.prefab) continue;
         for (const ed::PartDesc& part : p.parts) {

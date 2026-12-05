@@ -424,6 +424,7 @@
           <!-- 車両。チェックで「車両として扱う」（既定の 2 軸構成が入る）。
                軸ごとのソフトタイヤ・剛性・空気圧はここ、サスやエンジンの
                数値は 📄 XML の <vehicle> で。 -->
+          <div id="edVehicleBlock">
           <div class="edLabel">車両</div>
           <div class="edRow">
             <span>車両として扱う</span>
@@ -436,8 +437,10 @@
             Magic Formula、空気圧は等温変化です。サス・エンジン・ギアの数値は
             📄 XML の &lt;vehicle&gt; で編集します。アクセルやハンドルを制御器
             から動かすなら、計算式の出力に vehicle:名前.throttle などを書きます。</div>
+          </div>
           <!-- ソフトボディ。チェックで箱 / 球が粒子の格子 + ばねになる
                （質点ばね方式）。数値を変えると粒子を作り直す。 -->
+          <div id="edSoftBlock">
           <div class="edLabel">ソフトボディ</div>
           <div class="edRow">
             <span>ソフトボディにする</span>
@@ -477,6 +480,78 @@
                      onchange="applySoft()">
             </div>
             <div id="edSoftHint" class="edHint"></div>
+          </div>
+          </div>
+          <!-- ソフトボディ車（BeamNG 風のノード＆ビーム）。主な数値だけここで、
+               寸法・タイヤ・サスの残りは 📄 XML の <softcar>。 -->
+          <div id="edSoftCar">
+          <div class="edLabel">ソフトボディ車</div>
+          <div class="edRow">
+            <span>ソフトボディ車にする</span>
+            <input id="edScOn" type="checkbox"
+                   title="ノード（質点）とビーム（ばね）の網でできた車にする。ぶつけるとへこみ、壊れれば車輪が外れる"
+                   onchange="applySoftCar('enabled')">
+          </div>
+          <div id="edScProps" hidden>
+            <div class="edRow" title="駆動輪">
+              <span>駆動</span>
+              <select id="edScDrive" onchange="applySoftCar('drive')">
+                <option value="rwd">後輪 (RWD)</option>
+                <option value="fwd">前輪 (FWD)</option>
+                <option value="awd">四輪 (AWD)</option>
+              </select>
+            </div>
+            <div class="edRow" title="車体のノードの質量の合計 (kg)。車輪は別">
+              <span>車体の質量 (kg)</span>
+              <input id="edScMass" class="num" type="number" step="50" min="50"
+                     onchange="applySoftCar('edScMass')">
+            </div>
+            <div class="edRow" title="エンジンの最大トルク (Nm)">
+              <span>トルク (Nm)</span>
+              <input id="edScTorque" class="num" type="number" step="10" min="0"
+                     onchange="applySoftCar('edScTorque')">
+            </div>
+            <div class="edRow" title="車体のビームのばね定数 (N/m、0.5 m の棒の値)。上げると硬く、積分の刻みも細かくなる">
+              <span>車体の剛性</span>
+              <input id="edScStiff" class="num" type="number" step="100000" min="1000"
+                     onchange="applySoftCar('edScStiff')">
+            </div>
+            <div class="edRow" title="塑性の始まるひずみ。小さいほど軽くぶつけただけでへこむ">
+              <span>へこみやすさ</span>
+              <input id="edScDeform" class="num" type="number" step="0.005" min="0.001" max="1"
+                     onchange="applySoftCar('edScDeform')">
+            </div>
+            <div class="edRow" title="破断のひずみ（元の長さからこの割合を超えて伸びたビームはちぎれる）。0 = 切れない">
+              <span>ちぎれにくさ</span>
+              <input id="edScStrength" class="num" type="number" step="0.01" min="0" max="5"
+                     onchange="applySoftCar('edScStrength')">
+            </div>
+            <div class="edRow" title="1 輪あたりのサスのばね (N/m)">
+              <span>サスのばね (N/m)</span>
+              <input id="edScSusp" class="num" type="number" step="1000" min="1000"
+                     onchange="applySoftCar('edScSusp')">
+            </div>
+            <div class="edRow" title="1 輪あたりのサスの減衰 (N·s/m)">
+              <span>サスの減衰</span>
+              <input id="edScSuspDamp" class="num" type="number" step="100" min="0"
+                     onchange="applySoftCar('edScSuspDamp')">
+            </div>
+            <div class="edRow" title="トレッドのノードの摩擦係数（路面との組み合わせで効く）">
+              <span>タイヤの摩擦</span>
+              <input id="edScTireFric" class="num" type="number" step="0.05" min="0" max="3"
+                     onchange="applySoftCar('edScTireFric')">
+            </div>
+            <div class="edRow" title="最大舵角（度、内輪）">
+              <span>舵角 (°)</span>
+              <input id="edScSteer" class="num" type="number" step="1" min="0" max="60"
+                     onchange="applySoftCar('edScSteer')">
+            </div>
+            <div class="edRow" title="車体の外板を隠して、ビームの網をエディタカメラのビューに線で出す（灰 = 無傷、橙 = へこんだ）">
+              <span>ビームを表示</span>
+              <input id="edScBeams" type="checkbox" onchange="applySoftCar('beams')">
+            </div>
+            <div id="edScHint" class="edHint"></div>
+          </div>
           </div>
         </div>
       </section>

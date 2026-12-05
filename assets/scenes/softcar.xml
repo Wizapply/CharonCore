@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ソフトボディ車（BeamNG 風のノード＆ビーム）の見本。シミュレートを開始して
+     W / S / A / D（前・後ろ / 左右）、Space（ハンドブレーキ）で運転する。
+     Camera 1 が車の後ろに付いて追う（共通イベント follow_car）。
+
+     車は剛体ではない: 256 個のノード（質点）を 1480 本のビーム（ばね + ダンパ）で
+     結んだ網で、車輪もノードの輪（トレッド 2 列 + ハブ 2 点）、サスはナックルと車体を
+     結ぶダブルウィッシュボーン（アームとばね）。ソルバは独自（softcar/SoftCarSolver、物理 1 ステップを
+     4700 Hz 前後のサブステップに割って積分する）。見た目は網より細かいメッシュ
+     （約 9100 三角形）を網のノードに結び付けたもの（BeamNG の flexbody）。だから
+       ・壁にぶつけると前が潰れたまま残る（ひずみが deform を超えたビームは自然長が動く）
+       ・強くぶつけるとビームがちぎれ、サスのアームが切れれば車輪が外れる
+       ・ジャンプ台から落ちればサスが底付きし、車体がよじれる
+     どれも作り込んだ「壊れ方」ではなく網の結果。Reset かシミュレートの停止で
+     設計の姿勢に戻る（へこみも直る）。
+
+     コース（車は原点、前 = -Z を向いて置いてある）:
+       ・正面 45 m 先に箱の山（動く箱。押せばずれ、ぶつければ崩れる）
+       ・左前にジャンプ台（固定の傾いた箱。上端の高さ約 1.45 m）
+       ・右前にコンクリートの壁（固定。正面衝突の試し用）
+     壊れ方を線で見るなら Inspector の「ビームを表示」（エディタカメラのビューに、
+     無傷 = 灰・へこんだ = 橙で重なる）。数値の全部は <softcar> の属性
+     （書式は src/softcar/SoftCarXml.h）。 -->
+<wizengine model="softcar" version="4">
+  <option gravity="0 -9.81 0" rate="60" substeps="2" iterations="60" envelope="0.002"
+          recovery="0.2" friction="0.6" restitution="0" lineardamping="0.15"
+          angulardamping="0.6" sleeping="true" integrator="euler" solver="bb"
+          combine="min" contact="nsc"/>
+  <visual>
+    <quality shadowMap="2048" cascades="3" shadow="pcf" contactShadows="false"
+             msaa="4" taa="false" fxaa="true"/>
+    <postprocess enabled="true" ssao="true" ssaoIntensity="1" bloom="0.04"
+                 ssr="false" dof="0" dofBlur="1" vignette="0.2"/>
+    <exposure aperture="16" shutter="125" sensitivity="100"/>
+    <grading tonemap="aces" contrast="1.05" saturation="1.05" temperature="0"
+             tint="0"/>
+  </visual>
+  <asset>
+    <event name="pickup">
+      <node id="1" type="onGrab" pos="40 40" target="-1"/>
+      <node id="2" type="grabPull" pos="300 40" target="-1" value="1"/>
+      <wire from="1" to="2"/>
+    </event>
+    <!-- カメラ追従（Camera 1）: 共通イベント。代理のボディの姿勢（車体のノードに
+         当てはめた姿勢）を追うので、剛体の車と同じイベントがそのまま使える。 -->
+    <event name="follow_car" file="events/follow_car.xml"/>
+  </asset>
+  <worldbody>
+    <environment hdr="env/engine_studio.hdr" intensity="30000"/>
+    <ground size="80" visual="80" texture="textures/ground.png" tile="2" rgba="1 1 1 1"/>
+    <light name="sun" type="sun" pos="0 30 0" euler="50 -35 0"
+           diffuse="1 0.97 0.92 1" intensity="100000" castshadow="true"/>
+    <light name="sky" type="sun" pos="0 25 0" euler="30 150 0"
+           diffuse="0.80 0.87 1 1" intensity="20000" castshadow="false"/>
+    <camera name="cam0" target="0 0.7 -8" azimuth="140" elevation="16" radius="14"/>
+    <camera name="cam1" target="0 0.8 0" azimuth="0" elevation="14" radius="9"/>
+
+    <!-- ソフトボディ車: 既定の乗用車（全長 4.3 m・全幅 1.75 m・1150 kg + 車輪 4 × 22 kg、
+         後輪駆動 280 Nm）。原点は床の中心の真下の地面なので y = 0 に置く。 -->
+    <body name="car" pos="0 0 0" euler="0 0 0" fixed="true" mass="1">
+      <event name="follow_car"/>
+      <softcar rgba="0.55 0.04 0.03 1"/>
+    </body>
+
+    <!-- ジャンプ台（左前）: 4 × 0.3 × 7 m の板を 12° 傾けた固定の箱。手前の端が地面。 -->
+    <body name="ramp" pos="-12 0.58 -25" euler="12 0 0" fixed="true">
+      <geom type="box" size="2 0.15 3.5" mass="500" rgba="0.45 0.47 0.5 1" roughness="0.8"/>
+    </body>
+    <!-- コンクリートの壁（右前）: 固定。 -->
+    <body name="wall" pos="14 1 -30" euler="0 0 0" fixed="true">
+      <geom type="box" size="3 1 0.4" mass="5000" rgba="0.6 0.6 0.58 1" roughness="0.95"/>
+    </body>
+
+    <!-- 箱の山（正面 45 m 先）: 0.6 m の箱を 4・3・2 個の 3 段に積む、1 個 20 kg。 -->
+    <body name="crate1" pos="-0.93 0.3 -45"><geom type="box" size="0.3 0.3 0.3" mass="20" rgba="0.75 0.55 0.3 1"/></body>
+    <body name="crate2" pos="-0.31 0.3 -45"><geom type="box" size="0.3 0.3 0.3" mass="20" rgba="0.75 0.55 0.3 1"/></body>
+    <body name="crate3" pos="0.31 0.3 -45"><geom type="box" size="0.3 0.3 0.3" mass="20" rgba="0.75 0.55 0.3 1"/></body>
+    <body name="crate4" pos="0.93 0.3 -45"><geom type="box" size="0.3 0.3 0.3" mass="20" rgba="0.75 0.55 0.3 1"/></body>
+    <body name="crate5" pos="-0.62 0.9 -45"><geom type="box" size="0.3 0.3 0.3" mass="20" rgba="0.8 0.6 0.32 1"/></body>
+    <body name="crate6" pos="0 0.9 -45"><geom type="box" size="0.3 0.3 0.3" mass="20" rgba="0.8 0.6 0.32 1"/></body>
+    <body name="crate7" pos="0.62 0.9 -45"><geom type="box" size="0.3 0.3 0.3" mass="20" rgba="0.8 0.6 0.32 1"/></body>
+    <body name="crate8" pos="-0.31 1.5 -45"><geom type="box" size="0.3 0.3 0.3" mass="20" rgba="0.72 0.52 0.28 1"/></body>
+    <body name="crate9" pos="0.31 1.5 -45"><geom type="box" size="0.3 0.3 0.3" mass="20" rgba="0.72 0.52 0.28 1"/></body>
+  </worldbody>
+  <events>
+    <event name="pickup"/>
+  </events>
+</wizengine>

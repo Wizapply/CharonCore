@@ -157,6 +157,9 @@ void diffBodies(const ed::SceneDocument& A, const ed::SceneDocument& B,
         if (a.hasSoft != b.hasSoft) {
             line(b.hasSoft ? "made " + n + " a soft body" : n + " is no longer a soft body");
         }
+        if (a.hasSoftCar != b.hasSoftCar) {
+            line(b.hasSoftCar ? "made " + n + " a soft-body car" : n + " is no longer a soft-body car");
+        }
         if (!any) {
             // 上で見ていない値（材質・物性・イベント・車両の中身など）。
             nlohmann::json ja = ed::toJson(a), jb = ed::toJson(b);

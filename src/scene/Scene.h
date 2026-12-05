@@ -229,6 +229,8 @@ public:
     // 置き場所（Transform）。読むのは groundEnabled と同じ約束。
     const wizengine::editor::Vec3d& groundPosition() const { return ground_.position; }
     const wizengine::editor::Vec3d& groundRotation() const { return ground_.rotation; }
+    // 物理の床の半寸法（m、床の面の中心から X / Z へ）。読むのは groundEnabled と同じ約束。
+    double groundHalf() const { return ground_.half; }
     const wizengine::editor::Vec3d& terrainPosition() const { return terrain_.position; }
     const wizengine::editor::Vec3d& terrainRotation() const { return terrain_.rotation; }
     // ギズモの移動 / 回転（PHYSICS thread、onEditorStep から毎フレーム来うる）。

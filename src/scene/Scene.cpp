@@ -319,6 +319,22 @@ std::size_t Scene::pickBoxAt(double ndcX, double ndcY,
         } else if (d.shape != ed::ShapeKind::None) {
             consider(scenemath::rayHitsSphere(basis.eye, dir, t, d.radius()));
         }
+        // ソフトボディ車: 代理の姿勢（車体のノードに当てはめた姿勢）に置いた外形の箱。
+        // 代理の原点は床の中心の真下の地面なので、箱の中心は高さの半分だけ上。
+        if (d.hasSoftCar) {
+            const scenemath::Quat q(t.qw, t.qx, t.qy, t.qz);
+            const scenemath::Vec3 c =
+                scenemath::Vec3(t.px, t.py, t.pz) +
+                q * scenemath::Vec3(0.0, d.softcar.height * 0.5, 0.0);
+            BodyTransform bt = t;
+            bt.px = c.x();
+            bt.py = c.y();
+            bt.pz = c.z();
+            consider(scenemath::rayHitsBox(
+                basis.eye, dir, bt,
+                scenemath::Vec3(d.softcar.width * 0.5, d.softcar.height * 0.5,
+                                d.softcar.length * 0.5)));
+        }
         // 部品（車体に固定のものだけ。車輪に付く部品は走行中に動くので外す）。
         // 付いていない車両は組み込みの見た目（builtinCarPrefab）が相手。
         const ed::PrefabDesc* prefab = nullptr;

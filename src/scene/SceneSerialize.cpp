@@ -477,6 +477,7 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
         if (!boxes_[i].desc.prefab.empty()) e["prefab"] = boxes_[i].desc.prefab;
         if (boxes_[i].desc.hasVehicle) e["vehicle"] = true;
         if (boxes_[i].desc.hasSoft) e["soft"] = true;  // 階層一覧の 🫧
+        if (boxes_[i].desc.hasSoftCar) e["softcar"] = true;  // 階層一覧の 🚙
         j["objects"].push_back(e);
     }
     j["aliveCount"] = alive;
