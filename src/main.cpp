@@ -774,13 +774,13 @@ int run(int argc, char** argv) {
              endpoints[0]->webrtc->codecName(),
              endpoints[0]->webrtc->bitrateBps() / 1e6, endpoints.size());
     } else {
-        // Window モードの窓: タイトルは「CharonCore - シーン名.xml」（読めなかった・空の
-        // シーンは「CharonCore」）、全画面で始めるかは config.json の window.fullscreen。
+        // Window モードの窓: タイトルは「Charon Core - シーン名」（読めなかった・空の
+        // シーンは「Charon Core」）、全画面で始めるかは config.json の window.fullscreen。
         WindowOptions winOpts;
         if (outputMode == OutputMode::Window) {
             const std::string sceneName = scene.editor().sceneFile();
-            winOpts.title = sceneName.empty() ? std::string("CharonCore")
-                                              : "CharonCore - " + sceneName + ".xml";
+            winOpts.title = sceneName.empty() ? std::string("Charon Core")
+                                              : "Charon Core - " + sceneName;
             winOpts.fullscreen = cfg.window.fullscreen;
         }
         streamer = std::make_unique<VideoStreamer>(
@@ -843,25 +843,42 @@ int run(int argc, char** argv) {
         listener->mount(*controlHttp, "/cam0");
 
         // 窓のキー / マウス（GStreamer のスレッドから来る）→ カメラ 0 のコマンド。
-        //   W / S / A / D・Space … 運転（アクセル・ブレーキ・ハンドル・ハンドブレーキ）
-        //   ← → ↑ ↓ … カメラを回す、P … 一時停止 / 再開、R … 最初から、
-        //   - / + … 時間の速さ（1 / 0.5 / 0.25 / 0.1 / 0.05 / 0.02 / 0.01）
-        //   左ドラッグ … カメラを回す、右ドラッグ … 平行移動、ホイール … 寄る / 引く
+        // **操作はブラウザ（app.js の映像の上の操作）に合わせる**:
+        //   左ドラッグ … 物を掴む（pick → drag → release。引き寄せるのはシーンの
+        //                イベントアセット = 既定の pickup。ブラウザと同じコマンド）
+        //   Ctrl + 左ドラッグ … カメラを回す、Ctrl + 右 / 中ドラッグ … 平行移動、
+        //   Ctrl + ホイール … 寄る / 引く（窓にはスクロールするページが無いので、
+        //   Ctrl 無しのホイールも寄る / 引く）
+        //   W / S / A / D・Space … 運転、Alt+F … 全画面（ブラウザと同じ）
+        // 窓にはボタンが無いので、ブラウザのボタンに当たるものをキーにも置く:
+        //   F11 / Alt+Enter … 全画面、P … 一時停止 / 再開、R … 最初から、
+        //   - / + … 時間の速さ（1 / 0.5 / 0.25 / 0.1 / 0.05 / 0.02 / 0.01）、
+        //   ← → ↑ ↓ … カメラを回す
         // キー名はシンク（d3d11 / d3d12 / ximage …）で違うので、別名もまとめて受ける。
         struct WindowInput {
             bool w = false, s = false, a = false, d = false, space = false;
-            int dragButton = 0;
+            bool ctrlKey = false, altKey = false;  // キーの押し離しで覚えた修飾キー
+            bool grabbing = false;                 // 左ドラッグで物を掴んでいる
+            int dragButton = 0;                    // Ctrl + ドラッグのボタン（0 = なし）
             double lastX = 0.0, lastY = 0.0;
             double sent[4] = {0, 0, 0, 0};
+            std::chrono::steady_clock::time_point lastHover{};
         };
         auto win = std::make_shared<WindowInput>();
-        streamer->setNavigationHandler([&scene, &tuning, &fullscreenToggle, win](const NavEvent& e) {
+        const double videoW = double(kWidth), videoH = double(kHeight);
+        streamer->setNavigationHandler([&scene, &tuning, &fullscreenToggle, win, videoW,
+                                        videoH](const NavEvent& e) {
             auto post = [&scene](nlohmann::json msg) { scene.postCommand(0, std::move(msg)); };
             auto is = [&e](std::initializer_list<const char*> names) {
                 for (const char* n : names) {
                     if (e.key == n) return true;
                 }
                 return false;
+            };
+            // 映像の座標（ピクセル）→ ブラウザと同じ正規化座標（-1..1、上 = +1）。
+            auto ndc = [&](double x, double y) {
+                return nlohmann::json{{"x", x / videoW * 2.0 - 1.0},
+                                      {"y", 1.0 - y / videoH * 2.0}};
             };
             auto sendDrive = [&] {
                 const double v[4] = {win->w ? 1.0 : 0.0, win->s ? 1.0 : 0.0,
@@ -875,11 +892,39 @@ int run(int argc, char** argv) {
                 post({{"cmd", "drive"}, {"throttle", v[0]}, {"brake", v[1]},
                       {"steer", v[2]}, {"handbrake", v[3]}});
             };
+            // ブラウザの endPointer: 掴んでいれば離し、カメラのドラッグも終える。
+            auto endPointer = [&] {
+                win->dragButton = 0;
+                if (win->grabbing) {
+                    win->grabbing = false;
+                    post({{"cmd", "release"}});
+                }
+            };
+            const bool ctrl = e.ctrl || win->ctrlKey;
+            const bool alt = e.alt || win->altKey;
             using T = NavEvent::Type;
             if (e.type == T::KeyPress || e.type == T::KeyRelease) {
                 LOGD("window", "key %s: \"%s\"", e.type == T::KeyPress ? "down" : "up",
                      e.key.c_str());
                 const bool down = e.type == T::KeyPress;
+                if (is({"ctrl", "control", "control_l", "control_r", "lcontrol", "rcontrol",
+                        "right ctrl", "left ctrl"})) {
+                    win->ctrlKey = down;
+                    // ブラウザと同じく、Ctrl を離したらカメラのドラッグは終わる。
+                    if (!down && win->dragButton != 0) win->dragButton = 0;
+                    return;
+                }
+                if (is({"alt", "alt_l", "alt_r", "menu", "lmenu", "rmenu", "right alt",
+                        "left alt", "alt gr"})) {
+                    win->altKey = down;
+                    return;
+                }
+                if (alt) {
+                    // Alt+F = 全画面（ブラウザと同じ）。Alt+Enter はシンク自身が受ける。
+                    if (down && is({"f"})) fullscreenToggle.store(true);
+                    return;
+                }
+                if (ctrl) return;  // Ctrl 付きは運転にしない（ブラウザと同じ）
                 if (is({"w"})) { win->w = down; sendDrive(); return; }
                 if (is({"s"})) { win->s = down; sendDrive(); return; }
                 if (is({"a"})) { win->a = down; sendDrive(); return; }
@@ -917,13 +962,42 @@ int run(int argc, char** argv) {
                 return;
             }
             if (e.type == T::MousePress) {
-                if (win->dragButton == 0) win->dragButton = e.button;
+                LOGD("window", "mouse %d down at (%.0f, %.0f)%s", e.button, e.x, e.y,
+                     ctrl ? " ctrl" : "");
+                if (win->grabbing || win->dragButton != 0) return;  // 押している途中
                 win->lastX = e.x;
                 win->lastY = e.y;
+                if (!ctrl) {
+                    // ブラウザの左ドラッグ: 押した所を pick し、すぐ drag を送る。
+                    if (e.button != 1) return;
+                    const auto p = ndc(e.x, e.y);
+                    post({{"cmd", "pick"}, {"x", p["x"]}, {"y", p["y"]}});
+                    post({{"cmd", "drag"}, {"x", p["x"]}, {"y", p["y"]}});
+                    win->grabbing = true;
+                    return;
+                }
+                if (e.button == 1 || e.button == 2 || e.button == 3) win->dragButton = e.button;
             } else if (e.type == T::MouseRelease) {
-                if (e.button == win->dragButton) win->dragButton = 0;
+                if ((win->grabbing && e.button == 1) || e.button == win->dragButton) {
+                    endPointer();
+                }
             } else if (e.type == T::MouseMove) {
-                if (win->dragButton == 0) return;
+                if (win->grabbing) {
+                    // 掴んでいる間は指す点（絶対位置）を送る = 物がカーソルから離れない。
+                    const auto p = ndc(e.x, e.y);
+                    post({{"cmd", "drag"}, {"x", p["x"]}, {"y", p["y"]}});
+                    return;
+                }
+                if (win->dragButton == 0) {
+                    // 何も押していない間はカーソルの位置（UI のボタンのハイライト用。
+                    // ブラウザと同じく 14 Hz ほどに間引く）。
+                    const auto now = std::chrono::steady_clock::now();
+                    if (now - win->lastHover < std::chrono::milliseconds(70)) return;
+                    win->lastHover = now;
+                    const auto p = ndc(e.x, e.y);
+                    post({{"cmd", "hover"}, {"x", p["x"]}, {"y", p["y"]}});
+                    return;
+                }
                 const double dx = e.x - win->lastX, dy = e.y - win->lastY;
                 win->lastX = e.x;
                 win->lastY = e.y;
@@ -935,8 +1009,19 @@ int run(int argc, char** argv) {
                     post({{"cmd", "pan"}, {"dx", dx}, {"dy", dy}});
                 }
             } else if (e.type == T::Scroll) {
-                // 上へ回す = 寄る（ブラウザのホイール 1 刻み ≒ 0.12 と同じ）。
-                if (e.dy != 0.0) post({{"cmd", "zoom"}, {"d", -e.dy * 0.12}});
+                // 上へ回す = 寄る。量はブラウザの Ctrl + ホイール 1 刻み（deltaY 100 ×
+                // 0.0012 = 0.12）に揃える。Windows の d3d11 / d3d12 シンクは WM_MOUSEWHEEL の
+                // 値をそのまま渡す（1 刻み = WHEEL_DELTA = 120。高精度タッチパッドは端数）
+                // ので 120 で割って刻みに直す。他の OS のシンクは 1 刻み = 1。
+#ifdef _WIN32
+                constexpr double kUnitsPerNotch = 120.0;
+#else
+                constexpr double kUnitsPerNotch = 1.0;
+#endif
+                LOGD("window", "scroll dx %.3f dy %.3f", e.dx, e.dy);
+                if (e.dy != 0.0) {
+                    post({{"cmd", "zoom"}, {"d", -e.dy / kUnitsPerNotch * 0.12}});
+                }
             }
         });
     }
@@ -945,8 +1030,10 @@ int run(int argc, char** argv) {
     if (controlHttp) {
         LOGI("http", "control panel: http://127.0.0.1:%d/  (window mode: simulate only)",
              listener->port());
-        LOGI("app", "window keys: W/S/A/D drive, Space handbrake, arrows/mouse camera, "
-                    "P pause, R reset, -/+ speed, F11 or Alt+Enter fullscreen");
+        LOGI("app", "window input (same as the browser): drag = grab, Ctrl+drag = orbit, "
+                    "Ctrl+right drag = pan, wheel = zoom, W/S/A/D drive, Space handbrake, "
+                    "Alt+F / F11 / Alt+Enter fullscreen; window only: arrows camera, "
+                    "P pause, R reset, -/+ speed");
     }
     for (std::size_t i = 0; i < endpoints.size(); ++i) {
         // standby = エディタの「カメラを追加」用の予備スロット。ページは

@@ -257,6 +257,14 @@ GstPadProbeReturn VideoStreamer::onUpstreamEvent(GstPad*, GstPadProbeInfo* info,
         default:
             return GST_PAD_PROBE_OK;
     }
+#if GST_CHECK_VERSION(1, 22, 0)
+    GstNavigationModifierType mods = GST_NAVIGATION_MODIFIER_NONE;
+    if (gst_navigation_event_parse_modifier_state(ev, &mods)) {
+        n.ctrl = (mods & GST_NAVIGATION_MODIFIER_CONTROL_MASK) != 0;
+        n.shift = (mods & GST_NAVIGATION_MODIFIER_SHIFT_MASK) != 0;
+        n.alt = (mods & GST_NAVIGATION_MODIFIER_MOD1_MASK) != 0;
+    }
+#endif
     std::lock_guard<std::mutex> lk(self->navMutex_);
     if (self->navHandler_) self->navHandler_(n);
     return GST_PAD_PROBE_OK;

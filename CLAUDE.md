@@ -1278,13 +1278,22 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
   /scene /stats /control /input はカメラ 0 として入る（INPUT スレッドが `controlHttp` を
   drain）。**窓のキー / マウス**: シンクが上流へ流す navigation イベントを appsrc の出口の
   プローブで拾い（`VideoStreamer::setNavigationHandler`、`NavEvent`）、main が
-  `Scene::postCommand(0, …)` に直す: W / S / A / D・Space = drive（変わったときだけ）、
-  ← → ↑ ↓ = camera（stepOrbit）、P = pause、R = reset、- / + = 速さ、F11 = 全画面の
-  切替、左ドラッグ = orbit、右（中）ドラッグ = pan、ホイール = zoom。キー名はシンクで
-  違う（d3d11 / d3d12 は GetKeyNameText の小文字 = "f11" "num +"。JIS 配列の + は ";"、
-  US の = の位置は "^" と出る）ので別名をまとめて受ける。マウスで物を掴むのは未。**窓を閉じると
+  `Scene::postCommand(0, …)` に直す。**操作はブラウザ（app.js の映像の上）に合わせる**:
+  左ドラッグ = 物を掴む（ブラウザと同じ pick → drag → release。座標は映像のピクセルを
+  ブラウザと同じ正規化座標に直す。引き寄せるのはイベントアセット = 既定の pickup）、
+  Ctrl + 左ドラッグ = orbit、Ctrl + 右 / 中ドラッグ = pan、Ctrl + ホイール = zoom（窓には
+  スクロールするページが無いので Ctrl 無しのホイールも zoom。量はブラウザと同じ 1 刻み 0.12 =
+  距離 ×0.89 / ×1.13。Windows の d3d11 / d3d12 シンクは WM_MOUSEWHEEL の値をそのまま渡す =
+  1 刻み 120 なので 120 で割る。割らずに使っていたときは 1 刻みで最小 / 最大まで飛んだ）、何も押していない間は
+  hover（14 Hz）、W / S / A / D・Space = drive（変わったときだけ。Ctrl 付きは送らない）、
+  Alt+F = 全画面、Ctrl を離したらカメラのドラッグは終わる。修飾キーは navigation イベントの
+  modifier state（GStreamer 1.22 以降、`NavEvent::ctrl / alt`）とキーの押し離しの両方で見る。
+  **窓にはボタンが無いので、ブラウザのボタンに当たるものはキーにも置く**: ← → ↑ ↓ =
+  camera（stepOrbit）、P = pause、R = reset、- / + = 速さ、F11 = 全画面の切替。キー名は
+  シンクで違う（d3d11 / d3d12 は GetKeyNameText の小文字 = "f11" "num +" "ctrl"。JIS 配列の
+  + は ";"、US の = の位置は "^" と出る）ので別名をまとめて受ける。**窓を閉じると
   終わる**（シンクが出すエラーを描画ループが `VideoStreamer::pollError` で見る）。
-  **窓のタイトルは「CharonCore - <シーン名>.xml」**（`VideoStreamer::WindowOptions::title`）:
+  **窓のタイトルは「Charon Core - <シーン名>」**（拡張子は付けない）（`VideoStreamer::WindowOptions::title`）:
   appsrc へ GST_TAG_TITLE のタグを流すが、d3d12videosink はそれに " : CharonCore.exe" を
   足すので、Windows では描画ループの `maintainWindowTitle`（30 回に 1 回、このプロセスの
   見えているトップレベル窓のうちコンソール以外の文字列が違えば WM_SETTEXT）で直す。

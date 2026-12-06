@@ -24,6 +24,9 @@ struct NavEvent {
     int button = 0;   // 1 = 左、2 = 中、3 = 右
     double x = 0.0, y = 0.0;    // マウスの位置
     double dx = 0.0, dy = 0.0;  // スクロール量（上 = +dy）
+    // 押していた修飾キー（GStreamer 1.22 以降のシンクが付ける。付けない古い版・
+    // シンクでは false のまま = main がキーの押し離しから補う）。
+    bool ctrl = false, shift = false, alt = false;
 };
 
 // Window モードの窓の作り（タイトルと、起動時に全画面にするか）。
