@@ -67,6 +67,7 @@
       <wire from="2" to="11"/>
       <wire from="3" to="12"/>
     </formula>
+    <event name="camera_control" file="events/camera_control.xml"/>
   </asset>
   <worldbody>
     <environment hdr="studio.hdr" intensity="30000"/>
@@ -130,6 +131,7 @@
   </worldbody>
   <events>
     <event name="pickup"/>
+    <event name="camera_control"/>
   </events>
   <control>
     <controller formula="cruise" period="0.02" enabled="false"/>

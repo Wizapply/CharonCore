@@ -72,6 +72,10 @@ namespace scene_detail {
 // Scene::resetEventsToDefaults）。既定シーン assets/scenes/default.xml にも
 // 同じ名前で書いてある。
 inline constexpr const char* kMouseEventAsset = "pickup";
+// 既定のカメラ操作スクリプト（シミュレート中のドラッグとホイールでカメラを動かす）。
+// pickup と同じく、節を持たない文書と全消しが作って付ける（defaultCameraControlAsset）。
+// 同梱シーンは共通イベント assets/events/camera_control.xml を参照する。
+inline constexpr const char* kCameraEventAsset = "camera_control";
 
 // SceneMath の四元数を Chrono の四元数へ。
 inline chrono::ChQuaternion<> toChrono(const scenemath::Quat& q) {

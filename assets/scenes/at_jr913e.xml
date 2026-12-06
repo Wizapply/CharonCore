@@ -560,6 +560,7 @@
       <wire from="1" to="30" port="1"/>
       <wire from="1" to="33" port="1"/>
     </formula>
+    <event name="camera_control" file="events/camera_control.xml"/>
   </asset>
   <worldbody>
     <environment hdr="env/engine_studio.hdr" intensity="22000" skybox="false"/>
@@ -615,7 +616,9 @@
     <joint name="ax_s4" type="hinge" body1="s4" body2="world" anchor="0 0.55 0" axis="1 0 0" motor="speed" target="0"/>
     <joint name="ax_wheel" type="hinge" body1="wheel" body2="world" anchor="0 0.55 0" axis="1 0 0" motor="speed" target="0"/>
   </equality>
-  <events/>
+  <events>
+    <event name="camera_control"/>
+  </events>
   <control>
     <controller formula="driver" period="0"/>
     <controller formula="anim" period="0"/>

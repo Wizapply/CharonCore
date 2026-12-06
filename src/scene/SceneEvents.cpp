@@ -149,13 +149,43 @@ ed::EventAssetDesc defaultPickupAsset() {
     return a;
 }
 
+// 既定のカメラ操作スクリプト（シミュレート中）。左ドラッグ = 回す、右 / 中ドラッグ =
+// 平行移動、ホイール = 寄る / 離れる。ブラウザも Window の窓も、カメラのドラッグは Ctrl を
+// 押している間だけ送る（Ctrl 無しの左ドラッグは物を掴む）ので、ここでは修飾キーを問わない
+// （タッチの 1 本指・2 本指も同じトリガーに来る）。カメラは書かない（target = -1）=
+// 入力が来たページのカメラ。エディタモードはこのアセットを通らず組み込みの操作。
+ed::EventAssetDesc defaultCameraControlAsset() {
+    ed::EventAssetDesc a;
+    a.name = kCameraEventAsset;
+    auto node = [&a](int id, ed::NodeKind kind, double x, double y,
+                     const char* button) {
+        ed::NodeDesc n;
+        n.id = id;
+        n.kind = kind;
+        n.x = x;
+        n.y = y;
+        n.element = button;
+        a.nodes.push_back(n);
+    };
+    node(1, ed::NodeKind::OnMouseDrag, 40.0, 40.0, "left");
+    node(2, ed::NodeKind::CameraRotate, 320.0, 40.0, "");
+    node(3, ed::NodeKind::OnMouseDrag, 40.0, 160.0, "right");
+    node(4, ed::NodeKind::OnMouseDrag, 40.0, 260.0, "middle");
+    node(5, ed::NodeKind::CameraPan, 320.0, 200.0, "");
+    node(6, ed::NodeKind::OnWheel, 40.0, 380.0, "");
+    node(7, ed::NodeKind::CameraZoom, 320.0, 380.0, "");
+    a.wires = {{1, 2}, {3, 5}, {4, 5}, {6, 7}};
+    return a;
+}
+
 }  // namespace
 
 void Scene::resetEventsToDefaults() {
     std::vector<ed::EventAssetDesc> assets;
     assets.push_back(defaultPickupAsset());
+    assets.push_back(defaultCameraControlAsset());
     editor_.setEventAssets(std::move(assets),
-                           std::vector<std::string>{kMouseEventAsset});
+                           std::vector<std::string>{kMouseEventAsset, kCameraEventAsset});
     // オブジェクト側の付け先も落とす（アセットが総取っ替えになったので、
     // 残っていると存在しない名前を指し続ける）。
     {
@@ -485,6 +515,89 @@ void Scene::runEventGraph(double dt) {
     graphRt_.startFired = true;
     graphRt_.brokenJoints.clear();  // 破断は 1 ステップだけのイベント
     publishCameraRigs();
+}
+
+// ---- マウスの入力のトリガー（INPUT スレッド）-----------------------------------
+// OnMouseDrag / OnWheel は物理のステップではなく、入力が届いたその場で評価する（一時停止中も
+// カメラを動かせる・遅れが組み込みの操作と同じ）。そのため一覧は graphRt_（PHYSICS 専用）とは
+// 別の写し inputGraph_ を持つ。繋いだ先で動くのは入力の量でカメラを動かすアクションだけ
+// （他のアクションは物理の状態を触るので PHYSICS スレッドでしか動かせない）。
+bool Scene::runInputEvents(std::size_t camIndex, const InputEvent& ev) {
+    std::lock_guard<std::mutex> lk(inputGraph_.mutex);
+    const std::uint64_t v = editor_.graphVersion();
+    if (v != inputGraph_.version) {
+        inputGraph_.version = v;
+        inputGraph_.assets = editor_.eventAssets();
+        inputGraph_.instances.clear();
+        auto findAsset = [this](const std::string& name) {
+            for (std::size_t i = 0; i < inputGraph_.assets.size(); ++i) {
+                if (inputGraph_.assets[i].name == name) return i;
+            }
+            return inputGraph_.assets.size();
+        };
+        for (const auto& name : editor_.worldEvents()) {
+            const std::size_t a = findAsset(name);
+            if (a < inputGraph_.assets.size()) inputGraph_.instances.push_back({a, -1});
+        }
+        // オブジェクトに付いたぶん（一覧の構造を読むのでロック。ロックは editor の後に
+        // 取らない = eventAssets / worldEvents を読み終えてから）。
+        std::lock_guard<std::mutex> ol(objectsMutex_);
+        for (std::size_t i = 0; i < boxes_.size(); ++i) {
+            if (!boxes_[i].alive) continue;
+            for (const auto& name : boxes_[i].desc.events) {
+                const std::size_t a = findAsset(name);
+                if (a < inputGraph_.assets.size()) {
+                    inputGraph_.instances.push_back({a, int(i)});
+                }
+            }
+        }
+    }
+
+    bool fired = false;
+    for (const auto& inst : inputGraph_.instances) {
+        const ed::EventAssetDesc& asset = inputGraph_.assets[inst.asset];
+        for (const auto& n : asset.nodes) {
+            if (!ed::nodeIsInput(n.kind)) continue;
+            if (ev.wheel != (n.kind == ed::NodeKind::OnWheel)) continue;
+            if (n.kind == ed::NodeKind::OnMouseDrag) {
+                const int want = ed::inputButtonFromName(n.element);
+                if (want >= 0 && want != ev.button) continue;
+            }
+            if (!ed::inputKeysHeld(n.text, ev.ctrl, ev.shift, ev.alt)) continue;
+            fired = true;
+            editor_.noteNodeFired(asset.name, n.id);
+            for (const auto& w : asset.wires) {
+                if (w.from != n.id) continue;
+                for (const auto& an : asset.nodes) {
+                    if (an.id != w.to) continue;
+                    if (!ed::nodeIsCameraInput(an.kind)) break;  // INPUT では動かせない
+                    const std::size_t c =
+                        an.target >= 0 ? std::size_t(an.target) : camIndex;
+                    if (c >= cameras_.size()) break;
+                    editor_.noteNodeFired(asset.name, an.id);
+                    const double k = an.value != 0.0 ? an.value : 1.0;
+                    CameraObject& cam = camera(c);
+                    switch (an.kind) {
+                        case ed::NodeKind::CameraRotate:
+                            cam.orbit(-ev.dx * ed::kInputRotateRadPerPx * k,
+                                      ev.dy * ed::kInputRotateRadPerPx * k);
+                            break;
+                        case ed::NodeKind::CameraPan:
+                            cam.pan(ev.dx * k, ev.dy * k);
+                            break;
+                        case ed::NodeKind::CameraZoom:
+                            // 縦の移動量を刻み数に直す（ホイールは 1 刻み = kWheelPxPerNotch）。
+                            cam.zoom(ev.dy / kWheelPxPerNotch * ed::kInputZoomPerNotch * k);
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+                }
+            }
+        }
+    }
+    return fired;
 }
 
 void Scene::publishCameraRigs() {

@@ -178,6 +178,7 @@
       <wire from="11" to="45"/>
       <wire from="14" to="45" port="1"/>
     </formula>
+    <event name="camera_control" file="events/camera_control.xml"/>
   </asset>
   <worldbody>
     <environment hdr="env/engine_studio.hdr" intensity="30000" skybox="false"/>
@@ -228,7 +229,9 @@
     <joint name="sun_planet4" type="gear" body1="sun" body2="planet4" anchor="0 0.45 0" axis="0 0 1" ratio="0.72727" anchor2="0 0.355 0" axis2="0 0 1"/>
     <joint name="planet4_ring" type="gear" body1="planet4" body2="ring" anchor="0 0.355 0" axis="0 0 1" ratio="0.36667" epicyclic="true" anchor2="0 0.45 0" axis2="0 0 1"/>
   </equality>
-  <events/>
+  <events>
+    <event name="camera_control"/>
+  </events>
   <control>
     <controller formula="planetary" period="0"/>
     <param name="sun_rpm" value="60" min="-120" max="120" step="1" label="太陽歯車 A (rpm)"/>

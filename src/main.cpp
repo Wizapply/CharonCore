@@ -1002,15 +1002,15 @@ int run(int argc, char** argv) {
                 win->lastX = e.x;
                 win->lastY = e.y;
                 if (dx == 0.0 && dy == 0.0) return;
-                if (win->dragButton == 1) {
-                    // ブラウザと同じ向き・量（1 ピクセル 0.005 rad）。
-                    post({{"cmd", "orbit"}, {"dx", -dx * 0.005}, {"dy", dy * 0.005}});
-                } else {
-                    post({{"cmd", "pan"}, {"dx", dx}, {"dy", dy}});
-                }
+                // ブラウザと同じくマウスの生の入力として送る（何に使うかはサーバーが決める =
+                // シミュレート中はシーンのイベントアセット。既定の camera_control は左 = 回す、
+                // 右 / 中 = 平行移動）。ボタンの番号は GStreamer の 1 / 2 / 3 → 0 / 1 / 2。
+                post({{"cmd", "mouse"}, {"type", "drag"}, {"button", win->dragButton - 1},
+                      {"ctrl", ctrl}, {"shift", e.shift}, {"alt", alt},
+                      {"dx", dx}, {"dy", dy}});
             } else if (e.type == T::Scroll) {
-                // 上へ回す = 寄る。量はブラウザの Ctrl + ホイール 1 刻み（deltaY 100 ×
-                // 0.0012 = 0.12）に揃える。Windows の d3d11 / d3d12 シンクは WM_MOUSEWHEEL の
+                // 上へ回す = 寄る。量はブラウザと同じく 1 刻み = 100 px の縦の移動（手前へ
+                // 回すと正）として送る。Windows の d3d11 / d3d12 シンクは WM_MOUSEWHEEL の
                 // 値をそのまま渡す（1 刻み = WHEEL_DELTA = 120。高精度タッチパッドは端数）
                 // ので 120 で割って刻みに直す。他の OS のシンクは 1 刻み = 1。
 #ifdef _WIN32
@@ -1020,7 +1020,9 @@ int run(int argc, char** argv) {
 #endif
                 LOGD("window", "scroll dx %.3f dy %.3f", e.dx, e.dy);
                 if (e.dy != 0.0) {
-                    post({{"cmd", "zoom"}, {"d", -e.dy / kUnitsPerNotch * 0.12}});
+                    post({{"cmd", "mouse"}, {"type", "wheel"}, {"ctrl", ctrl},
+                          {"shift", e.shift}, {"alt", alt}, {"dx", 0.0},
+                          {"dy", -e.dy / kUnitsPerNotch * 100.0}});
                 }
             }
         });

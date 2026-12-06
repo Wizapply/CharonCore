@@ -29,6 +29,7 @@
       <node id="2" type="setColor" pos="300 40" target="-1" rgba="1 0.85 0.2 1"/>
       <wire from="1" to="2"/>
     </event>
+    <event name="camera_control" file="events/camera_control.xml"/>
   </asset>
   <worldbody>
     <ground size="12" visual="10" tile="2"/>
@@ -126,5 +127,6 @@
   </equality>
   <events>
     <event name="motor_reverse"/>
+    <event name="camera_control"/>
   </events>
 </wizengine>

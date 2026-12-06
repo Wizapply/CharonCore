@@ -41,6 +41,7 @@
       <node id="2" type="playAudio" pos="300 40" target="-1" source="chime"/>
       <wire from="1" to="2"/>
     </event>
+    <event name="camera_control" file="events/camera_control.xml"/>
   </asset>
   <worldbody>
     <ground size="12" visual="10" texture="textures/ground.png" tile="2"/>
@@ -109,5 +110,6 @@
   <events>
     <event name="pickup"/>
     <event name="bell"/>
+    <event name="camera_control"/>
   </events>
 </wizengine>

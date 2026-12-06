@@ -445,6 +445,7 @@
     <prefab name="shock_body">
       <part name="mesh" type="mesh" mesh="dw_shock_body" size="1 1 1"/>
     </prefab>
+    <event name="camera_control" file="events/camera_control.xml"/>
   </asset>
   <worldbody>
     <environment hdr="env/engine_studio.hdr" intensity="22000" skybox="false"/>
@@ -515,7 +516,9 @@
     <joint name="pad" type="slide" body1="pad" body2="world" anchor="0.8 0.05 0" axis="0 1 0"
            motor="position" target="0"/>
   </equality>
-  <events/>
+  <events>
+    <event name="camera_control"/>
+  </events>
   <control>
     <controller formula="rig" period="0"/>
     <param name="mode" value="1" min="0" max="3" step="1" label="加振のしかた" options="静置|段差|正弦掃引|正弦"/>

@@ -45,6 +45,7 @@
             text="押されました"/>
       <wire from="1" to="2"/>
     </event>
+    <event name="camera_control" file="events/camera_control.xml"/>
   </asset>
   <worldbody>
     <environment hdr="studio.hdr" intensity="30000"/>
@@ -130,5 +131,6 @@
     <event name="pickup"/>
     <event name="start_heading"/>
     <event name="sign_button"/>
+    <event name="camera_control"/>
   </events>
 </wizengine>

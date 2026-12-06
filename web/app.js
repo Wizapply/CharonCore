@@ -164,6 +164,12 @@
   //   Ctrl + right/mid = pan             two fingers drag = pan
   //   Ctrl + wheel     = zoom            pinch = zoom
   //
+  // カメラのドラッグとホイールは「マウスの生の入力」（`mouse` = ボタン・修飾キー・
+  // 移動量 px / ホイールは 1 刻み 100 px の縦の移動）として送るだけで、何に使うかは
+  // サーバーが決める: エディタは組み込みの操作、シミュレートはシーンのイベントアセット
+  // （OnMouseDrag / OnWheel。既定の camera_control が回す・平行移動・寄る）。
+  // 2 本指は右ドラッグ、ピンチはホイールとして送る。
+  //
   // "Did I hit an object?" is decided by the SERVER: a press always sends a
   // pick, and while the drag continues the server either pulls the object it
   // picked - シミュレート中に実際に引き寄せるのはシーンのイベントアセット
@@ -171,8 +177,9 @@
   // nothing, orbits the camera instead. Deciding
   // in the browser would need a round trip first, which swallows the start of
   // the gesture - very noticeable on touch.
-  const ORBIT_RAD_PER_PX = 0.005;
-  const PINCH_ZOOM_PER_PX = 0.004;
+  // ピンチの指の間隔の変化（px）→ ホイールの px（以前の 0.004 / px のズームと同じ手触り:
+  // ホイール 100 px = 0.12）。
+  const PINCH_WHEEL_PER_PX = 0.004 / 0.0012;
 
   let grabbing = false;
   // Pointer position in normalised device coords, sent while holding an
@@ -183,8 +190,12 @@
   // orbiting when it did; with a mouse the camera stays on Ctrl+drag.
   let grabIsTouch = false;
 
-  let dragMode = null;          // 'orbit' | 'pan' | null
-  let accX = 0, accY = 0, accZoom = 0;
+  // カメラのドラッグのボタン（0 = 左、1 = 中、2 = 右、null = ドラッグしていない）と、
+  // 押したときの修飾キー。
+  let dragButton = null;
+  let dragMods = { ctrl: false, shift: false, alt: false };
+  let wheelMods = { ctrl: false, shift: false, alt: false };
+  let accX = 0, accY = 0, accWheel = 0;
 
   // Live touch points, keyed by pointerId, so two-finger gestures can be
   // measured without guessing which finger moved.
@@ -226,7 +237,8 @@
         if (grabbing) { grabbing = false; send('release'); }
         // 筆も終えて輪を消す（2 本指の間は筆を使わない）。
         if (brushToolActive()) { endBrushStroke(); clearHover(); }
-        dragMode = 'pan';
+        dragButton = 2;  // 2 本指 = 右ドラッグ（既定では平行移動）
+        dragMods = { ctrl: false, shift: false, alt: false };
         const st = twoFingerState();
         pinchDist = st.dist;
         pinchMid = st.mid;
@@ -247,9 +259,9 @@
       }
       return;
     }
-    if (e.button === 0) dragMode = 'orbit';
-    else if (e.button === 1 || e.button === 2) dragMode = 'pan';
-    else return;
+    if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
+    dragButton = e.button;
+    dragMods = { ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey };
     e.preventDefault();
   });
 
@@ -262,7 +274,7 @@
 
       if (touches.size >= 2) {
         const st = twoFingerState();
-        accZoom += (pinchDist - st.dist) * PINCH_ZOOM_PER_PX;  // pinch = zoom
+        accWheel += (pinchDist - st.dist) * PINCH_WHEEL_PER_PX;  // pinch = wheel
         if (pinchMid) {
           accX += st.mid.x - pinchMid.x;                       // drag = pan
           accY += st.mid.y - pinchMid.y;
@@ -274,7 +286,7 @@
       }
 
       if (grabbing) grabNdc = toNdc(e.clientX, e.clientY);
-      if (dragMode) { accX += dx; accY += dy; }
+      if (dragButton !== null) { accX += dx; accY += dy; }
       e.preventDefault();
       return;
     }
@@ -283,7 +295,7 @@
     // （送るかどうかは下のタイマーが決める）。
     hoverNdc = toNdc(e.clientX, e.clientY);
     if (grabbing) { grabNdc = hoverNdc; return; }
-    if (!dragMode) return;
+    if (dragButton === null) return;
     accX += e.movementX;
     accY += e.movementY;
   });
@@ -292,12 +304,12 @@
     if (e && e.pointerType === 'touch') {
       touches.delete(e.pointerId);
       if (touches.size === 1) {          // back to one finger: stop the pan
-        dragMode = null;
+        dragButton = null;
         pinchMid = null;
       }
       if (touches.size > 0) return;      // other fingers still down
     }
-    dragMode = null;
+    dragButton = null;
     pinchMid = null;
     if (grabbing) {
       grabbing = false;
@@ -325,7 +337,11 @@
   hitEl.addEventListener('wheel', (e) => {
     if (!e.ctrlKey) return;  // plain wheel scrolls the page as usual
     e.preventDefault();      // Ctrl+wheel would otherwise zoom the page
-    accZoom += e.deltaY * 0.0012;
+    // 1 刻み = 100 px に揃える（deltaMode 1 = 行は 1 刻み 3 行、2 = ページは 1 刻み）。
+    const px = e.deltaMode === 1 ? e.deltaY * (100 / 3)
+             : e.deltaMode === 2 ? e.deltaY * 100 : e.deltaY;
+    accWheel += px;
+    wheelMods = { ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey };
   }, { passive: false });
 
   setInterval(() => {
@@ -334,18 +350,14 @@
         ? { x: grabNdc.x, y: grabNdc.y, touch: true }
         : grabNdc);
     }
-    if (dragMode && (accX !== 0 || accY !== 0)) {
-      if (dragMode === 'orbit') {
-        send('orbit', { dx: -accX * ORBIT_RAD_PER_PX,
-                        dy: accY * ORBIT_RAD_PER_PX });
-      } else {
-        send('pan', { dx: accX, dy: accY });
-      }
+    if (dragButton !== null && (accX !== 0 || accY !== 0)) {
+      send('mouse', { type: 'drag', button: dragButton, ...dragMods,
+                      dx: accX, dy: accY });
       accX = 0; accY = 0;
     }
-    if (accZoom !== 0) {
-      send('zoom', { d: accZoom });
-      accZoom = 0;
+    if (accWheel !== 0) {
+      send('mouse', { type: 'wheel', ...wheelMods, dx: 0, dy: accWheel });
+      accWheel = 0;
     }
   }, 16);  // ~60 Hz - drag latency is very visible on the grabbed object
 
@@ -1898,7 +1910,7 @@
     send('hover', at);
   }
   setInterval(() => {
-    if (!owner || grabbing || dragMode) return;
+    if (!owner || grabbing || dragButton !== null) return;
     if (!sceneData) return;
     if (sceneData.mode !== 'editor') { sendSimHover(); return; }
     if (!isEditorCam()) return;
@@ -3780,6 +3792,13 @@
     stopAudio:      { icon: '🔇', label: '音を止める', trigger: false, target: 'object' },
     // メッセージ（シミュレートの AI と event.send が名前で送る合図）。
     onMessage:      { icon: '📨', label: 'メッセージを受けたら', trigger: true, target: 'none' },
+    // マウスの入力（シミュレート中。入力が届いたその場で評価 = 一時停止中も効く）と、
+    // その量でカメラを動かすアクション（既定のアセット camera_control が使う）。
+    onMouseDrag:    { icon: '🖱', label: 'ドラッグしたら', trigger: true, target: 'none' },
+    onWheel:        { icon: '🛞', label: 'ホイールを回したら', trigger: true, target: 'none' },
+    cameraRotate:   { icon: '🔃', label: 'カメラを回す', trigger: false, target: 'camera' },
+    cameraPan:      { icon: '✋', label: 'カメラを平行移動', trigger: false, target: 'camera' },
+    cameraZoom:     { icon: '🔍', label: 'カメラを寄せる', trigger: false, target: 'camera' },
   };
   let nodeEdOpen = false;
   let ndGraphKey = '';   // 前回組み立てたグラフ+選択肢のキー（変化検知）
@@ -4322,11 +4341,12 @@
 
   // ノード追加メニューの並び（NODE_DEF から見出しとラベルを作る）。
   const NODE_MENU_TRIGGERS = ['onCollision', 'onStart', 'onUpdate', 'onTimer', 'onGrab',
-                              'onJointBreak', 'onUiClick', 'onMessage'];
+                              'onJointBreak', 'onUiClick', 'onMessage', 'onMouseDrag',
+                              'onWheel'];
   const NODE_MENU_ACTIONS = ['setColor', 'impulse', 'setVelocity', 'setFixed', 'grabPull',
                              'setMotor', 'lightColor', 'lightIntensity', 'cameraLookAt',
-                             'cameraBehind', 'cameraOrbit', 'setUiProp', 'playAudio',
-                             'stopAudio'];
+                             'cameraBehind', 'cameraOrbit', 'cameraRotate', 'cameraPan',
+                             'cameraZoom', 'setUiProp', 'playAudio', 'stopAudio'];
   function nodeMenuItems(x, y) {
     const item = (kind) => {
       const def = NODE_DEF[kind];
@@ -4689,6 +4709,14 @@
     v[ax] = value;
     ndPatch(id, { vec: v });
   }
+  // マウスの入力のトリガーの修飾キー（チェックの並び → "ctrl+shift" のような文字列）。
+  function ndKeysChange(id, el) {
+    const keys = [];
+    for (const c of el.closest('span').querySelectorAll('input[data-key]')) {
+      if (c.checked) keys.push(c.dataset.key);
+    }
+    ndPatch(id, { text: keys.join('+') });
+  }
   function ndVecChange(id, el) {
     const row = el.closest('.ndVec');
     const v = {};
@@ -4764,8 +4792,10 @@
       h += ndRow('対象', ndSelHtml(n.id, 'target', ndLightItems(), n.target,
                                    [[-1, '(選んでください)']]));
     } else if (def.target === 'camera') {
+      // 入力の量で動かすアクションの -1 は「入力が来たページのカメラ」。
+      const camInput = ['cameraRotate', 'cameraPan', 'cameraZoom'].includes(n.kind);
       h += ndRow('対象', ndSelHtml(n.id, 'target', ndCamItems(), n.target,
-                                   [[-1, '(選んでください)']]));
+                                   [[-1, camInput ? '(操作したページ)' : '(選んでください)']]));
     } else if (def.target === 'joint') {
       h += ndRow('ジョイント', ndSelHtml(n.id, 'target', ndJointItems(), n.target,
                                          n.kind === 'onJointBreak' ? [[-1, '(どれでも)']]
@@ -4889,6 +4919,28 @@
                  (n.element ? '<button class="ndMini" title="シミュレート中にこの名前のメッセージを送る" ' +
                               'onclick="sendEventMessage(&quot;' + ndEsc(n.element) +
                               '&quot;)">▶</button>' : ''));
+    }
+    if (n.kind === 'onMouseDrag' || n.kind === 'onWheel') {
+      // ボタン（ドラッグだけ）と、押していなければならない修飾キー。Ctrl 無しの左ドラッグは
+      // 物を掴む方（掴んでいる間）で、ここへは来ない。
+      if (n.kind === 'onMouseDrag') {
+        const opt = (v, t) => '<option value="' + v + '"' + ((n.element || '') === v ? ' selected' : '') +
+                              '>' + t + '</option>';
+        h += ndRow('ボタン', '<select class="strSel" onchange="ndPatch(' + n.id +
+                   ',{element:this.value})">' + opt('', '(どれでも)') + opt('left', '左') +
+                   opt('middle', '中') + opt('right', '右') + '</select>');
+      }
+      const keys = (n.text || '').split('+');
+      const key = (k, t) => '<label class="ndChk"><input type="checkbox" data-key="' + k + '"' +
+                            (keys.includes(k) ? ' checked' : '') + ' onchange="ndKeysChange(' +
+                            n.id + ',this)">' + t + '</label>';
+      h += ndRow('キー', '<span title="押していなければならない修飾キー（無し = 問わない）">' +
+                 key('ctrl', 'Ctrl') + key('shift', 'Shift') + key('alt', 'Alt') + '</span>');
+    }
+    if (n.kind === 'cameraRotate' || n.kind === 'cameraPan' || n.kind === 'cameraZoom') {
+      h += ndRow('感度', '<input class="num" type="number" step="0.1" min="-100" max="100" ' +
+                 'title="倍率（0 = 1 倍、負 = 向きが逆）" value="' + (n.value || 0) +
+                 '" onchange="ndPatch(' + n.id + ',{value:parseFloat(this.value)||0})">');
     }
     if (n.kind === 'grabPull') {
       h += ndRow('強さ倍率', '<input class="num" type="number" step="0.1" ' +

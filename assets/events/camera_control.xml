@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 共通イベント（イベントライブラリ）: シミュレート中のカメラのマウス操作。シーンからは
+     <asset> の <event name="camera_control" file="events/camera_control.xml"/> で参照し、
+     ルートの <events> に <event name="camera_control"/> で付ける。
+
+     エンジンはシミュレート中のカメラ操作を持たない（エディタモードは組み込みの操作）。
+     ブラウザと Window の窓はマウスの生の入力を送るだけで、このアセットの
+     「ドラッグしたら / ホイールを回したら」が受けて、入力の量でカメラを動かす:
+       左ドラッグ → 回す、右 / 中ドラッグ → 平行移動、ホイール → 寄る / 離れる。
+     どちらのクライアントもカメラのドラッグは Ctrl を押している間だけ送る（Ctrl 無しの
+     左ドラッグは物を掴む = pickup）ので、ここでは修飾キーを問わない。カメラは書かない
+     （target = -1）= 操作したページのカメラ。外せばシミュレート中はマウスでカメラが
+     動かなくなる。感度（scale）や割り当てを変えればシーンごとの操作になる。 -->
+<event name="camera_control">
+  <node id="1" type="onMouseDrag" pos="40 40" button="left"/>
+  <node id="2" type="cameraRotate" pos="320 40" target="-1"/>
+  <node id="3" type="onMouseDrag" pos="40 160" button="right"/>
+  <node id="4" type="onMouseDrag" pos="40 260" button="middle"/>
+  <node id="5" type="cameraPan" pos="320 200" target="-1"/>
+  <node id="6" type="onWheel" pos="40 380"/>
+  <node id="7" type="cameraZoom" pos="320 380" target="-1"/>
+  <wire from="1" to="2"/>
+  <wire from="3" to="5"/>
+  <wire from="4" to="5"/>
+  <wire from="6" to="7"/>
+</event>

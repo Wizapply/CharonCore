@@ -3532,6 +3532,7 @@
       <part name="timing" type="mesh" mesh="v6_timing" size="1 1 1"/>
       <part name="stand" type="mesh" mesh="v6_stand" size="1 1 1"/>
     </prefab>
+    <event name="camera_control" file="events/camera_control.xml"/>
   </asset>
   <worldbody>
     <environment hdr="env/engine_studio.hdr" intensity="22000" skybox="false"/>
@@ -3754,7 +3755,9 @@
   <!-- イベントは使わない（エンジンはジョイントで組んだ機構なので、マウスで掴んで
        引き寄せる既定の pickup は要らない）。空の節を書いておかないと、イベントの
        節が無い文書として既定の pickup が付く。 -->
-  <events/>
+  <events>
+    <event name="camera_control"/>
+  </events>
   <control>
     <controller formula="valvetrain" period="0"/>
     <controller formula="combustion" period="0"/>

@@ -395,6 +395,22 @@ public:
     // ステップで取り出す。モードをまたいだ・Reset をまたいだメッセージは捨てる。
     bool postMessage(const std::string& name);
 
+    // マウスの入力 1 回ぶん（ブラウザ・Window の窓が送る `mouse` コマンド）。量はどちらも
+    // 画面の px で、ホイールは 1 刻み = kWheelPxPerNotch px の縦の移動として持つ（カメラの
+    // アクションが種類を問わず同じ量を使えるように）。
+    struct InputEvent {
+        bool wheel = false;
+        int button = -1;  // 0 = 左、1 = 中、2 = 右（ホイールは -1）
+        bool ctrl = false, shift = false, alt = false;
+        double dx = 0.0, dy = 0.0;  // px（右 / 下が正。ホイールは手前へ回すと正）
+    };
+    static constexpr double kWheelPxPerNotch = 100.0;
+    // シミュレート中のマウスの入力を、付いているイベントアセットの OnMouseDrag / OnWheel へ
+    // 流してその場で評価する（INPUT スレッド。物理のステップを待たない = 一時停止中も効く）。
+    // 動くのは入力の量でカメラを動かすアクション（CameraRotate / Pan / Zoom）だけ。
+    // どれかのトリガーが発火したら true。
+    bool runInputEvents(std::size_t camIndex, const InputEvent& ev);
+
     PhysicsWorld& physics() { return physics_; }
     wizengine::Renderer& renderer() { return renderer_; }
 
@@ -1587,6 +1603,15 @@ private:
         UiPart ui;
     };
     GraphRuntime graphRt_;
+    // マウスの入力のトリガー（runInputEvents）が見る一覧。INPUT スレッドが使う写しで、
+    // graphRt_（PHYSICS 専用）とは別に持つ。graphVersion が変わったときだけ取り直す。
+    struct InputGraph {
+        std::mutex mutex;
+        std::uint64_t version = ~std::uint64_t(0);
+        std::vector<wizengine::editor::EventAssetDesc> assets;
+        std::vector<GraphRuntime::Instance> instances;
+    };
+    InputGraph inputGraph_;
     // ステップの注文を cameraRigs_ へ写す（PHYSICS）。
     void publishCameraRigs();
     // RENDER スレッド専用: カメラごとの状態と、掛かる前のカメラの姿勢（止め

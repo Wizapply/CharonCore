@@ -14,7 +14,14 @@ using namespace scene_detail;
 
 namespace {
 
-// Routes camera commands from a browser page to that page's CameraObject.
+// ページのカメラ操作。ブラウザと Window の窓はマウスの生の入力（`mouse`）を送るだけで、
+// それを何に使うかはモードで決まる:
+//   * エディタ … 組み込みの操作（左ドラッグ = 回す、右 / 中 = 平行移動、ホイール = 寄る）。
+//     配置作業の道具なので、シーンのスクリプトに左右させない。
+//   * シミュレート … シーンのイベントアセットの OnMouseDrag / OnWheel へ流す
+//     （Scene::runInputEvents。既定は camera_control）。外せばカメラは動かない =
+//     掴んだ物を引き寄せる pickup と同じ整理。
+// 矢印キー（`camera`）はどちらのモードでも組み込み。
 class CameraControlComponent : public SceneComponent {
 public:
     bool onCommand(Scene& scene, std::size_t cam,
@@ -23,12 +30,24 @@ public:
         if (cmd == "camera") {  // arrow keys: fixed-size orbit steps
             scene.camera(cam).stepOrbit(msg.value("yaw", 0.0),
                                         msg.value("pitch", 0.0));
-        } else if (cmd == "orbit") {
-            scene.camera(cam).orbit(msg.value("dx", 0.0), msg.value("dy", 0.0));
-        } else if (cmd == "pan") {
-            scene.camera(cam).pan(msg.value("dx", 0.0), msg.value("dy", 0.0));
-        } else if (cmd == "zoom") {
-            scene.camera(cam).zoom(msg.value("d", 0.0));
+        } else if (cmd == "mouse") {
+            // /input は誰でも叩けるので型を信じない（jsonNumber / jsonInt）。
+            Scene::InputEvent ev;
+            ev.wheel = msg.value("type", std::string()) == "wheel";
+            ev.button = ev.wheel ? -1 : wizengine::editor::jsonInt(msg, "button", 0);
+            ev.ctrl = msg.contains("ctrl") && msg["ctrl"].is_boolean() && msg["ctrl"].get<bool>();
+            ev.shift = msg.contains("shift") && msg["shift"].is_boolean() && msg["shift"].get<bool>();
+            ev.alt = msg.contains("alt") && msg["alt"].is_boolean() && msg["alt"].get<bool>();
+            const double lim = 1.0e5;  // 1 回ぶんの量の上限（壊れた値で吹き飛ばない）
+            ev.dx = std::clamp(wizengine::editor::jsonNumber(msg, "dx", 0.0), -lim, lim);
+            ev.dy = std::clamp(wizengine::editor::jsonNumber(msg, "dy", 0.0), -lim, lim);
+            if (!std::isfinite(ev.dx)) ev.dx = 0.0;
+            if (!std::isfinite(ev.dy)) ev.dy = 0.0;
+            if (scene.mode() == wizengine::editor::AppMode::Editor) {
+                applyBuiltin(scene.camera(cam), ev);
+            } else {
+                scene.runInputEvents(cam, ev);
+            }
         } else if (cmd == "pick") {
             const std::size_t hit =
                 scene.pickBoxAt(msg.value("x", 0.0), msg.value("y", 0.0), cam);
@@ -40,6 +59,19 @@ public:
             return false;
         }
         return true;
+    }
+
+    // エディタの組み込みの操作。量の換算はイベントのカメラのアクションと同じ値
+    // （エディタとシミュレートで手触りを揃える）。
+    static void applyBuiltin(CameraObject& c, const Scene::InputEvent& ev) {
+        namespace ed = wizengine::editor;
+        if (ev.wheel) {
+            c.zoom(ev.dy / Scene::kWheelPxPerNotch * ed::kInputZoomPerNotch);
+        } else if (ev.button == 0) {
+            c.orbit(-ev.dx * ed::kInputRotateRadPerPx, ev.dy * ed::kInputRotateRadPerPx);
+        } else if (ev.button == 1 || ev.button == 2) {
+            c.pan(ev.dx, ev.dy);
+        }
     }
 };
 
@@ -84,9 +116,18 @@ public:
                 // start of the gesture, so the decision is made here.
                 // With a mouse there is no such problem - Ctrl+drag is the
                 // camera and a plain drag that hits nothing does nothing.
-                scene.camera(cam).orbit(
-                    -(x - lastPointer_[cam].x) * kOrbitRadPerNdc,
-                    -(y - lastPointer_[cam].y) * kOrbitRadPerNdc);
+                // 移動量は px に直して左ドラッグと同じ入力として扱う（エディタは組み込み、
+                // シミュレートはイベントの OnMouseDrag = 既定の camera_control が回す）。
+                Scene::InputEvent ev;
+                ev.button = 0;
+                ev.dx = (x - lastPointer_[cam].x) * kTouchPxPerNdc;
+                ev.dy = -(y - lastPointer_[cam].y) * kTouchPxPerNdc;
+                if (scene.mode() == wizengine::editor::AppMode::Editor) {
+                    scene.camera(cam).orbit(-ev.dx * wizengine::editor::kInputRotateRadPerPx,
+                                            ev.dy * wizengine::editor::kInputRotateRadPerPx);
+                } else {
+                    scene.runInputEvents(cam, ev);
+                }
             }
             if (lastPointer_.size() <= cam) lastPointer_.resize(cam + 1);
             lastPointer_[cam] = {true, x, y};
@@ -175,9 +216,9 @@ private:
         double x = 0.0, y = 0.0;
     };
     std::vector<LastPointer> lastPointer_;
-    // Radians of orbit per unit of normalised device coords. The screen spans
-    // 2 units, so this is roughly "half a screen drag = this many radians".
-    static constexpr double kOrbitRadPerNdc = 1.6;
+    // タッチの 1 本指の移動量（正規化座標）→ px。画面は 2 単位なので、半画面のドラッグで
+    // 1.6 rad 回る（1.6 / 0.005 = 320 px / 単位。以前の kOrbitRadPerNdc = 1.6 と同じ手触り）。
+    static constexpr double kTouchPxPerNdc = 320.0;
 };
 
 }  // namespace

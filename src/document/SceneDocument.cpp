@@ -1250,6 +1250,13 @@ xml::Element nodeElement(const NodeDesc& n) {
     if (nodeIsAudio(n.kind) && !n.element.empty()) e.set("source", n.element);
     // メッセージのトリガー: 受ける名前（空 = どの名前でも）。
     if (nodeIsMessage(n.kind) && !n.element.empty()) e.set("message", n.element);
+    // マウスの入力のトリガー: ボタンと修飾キー（空 = 問わない = 書かない）。
+    if (nodeIsInput(n.kind)) {
+        if (!n.element.empty()) e.set("button", n.element);
+        if (!n.text.empty()) e.set("keys", n.text);
+    }
+    // 入力の量でカメラを動かすアクション: 感度の倍率（0 = 1 倍なら書かない）。
+    if (nodeIsCameraInput(n.kind) && n.value != 0.0) e.setNumber("scale", n.value);
     if (n.kind == NodeKind::SetUiProp) {
         if (!n.prop.empty()) e.set("prop", n.prop);
         setUiPropValue(e, n);
@@ -1291,6 +1298,24 @@ NodeDesc nodeFromXml(const xml::Element& e, Warn& warn) {
         n.element = e.attr("source");
     } else if (nodeIsMessage(n.kind)) {
         n.element = e.attr("message");
+    } else if (nodeIsInput(n.kind)) {
+        n.element = e.attr("button");
+        n.text = e.attr("keys");
+        if (n.kind == NodeKind::OnMouseDrag && !n.element.empty() &&
+            inputButtonFromName(n.element) < 0) {
+            warn("<node type=\"onMouseDrag\"> button=\"" + n.element +
+                 "\" is unknown (left / middle / right) - reading as any button");
+        }
+        if (n.kind == NodeKind::OnWheel && e.has("button")) {
+            warn("<node type=\"onWheel\"> has no button - ignoring button=\"" +
+                 n.element + "\"");
+        }
+        if (normalizeInputKeys(n.text).empty() && !n.text.empty()) {
+            warn("<node> keys=\"" + n.text +
+                 "\" names no known key (ctrl / shift / alt) - reading as none");
+        }
+    } else if (nodeIsCameraInput(n.kind)) {
+        n.value = e.number("scale", 0.0);
     } else if (nodeIsUi(n.kind)) {
         // 値の欄は全部読む（書くのは性質の型で決まる 1 つ = setUiPropValue）。
         n.element = e.attr("element");

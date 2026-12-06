@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -940,7 +941,74 @@ enum class NodeKind {
     // element = 受けるメッセージの名前（空 = どの名前でも）。送り手はシミュレートの AI
     // （ai.operate の message）と event.send コマンド。文脈は付け先だけ。
     OnMessage,
+    // ---- マウスの入力（シミュレート中。どのカメラのページから来たかが文脈に乗る）。
+    // ブラウザと Window の窓が送る `mouse` コマンドから、**INPUT スレッドがその場で**
+    // 評価する（物理のステップを待たない = 一時停止中も効き、遅れも組み込みの操作と同じ。
+    // Scene::runInputEvents）。エディタモードではイベントを通らず組み込みの操作
+    // （CameraControlComponent）。左ドラッグ（Ctrl 無し）は物を掴む方（OnGrab）で、ここへは
+    // 来ない。text = 押していなければならない修飾キー（"ctrl" / "shift" / "alt" を + で
+    // つなぐ。空 = 問わない）。
+    OnMouseDrag,  // ドラッグした（element = ボタン "left" / "middle" / "right"、空 = どれでも）
+    OnWheel,      // ホイールを回した（刻み数が文脈に乗る）
+    // ---- 入力の量でカメラを動かす（target = カメラ番号、-1 = 入力が来たページのカメラ）。
+    // value = 感度の倍率（0 = 1 倍、負で向きが逆）。量はトリガーが渡した移動量 / 刻み数。
+    CameraRotate,  // 注視点のまわりに回す（1 px = 0.005 rad。組み込みの操作と同じ）
+    CameraPan,     // 平行移動（px のまま = 組み込みの操作と同じ）
+    CameraZoom,    // 寄る / 離れる（1 刻み = 距離 ×e^0.12。手前へ回すと離れる）
 };
+
+// マウスの入力のトリガーか（INPUT スレッドで評価する種類。物理のステップでは見ない）。
+inline bool nodeIsInput(NodeKind k) {
+    return k == NodeKind::OnMouseDrag || k == NodeKind::OnWheel;
+}
+// 入力の量でカメラを動かすアクションか。
+inline bool nodeIsCameraInput(NodeKind k) {
+    return k == NodeKind::CameraRotate || k == NodeKind::CameraPan ||
+           k == NodeKind::CameraZoom;
+}
+// 入力の量の換算（組み込みの操作と同じ値 = エディタとシミュレートで手触りを揃える）。
+constexpr double kInputRotateRadPerPx = 0.005;
+constexpr double kInputZoomPerNotch = 0.12;
+
+// ボタンの名前 ⇄ 番号（0 = 左、1 = 中、2 = 右。ブラウザの PointerEvent.button と同じ）。
+// 空・知らない名前は -1（どれでも）。
+inline int inputButtonFromName(const std::string& s) {
+    if (s == "left") return 0;
+    if (s == "middle") return 1;
+    if (s == "right") return 2;
+    return -1;
+}
+inline const char* inputButtonName(int b) {
+    switch (b) {
+        case 0: return "left";
+        case 1: return "middle";
+        case 2: return "right";
+        default: return "";
+    }
+}
+// 修飾キーの並び（"ctrl+shift" など）の正規化: 知っている名前だけを ctrl → shift → alt の
+// 順に + でつなぐ（大文字・空白・区切りの違いを吸収し、知らない名前は落とす）。
+inline std::string normalizeInputKeys(const std::string& s) {
+    std::string low;
+    for (char c : s) low += char(std::tolower(static_cast<unsigned char>(c)));
+    auto has = [&low](const char* w) { return low.find(w) != std::string::npos; };
+    std::string out;
+    auto add = [&out](const char* w) {
+        if (!out.empty()) out += "+";
+        out += w;
+    };
+    if (has("ctrl") || has("control")) add("ctrl");
+    if (has("shift")) add("shift");
+    if (has("alt")) add("alt");
+    return out;
+}
+// 書いた修飾キーを全部押しているか（書いていないキーは問わない）。
+inline bool inputKeysHeld(const std::string& keys, bool ctrl, bool shift, bool alt) {
+    if (keys.find("ctrl") != std::string::npos && !ctrl) return false;
+    if (keys.find("shift") != std::string::npos && !shift) return false;
+    if (keys.find("alt") != std::string::npos && !alt) return false;
+    return true;
+}
 
 // カメラのアクションの注文が途切れてから手放すまでの秒数。物理が遅れて
 // 数ステップ来ないあいだに手放して、カメラが一瞬だけマウスの位置へ戻る
@@ -975,6 +1043,11 @@ inline const char* nodeKindName(NodeKind k) {
         case NodeKind::PlayAudio: return "playAudio";
         case NodeKind::StopAudio: return "stopAudio";
         case NodeKind::OnMessage: return "onMessage";
+        case NodeKind::OnMouseDrag: return "onMouseDrag";
+        case NodeKind::OnWheel: return "onWheel";
+        case NodeKind::CameraRotate: return "cameraRotate";
+        case NodeKind::CameraPan: return "cameraPan";
+        case NodeKind::CameraZoom: return "cameraZoom";
         case NodeKind::OnCollision: break;
     }
     return "onCollision";
@@ -1000,6 +1073,11 @@ inline NodeKind nodeKindFromName(const std::string& s, NodeKind fallback) {
     if (s == "onUiClick" || s == "uiClick") return NodeKind::OnUiClick;
     if (s == "setUiProp" || s == "uiProp") return NodeKind::SetUiProp;
     if (s == "onMessage" || s == "message") return NodeKind::OnMessage;
+    if (s == "onMouseDrag" || s == "mouseDrag") return NodeKind::OnMouseDrag;
+    if (s == "onWheel" || s == "wheel") return NodeKind::OnWheel;
+    if (s == "cameraRotate") return NodeKind::CameraRotate;
+    if (s == "cameraPan") return NodeKind::CameraPan;
+    if (s == "cameraZoom") return NodeKind::CameraZoom;
     if (s == "playAudio" || s == "playSound" || s == "play") return NodeKind::PlayAudio;
     if (s == "stopAudio" || s == "stopSound" || s == "stop") return NodeKind::StopAudio;
     return fallback;
@@ -1010,7 +1088,8 @@ inline bool nodeIsTrigger(NodeKind k) {
     return k == NodeKind::OnCollision || k == NodeKind::OnSimStart ||
            k == NodeKind::OnTimer || k == NodeKind::OnGrab ||
            k == NodeKind::OnJointBreak || k == NodeKind::OnUpdate ||
-           k == NodeKind::OnUiClick || k == NodeKind::OnMessage;
+           k == NodeKind::OnUiClick || k == NodeKind::OnMessage ||
+           nodeIsInput(k);
 }
 
 // ノードの target 欄が指す種別。番号の検証・削除時の掃除・保存時の詰め替えは
@@ -1031,7 +1110,10 @@ inline NodeTargetKind nodeTargetKind(NodeKind k) {
         case NodeKind::SetLightIntensity: return NodeTargetKind::Light;
         case NodeKind::CameraLookAt:
         case NodeKind::CameraBehind:
-        case NodeKind::CameraOrbit: return NodeTargetKind::Camera;
+        case NodeKind::CameraOrbit:
+        case NodeKind::CameraRotate:
+        case NodeKind::CameraPan:
+        case NodeKind::CameraZoom: return NodeTargetKind::Camera;
         case NodeKind::SetVelocity:
         case NodeKind::PlayAudio:
         case NodeKind::StopAudio: return NodeTargetKind::Object;
@@ -1042,7 +1124,9 @@ inline NodeTargetKind nodeTargetKind(NodeKind k) {
         case NodeKind::OnSimStart:
         case NodeKind::OnTimer:
         case NodeKind::OnUpdate:
-        case NodeKind::OnMessage: break;
+        case NodeKind::OnMessage:
+        case NodeKind::OnMouseDrag:
+        case NodeKind::OnWheel: break;
     }
     return NodeTargetKind::None;
 }
@@ -2955,6 +3039,14 @@ inline NodeDesc clampNode(NodeDesc n) {
     n.element = sanitizeSafeName(n.element);
     n.prop = sanitizeSafeName(n.prop);
     n.text.resize(utf8PrefixLength(n.text, kMaxNodeTextBytes));
+    // マウスの入力のトリガー: ボタンは知っている名前だけ（ホイールにボタンは無い）、
+    // 修飾キーは正規化した並び。
+    if (nodeIsInput(n.kind)) {
+        n.element = n.kind == NodeKind::OnMouseDrag
+                        ? std::string(inputButtonName(inputButtonFromName(n.element)))
+                        : std::string();
+        n.text = normalizeInputKeys(n.text);
+    }
     // OnCollision の vec は「求める接触の向き」（零 = 問わない）。NodeDesc の
     // 既定 (0, 5, 0) は ApplyImpulse のためのものなので、そのまま残すと作った
     // ばかりの衝突トリガーが「上から乗ったとき」だけになる。既定値のままなら
@@ -2978,6 +3070,9 @@ inline NodeDesc clampNode(NodeDesc n) {
         n.value = cl(n.value, -10.0, 10.0, d.value);  // 注視点の高さのずれ (m)
     } else if (n.kind == NodeKind::CameraBehind) {
         n.value = cl(n.value, -180.0, 180.0, d.value);  // 後ろからずらす角度（度）
+    } else if (nodeIsCameraInput(n.kind)) {
+        // 感度の倍率。0 = 1 倍（既定）、負 = 向きが逆。
+        n.value = cl(n.value, -100.0, 100.0, d.value);
     } else if (n.kind == NodeKind::SetUiProp) {
         // 負もある（位置など）。性質の表の範囲へは実行時に丸める。
         n.value = cl(n.value, -kUiNodeNumberLimit, kUiNodeNumberLimit, d.value);

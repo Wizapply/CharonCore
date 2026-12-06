@@ -44,6 +44,7 @@
     <!-- カメラ追従（Camera 1）: 共通イベント。代理のボディの姿勢（車体のノードに
          当てはめた姿勢）を追うので、剛体の車と同じイベントがそのまま使える。 -->
     <event name="follow_car" file="events/follow_car.xml"/>
+    <event name="camera_control" file="events/camera_control.xml"/>
   </asset>
   <worldbody>
     <environment hdr="env/engine_studio.hdr" intensity="30000"/>
@@ -84,5 +85,6 @@
   </worldbody>
   <events>
     <event name="pickup"/>
+    <event name="camera_control"/>
   </events>
 </wizengine>
