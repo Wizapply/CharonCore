@@ -40,8 +40,8 @@ std::string mimeForPath(const std::string& path) {
 // caller needs it for the content type, since "/" carries no extension and
 // would otherwise be served as a download instead of a page.
 bool readWebFile(const std::string& root, std::string rel, std::string& out,
-                 std::string& resolved) {
-    if (rel.empty() || rel == "/") rel = "/index.html";
+                 std::string& resolved, const std::string& indexPage) {
+    if (rel.empty() || rel == "/") rel = "/" + indexPage;
     if (rel.find("..") != std::string::npos) return false;
     std::ifstream in(root + rel, std::ios::binary);
     if (!in) return false;
@@ -110,7 +110,7 @@ void HttpServer::registerRoutes(httplib::Server& srv,
         // "/cam0/style.css" -> "/style.css" under the web root.
         std::string body, resolved;
         if (!readWebFile(webRoot_, req.path.substr(prefix.size()), body,
-                         resolved)) {
+                         resolved, indexPage_)) {
             res.status = 404;
             res.set_content("not found", "text/plain");
             return;

@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -160,14 +161,20 @@ static std::optional<VideoCodec> codecFromName(std::string v) {
 
 static void printUsage() {
     std::printf(
-        "usage: CharonCore [web [httpPort] | window | stream [host] [port] | "
+        "usage: CharonCore [web [httpPort] | window [scene] | stream [host] [port] | "
         "rtsp [url]]\n"
-        "                 [--config FILE] [--physics-cores SPEC] "
+        "                 [--config FILE] [--scene NAME] [--physics-cores SPEC] "
         "[--render-cores SPEC]\n"
         "                 [--physics-threads N] [--max-cameras N]\n"
         "                 [--codec CODEC] [--encoder ELEMENT]\n\n"
         "All settings live in config.json (next to assets/; --config picks "
         "another file).\nThe options above override it for one run.\n\n"
+        "window shows the simulation in a local window (simulate only, no editor).\n"
+        "Its scene is the given name in assets/scenes (default: default); the\n"
+        "control panel is served at http://127.0.0.1:<httpPort>/ for a browser.\n"
+        "--scene NAME picks the startup scene in any mode.\n"
+        "--fullscreen / --windowed set how the window starts (config: window.fullscreen);\n"
+        "F11 or Alt+Enter toggles it.\n\n"
         "SPEC is a core list: \"0-11\", \"0,2,4\", \"3\" or \"0-3,8,12-13\".\n"
         "CODEC is h264 (default; every browser), h265 (Chrome/Safari only),\n"
         "av1 (needs an AV1-capable GPU) or vp9 (software).\n"
@@ -232,6 +239,8 @@ int run(int argc, char** argv) {
     //   CharonCore stream [host] [port]   -> RTP/UDP stream
     //   CharonCore rtsp [url]             -> publish to an RTSP server
     std::vector<std::string> positional;
+    std::string sceneArg;  // --scene NAME（どのモードでも起動シーンを上書き）
+    bool sceneArgGiven = false;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         auto next = [&](const char* what) -> std::string {
@@ -241,6 +250,13 @@ int run(int argc, char** argv) {
         };
         if (arg == "--config") {
             next("--config");  // 1. で読んだ
+        } else if (arg == "--scene") {
+            sceneArg = next("--scene");
+            sceneArgGiven = true;
+        } else if (arg == "--fullscreen") {
+            cfg.window.fullscreen = true;
+        } else if (arg == "--windowed") {
+            cfg.window.fullscreen = false;
         } else if (arg == "--physics-cores") {
             cfg.cpu.physicsCores = next("--physics-cores");
         } else if (arg == "--render-cores") {
@@ -289,9 +305,39 @@ int run(int argc, char** argv) {
                 LOGW("http", "port '%s' is out of range - using %d",
                      positional[1].c_str(), cfg.server.httpPort);
             }
+        } else if (cfg.server.mode == "window" && positional.size() > 1) {
+            // CharonCore window <シーン名>
+            sceneArg = positional[1];
+            sceneArgGiven = true;
         } else if (cfg.server.mode != "web" && cfg.server.mode != "window") {
             LOGW("app", "unknown mode '%s' - using web", cfg.server.mode.c_str());
             cfg.server.mode = "web";
+        }
+    }
+    // Window モード = このマシンの窓でシミュレーションを見るだけの起動。エディタは無く
+    // （シミュレート固定）、起動シーンは引数（無ければ default）。config.json の
+    // scene.startupScene / startMode は見ない = 「どのシーンを走らせるか」は起動の
+    // たびに決める物なので。
+    if (cfg.server.mode == "window") {
+        cfg.scene.editorEnabled = false;
+        cfg.scene.startMode = wizengine::editor::AppMode::Simulate;
+        cfg.scene.startupScene = "default";
+    }
+    if (sceneArgGiven) {
+        // 拡張子を書いても、パスで書いても名前だけを使う（assets/scenes の中の物）。
+        std::string name = sceneArg;
+        const auto slash = name.find_last_of("/\\");
+        if (slash != std::string::npos) name = name.substr(slash + 1);
+        for (const char* ext : {".xml", ".json"}) {
+            const std::size_t n = std::strlen(ext);
+            if (name.size() > n && name.compare(name.size() - n, n, ext) == 0) {
+                name.resize(name.size() - n);
+            }
+        }
+        if (name.empty()) {
+            LOGW("app", "--scene needs a name - using %s", cfg.scene.startupScene.c_str());
+        } else {
+            cfg.scene.startupScene = name;
         }
     }
     if (cfg.scene.editorCamera >= cfg.scene.maxCameras) cfg.scene.editorCamera = 0;
@@ -419,8 +465,9 @@ int run(int argc, char** argv) {
     // モードを読むのはここから。
     LOGI("physics", "rate: %d Hz (scene default), substeps %d",
          scene.physicsHz(), scene.substeps());
-    LOGI("app", "start mode: %s (switchable from the browser header)",
-         wizengine::editor::modeName(scene.mode()));
+    LOGI("app", "start mode: %s (%s)", wizengine::editor::modeName(scene.mode()),
+         scene.editorEnabled() ? "switchable from the browser header"
+                               : "window mode: simulate only, no editor");
 
     // This thread runs the render loop; keep it off the physics cores.
     if (!renderCores.empty() && !wizengine::pinCurrentThread(renderCores)) {
@@ -459,6 +506,12 @@ int run(int argc, char** argv) {
         std::chrono::steady_clock::time_point nextFrameDue{};
     };
     std::vector<std::unique_ptr<CameraEndpoint>> endpoints;
+    // Window モードの全画面の切り替えの頼み（窓のスレッド = F11 が立て、描画ループが下ろす）。
+    std::atomic<bool> fullscreenToggle{false};
+    // Window モードの制御盤（ブラウザで開く panel.html と、その /scene /stats /control /
+    // /input）。カメラのページは無い = 映像は窓に出る。listener より先に宣言 = 後に壊れる
+    // （listener のルートがこれを指しているため）。
+    std::unique_ptr<HttpServer> controlHttp;
     std::unique_ptr<HttpListener> listener;  // the one port they all share
     // オーディオ（サーバーで作って映像と同じ WebRTC の回線で送る）。クリップの読み込み
     // （別スレッド）と、カメラごとのミキサーを回す音声のスレッド。web モードだけ。
@@ -721,14 +774,180 @@ int run(int argc, char** argv) {
              endpoints[0]->webrtc->codecName(),
              endpoints[0]->webrtc->bitrateBps() / 1e6, endpoints.size());
     } else {
+        // Window モードの窓: タイトルは「CharonCore - シーン名.xml」（読めなかった・空の
+        // シーンは「CharonCore」）、全画面で始めるかは config.json の window.fullscreen。
+        WindowOptions winOpts;
+        if (outputMode == OutputMode::Window) {
+            const std::string sceneName = scene.editor().sceneFile();
+            winOpts.title = sceneName.empty() ? std::string("CharonCore")
+                                              : "CharonCore - " + sceneName + ".xml";
+            winOpts.fullscreen = cfg.window.fullscreen;
+        }
         streamer = std::make_unique<VideoStreamer>(
             outputMode, kWidth, kHeight, kFps,
             (outputMode == OutputMode::Stream) ? host.c_str() : rtspUrl.c_str(),
-            port);
+            port, winOpts);
         pushFrame = [&](const uint8_t* d, size_t sz) { streamer->pushFrame(d, sz); };
     }
 
+    // ---- Window モード: 制御盤（ブラウザ）と窓のキー / マウス --------------------
+    // 窓に映すのはカメラ 0。エディタは無く（Scene::editorEnabled = false）、ブラウザ
+    // からは制御盤だけを開ける: http://127.0.0.1:<port>/ → /cam0/（= panel.html）。
+    // 制御盤の値・Play / Pause・速さ・Reset・運転・メッセージはカメラ 0 のコマンドとして
+    // 入る（web モードの /cam0/ と同じ口。edit.* はパラメータの値だけが通る）。
+    if (outputMode == OutputMode::Window) {
+        listener = std::make_unique<HttpListener>(wizengine::findFreePortRun(httpPort, 1));
+        controlHttp = std::make_unique<HttpServer>("assets/web");
+        controlHttp->setIndexPage("panel.html");
+        controlHttp->setStatsProvider([&] {
+            nlohmann::json j;
+            j["physicsHz"] = stats.physicsHz.load();
+            j["physicsMs"] = stats.physicsMs.load();
+            j["renderFps"] = stats.renderFps.load();
+            j["renderMs"] = stats.renderMs.load();
+            j["targetFps"] = kFps;
+            j["physicsTarget"] = tuning.physicsHz.load();
+            j["realtime"] = stats.realtime.load();
+            j["simTime"] = stats.simTime.load();
+            j["paused"] = tuning.paused.load();
+            j["timeScale"] = tuning.timeScale.load();
+            if (const auto v = vehicleComp->snapshot(); v.present) {
+                j["vehicle"] = {{"rpm", v.rpm},     {"gear", v.gear},   {"speed", v.speed},
+                                {"clutch", v.clutch}, {"count", v.count}};
+            }
+            if (const auto c = softCarComp->snapshot(); c.present) {
+                j["softcar"] = {{"rpm", c.rpm},       {"gear", c.gear},     {"speed", c.speed},
+                                {"count", c.count},   {"damage", c.damage}, {"wheels", c.wheels}};
+            }
+            j["mode"] = wizengine::editor::modeName(scene.mode());
+            j["versions"] = wizengine::versionsJson();
+            j["engine"] = physics.backendName();
+            j["camera"] = 0;
+            j["cameraCount"] = 1;
+            j["window"] = true;
+            return j.dump();
+        });
+        controlHttp->setSceneProvider([&] {
+            nlohmann::json j = nlohmann::json::parse(scene.hierarchyJson(0), nullptr, false);
+            if (j.is_discarded()) return scene.hierarchyJson(0);
+            j["ai"] = aiComp->statusJson(scene.editor().sceneFile());
+            j["control"] = controlComp->statusJson();
+            j["window"] = true;
+            return j.dump();
+        });
+        controlHttp->setControlProviders(
+            [controlComp](std::uint64_t since) { return controlComp->samplesJson(since); },
+            [controlComp](const std::string& formula) {
+                return controlComp->samplesCsv(formula);
+            });
+        listener->mount(*controlHttp, "/cam0");
+
+        // 窓のキー / マウス（GStreamer のスレッドから来る）→ カメラ 0 のコマンド。
+        //   W / S / A / D・Space … 運転（アクセル・ブレーキ・ハンドル・ハンドブレーキ）
+        //   ← → ↑ ↓ … カメラを回す、P … 一時停止 / 再開、R … 最初から、
+        //   - / + … 時間の速さ（1 / 0.5 / 0.25 / 0.1 / 0.05 / 0.02 / 0.01）
+        //   左ドラッグ … カメラを回す、右ドラッグ … 平行移動、ホイール … 寄る / 引く
+        // キー名はシンク（d3d11 / d3d12 / ximage …）で違うので、別名もまとめて受ける。
+        struct WindowInput {
+            bool w = false, s = false, a = false, d = false, space = false;
+            int dragButton = 0;
+            double lastX = 0.0, lastY = 0.0;
+            double sent[4] = {0, 0, 0, 0};
+        };
+        auto win = std::make_shared<WindowInput>();
+        streamer->setNavigationHandler([&scene, &tuning, &fullscreenToggle, win](const NavEvent& e) {
+            auto post = [&scene](nlohmann::json msg) { scene.postCommand(0, std::move(msg)); };
+            auto is = [&e](std::initializer_list<const char*> names) {
+                for (const char* n : names) {
+                    if (e.key == n) return true;
+                }
+                return false;
+            };
+            auto sendDrive = [&] {
+                const double v[4] = {win->w ? 1.0 : 0.0, win->s ? 1.0 : 0.0,
+                                     (win->a ? 1.0 : 0.0) - (win->d ? 1.0 : 0.0),
+                                     win->space ? 1.0 : 0.0};
+                if (v[0] == win->sent[0] && v[1] == win->sent[1] && v[2] == win->sent[2] &&
+                    v[3] == win->sent[3]) {
+                    return;
+                }
+                for (int i = 0; i < 4; ++i) win->sent[i] = v[i];
+                post({{"cmd", "drive"}, {"throttle", v[0]}, {"brake", v[1]},
+                      {"steer", v[2]}, {"handbrake", v[3]}});
+            };
+            using T = NavEvent::Type;
+            if (e.type == T::KeyPress || e.type == T::KeyRelease) {
+                LOGD("window", "key %s: \"%s\"", e.type == T::KeyPress ? "down" : "up",
+                     e.key.c_str());
+                const bool down = e.type == T::KeyPress;
+                if (is({"w"})) { win->w = down; sendDrive(); return; }
+                if (is({"s"})) { win->s = down; sendDrive(); return; }
+                if (is({"a"})) { win->a = down; sendDrive(); return; }
+                if (is({"d"})) { win->d = down; sendDrive(); return; }
+                if (is({"space", " ", "spacebar"})) { win->space = down; sendDrive(); return; }
+                if (!down) return;
+                if (is({"f11"})) {
+                    // シンクのプロパティは描画スレッドで触る（ここは窓のスレッド）。
+                    fullscreenToggle.store(true);
+                } else if (is({"left", "arrowleft"})) {
+                    post({{"cmd", "camera"}, {"yaw", -1.0}, {"pitch", 0.0}});
+                } else if (is({"right", "arrowright"})) {
+                    post({{"cmd", "camera"}, {"yaw", 1.0}, {"pitch", 0.0}});
+                } else if (is({"up", "arrowup"})) {
+                    post({{"cmd", "camera"}, {"yaw", 0.0}, {"pitch", 1.0}});
+                } else if (is({"down", "arrowdown"})) {
+                    post({{"cmd", "camera"}, {"yaw", 0.0}, {"pitch", -1.0}});
+                } else if (is({"p", "pause"})) {
+                    post({{"cmd", "pause"}});
+                } else if (is({"r"})) {
+                    post({{"cmd", "reset"}});
+                } else if (is({"-", "minus", "subtract", "num -", "kp_subtract"}) ||
+                           is({"+", "=", "plus", "equal", "add", "num +", "kp_add", ";", "^"})) {
+                    static const double kScales[] = {1, 0.5, 0.25, 0.1, 0.05, 0.02, 0.01};
+                    const bool slower =
+                        is({"-", "minus", "subtract", "num -", "kp_subtract"});
+                    const double cur = tuning.timeScale.load();
+                    int idx = 0;  // 今の速さにいちばん近い段
+                    for (int i = 1; i < 7; ++i) {
+                        if (std::fabs(kScales[i] - cur) < std::fabs(kScales[idx] - cur)) idx = i;
+                    }
+                    idx = slower ? (idx < 6 ? idx + 1 : 6) : (idx > 0 ? idx - 1 : 0);
+                    post({{"cmd", "timescale"}, {"scale", kScales[idx]}});
+                }
+                return;
+            }
+            if (e.type == T::MousePress) {
+                if (win->dragButton == 0) win->dragButton = e.button;
+                win->lastX = e.x;
+                win->lastY = e.y;
+            } else if (e.type == T::MouseRelease) {
+                if (e.button == win->dragButton) win->dragButton = 0;
+            } else if (e.type == T::MouseMove) {
+                if (win->dragButton == 0) return;
+                const double dx = e.x - win->lastX, dy = e.y - win->lastY;
+                win->lastX = e.x;
+                win->lastY = e.y;
+                if (dx == 0.0 && dy == 0.0) return;
+                if (win->dragButton == 1) {
+                    // ブラウザと同じ向き・量（1 ピクセル 0.005 rad）。
+                    post({{"cmd", "orbit"}, {"dx", -dx * 0.005}, {"dy", dy * 0.005}});
+                } else {
+                    post({{"cmd", "pan"}, {"dx", dx}, {"dy", dy}});
+                }
+            } else if (e.type == T::Scroll) {
+                // 上へ回す = 寄る（ブラウザのホイール 1 刻み ≒ 0.12 と同じ）。
+                if (e.dy != 0.0) post({{"cmd", "zoom"}, {"d", -e.dy * 0.12}});
+            }
+        });
+    }
+
     if (listener) listener->start();
+    if (controlHttp) {
+        LOGI("http", "control panel: http://127.0.0.1:%d/  (window mode: simulate only)",
+             listener->port());
+        LOGI("app", "window keys: W/S/A/D drive, Space handbrake, arrows/mouse camera, "
+                    "P pause, R reset, -/+ speed, F11 or Alt+Enter fullscreen");
+    }
     for (std::size_t i = 0; i < endpoints.size(); ++i) {
         // standby = エディタの「カメラを追加」用の予備スロット。ページは
         // あるが、動画ビューは追加（または初訪問）の時点で作られる。
@@ -806,7 +1025,12 @@ int run(int argc, char** argv) {
                 scene.editor().setStatus("物理で例外（詳細不明）");
             }
             if (physicsFailures < 3) {
-                scene.editor().requestMode(wizengine::editor::AppMode::Editor);
+                // エディタの無い起動（Window モード）は置いた姿勢から始め直す。
+                if (scene.editorEnabled()) {
+                    scene.editor().requestMode(wizengine::editor::AppMode::Editor);
+                } else {
+                    tuning.reset.store(true);
+                }
             } else {
                 LOGE("physics", "physics keeps throwing - stepping stopped (reload a "
                                 "scene or restart)");
@@ -1003,7 +1227,17 @@ int run(int argc, char** argv) {
             scene.dispatchCommand(camIndex, msg);
         }
         }
-        // ほかのスレッドが積んだコマンド（シミュレートの AI の操作）。ブラウザのものと
+        // Window モードの制御盤（ブラウザ）からのコマンド = カメラ 0。
+        if (controlHttp) {
+            for (const auto& body : controlHttp->drainCommands()) {
+                const auto msg = nlohmann::json::parse(body, nullptr, false);
+                if (msg.is_discarded() || !msg.is_object()) continue;
+                const auto it = msg.find("cmd");
+                if (it == msg.end() || !it->is_string()) continue;
+                scene.dispatchCommand(0, msg);
+            }
+        }
+        // ほかのスレッドが積んだコマンド（シミュレートの AI の操作・窓のキー）。ブラウザのものと
         // 同じ口で、同じこのスレッドから渡す。
         for (const auto& posted : scene.takePostedCommands()) {
             scene.dispatchCommand(posted.first, posted.second);
@@ -1051,6 +1285,20 @@ int run(int argc, char** argv) {
         }
 
         const auto loopStart = std::chrono::steady_clock::now();
+
+        // Window モード: 窓を閉じたら（シンクがエラーで止まる）アプリも終える。
+        if (outputMode == OutputMode::Window && streamer) {
+            if (fullscreenToggle.exchange(false) && !streamer->toggleFullscreen()) {
+                LOGW("video", "this video sink has no fullscreen mode");
+            }
+            streamer->maintainWindowTitle();
+            std::string why;
+            if (streamer->pollError(why)) {
+                LOGI("app", "video window stopped (%s) - shutting down", why.c_str());
+                g_run = 0;
+                break;
+            }
+        }
 
         // ---- 動画ビューの遅延生成 -----------------------------------------
         // 予備スロットのビューは、エディタで「カメラを追加」されたか、その

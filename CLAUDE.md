@@ -858,7 +858,22 @@ Simulink の置き換えを目指す仕組みの第 1 段。**ノード式（�
   addEventListener で結ぶ = onclick= 文字列は窓のグローバルで評価されて関数が
   見えない）。データは /control の差分をスコープとは別の since で取り、グラフが
   参照する制御器ごとに「最大の表示幅 + 1 s」だけ持つ。このページを離れると窓も
-  閉じる。
+  閉じる。**見出しの ▶ Play / ⏸ Pause / ■ 停止 / ⟲ Reset と速さ**: Play はエディタなら
+  シミュレートを始め（`mode`）、一時停止中なら再開（`pause` は切り替えなので、窓が
+  自分で /stats の `paused` / `timeScale` を 0.4 秒ごとに読んでから送る）、■ 停止 =
+  エディタへ戻る（エディタの無い起動では出さない = /scene の `editorEnabled`）、
+  速さは `timescale`（1〜0.01x）。**メッセージの段**: イベントアセットの 📨
+  OnMessage が受ける名前をボタンにする（`event.send`、シミュレート中だけ）。名前の
+  無い 📨 があれば名前を打って送る欄も出す。**単独のページとしても開ける**
+  （`web/panel.html` + `web/panel-host.js`。Window モードの http://127.0.0.1:<port>/ =
+  /cam0/ がこれ、web モードでも /cam<N>/panel.html）: `panelMountHere()` が今のページに
+  同じ中身を組み（DOMParser。読み込み後の document.write はページごと置き換わる）、
+  panel-host.js が app.js の代わりに sceneData（/scene の 0.5 秒ポーリング）・send・
+  setMode などを用意する。盤の編集と元のページに開く 🧮 📝 📈 は出さない
+  （`panel.standalone`）、ページにフォーカスがある間は W / S / A / D・Space で運転。
+  panel.js が借りる DOM に触らない部品（制御器の一覧・`controlSet`・パラメータの
+  `paramInput` など・`niceStep` / `fmtNum`）は `web/controlcore.js` に分けてあり、
+  index.html と panel.html の両方が読む（control.js より前）。
 - **時刻の意味**: ControlComponent は物理ステップの**積分の前**（`onPhysicsStep`、
   **車両より先に登録** = 車の入力の上書きが同じステップに効く）に、周期が来た
   制御器を評価する。センサは前のステップの結果、出力はこのステップから効く
@@ -1235,6 +1250,7 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
 | 節 | 中身 |
 |---|---|
 | `server` | `mode`（web / window / stream / rtsp）・`httpPort`・`streamHost` / `streamPort`・`rtspUrl` |
+| `window` | `fullscreen`（Window モードの窓を全画面で始める。exe 引数 `--fullscreen` / `--windowed` で上書き） |
 | `video` | `width` / `height`（偶数）・`fps`・`codec`（h264 / h265 / av1 / vp9）・`encoder`・`bitrate`・`gpuConvert` |
 | `cpu` | `physicsCores` / `renderCores`（"0-11" 形式）・`physicsThreads` |
 | `log` | `level`（debug / info / warn / error。環境変数 `WIZENGINE_LOG` が優先） |
@@ -1247,8 +1263,37 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
   `autogen/AiConfig.h`）で、同梱の config.json は同じ値を書いてあるだけ
   （書かないキーは既定値 = 古い config.json のままでも起動する）。exe 引数は
   従来の分（モードとポートの位置引数・`--physics-cores` など・`--max-cameras`・
-  `--codec`・`--encoder`）だけ残してある。**API キー**は config.json の apiKey が
+  `--codec`・`--encoder`）と `--scene NAME`（起動シーン = `scene.startupScene` の上書き。
+  拡張子やパスを付けても名前だけを使う）。**API キー**は config.json の apiKey が
   空のときだけ環境変数から補う。
+- **Window モード**（`CharonCore window [シーン名]`）: このマシンの窓（GStreamer の
+  ビデオシンク、カメラ 0）でシミュレーションを見るだけの起動。**エディタは無い**
+  （`SceneSystemConfig::editorEnabled = false`、`Scene::editorEnabled()`）: 起動から
+  シミュレートで、`mode` でエディタへ戻れず（ステータスで断る）、EditorComponent は
+  どのページもエディタカメラでないものとして扱う = `edit.*` は `edit.param.set` の
+  値だけが通り、`edit.sim` も受けない。物理の例外はエディタへ戻す代わりに Reset。
+  起動シーンは引数（無ければ default。config.json の startupScene / startMode は見ない）。
+  **ブラウザからは制御盤だけ**: HTTP の口を 1 つ（`httpPort`、/cam0 に HttpServer 1 個。
+  WebRTC は無い）立て、`/` → /cam0/ が `panel.html`（`HttpServer::setIndexPage`）。
+  /scene /stats /control /input はカメラ 0 として入る（INPUT スレッドが `controlHttp` を
+  drain）。**窓のキー / マウス**: シンクが上流へ流す navigation イベントを appsrc の出口の
+  プローブで拾い（`VideoStreamer::setNavigationHandler`、`NavEvent`）、main が
+  `Scene::postCommand(0, …)` に直す: W / S / A / D・Space = drive（変わったときだけ）、
+  ← → ↑ ↓ = camera（stepOrbit）、P = pause、R = reset、- / + = 速さ、F11 = 全画面の
+  切替、左ドラッグ = orbit、右（中）ドラッグ = pan、ホイール = zoom。キー名はシンクで
+  違う（d3d11 / d3d12 は GetKeyNameText の小文字 = "f11" "num +"。JIS 配列の + は ";"、
+  US の = の位置は "^" と出る）ので別名をまとめて受ける。マウスで物を掴むのは未。**窓を閉じると
+  終わる**（シンクが出すエラーを描画ループが `VideoStreamer::pollError` で見る）。
+  **窓のタイトルは「CharonCore - <シーン名>.xml」**（`VideoStreamer::WindowOptions::title`）:
+  appsrc へ GST_TAG_TITLE のタグを流すが、d3d12videosink はそれに " : CharonCore.exe" を
+  足すので、Windows では描画ループの `maintainWindowTitle`（30 回に 1 回、このプロセスの
+  見えているトップレベル窓のうちコンソール以外の文字列が違えば WM_SETTEXT）で直す。
+  **全画面**: シンクは autovideosink に任せず明示で選ぶ（d3d12videosink
+  `fullscreen-on-alt-enter=true` → d3d11videosink `fullscreen-toggle-mode=alt-enter+property`
+  → autovideosink）= どちらも `fullscreen` プロパティを持つ。初期状態は config.json の
+  `window.fullscreen`（PLAYING の前に設定）、切替は Alt+Enter（シンク自身）と F11
+  （navigation のキー → `fullscreenToggle` → 描画ループが `toggleFullscreen`）。
+  全画面のプロパティが無いシンクでは F11 は何もしない（LOGW）。
 - **SceneConfig.h との分担**: 「どのマシンで・どう動かすか」で変わる値が
   config.json、物理の手触り（摩擦・減衰・反復回数・スリープ）やライトの初期
   構成・掴みのばねといった**エンジンの既定値**は従来どおり `SceneConfig.h`

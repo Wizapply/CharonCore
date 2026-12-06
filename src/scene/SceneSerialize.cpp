@@ -219,6 +219,8 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
     // サイドバー全体を描ける。
     j["mode"] = ed::modeName(editor_.mode());
     j["editorCam"] = int(editorCamera());
+    // エディタ機能を使えるか（Window モードは false = ブラウザは制御盤だけを出す）。
+    j["editorEnabled"] = sys_.editorEnabled;
     j["sim"] = ed::toJson(editor_.sim());
     // いまの空気（気象条件から出した密度・スクリプトの上書き込み。World タブの表示用）。
     j["air"] = airJson();

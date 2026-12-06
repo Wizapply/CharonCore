@@ -420,7 +420,7 @@ int Scene::cameraViewIndex(std::size_t index) const {
 }
 
 bool Scene::editsFrom(std::size_t cam) const {
-    return cam == editorCamera() && editor_.isEditor();
+    return sys_.editorEnabled && cam == editorCamera() && editor_.isEditor();
 }
 
 bool Scene::editsUiFrom(std::size_t cam) const {
@@ -459,6 +459,10 @@ bool Scene::idleWhenUnwatched() const {
     return sys_.idleWhenUnwatched;
 }
 
+bool Scene::editorEnabled() const {
+    return sys_.editorEnabled;
+}
+
 void Scene::build() {
     // SceneConfig.h の定数を「エディタ文書の初期値」として EditorState に
     // 入れる。以後はこちらが正になり、ブラウザからの変更・保存・読み込みが
@@ -478,7 +482,8 @@ void Scene::build() {
         s.sleeping = kSleepingEnabled;
         editor_.setSim(s);
     }
-    editor_.setMode(sys_.startMode);
+    // エディタ機能の無い起動（Window モード）は必ずシミュレートから。
+    editor_.setMode(sys_.editorEnabled ? sys_.startMode : ed::AppMode::Simulate);
     editor_.refreshSceneFiles();
     editor_.refreshLibraries();  // イベント・計算式・プレハブ・メッシュの一覧
     // テレインの一覧（アセットパネルのタイル）。起動シーンが読めなかった・

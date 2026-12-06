@@ -4,7 +4,16 @@
 // （文書の <control><chart>）を並べる。制御器の操作の口はここと 🧮 タイルの
 // 右クリックだけ（World タブにあった「制御器」節は廃止）。
 //
-// app.js / control.js の後ろに読む古典スクリプト。窓の中身はこのページの JS が
+// 窓の見出しの ▶ Play / ⏸ Pause / ■ 停止 / ⟲ Reset と速さで、シミュレーションを回す・
+// 止める・始め直す・スローにする（Play はエディタならシミュレートを始め、一時停止中なら
+// 再開する。■ 停止 = エディタへ戻る、はエディタのある起動だけ）。一時停止と速さは
+// /stats の paused / timeScale を窓が自分で読む。
+//
+// **単独のページとしても開ける**（panel.html + panel-host.js。Window モードの
+// http://127.0.0.1:<port>/ = /cam0/ はこれ）: そのときは panelMountHere() が今の
+// ページに同じ中身を組み、元のページに開く 🧮 / 📝 / 📈 と盤の編集は出さない。
+//
+// app.js / controlcore.js / control.js の後ろに読む古典スクリプト。窓の中身はこのページの JS が
 // 直接組み立てる（window.open('') の空のページは同じオリジンなので DOM を触れる）
 // = 窓の側にはスクリプトも状態も無く、サーバーへの送信もデータの取得もこのページ
 // の send / fetch を使う。窓の中のボタンは addEventListener で結ぶ（onclick=
@@ -24,10 +33,16 @@
   const PANEL_ALL_SEC = 120;       // span = 0（全部）のグラフが参照する記録の長さ
   const panel = {
     win: null, timer: null, since: 0, run: -1, data: {}, polling: false,
-    paramsKey: '', metersKey: '', chartsKey: '', ctlKey: '', varsKey: '', editing: -1, meterEls: {},
+    standalone: false, stats: null, statsAt: 0, statsBusy: false,
+    paramsKey: '', metersKey: '', chartsKey: '', ctlKey: '', varsKey: '', msgKey: '', editing: -1,
+    meterEls: {},
     varEls: {}, edit: false,
     chartEls: [], dirty: true,
   };
+
+  // 時間の速さの選択肢（app.js の TIME_SCALES と同じ。単独のページには app.js が無い）。
+  const PANEL_SPEEDS = [1, 0.5, 0.25, 0.1, 0.05, 0.02, 0.01];
+  const panelSpeedLabel = (v) => (v >= 0.1 ? +v.toFixed(2) : +v.toFixed(3)) + 'x';
 
   const PANEL_HTML = `<!doctype html>
 <html lang="ja"><head><meta charset="utf-8"><title>制御盤 - Charon</title>
@@ -35,13 +50,21 @@
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
   body { margin: 0; background: #14171c; color: #d7dce4; font: 13px system-ui, sans-serif; }
-  header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px;
+  header { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center;
+           gap: 6px 10px;
            padding: 8px 12px; background: #1c2027; border-bottom: 1px solid #2c323c; }
-  header .ttl { font-weight: 600; font-size: 14px; }
+  header .ttl { font-weight: 600; font-size: 14px; white-space: nowrap; }
+  header .state, header button, header .spd { white-space: nowrap; }
   header .scn { color: #9aa3b0; }
   header .state { font-size: 12px; padding: 2px 8px; border-radius: 10px; background: #2a2f38; }
   header .state.run { background: #1f4a2f; color: #8fe0a8; }
+  header .state.pause { background: #4a3f1f; color: #f2d48a; }
   header .sp { flex: 1; }
+  header .spd { display: inline-flex; align-items: center; gap: 4px; color: #9aa3b0; font-size: 12px; }
+  header select { background: #2a303a; color: #d7dce4; border: 1px solid #3a414d; border-radius: 4px;
+                  padding: 3px 4px; font: inherit; }
+  header .grp { display: inline-flex; gap: 4px; }
+  header button.play:not(:disabled) { background: #2c5b3a; border-color: #47935c; color: #eafbee; }
   button { background: #2a303a; color: #d7dce4; border: 1px solid #3a414d; border-radius: 4px;
            padding: 4px 9px; cursor: pointer; font: inherit; }
   button:hover { background: #343b47; }
@@ -124,6 +147,12 @@
   .ccard.add { border-style: dashed; }
   .ccard.add h3 { margin: 0 0 6px; font-size: 12px; color: #9aa3b0; font-weight: 600; }
   .ccard.add .row { display: flex; gap: 6px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+  .msgbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .msgbar button { padding: 5px 12px; }
+  .msgbar input { background: #0f1216; color: #d7dce4; border: 1px solid #3a414d; border-radius: 3px;
+                padding: 4px 6px; font: inherit; width: 140px; }
+  .keys { color: #7d8693; font-size: 12px; padding: 4px 12px 12px; }
+  .keys b { color: #c3c9d2; font-weight: 600; }
   .ccard.add select { flex: 1; min-width: 120px; background: #0f1216; color: #d7dce4;
                       border: 1px solid #3a414d; border-radius: 3px; padding: 3px 5px; font: inherit; }
 </style></head>
@@ -131,14 +160,21 @@
 <header>
   <span class="ttl">🎛 制御盤</span><span class="scn" id="scn"></span>
   <span class="state" id="state"></span><span class="sp"></span>
-  <button id="bSim" title="シミュレートを始める">▶ シミュレート</button>
-  <button id="bStop" title="エディタへ戻る（止める）">■ 停止</button>
-  <button id="bReset" title="置いた姿勢から始め直す">⟲ Reset</button>
+  <span class="grp">
+    <button id="bPlay" class="play" title="シミュレートを始める / 一時停止から再開する">▶ Play</button>
+    <button id="bPause" title="一時停止する（時間を止める）">⏸ Pause</button>
+    <button id="bStop" title="エディタへ戻る（止めて置いた姿勢へ）">■ 停止</button>
+    <button id="bReset" title="置いた姿勢から始め直す">⟲ Reset</button>
+  </span>
+  <label class="spd" title="時間の速さ（スローモーション。物理の結果は速さによらず同じ）">速さ
+    <select id="speed"></select></label>
   <button id="bEdit" title="制御盤を編集する（エディタモードのみ）: パラメータの追加・表示名・範囲・刻み・並び、グラフの追加・編集">✎ 編集</button>
   <button id="bSave" title="シーンを保存する（制御盤の構成もシーンの XML に入る）">💾 保存</button>
 </header>
 <section><h2>制御器（🧮 計算式をシミュレート中に回す）</h2><div id="ctls" class="ctls"></div></section>
 <section><h2>パラメータ（式からは param:名前）</h2><div id="params" class="params"></div></section>
+<section id="secMsg" hidden><h2>メッセージ（イベントの 📨「メッセージを受けたら」へ送る。シミュレート中のみ）</h2>
+  <div id="msgs" class="msgbar"></div></section>
 <section><h2>メーター（scope: の現在値）</h2><div id="meters" class="meters"></div></section>
 <section><h2>変数（var: の現在値。制御器の間で共有）</h2><div id="vars" class="meters"></div></section>
 <section><h2>グラフ <button id="bAddChart" title="グラフを追加（シーンに保存される）">＋ グラフ</button></h2>
@@ -152,17 +188,41 @@
       alert('ポップアップがブロックされました。このサイトのポップアップを許可してください。');
       return;
     }
-    panel.win = w;
     w.document.open();
     w.document.write(PANEL_HTML);
     w.document.close();
+    panelWire(w);
+  }
+  // 単独のページ（panel.html）: 今のページに同じ中身を組む。document.write は読み込み後に
+  // 呼ぶとページごと置き換わる（このスクリプトも消える）ので、DOMParser で組んで差し込む。
+  function panelMountHere() {
+    panel.standalone = true;
+    const doc = new DOMParser().parseFromString(PANEL_HTML, 'text/html');
+    document.title = doc.title;
+    document.head.querySelectorAll('style').forEach((e) => e.remove());
+    for (const st of doc.head.querySelectorAll('style')) document.head.appendChild(st);
+    document.body.innerHTML = doc.body.innerHTML;
+    panelWire(window);
+  }
+  function panelWire(w) {
+    panel.win = w;
     panel.since = 0; panel.run = -1; panel.data = {};
     panel.paramsKey = panel.metersKey = panel.chartsKey = panel.ctlKey = panel.varsKey = '';
+    panel.msgKey = '';
     panel.editing = -1; panel.dirty = true;
     const $ = (id) => w.document.getElementById(id);
-    $('bSim').addEventListener('click', () => setMode('simulate'));
+    $('bPlay').addEventListener('click', panelPlay);
+    $('bPause').addEventListener('click', panelPause);
     $('bStop').addEventListener('click', () => setMode('editor'));
     $('bReset').addEventListener('click', () => send('reset'));
+    const spd = $('speed');
+    spd.innerHTML = PANEL_SPEEDS.map((v) =>
+      '<option value="' + v + '">' + panelSpeedLabel(v) + '</option>').join('');
+    spd.addEventListener('change', () => {
+      const v = Math.min(1, Math.max(0.01, +spd.value || 1));
+      send('timescale', { scale: v });
+      if (panel.stats) panel.stats.timeScale = v;
+    });
     $('bAddChart').addEventListener('click', panelAddChart);
     $('bEdit').addEventListener('click', () => {
       panel.edit = !panel.edit;
@@ -174,7 +234,8 @@
     panelTick();
   }
   function closeControlPanel() {
-    if (panel.win && !panel.win.closed) panel.win.close();
+    // 単独のページでは窓 = このページそのもの（閉じない）。
+    if (!panel.standalone && panel.win && !panel.win.closed) panel.win.close();
     panel.win = null;
     if (panel.timer) clearInterval(panel.timer);
     panel.timer = null;
@@ -187,12 +248,14 @@
   function panelTick() {
     if (!panelOpen()) { closeControlPanel(); return; }
     panelPoll();
+    panelPollStats();
     panelRenderHead();
     panelRenderControllers();
     panelRenderParams();
     panelRenderCharts();
     panelRenderMeters();
     panelRenderVars();
+    panelRenderMessages();
     if (panel.dirty) { panel.dirty = false; panelPaint(); }
   }
 
@@ -287,16 +350,71 @@
     return col < 0 ? null : st.rows[st.rows.length - 1][col + 1];
   }
 
+  // ---- 再生の操作（▶ Play / ⏸ Pause）--------------------------------------------
+  // サーバーの pause は「切り替え」なので、今の状態（/stats の paused）を見てから送る。
+  // 押した直後は手元の写しも書き換える（次の /stats を待たずにボタンが変わる）。
+  function panelSim() { return !!sceneData && sceneData.mode === 'simulate'; }
+  function panelPaused() { return !!(panel.stats && panel.stats.paused); }
+  function panelPlay() {
+    if (!panelSim()) {
+      setMode('simulate');  // サーバーはシミュレートに入るときに一時停止も解く
+      if (panel.stats) panel.stats.paused = false;
+    } else if (panelPaused()) {
+      send('pause');
+      panel.stats.paused = false;
+    }
+  }
+  function panelPause() {
+    if (panelSim() && !panelPaused()) {
+      send('pause');
+      if (panel.stats) panel.stats.paused = true;
+    }
+  }
+  async function panelPollStats() {
+    const now = performance.now();
+    if (panel.statsBusy || now - panel.statsAt < 400) return;
+    panel.statsBusy = true;
+    panel.statsAt = now;
+    try {
+      const r = await fetch('stats');
+      if (r.ok) panel.stats = await r.json();
+    } catch (e) { /* 次のティックで */ }
+    panel.statsBusy = false;
+  }
+
   // ---- 見出し -----------------------------------------------------------------
   function panelRenderHead() {
     const d = panel.win.document;
-    const sim = sceneData && sceneData.mode === 'simulate';
+    const sim = panelSim();
+    const paused = sim && panelPaused();
+    const scale = (panel.stats && panel.stats.timeScale) || 1;
+    // エディタの無い起動（Window モード）は ■ 停止（エディタへ戻る）を出さない。
+    const hasEditor = !sceneData || sceneData.editorEnabled !== false;
     d.getElementById('scn').textContent = (sceneData && sceneData.sceneFile) || '(無題のシーン)';
     const st = d.getElementById('state');
-    st.textContent = sim ? '● シミュレート中' : '■ エディタ（停止中）';
-    st.classList.toggle('run', !!sim);
-    d.getElementById('bSim').disabled = !!sim;
+    st.textContent = !sim ? '■ エディタ（停止中）'
+      : paused ? '⏸ 一時停止中'
+      : '● シミュレート中' + (scale < 0.999 ? '（' + panelSpeedLabel(scale) + '）' : '');
+    st.classList.toggle('run', sim && !paused);
+    st.classList.toggle('pause', paused);
+    d.getElementById('bPlay').disabled = sim && !paused;
+    d.getElementById('bPause').disabled = !sim || paused;
+    d.getElementById('bStop').hidden = !hasEditor;
     d.getElementById('bStop').disabled = !sim;
+    d.getElementById('bReset').disabled = !sim;
+    const spd = d.getElementById('speed');
+    if (d.activeElement !== spd) {
+      let opt = Array.from(spd.options).find((o) => Math.abs(+o.value - scale) < 1e-6);
+      if (!opt) {  // 選択肢に無い値（AI や /input で入れた値）もそのまま見せる
+        spd.querySelectorAll('option.custom').forEach((o) => o.remove());
+        opt = d.createElement('option');
+        opt.className = 'custom';
+        opt.value = String(scale);
+        opt.textContent = panelSpeedLabel(scale);
+        spd.appendChild(opt);
+      }
+      spd.value = opt.value;
+    }
     // 編集はエディタモード × エディタカメラのページだけ（サーバーも edit.* を
     // エディタカメラのページ以外から受けない）。シミュレートに入ったら抜ける。
     if (panel.edit && !panelCanEdit()) {
@@ -312,7 +430,7 @@
     d.getElementById('bAddChart').hidden = !panelEditing();
   }
   function panelCanEdit() {
-    return isEditorCam() && !!sceneData && sceneData.mode !== 'simulate';
+    return !panel.standalone && isEditorCam() && !!sceneData && sceneData.mode !== 'simulate';
   }
   function panelEditing() { return panel.edit && panelCanEdit(); }
   function panelSave() {
@@ -361,9 +479,10 @@
       card.dataset.f = c.formula;
       card.innerHTML = '<div class="top"><input type="checkbox" class="en" ' +
         'title="有効（外すと止まる。出力も掛けない）"><span class="nm"></span>' +
-        '<button class="op" title="ノードエディタで開く（元のページ）">🧮</button>' +
-        '<button class="tx" title="数式で編集（元のページ）">📝</button>' +
-        '<button class="sc" title="スコープで見る（元のページ）">📈</button>' +
+        (panel.standalone ? '' :
+          '<button class="op" title="ノードエディタで開く（元のページ）">🧮</button>' +
+          '<button class="tx" title="数式で編集（元のページ）">📝</button>' +
+          '<button class="sc" title="スコープで見る（元のページ）">📈</button>') +
         (editing ? '<button class="rm" title="制御器から外す（計算式は残る）">✕</button>' : '') +
         '</div><div class="sub">周期 <input type="number" class="pe" min="0" max="10" step="0.001" ' +
         'title="実行周期 (s)。0 = 物理の毎ステップ"> s<span class="st"></span></div>';
@@ -379,9 +498,11 @@
         const v = parseFloat(q('.pe').value);
         if (isFinite(v) && v >= 0) controlSet(c.formula, { period: v });
       });
-      q('.op').addEventListener('click', () => panelToMain(() => openFormulaAsset(c.formula)));
-      q('.tx').addEventListener('click', () => panelToMain(() => openFormulaText(c.formula)));
-      q('.sc').addEventListener('click', () => panelToMain(() => openScope(c.formula)));
+      if (!panel.standalone) {
+        q('.op').addEventListener('click', () => panelToMain(() => openFormulaAsset(c.formula)));
+        q('.tx').addEventListener('click', () => panelToMain(() => openFormulaText(c.formula)));
+        q('.sc').addEventListener('click', () => panelToMain(() => openScope(c.formula)));
+      }
       if (editing) {
         q('.rm').addEventListener('click', () => {
           if (!panel.win.confirm('制御器「' + c.formula + '」を外します（計算式は残ります）。')) return;
@@ -671,6 +792,65 @@
       }
     }
     for (const n of names) panel.varEls[n].textContent = panelNum(vars[n]);
+  }
+
+  // ---- メッセージ（OnMessage）-----------------------------------------------------
+  // 付いているかに関わらず、イベントアセットの 📨 ノードが受ける名前をボタンにする
+  // （event.send {name}。サーバーはシミュレート中だけ受ける）。名前を書いていない 📨
+  // （どの名前でも受ける）があれば、名前を打って送る欄も出す。
+  function panelMessageNames() {
+    const names = new Set();
+    let any = false;
+    const assets = (sceneData && sceneData.events && sceneData.events.assets) || [];
+    for (const a of assets) {
+      for (const n of a.nodes || []) {
+        if (n.kind !== 'onMessage') continue;
+        if (n.element) names.add(n.element);
+        else any = true;
+      }
+    }
+    return { names: Array.from(names).sort(), any: any };
+  }
+  function panelRenderMessages() {
+    const d = panel.win.document;
+    const sec = d.getElementById('secMsg');
+    const box = d.getElementById('msgs');
+    const m = panelMessageNames();
+    const sim = panelSim();
+    sec.hidden = !m.names.length && !m.any;
+    const key = JSON.stringify([m, sim]);
+    if (key === panel.msgKey) return;
+    if (box.contains(d.activeElement) && d.activeElement.matches('input')) return;
+    panel.msgKey = key;
+    box.innerHTML = '';
+    const sendMsg = (name) => {
+      if (!/^[A-Za-z0-9_-]+$/.test(name)) {
+        panel.win.alert('メッセージの名前は英数字と _ - で書いてください。');
+        return;
+      }
+      send('event.send', { name: name });
+    };
+    for (const name of m.names) {
+      const b = d.createElement('button');
+      b.textContent = '📨 ' + name;
+      b.title = sim ? 'メッセージ「' + name + '」を送る' : 'シミュレート中だけ送れます';
+      b.disabled = !sim;
+      b.addEventListener('click', () => sendMsg(name));
+      box.appendChild(b);
+    }
+    if (m.any) {
+      const inp = d.createElement('input');
+      inp.type = 'text';
+      inp.maxLength = 64;
+      inp.placeholder = '名前（英数字と _ -）';
+      const b = d.createElement('button');
+      b.textContent = '📨 送る';
+      b.disabled = !sim;
+      const go = () => { if (inp.value.trim()) sendMsg(inp.value.trim()); };
+      b.addEventListener('click', go);
+      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+      box.append(inp, b);
+    }
   }
 
   // ---- グラフ -------------------------------------------------------------------

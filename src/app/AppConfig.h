@@ -40,6 +40,11 @@ struct AppConfig {
         std::string rtspUrl = "rtsp://127.0.0.1:8554/wiz";  // mode = rtsp
     } server;
 
+    // Window モード（server.mode = window）の窓。
+    struct Window {
+        bool fullscreen = false;  // 起動時に全画面（F11 / Alt+Enter で切り替え）
+    } window;
+
     struct Video {
         // 描画解像度。ブラウザは拡大して表示するので、描画・エンコード・配信を
         // 軽く保つならここを下げる（1080p は 720p の約 2.2 倍の画素）。

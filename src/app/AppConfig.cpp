@@ -213,6 +213,9 @@ bool parseAppConfig(const std::string& text, AppConfig& cfg,
     r.integer("server.streamPort", sv.streamPort, 1, 65535);
     r.str("server.rtspUrl", sv.rtspUrl);
 
+    // ---- window ----
+    r.boolean("window.fullscreen", cfg.window.fullscreen);
+
     // ---- video ----
     auto& vd = cfg.video;
     r.integer("video.width", vd.width, 16, 7680);

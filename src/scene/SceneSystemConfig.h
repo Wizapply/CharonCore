@@ -34,6 +34,10 @@ struct SceneSystemConfig {
     // 起動時のモード。Simulate = 置いた物がいきなり落ちてくる従来どおり、
     // Editor = 物理を止めて配置から入る。ブラウザからいつでも切り替えられる。
     wizengine::editor::AppMode startMode = wizengine::editor::AppMode::Simulate;
+    // エディタ機能（エディタモード・配置・シーンの書き換え）を使えるか。false = Window
+    // モード: 起動からシミュレートのまま、mode でエディタへ戻れず、edit.* はパラメータの
+    // 値（edit.param.set の value）だけを受ける（EditorComponent が見る）。
+    bool editorEnabled = true;
     // web モードで、視聴者がいない間は物理・描画・エンコードを全部止める。
     // false = 見ていなくても回し続ける。
     bool idleWhenUnwatched = true;

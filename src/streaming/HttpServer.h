@@ -63,6 +63,11 @@ public:
     // ▶ 試聴だけが使う。シミュレート中の音はサーバーが作って WebRTC で送る）。root は assets/ のフォルダ、allowed がパスと拡張子の関所。
     void setClipSource(std::string root, std::function<bool(const std::string&)> allowed);
 
+    // The page served at "<prefix>/" (default index.html). Window mode serves the
+    // control panel (panel.html) there instead - it has no video to show.
+    // Call before HttpListener::mount.
+    void setIndexPage(std::string page) { indexPage_ = std::move(page); }
+
     // True while a browser holds the viewer session (used to idle the engine
     // when nobody is watching). Also expires a viewer that stopped pinging.
     bool hasViewer();
@@ -77,6 +82,7 @@ private:
     bool expireViewerLocked();
 
     std::string webRoot_;
+    std::string indexPage_ = "index.html";
 
     std::mutex cmdMutex_;
     std::vector<std::string> commands_;

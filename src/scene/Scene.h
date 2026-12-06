@@ -604,6 +604,8 @@ public:
     double contactRecovery() const;
     // Stop stepping and rendering while no browser is watching (web mode only).
     bool idleWhenUnwatched() const;
+    // エディタ機能を使えるか（SceneSystemConfig::editorEnabled。Window モードは false）。
+    bool editorEnabled() const;
     void reset();
     void applyToRenderer();
 

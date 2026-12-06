@@ -24,6 +24,10 @@
     "rtspUrl": "rtsp://127.0.0.1:8554/wiz"  // mode = rtsp の送り先
   },
 
+  "window": {
+    "fullscreen": false          // mode = window の窓を全画面で始める（F11 / Alt+Enter で切替）
+  },
+
   "video": {
     "width": 1920,               // 描画解像度（偶数）。ブラウザは拡大して表示する
     "height": 1080,

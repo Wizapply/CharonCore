@@ -1,0 +1,21 @@
+<!doctype html>
+<!-- 単独の制御盤ページ（Window モードの http://127.0.0.1:<port>/ = /cam0/）。中身は
+     panel.js が組む（Charon のページから開く制御盤の窓と同じ物）。panel-host.js が
+     app.js の代わりに sceneData / send などを用意する。 -->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>制御盤 - Charon</title>
+<link rel="icon" href="favicon.ico">
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #14171c; color: #d7dce4; font: 13px system-ui, sans-serif; }
+</style>
+</head>
+<body>
+<p style="padding: 12px">読み込み中…</p>
+<script src="panel-host.js"></script>
+<script src="controlcore.js"></script>
+<script src="panel.js"></script>
+</body>
+</html>

@@ -59,7 +59,10 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
     // 専用。UI 側も Inspector タブを隠しているが、判定はサーバーが持つ
     // （リクエストは誰でも作れるため）。受け取って捨てる = true を返して
     // コマンドは消費する。
-    const bool isEditorCam = camIndex == scene.editorCamera();
+    // エディタ機能の無い起動（Window モード）では、どのページもエディタカメラでない
+    // ものとして扱う = edit.* は弾き、edit.param.set は値だけになる。
+    const bool editingEnabled = scene.editorEnabled();
+    const bool isEditorCam = editingEnabled && camIndex == scene.editorCamera();
 
     // ---- モード切替 -------------------------------------------------------
     // モード切替だけは**どのカメラのページからでも**受ける。シーンの中身を
@@ -72,6 +75,10 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
         // シミュレートに入るときは一時停止を解除する。前回止めた状態が
         // 残っていると「開始したのに動かない」に見えるため。
         if (target == ed::AppMode::Simulate) tuning_.paused.store(false);
+        if (target == ed::AppMode::Editor && !editingEnabled) {
+            state.setStatus("この起動（Window モード）ではエディタは使えません");
+            return true;
+        }
         state.requestMode(target);
         return true;
     }
@@ -163,6 +170,9 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
     // 目標値を変えるのは観察用のカメラからでも普通の使い方（追加・削除は
     // シーンの書き換えなのでエディタカメラだけ）。
     if (what != "sim" && what != "param.set" && !isEditorCam) return true;
+    // シミュレート設定もシーンの中身（保存される物理の設定）なので、エディタ機能の
+    // 無い起動では受けない。
+    if (what == "sim" && !editingEnabled) return true;
     // ライトとカメラの編集は**エディタモード専用**。オブジェクトの edit.set
     // などはシミュレート中の物性いじりに使えるが、照明と視点の設計は
     // エディタの仕事、という整理（ユーザー指定）。
