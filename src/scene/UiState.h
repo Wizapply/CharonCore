@@ -336,6 +336,16 @@ public:
                                ui::Prop prop, const ui::PropValue& value);
     // 押して離した 1 回を積む（INPUT。一時停止中は捨てる）。
     void pushClick(const PendingClick& click);
+    // ---- 名前で指すボタン（シミュレートの AI が押す。どのスレッドからでも）---------------
+    // Canvas と要素の両方に名前があり、今押せる（見えていてクリックを受け付ける）ボタン。
+    struct NamedButton {
+        std::string canvas, element;
+    };
+    std::vector<NamedButton> namedButtons() const;
+    // 名前のボタンを 1 回押して離したことにする（pushClick と同じ確かめを takeClicks が通す）。
+    // カメラはその Canvas が出ている最初のカメラ。押せなければ false と理由（英語）。
+    bool pushNamedClick(const std::string& canvas, const std::string& element,
+                        std::uint64_t modeEpoch, std::string& why);
     // 積まれたクリックを全部取り出し、今も有効な物だけを返す（PHYSICS。唯一の確かめ）:
     // 押したときのモードの世代が modeEpoch と同じ・実行時と一時停止の世代が今と同じ・参照が今も同じ
     // 要素（refValid）・そのカメラに出ている Canvas（ui::canvasShownOnCamera。overlay と板）・クリックを

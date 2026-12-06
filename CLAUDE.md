@@ -150,11 +150,15 @@ PhysicsWorld.step(dt)
   読んでも 30 Hz のまま回り、FEA のケーブルが暴れた。
 - **映像エリアの上にヘッダー**（`#viewHead`）: サイドバーの表示/非表示（☰、
   Tab キーと同じ）・シーンタイトル（sceneFile、無題は "(無題のシーン)"）・
-  カメラ名・エディタ⇄シミュレートのモードボタン・右端の **🤖 AI**（右サイドバー =
+  カメラ名・エディタ⇄シミュレートの**トグルスイッチ**・右端の **🤖 AI**（右サイドバー =
   AI アシスタントの開閉。下の「AI によるシーン自動構築」の章）。狭いときは
   折り返す（`flex-wrap`。左右のサイドバーを開くと右端のボタンがはみ出して
-  隠れたため）。**モードボタンはここの
-  1 組だけ**（サイドバー上部にあったものは廃止。以前の浮きボタン #sbOpen も
+  隠れたため）。**モードの切替はここの
+  1 個だけ**: `#vhMode`（`.modeSwitch`、role="switch"）は押すたびに反対の
+  モードへ（app.js の `toggleMode` → `setMode`）、つまみ（`::before`）が今の
+  モードの側へ滑る（エディタ = 左・青、シミュレート = 右・緑。`renderEditor()` が
+  `.sim` と aria-checked を付け替える）。以前の 2 ボタン（#vhModeEdit / #vhModeSim）は
+  1 個にまとめた（サイドバー上部にあったものも廃止。以前の浮きボタン #sbOpen も
   このヘッダーに置き換えた）。**サイドバーを畳む口もここの ☰ だけ**
   （サイドバー内にあった ‹ ＝ #sbClose は廃止。畳んだ瞬間に一緒に消える
   ボタンなので、開く側は結局 ☰ が受け持っていた）。サイドバーのヘッダは
@@ -1271,6 +1275,8 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
 入口は 1 か所）、コマンドは
 `ai.generate {prompt, mode: new|edit|append, meshes}` / `ai.cancel`（エディタ
 モード × エディタカメラのページ専用、判定はサーバー）。状態は `/scene` の `ai`。
+**シミュレート中は同じサイドバーが「操作 AI」になる**（下の「エディタの AI と
+シミュレートの AI」の項）。
 
 - **AI アシスタント（右サイドバー）はチャットの形**: 上から接続先・会話・入力欄
   （新規 / 編集 / 追加の切り替え・3D 生成と「これ」のチェック・依頼文・送信）。
@@ -1286,6 +1292,39 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
   を足した）・最後のモードもこのブラウザが覚える。閉じたまま生成中なら 🤖 AI に
   点が付く。`?popup=1` の窓では出さない、狭い画面では映像の上に重ねる。
   モーダルだった頃と違い Esc で閉じない（チャット欄は開いたまま使う物なので）。
+- **エディタの AI とシミュレートの AI**（`src/autogen/SceneOperator.{h,cpp}`）: AI の
+  役目をモードで分ける。**エディタ** = シーンを書く AI（`ai.generate`、SceneGenerator。
+  エディタモード × エディタカメラのページだけ）、**シミュレート** = 走っている
+  シミュレーションを操作する AI（`ai.operate {prompt}`、SceneOperator。シミュレート中の
+  どのカメラのページからでも = 運転・制御盤の値と同じ扱い）。**シーンは書き換えない**:
+  できるのは制御盤のパラメータの値（`edit.param.set {name, value}` = 値だけ）・運転
+  （`drive`、`seconds` 秒保って値 0 で離す）・**名前付きメッセージ**（イベントの
+  OnMessage へ。下の「イベントアセット」の章）・UI のボタンを名前で押す
+  （`UiState::pushNamedClick` = OnUiClick が受ける。候補は `namedButtons()` = どれかの
+  カメラに映っているキャンバスの、名前付きで見えていて押せる物）・待つ・一時停止 /
+  再開・最初から・時間の速さ。LLM は JSON（`{"reply", "actions":[...]}`）で返し、
+  `parseOperatorReply` が無い名前・範囲外を理由付きで返して直させる（`llmRepairs` 回）。
+  操作は 32 個・1 回の保持 30 s・合計 120 s まで。依頼のたびに AutoGenComponent が
+  `buildSurface` で「操作できる物と今の様子」（パラメータと選択肢・メッセージの名前 =
+  付いているイベントアセットの OnMessage・ボタン・車両の有無・時刻 / 一時停止 / 速さ・
+  車の計測値・制御器の出力・変数・名前付きの物の位置、英文）を組む。計測値は main が
+  渡す `setRuntimeProbe`（PerfStats・PhysicsTuning・車両 / ソフトボディ車 / 制御器の
+  係から JSON）。実行は SceneOperator の切り離したスレッドで、コマンドは
+  `Scene::postCommand`（キュー、INPUT スレッドが毎周 `takePostedCommands` で
+  `dispatchCommand` へ流す = ブラウザから来たのと同じ道を通る）、メッセージは
+  `Scene::postMessage`。**モードの壁はサーバーが持つ**: `ai.generate` はエディタ
+  以外で断り、生成の結果もシミュレート中に出来上がったら適用しない
+  （`SceneGenerator::ApplyFn` が bool を返す = 断ったら false）。モードが変わったら
+  （`modeEpoch`）走っている側を止める（エディタへ戻る = 操作 AI を、シミュレートへ
+  入る = 生成を）。操作 AI の会話はシーンごと・メモリだけ（30 件、直近
+  `ai.history` 件を LLM へ「EARLIER REQUESTS」として渡す）で、`/scene` の `ai.op`
+  （busy・stage・seq・log・message・history）。`ai.cancel` は両方を止め、
+  `ai.history.clear` はモードに応じた方を消す。LLM との往復は
+  `assets/generated/last_operate.txt`。ブラウザはシミュレート中に `#aiSidebar.sim`
+  （見出し「🎮 AI（シミュレート）」・新規 / 編集 / 追加と 3D 生成・@ の補完を隠す、
+  `renderOpGen` / `renderOpChat`。送った吹き出しは seq が進むまで「受け付け待ち」、
+  走り出さずに 5 秒経てば下ろす = 断った理由はステータス）。手での操作（Inspector・
+  制御盤・運転）は従来どおりで、分けたのは AI だけ。
 
 ```
 依頼文 ─► （編集 / 追加なら）今のシーンの XML + 要約（SceneDigest）+ 選択中の物・@名前
@@ -1462,7 +1501,9 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
 - **できないこと / 効率の悪いこと**（実装しない判断）: 生成中の LLM 通信の
   中断（キャンセルは今の通信が終わってから効く。Meshy 側で走り始めたタスクは
   止まらず課金される）、生成モデルの凹形状の当たり判定（凸包のまま。器の中に
-  物は入らない）、物理的に妥当な配置の保証（外接箱での後始末まで）。
+  物は入らない）、物理的に妥当な配置の保証（外接箱での後始末まで）。操作 AI は
+  計測値を見ながらの閉ループ（「100 km/h になったら離す」）はできない: 計画は
+  依頼のときに 1 回作り、待つ時間で書く。
 - **確認**: 文書層とパイプラインはモックの OpenAI / Meshy サーバーで結合テスト
   済み（修正の往復・生成・リダイレクト付きダウンロード・倍率・重なり・
   キャッシュ・追加モードの改名・Meshy 無しの代役・スレッド経由の適用）。
@@ -2604,7 +2645,14 @@ collide 部品の外接箱、当たり判定は collide 部品だけ）が実体
   毎フレーム（OnUpdate = シミュレート中の毎ステップ）・
   タイマー（OnTimer）・掴み（OnGrab）、アクションは色（SetColor）・力
   （ApplyImpulse）・固定（SetFixed）・引き寄せ（GrabPull）・ライトの色/強さ
-  （SetLight*）・カメラ（CameraLookAt / CameraBehind / CameraOrbit）。ワイヤーはトリガー →
+  （SetLight*）・カメラ（CameraLookAt / CameraBehind / CameraOrbit）。**名前付きメッセージ
+  （OnMessage、📨「メッセージを受けたら」）**: 文書は `<node type="onMessage"
+  message="名前">`（`NodeDesc::element`、空 = どの名前でも）。送るのはブラウザの
+  `event.send {name}`（ノードの ▶、名前は `sanitizeSafeName`）とシミュレートの AI で、
+  どちらも `Scene::postMessage`（エディタ中は断る。積んだときの `modeEpoch` と違う
+  メッセージは捨てる = モードをまたいで発火しない、最大 64 件）→ 物理スレッドの
+  `collectMessages` が次のステップで受ける。1 通につき合う名前のノードが 1 回ずつ
+  発火する。ワイヤーはトリガー →
   アクションの 1 段だけ（連鎖なし）。target の指す種別は
   `nodeTargetKind(kind)` が唯一の定義（object / light は保存で番号が詰まるので、
   詰め替え・掃除が全部ここで分岐する）。
@@ -2778,7 +2826,8 @@ src/
                  FluidComponent（水面の浮力・抗力と、水面・流体粒子の描画）
   app/           起動設定（config.json の読み込み = AppConfig）
   autogen/       AI によるシーン自動構築（LLM / Meshy の HTTP クライアント・指示文・
-                 配置の後始末。Chrono も Filament も知らない）
+                 配置の後始末と、シミュレート中の操作 AI = SceneOperator。Chrono も
+                 Filament も知らない）
   vehicle/       車両モデル（純粋な数値ライブラリ。tests/vehicle が使う）
   softcar/       ソフトボディ車（BeamNG 風のノード＆ビームの網の生成と積分。純粋）
   fluid/         流体の純粋な計算（水面の浮力・抗力・Gerstner 波と海のスペクトル = WaterForces、流体粒子の配置と

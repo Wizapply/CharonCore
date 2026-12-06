@@ -586,6 +586,78 @@ void UiState::pushClick(const PendingClick& click) {
     clicks_.push_back(click);
 }
 
+namespace {
+// その Canvas が出ている最初のカメラ（無ければ -1）。
+int firstCameraShowing(const ui::CanvasDesc& desc) {
+    for (int c = 0; c < wizengine::kMaxCameraSlots; ++c) {
+        if (ui::canvasShownOnCamera(desc, c)) return c;
+    }
+    return -1;
+}
+}  // namespace
+
+std::vector<UiState::NamedButton> UiState::namedButtons() const {
+    std::lock_guard<std::mutex> lk(mutex_);
+    std::vector<NamedButton> out;
+    for (std::size_t i = 0; i < canvases_.size(); ++i) {
+        const CanvasItem& item = canvases_[i];
+        if (!item.alive || item.desc.name.empty()) continue;
+        if (firstCameraShowing(item.desc) < 0) continue;
+        const std::vector<ui::ElementDesc>& elements = elementsIn(item.desc, uiAssets_);
+        const auto over = overrides_.find(int(i));
+        const std::vector<ui::PropSet> resolved = ui::resolveElements(
+            elements, over == overrides_.end() ? nullptr : &over->second.props);
+        const auto parents = ui::parentIndices(elements);
+        for (std::size_t k = 0; k < elements.size(); ++k) {
+            if (elements[k].name.empty()) continue;
+            const bool visible = ui::elementVisible(elements, resolved, parents, k);
+            if (!ui::acceptsClick(elements[k], resolved[k], visible)) continue;
+            out.push_back({item.desc.name, elements[k].name});
+            if (out.size() >= 200) return out;
+        }
+    }
+    return out;
+}
+
+bool UiState::pushNamedClick(const std::string& canvas, const std::string& element,
+                             std::uint64_t modeEpoch, std::string& why) {
+    std::lock_guard<std::mutex> lk(mutex_);
+    if (paused_.load()) {
+        why = "the simulation is paused";
+        return false;
+    }
+    for (std::size_t i = 0; i < canvases_.size(); ++i) {
+        const CanvasItem& item = canvases_[i];
+        if (!item.alive || !ui::sameName(item.desc.name, canvas)) continue;
+        const int camera = firstCameraShowing(item.desc);
+        if (camera < 0) {
+            why = "canvas '" + canvas + "' is not shown on any camera";
+            return false;
+        }
+        const std::vector<ui::ElementDesc>& elements = elementsIn(item.desc, uiAssets_);
+        const ui::ElementDesc* e = ui::findElementByName(elements, element);
+        if (!e) {
+            why = "canvas '" + canvas + "' has no element '" + element + "'";
+            return false;
+        }
+        PendingClick click;
+        click.camera = std::size_t(camera);
+        click.ref.canvas = int(i);
+        click.ref.element = e->id;
+        click.ref.loadGeneration = loadGeneration_;
+        click.ref.contentsGeneration = infoOf(item, uiAssets_).contentsGeneration;
+        click.modeEpoch = modeEpoch;
+        click.generations.runtime = runtimeGeneration_;
+        click.generations.pause = pauseGeneration_;
+        // 押せるか（見えている・受け付ける）は取り出すとき（takeClicks）に確かめる。
+        if (clicks_.size() >= kMaxPendingClicks) clicks_.erase(clicks_.begin());
+        clicks_.push_back(click);
+        return true;
+    }
+    why = "no canvas named '" + canvas + "'";
+    return false;
+}
+
 bool UiState::clickValidLocked(const PendingClick& c, Click& out) const {
     if (c.generations.runtime != runtimeGeneration_) return false;  // Reset をまたいだ押下
     if (c.generations.pause != pauseGeneration_) return false;  // 一時停止をまたいだ・中の押下

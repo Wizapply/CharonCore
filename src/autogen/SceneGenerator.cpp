@@ -1043,8 +1043,7 @@ bool SceneGenerator::start(GenRequest req, ApplyFn apply, std::string& whyNot,
         auto applyLocked = [&](const GenOutcome& res) {
             std::lock_guard<std::mutex> lk(st->m);
             if (!st->alive || !res.ok || st->cancel.load()) return false;
-            apply(res);
-            return true;
+            return apply(res);
         };
 
         GenOutcome res = run(req);

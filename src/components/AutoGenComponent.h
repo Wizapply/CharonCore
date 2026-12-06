@@ -1,8 +1,11 @@
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
+#include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -11,12 +14,22 @@
 
 #include "autogen/SceneGenerator.h"
 #include "autogen/SceneHistory.h"
+#include "autogen/SceneOperator.h"
 #include "scene/SceneComponent.h"
 
-// ブラウザの「🤖 AI」モーダルを受ける係（src/autogen/ とエンジンの継ぎ目）。
+// ブラウザの AI アシスタント（右サイドバー）を受ける係（src/autogen/ とエンジンの継ぎ目）。
+// **AI はモードで 2 つに分かれる**:
 //
-//   ai.generate {prompt, mode: "new"|"edit"|"append", meshes: bool}
-//   ai.cancel
+//   エディタの AI（SceneGenerator）… シーンを作る・直す。エディタモード × エディタカメラ
+//       ai.generate {prompt, mode: "new"|"edit"|"append", meshes: bool}
+//   シミュレートの AI（SceneOperator）… 走っているシミュレーションを操作する（制御盤の
+//       パラメータ・運転・メッセージ・UI のボタン・一時停止など）。シーンは書き換えない。
+//       シミュレート中・どのカメラのページからでも
+//       ai.operate {prompt}
+//   ai.cancel（両方）/ ai.history.clear（今のモードの AI の会話）
+//
+// エディタの AI はシミュレート中に結果を適用しない（始めた後でシミュレートへ切り替えたら
+// 取り消す）。シミュレートの AI はエディタへ戻った時点で操作をやめる。
 //
 // シーンを書き換える操作なので、他の edit.* と同じく**エディタモード ×
 // エディタカメラのページ専用**（判定はサーバー）。生成そのものは
@@ -44,8 +57,12 @@ public:
     // RENDER スレッド: 撮影の依頼が来ていれば撮って渡す。
     void onRenderUnlocked(Scene& scene) override;
 
-    // /scene の "ai"。sceneFile = 今のシーン名（その履歴を足す）。
+    // /scene の "ai"。sceneFile = 今のシーン名（その履歴を足す）。シミュレートの AI の状態は
+    // その "op"。
     nlohmann::json statusJson(const std::string& sceneFile) const;
+    // シミュレートの AI が見る計測値（main が渡す: simTime / paused / timeScale / vehicle /
+    // softcar / control）。どのスレッドから呼ばれてもよい物を返すこと。
+    void setRuntimeProbe(std::function<nlohmann::json()> probe) { probe_ = std::move(probe); }
     // 終了時に main が Scene より先に呼ぶ（以後、結果を Scene へ渡さない）。
     void shutdown();
 
@@ -64,7 +81,15 @@ public:
     };
 
 private:
+    bool operate(Scene& scene, std::size_t camIndex, const nlohmann::json& msg);
+    // シミュレートの AI に見せる「操作できる物と今の様子」（INPUT スレッドで集める）。
+    wizengine::autogen::OperatorSurface buildSurface(Scene& scene);
+
     wizengine::autogen::SceneGenerator generator_;
+    wizengine::autogen::SceneOperator operator_;
+    std::function<nlohmann::json()> probe_;
+    // 最後に見たモードの世代（変わったら、もう合わないモードの AI を取り消す）。
+    std::atomic<std::uint64_t> seenModeEpoch_{0};
     // シーンごとの「これまでの流れ」（assets/generated/history/）。ワーカーの
     // 終わりの知らせ（DoneFn）も持つので shared_ptr。
     std::shared_ptr<wizengine::autogen::SceneHistoryStore> history_;

@@ -528,6 +528,24 @@ int run(int argc, char** argv) {
     PerfStats stats;
     stats.substeps.store(scene.substeps());
     stats.iterations.store(scene.solverIterations());
+    // シミュレートの AI が見る計測値（どのスレッドから呼ばれてもよい物だけ: atomic と、
+    // 各係が自分のロックで写しを返す snapshot / statusJson）。
+    aiComp->setRuntimeProbe([&stats, &tuning, vehicleComp, softCarComp, controlComp] {
+        nlohmann::json j;
+        j["simTime"] = stats.simTime.load();
+        j["paused"] = tuning.paused.load();
+        j["timeScale"] = tuning.timeScale.load();
+        if (const auto v = vehicleComp->snapshot(); v.present) {
+            j["vehicle"] = {{"speed", v.speed}, {"rpm", v.rpm}, {"gear", v.gear},
+                            {"count", v.count}};
+        }
+        if (const auto c = softCarComp->snapshot(); c.present) {
+            j["softcar"] = {{"speed", c.speed},   {"rpm", c.rpm},       {"gear", c.gear},
+                            {"damage", c.damage}, {"wheels", c.wheels}, {"count", c.count}};
+        }
+        j["control"] = controlComp->statusJson();
+        return j;
+    });
 
     if (outputMode == OutputMode::None) {
         // One port for everything: cameras live under path prefixes on a
@@ -984,6 +1002,11 @@ int run(int argc, char** argv) {
             // file again.
             scene.dispatchCommand(camIndex, msg);
         }
+        }
+        // ほかのスレッドが積んだコマンド（シミュレートの AI の操作）。ブラウザのものと
+        // 同じ口で、同じこのスレッドから渡す。
+        for (const auto& posted : scene.takePostedCommands()) {
+            scene.dispatchCommand(posted.first, posted.second);
         }
 
         std::this_thread::sleep_for(std::chrono::milliseconds(4));

@@ -202,6 +202,28 @@ bool Scene::dispatchCommand(std::size_t camIndex, const nlohmann::json& msg) {
     return false;
 }
 
+void Scene::postCommand(std::size_t camIndex, nlohmann::json msg) {
+    std::lock_guard<std::mutex> lk(postMutex_);
+    // 取り出されないまま溜まらないように（INPUT は 4 ms ごとに取り出す）。
+    if (postedCommands_.size() >= 256) postedCommands_.erase(postedCommands_.begin());
+    postedCommands_.emplace_back(camIndex, std::move(msg));
+}
+
+std::vector<std::pair<std::size_t, nlohmann::json>> Scene::takePostedCommands() {
+    std::lock_guard<std::mutex> lk(postMutex_);
+    std::vector<std::pair<std::size_t, nlohmann::json>> out;
+    out.swap(postedCommands_);
+    return out;
+}
+
+bool Scene::postMessage(const std::string& name) {
+    if (name.empty() || editor_.isEditor()) return false;
+    std::lock_guard<std::mutex> lk(postMutex_);
+    if (postedMessages_.size() >= 64) postedMessages_.erase(postedMessages_.begin());
+    postedMessages_.push_back({name, editor_.modeEpoch()});
+    return true;
+}
+
 Scene::Scene(PhysicsWorld& physics, wizengine::Renderer& renderer,
              SceneSystemConfig sys)
     : physics_(physics),

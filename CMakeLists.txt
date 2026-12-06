@@ -511,6 +511,7 @@ set(WIZ_AUTOGEN_SOURCES
     src/autogen/SceneHistory.cpp
     src/autogen/ScenePrompt.cpp
     src/autogen/SceneGenerator.cpp
+    src/autogen/SceneOperator.cpp
     src/autogen/SceneLayout.cpp)
 set(WIZ_UI_SOURCES
     src/ui/FontAtlas.cpp

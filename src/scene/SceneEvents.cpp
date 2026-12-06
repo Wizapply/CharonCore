@@ -213,6 +213,7 @@ void Scene::runEventGraph(double dt) {
     // （スクリプトが無ければ線も出ない = 何も起きていないことが見える）。
     clearGrabLines();
     collectUiClicks();  // このステップのボタンのクリック（付いたアセットが無くても取り出す）
+    collectMessages();  // 届いたメッセージ（同じく、受けるノードが無くても取り出す）
 
     // グラフが変わっていたら一覧を取り直す。タイマー等は（アセット名, 付け先,
     // ノード id）で引くので、シミュレート中の編集でも残りの状態は保たれる。
@@ -454,6 +455,13 @@ void Scene::runEventGraph(double dt) {
                         fires.push_back(c);
                     }
                     break;
+                case ed::NodeKind::OnMessage:
+                    // element = 受ける名前（空 = どの名前でも）。届いた数だけ発火する。
+                    for (const std::string& m : graphRt_.messages) {
+                        if (!n.element.empty() && n.element != m) continue;
+                        fires.push_back(base);
+                    }
+                    break;
                 default:
                     collectUiTriggers(n, base, fires);  // UI のトリガー（SceneUiEvents.cpp）
                     break;  // アクションは自分からは発火しない
@@ -672,8 +680,28 @@ void Scene::runGraphAction(const ed::NodeDesc& n, const GraphContext& ctx,
     }
 }
 
+void Scene::collectMessages() {
+    // 送ったときと今でモードの世代が違う（エディタへ戻った・もう一度始めた）物は捨てる。
+    std::vector<PostedMessage> taken;
+    {
+        std::lock_guard<std::mutex> lk(postMutex_);
+        taken.swap(postedMessages_);
+    }
+    graphRt_.messages.clear();
+    const std::uint64_t epoch = editor_.modeEpoch();
+    for (auto& m : taken) {
+        if (m.modeEpoch == epoch) graphRt_.messages.push_back(std::move(m.name));
+    }
+}
+
 void Scene::resetGraphRuntime() {
     graphRt_.version = ~std::uint64_t(0);  // 次のステップで取り込み直す
+    graphRt_.messages.clear();
+    {
+        // Reset をまたいだメッセージは届けない（モードの世代は Reset では進まない）。
+        std::lock_guard<std::mutex> lk(postMutex_);
+        postedMessages_.clear();
+    }
     graphRt_.assets.clear();
     graphRt_.instances.clear();
     graphRt_.state.clear();

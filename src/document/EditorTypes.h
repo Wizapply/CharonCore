@@ -936,6 +936,10 @@ enum class NodeKind {
     // その物かワールドに付いている音源）。音はサーバーで作る（document/AudioTypes.h）。
     PlayAudio,   // Unity の AudioSource.Play / PlayOneShot（loop でない音源は重ねて鳴る）
     StopAudio,   // AudioSource.Stop
+    // ---- メッセージ（シミュレート中に外から名前で届く合図 = Scene::postMessage）。
+    // element = 受けるメッセージの名前（空 = どの名前でも）。送り手はシミュレートの AI
+    // （ai.operate の message）と event.send コマンド。文脈は付け先だけ。
+    OnMessage,
 };
 
 // カメラのアクションの注文が途切れてから手放すまでの秒数。物理が遅れて
@@ -970,6 +974,7 @@ inline const char* nodeKindName(NodeKind k) {
         case NodeKind::SetUiProp: return "setUiProp";
         case NodeKind::PlayAudio: return "playAudio";
         case NodeKind::StopAudio: return "stopAudio";
+        case NodeKind::OnMessage: return "onMessage";
         case NodeKind::OnCollision: break;
     }
     return "onCollision";
@@ -994,6 +999,7 @@ inline NodeKind nodeKindFromName(const std::string& s, NodeKind fallback) {
     if (s == "cameraOrbit" || s == "orbit") return NodeKind::CameraOrbit;
     if (s == "onUiClick" || s == "uiClick") return NodeKind::OnUiClick;
     if (s == "setUiProp" || s == "uiProp") return NodeKind::SetUiProp;
+    if (s == "onMessage" || s == "message") return NodeKind::OnMessage;
     if (s == "playAudio" || s == "playSound" || s == "play") return NodeKind::PlayAudio;
     if (s == "stopAudio" || s == "stopSound" || s == "stop") return NodeKind::StopAudio;
     return fallback;
@@ -1004,7 +1010,7 @@ inline bool nodeIsTrigger(NodeKind k) {
     return k == NodeKind::OnCollision || k == NodeKind::OnSimStart ||
            k == NodeKind::OnTimer || k == NodeKind::OnGrab ||
            k == NodeKind::OnJointBreak || k == NodeKind::OnUpdate ||
-           k == NodeKind::OnUiClick;
+           k == NodeKind::OnUiClick || k == NodeKind::OnMessage;
 }
 
 // ノードの target 欄が指す種別。番号の検証・削除時の掃除・保存時の詰め替えは
@@ -1035,7 +1041,8 @@ inline NodeTargetKind nodeTargetKind(NodeKind k) {
         case NodeKind::SetUiProp: return NodeTargetKind::Canvas;
         case NodeKind::OnSimStart:
         case NodeKind::OnTimer:
-        case NodeKind::OnUpdate: break;
+        case NodeKind::OnUpdate:
+        case NodeKind::OnMessage: break;
     }
     return NodeTargetKind::None;
 }
@@ -1045,6 +1052,8 @@ inline NodeTargetKind nodeTargetKind(NodeKind k) {
 inline bool nodeIsUi(NodeKind k) { return nodeTargetKind(k) == NodeTargetKind::Canvas; }
 // オーディオのノードか（element = 音源の名前を使う）。
 inline bool nodeIsAudio(NodeKind k) { return k == NodeKind::PlayAudio || k == NodeKind::StopAudio; }
+// メッセージのトリガーか（element = 受けるメッセージの名前を使う。XML では message 属性）。
+inline bool nodeIsMessage(NodeKind k) { return k == NodeKind::OnMessage; }
 
 // other 欄がオブジェクト番号を指すか（OnCollision の相手フィルタと
 // CameraLookAt / CameraBehind の相手）。削除時の掃除と保存時の詰め替えに使う。

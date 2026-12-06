@@ -219,8 +219,8 @@
   body.resizing-col, body.resizing-row { user-select: none; }
   /* ---- 映像エリアのヘッダー --------------------------------------------
      サイドバー開閉（☰）・シーン名・モード切替。サイドバーを隠しても
-     ここだけで一通り操作が続けられる。モードボタンは .modeBtn を共有し、
-     ヘッダーでは幅いっぱいに伸ばさない。 */
+     ここだけで一通り操作が続けられる。モードの切替はトグルスイッチ 1 個
+     （.modeSwitch）。 */
   #viewHead {
     display: flex; align-items: center; gap: 8px; margin: 0 0 10px;
     min-height: 32px;
@@ -267,7 +267,6 @@
   }
   .vhCam { font-size: 11px; color: #8b8f99; white-space: nowrap; }
   .vhSpacer { flex: 1 1 auto; }
-  #viewHead .modeBtn { flex: 0 0 auto; padding: 6px 12px; cursor: pointer; }
 
   .sbHead { display: flex; align-items: center; gap: 8px; }
   .sbLogo { height: 26px; width: 26px; border-radius: 50%; background: #fff; flex: 0 0 auto; }
@@ -491,23 +490,42 @@
   }
   .inspector .k { color: #7b7f88; }
 
-  /* ---- モード切替 --------------------------------------------------------
+  /* ---- モード切替（トグルスイッチ） ----------------------------------------
      エディタ⇄シミュレートの 2 択。今どちらのモードかは操作の意味そのものが
      変わる（ドラッグが「押す」か「置く」か）ので、常に見える映像ヘッダー
-     （#viewHead）に置く。 */
-  .modeBtn {
-    flex: 1 1 0; min-width: 0; margin: 0; padding: 7px 6px; font-size: 12px;
-    background: #24262c; color: #9aa0aa;
-    border: 1px solid #3a3d45; border-radius: 5px;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+     （#viewHead）に置く。ボタンは 1 個で、押すたびに反対のモードへ。
+     ::before のつまみが今のモードの側へ滑る（エディタ = 左・青、
+     シミュレート = 右・緑）。左右の幅は grid の 1fr で揃える（長い方の
+     ラベルに合わせる）。 */
+  #viewHead .modeSwitch {
+    position: relative; flex: 0 0 auto;
+    display: inline-grid; grid-template-columns: 1fr 1fr; align-items: center;
+    margin: 0; padding: 2px; font-size: 12px;
+    background: #1b1d22; color: #7b7f88;
+    border: 1px solid #3a3d45; border-radius: 999px; cursor: pointer;
   }
-  .modeBtn:hover:enabled { background: #30333a; color: #c8ccd4; }
-  /* 走っているほうを目立たせる: エディタは落ち着いた青、シミュレートは緑。 */
-  #vhModeEdit.active {
-    background: #2f4a72; border-color: #4a70ad; color: #eaf1fb;
+  #viewHead .modeSwitch:hover:enabled { background: #22252b; border-color: #4a4e58; }
+  #viewHead .modeSwitch:disabled { background: #1b1d22; opacity: .55; }
+  .modeSwitch::before {
+    content: ''; position: absolute; top: 2px; bottom: 2px; left: 2px;
+    width: calc(50% - 2px); box-sizing: border-box; border-radius: 999px;
+    background: #2f4a72; border: 1px solid #4a70ad;
+    transition: transform .18s ease, background .18s, border-color .18s;
   }
-  #vhModeSim.active {
-    background: #2c5b3a; border-color: #47935c; color: #eafbee;
+  .modeSwitch.sim::before {
+    transform: translateX(100%); background: #2c5b3a; border-color: #47935c;
+  }
+  .modeSwitch .msOpt {
+    position: relative; z-index: 1; padding: 4px 12px; text-align: center;
+    white-space: nowrap; transition: color .18s;
+  }
+  .modeSwitch:not(.sim) .msEdit { color: #eaf1fb; }
+  .modeSwitch.sim .msSim { color: #eafbee; }
+  .modeSwitch:hover:enabled .msOpt { color: #b8bcc4; }
+  .modeSwitch:hover:enabled:not(.sim) .msEdit,
+  .modeSwitch.sim:hover:enabled .msSim { color: #fff; }
+  @media (prefers-reduced-motion: reduce) {
+    .modeSwitch::before, .modeSwitch .msOpt { transition: none; }
   }
 
   /* ---- Editor タブ ------------------------------------------------------- */
@@ -1031,7 +1049,7 @@
   body.popup #assets,
   body.popup #vhSidebar,
   body.popup #vhAudio,
-  body.popup #viewHead .modeBtn { display: none; }
+  body.popup #viewHead .modeSwitch { display: none; }
   body.popup #main { padding: 6px 8px 10px; }
 
   /* Phones and narrow windows: the video gets the whole width and the sidebar
@@ -1089,6 +1107,12 @@
     height: 100vh; overflow: hidden;
   }
   #aiSidebar[hidden], #aiResize[hidden] { display: none; }
+  /* シミュレートの AI（操作）には、生成のしかた・3D 生成・名指しの欄は無い。 */
+  #aiSidebar.sim .aiModes, #aiSidebar.sim .aiOpts, #aiSidebar.sim #aiMentions { display: none; }
+  #aiSidebar.sim .aiTitle { color: #9fe0b0; }
+  .ndRow .ndMini { flex: 0 0 auto; margin: 0; padding: 1px 7px; font-size: 11px;
+                   background: #2c5b3a; color: #eafbee; border-radius: 4px; }
+  .ndRow .ndMini:hover:enabled { background: #367048; }
   #aiResize {
     flex: 0 0 10px; margin-left: -4px; margin-right: -5px; z-index: 41;
     cursor: col-resize; touch-action: none; align-self: stretch;

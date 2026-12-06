@@ -62,7 +62,7 @@
   // だけのブラウザがシーンを書き換えられては困る）。
   function setControlsEnabled(on) {
     document.querySelectorAll(
-        '#sidebar button.wide, #sidebar .modeBtn, #paneEditor button, ' +
+        '#sidebar button.wide, #paneEditor button, ' +
         '#secWorld button, #secRender button, #secFluid button')
       .forEach((b) => { b.disabled = !on; });
   }
@@ -1825,6 +1825,11 @@
     send('mode', { mode: mode });
     if (sceneData && sceneData.mode !== mode) setBrushTool('none');
   }
+  // 映像ヘッダーのトグルスイッチ: 今と反対のモードへ。
+  function toggleMode() {
+    if (!sceneData) return;
+    setMode(sceneData.mode === 'editor' ? 'simulate' : 'editor');
+  }
 
   // ---- ギズモ --------------------------------------------------------------
   // 見た目と当たり判定はサーバー側（3D の線として描かれる）。ここでやるのは
@@ -2871,21 +2876,25 @@
 
     // モード切替はどのカメラのページからでもできる（サーバー側も同じ扱い）。
     // Editor Camera は「編集できる」カメラなだけで、モードを握ってはいない。
-    // ボタンは映像ヘッダーの 1 組だけ。
-    const vEdit = document.getElementById('vhModeEdit');
-    const vSim = document.getElementById('vhModeSim');
-    vEdit.classList.toggle('active', editing);
-    vSim.classList.toggle('active', !editing);
-    vEdit.disabled = vSim.disabled = !owner;
+    // 切替は映像ヘッダーのトグルスイッチ 1 個だけ（aria-checked = シミュレート中）。
+    const vMode = document.getElementById('vhMode');
+    vMode.classList.toggle('sim', !editing);
+    vMode.setAttribute('aria-checked', editing ? 'false' : 'true');
+    vMode.disabled = !owner;
     document.getElementById('speedSel').disabled = !owner;
-    let editTitle = '物理を止めて配置・設計する';
-    if (!editorHere) {
-      const eCamIdx =
-        (sceneData.editorCam !== undefined) ? sceneData.editorCam : 0;
-      editTitle += '（Editor Camera = /cam' + eCamIdx +
-        '/ のページへ移ります）';
+    let modeTitle;
+    if (editing) {
+      modeTitle ='いまはエディタ: クリックで設計した状態からシミュレートする';
+    } else {
+      modeTitle = 'いまはシミュレート: クリックでエディタへ戻る（物理を止めて' +
+        '配置・設計する）';
+      if (!editorHere) {
+        const eCamIdx =
+          (sceneData.editorCam !== undefined) ? sceneData.editorCam : 0;
+        modeTitle += '\nEditor Camera = /cam' + eCamIdx + '/ のページへ移ります';
+      }
     }
-    vEdit.title = editTitle;
+    vMode.title = modeTitle;
 
     // ヘッダーのシーンタイトル。保存名がまだ無いシーンは「(無題)」。
     // ブラウザのタイトル（タブ）にも同じ名前を出す: 「シーン名 - Charon」。
@@ -3769,6 +3778,8 @@
     // オーディオ（Unity の AudioSource.Play / Stop。鳴らすのはブラウザ = audio.js）。
     playAudio:      { icon: '🔊', label: '音を鳴らす', trigger: false, target: 'object' },
     stopAudio:      { icon: '🔇', label: '音を止める', trigger: false, target: 'object' },
+    // メッセージ（シミュレートの AI と event.send が名前で送る合図）。
+    onMessage:      { icon: '📨', label: 'メッセージを受けたら', trigger: true, target: 'none' },
   };
   let nodeEdOpen = false;
   let ndGraphKey = '';   // 前回組み立てたグラフ+選択肢のキー（変化検知）
@@ -4311,7 +4322,7 @@
 
   // ノード追加メニューの並び（NODE_DEF から見出しとラベルを作る）。
   const NODE_MENU_TRIGGERS = ['onCollision', 'onStart', 'onUpdate', 'onTimer', 'onGrab',
-                              'onJointBreak', 'onUiClick'];
+                              'onJointBreak', 'onUiClick', 'onMessage'];
   const NODE_MENU_ACTIONS = ['setColor', 'impulse', 'setVelocity', 'setFixed', 'grabPull',
                              'setMotor', 'lightColor', 'lightIntensity', 'cameraLookAt',
                              'cameraBehind', 'cameraOrbit', 'setUiProp', 'playAudio',
@@ -4868,6 +4879,17 @@
       h += ndRow('音源', '<select class="strSel" title="鳴らす / 止める音源（Inspector の「オーディオソース」）" ' +
                  'onchange="ndPatch(' + n.id + ',{element:this.value})">' + o + '</select>');
     }
+    if (n.kind === 'onMessage') {
+      // 受ける名前（空 = どの名前でも）。シミュレート中は ▶ でここから送って試せる。
+      h += ndRow('名前', '<input class="txt" type="text" maxlength="64" value="' +
+                 ndEsc(n.element || '') + '" placeholder="(どの名前でも)" ' +
+                 'title="受けるメッセージの名前（英数字と _ -）。シミュレートの AI や event.send が送る" ' +
+                 'onchange="ndPatch(' + n.id + ',{element:this.value})">' +
+                 // 名前はサーバーが英数字と _ - に揃えて返す（clampNode）= そのまま埋め込める。
+                 (n.element ? '<button class="ndMini" title="シミュレート中にこの名前のメッセージを送る" ' +
+                              'onclick="sendEventMessage(&quot;' + ndEsc(n.element) +
+                              '&quot;)">▶</button>' : ''));
+    }
     if (n.kind === 'grabPull') {
       h += ndRow('強さ倍率', '<input class="num" type="number" step="0.1" ' +
                  'min="0.1" max="10" title="1 = 既定のばね（SceneConfig.h）" ' +
@@ -4881,6 +4903,15 @@
         '" title="ここからアクションへドラッグで接続"></span>'
       : '<span class="ndPort in" data-in="' + n.id + '"></span>';
     return h + '</div>';
+  }
+
+  // メッセージを送る（イベントの「メッセージを受けたら」へ。シミュレート中だけ効く）。
+  function sendEventMessage(name) {
+    if (!sceneData || sceneData.mode === 'editor') {
+      alert('メッセージはシミュレート中だけ送れます');
+      return;
+    }
+    send('event.send', { name: name });
   }
 
   function ndWirePath(p1, p2) {

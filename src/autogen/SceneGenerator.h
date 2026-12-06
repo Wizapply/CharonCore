@@ -104,7 +104,9 @@ std::string hashHex(const std::string& text);
 // 1 件ずつ回す実行係。apply は**ワーカースレッドから**呼ばれる（成功時だけ）。
 class SceneGenerator {
 public:
-    using ApplyFn = std::function<void(const GenOutcome&)>;
+    // false = 適用しなかった（呼び手が断った。例: もうシミュレート中 = エディタの AI は
+    // シーンを書き換えない）。以後の見直しもしない。
+    using ApplyFn = std::function<bool(const GenOutcome&)>;
     // 1 件の生成が終わったとき（適用できたか・見た目の見直しで直した回数）。
     // ワーカースレッドから、busy のうちに呼ばれる。終了処理の後は呼ばれない。
     using DoneFn = std::function<void(const GenOutcome&, bool applied, int revisions)>;

@@ -7,6 +7,13 @@
 // LLM と Meshy を呼ぶのも、できた文書を検証して適用するのもサーバー
 // （src/autogen/ + AutoGenComponent）。API キーはブラウザに来ない。
 //
+// **AI はモードで 2 つに分かれる**（サーバーの AutoGenComponent と同じ）:
+//   エディタ … シーンを作る・直す（ai.generate。エディタカメラのページ）。下の会話。
+//   シミュレート … 走っているシミュレーションを操作する（ai.operate。どのカメラのページでも）。
+//       制御盤のパラメータ・運転・メッセージ・UI のボタン・一時停止 / 再開 / Reset / 速さ。
+//       シーンは変えない。会話は /scene の ai.op.history（サーバーがシーンごとにメモリに持つ）。
+// サイドバーは今のモードの AI を出す（見出し・入力欄の選択肢・会話が切り替わる）。
+//
 // 会話の中身はサーバーの「これまでの流れ」（src/autogen/SceneHistory、シーンごと）:
 // AI の依頼 = ユーザーの吹き出し、その結果 = AI の吹き出し、その間に手で変えた所 =
 // 中央の注記。送ったばかりでまだ記録に載っていない依頼は、このページが覚えて
@@ -22,6 +29,16 @@
     cancelling: 'キャンセル中', done: '完了', failed: '失敗'
   };
   const AI_MODE_LABEL = { new: '新規', edit: '編集', append: '追加' };
+  const OP_STAGE_LABEL = {
+    llm: 'LLM に問い合わせ中', run: '操作を実行中', cancelling: 'キャンセル中',
+    done: '完了', failed: '失敗'
+  };
+
+  // 今シミュレート中か = サイドバーがシミュレートの AI を出すか。
+  function aiSim() { return !!(sceneData && sceneData.mode && sceneData.mode !== 'editor'); }
+
+  // 送ったけれどまだ記録に載っていない操作の依頼（{prompt, last}。aiPending と同じ作り）。
+  let opPending = null;
 
   // 送ったけれどまだ履歴に載っていない依頼（{prompt, mode, last}。last = 送った
   // ときの履歴の最後の項目の印。それが変わったら記録に載った = 消す）。
@@ -59,11 +76,31 @@
     return e ? JSON.stringify([list.length, e.time, e.source, e.request, e.outcome]) : '';
   }
 
+  // シミュレートの AI へ送る（シーンは変えないので確認は出さない）。
+  function aiOperate(prompt) {
+    send('ai.operate', { prompt: prompt });
+    const op = (sceneData && sceneData.ai && sceneData.ai.op) || {};
+    // seq = 送った時点の進みの番号（変わらないまま = まだ受け付けていない）、at = 送った時刻
+    // （サーバーが断った = 走り出さないまま 5 秒経ったら吹き出しを下ろす。理由はステータス）。
+    opPending = { prompt: prompt, last: aiHistSig(op.history || []), seq: op.seq || 0,
+                  at: Date.now() };
+  }
+
   function aiGenerate() {
     const ta = document.getElementById('aiPrompt');
     const prompt = ta.value.trim();
     if (!prompt) { ta.focus(); return; }
     if (document.getElementById('aiGo').disabled) return;
+    if (aiSim()) {
+      aiOperate(prompt);
+      ta.value = '';
+      storeJson(AI_PROMPT_KEY, '');
+      aiAcClose();
+      document.getElementById('aiStage').textContent = '送信しました...';
+      aiChatKey = '';
+      renderAiGen();
+      return;
+    }
     const mode = aiMode();
     // @ の名前はサーバーも確かめるが（無い名前なら送らずに断る）、ここで先に止める。
     const m = aiResolveMentions(prompt, aiNameList().map((x) => x.name));
@@ -110,10 +147,13 @@
     const b = document.getElementById('vhAi');
     if (!b) return;
     const ai = sceneData && sceneData.ai;
+    const op = ai && ai.op;
     const busy = !!(ai && ai.busy);
-    b.classList.toggle('busy', busy && !aiGenOpen);
+    const opBusy = !!(op && op.busy);
+    b.classList.toggle('busy', (busy || opBusy) && !aiGenOpen);
     b.title = 'AI アシスタント（右サイドバー）の表示 / 非表示' +
-      (busy ? ' - 生成中: ' + (AI_STAGE_LABEL[ai.stage] || ai.stage) : '');
+      (busy ? ' - 生成中: ' + (AI_STAGE_LABEL[ai.stage] || ai.stage) : '') +
+      (opBusy ? ' - 操作中: ' + (OP_STAGE_LABEL[op.stage] || op.stage) : '');
   }
 
   function renderAiGen() {
@@ -130,6 +170,27 @@
       stop.disabled = true;
       return;
     }
+    // 今のモードの AI を出す（見出し・選択肢・入力欄の例・会話）。
+    const sim = aiSim();
+    const side = document.getElementById('aiSidebar');
+    if (side.classList.contains('sim') !== sim) {
+      side.classList.toggle('sim', sim);
+      document.getElementById('aiTitle').textContent =
+        sim ? '🎮︎ AI（シミュレート）' : '🤖︎ AI（エディタ）';
+      document.getElementById('aiTitle').title = sim
+        ? 'シミュレート中の AI: 制御盤・運転・メッセージ・ボタンなどを操作する（シーンは変えない）'
+        : 'エディタの AI: シーンを作る・直す（シミュレート中は使えない）';
+      document.getElementById('aiPrompt').placeholder = sim
+        ? '例: アクセルを全開にして 5 秒走ってから止まって。／ mode を車両にして 3000 rpm まで回して。\nEnter で送信、Shift+Enter で改行。'
+        : '例: 木のテーブルの上にリンゴとマグカップ。夕方の光で。\n@ でシーンの物を名指し（編集・追加）。Enter で送信、Shift+Enter で改行。';
+      document.getElementById('aiHistClear').title = sim
+        ? 'このシーンのシミュレートの会話を消す = LLM に渡さなくなる'
+        : 'このシーンの会話（これまでの流れ）を消す = LLM に渡さなくなる';
+      aiAcClose();
+      aiChatKey = '';
+    }
+    if (sim) { renderOpGen(ai); return; }
+
     const editable = sceneData.mode === 'editor' && isEditorCam();
     const parts = [];
     // 使えない理由はサーバーが言い分ける（llmIssue / meshyIssue）。古いサーバーは
@@ -170,6 +231,112 @@
     }
     renderAiPointing();
     renderAiChat(ai);
+  }
+
+  // ---- シミュレートの AI（操作）---------------------------------------------------
+  function renderOpGen(ai) {
+    const op = ai.op || {};
+    const conf = document.getElementById('aiConf');
+    const go = document.getElementById('aiGo');
+    const stop = document.getElementById('aiStop');
+    const llm = ai.llm ? ('LLM: ' + ai.llmModel + ' @ ' + ai.llmHost)
+                       : 'LLM: 未設定（config.json の ai.llm.model）';
+    conf.textContent = llm + ' ／ 操作: 制御盤・運転・メッセージ・UI のボタン・一時停止など' +
+                       '（シーンは変えません）';
+    conf.classList.toggle('bad', !ai.llm);
+    go.disabled = !!op.busy || !ai.llm || !owner;
+    go.title = !owner ? '操作できるのはこのカメラを見ている（操作権のある）ページだけです'
+                      : '送信（Enter）';
+    stop.disabled = !op.busy;
+    stop.title = '操作を止める';
+    document.getElementById('aiBarFill').style.width =
+      Math.round((op.busy || op.stage === 'done' ? (op.progress || 0) : 0) * 100) + '%';
+    const stage = document.getElementById('aiStage');
+    stage.textContent = op.busy ? (OP_STAGE_LABEL[op.stage] || op.stage || '') : '';
+    document.getElementById('aiMentions').innerHTML = '';
+    renderOpChat(op);
+  }
+
+  // 結果の英文（SceneOperator の outcome）を日本語の一言に。
+  function opOutcomeText(o) {
+    if (!o) return '';
+    if (o === 'done') return '実行しました';
+    if (o === 'stopped') return 'シミュレートが止まったので中断しました';
+    if (o === 'cancelled') return 'キャンセルしました';
+    if (o.startsWith('failed: ')) return '失敗: ' + o.slice(8);
+    return o;
+  }
+
+  function renderOpChat(op) {
+    const list = op.history || [];
+    const limit = op.historyLimit || 0;
+    if (opPending && !op.busy) {
+      if (aiHistSig(list) !== opPending.last) opPending = null;
+      else if ((op.seq || 0) === opPending.seq && Date.now() - opPending.at > 5000) opPending = null;
+    }
+    const key = JSON.stringify(['op', list, limit, opPending, op.busy, op.stage, op.seq]);
+    if (key === aiChatKey) return;
+    aiChatKey = key;
+    document.getElementById('aiHistClear').disabled = list.length === 0;
+    const chat = document.getElementById('aiChat');
+    const atBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 40;
+    const openLog = !!chat.querySelector('details[open]');
+    chat.innerHTML = '';
+    if (!list.length && !opPending && !op.busy) {
+      const w = document.createElement('div');
+      w.className = 'aiWelcome';
+      w.innerHTML =
+        'シミュレート中の AI です。走っているシミュレーションを操作します: ' +
+        '<b>制御盤のパラメータ</b>・<b>運転</b>（車両があるとき）・<b>メッセージ</b>' +
+        '（イベントの「メッセージを受けたら」へ）・<b>UI のボタン</b>・一時停止 / 再開 / ' +
+        '最初から / 時間の速さ。今の計測値についての質問にも答えます。<br>' +
+        '<b>シーン（物・ジョイント・ライトなど）は変えられません</b>。変えるときは' +
+        'エディタへ戻って、エディタの AI に頼んでください。<br>' +
+        '例: 「アクセルを全開にして 5 秒走ってから止まって」「スローにして」「今の速度は？」';
+      chat.appendChild(w);
+    }
+    const userMsg = (text, when, old) => {
+      const d = aiMsg('user' + (old ? ' old' : ''));
+      const tag = document.createElement('span');
+      tag.className = 'tag';
+      tag.textContent = '操作';
+      d.append(tag, text || '');
+      if (when) d.append(aiMeta(when));
+      return d;
+    };
+    list.forEach((e, i) => {
+      const old = limit <= 0 || i < list.length - limit;
+      const isLast = i === list.length - 1;
+      chat.appendChild(userMsg(e.request, e.time, old));
+      const failed = e.outcome !== 'done';
+      const b = aiMsg('bot' + (failed ? ' fail' : '') + (old ? ' old' : ''),
+                      '🎮 ' + (e.reply || opOutcomeText(e.outcome)));
+      if (e.reply) b.append(aiMeta(opOutcomeText(e.outcome)));
+      if (e.actions && e.actions.length) b.appendChild(aiChangesList(e.actions));
+      if (isLast && !opPending && !op.busy && (op.log || []).length) {
+        b.appendChild(aiLogDetails(op, openLog));
+      }
+      chat.appendChild(b);
+    });
+    if (opPending || op.busy) {
+      if (opPending) chat.appendChild(userMsg(opPending.prompt, '', false));
+      const b = aiMsg('bot live');
+      if (op.busy) {
+        const s = document.createElement('span');
+        s.className = 'aiDots';
+        s.textContent = '🎮 ' + (OP_STAGE_LABEL[op.stage] || op.stage || '');
+        b.appendChild(s);
+        const lines = op.log || [];
+        if (lines.length) b.append(aiMeta(lines[lines.length - 1]));
+      } else {
+        // 送った後にまだ走り出していない間は、前の依頼の一言を出さない。
+        const started = opPending && (op.seq || 0) !== opPending.seq;
+        b.append('🎮 ' + ((started && op.message) || '受け付け待ち…'));
+      }
+      if ((op.log || []).length) b.appendChild(aiLogDetails(op, openLog));
+      chat.appendChild(b);
+    }
+    if (atBottom || opPending || op.busy) chat.scrollTop = chat.scrollHeight;
   }
 
   // ---- 会話（これまでの流れ）--------------------------------------------------
@@ -315,8 +482,10 @@
   }
   function aiHistoryClear(ev) {
     if (ev) { ev.preventDefault(); ev.stopPropagation(); }
-    if (!confirm('このシーンの AI の会話（これまでの流れ）を消します。LLM にも渡さなくなります。よろしいですか？')) return;
-    aiPending = null;
+    const what = aiSim() ? 'シミュレートの AI の会話' : 'AI の会話（これまでの流れ）';
+    if (!confirm('このシーンの' + what + 'を消します。LLM にも渡さなくなります。よろしいですか？')) return;
+    if (aiSim()) opPending = null;
+    else aiPending = null;
     send('ai.history.clear');
   }
 
@@ -398,6 +567,7 @@
 
   // 選択中の物の欄と、名指しの確認の行。
   function renderAiPointing() {
+    if (aiSim()) return;  // 名指しはエディタの AI だけ（シミュレートの AI は名前を見ない）
     const mode = aiMode();
     const selLbl = document.getElementById('aiSelLbl');
     const sel = sceneData && sceneData.selected;
@@ -448,7 +618,7 @@
   function aiAcUpdate() {
     const ta = document.getElementById('aiPrompt');
     const at = aiAcQueryAt(ta);
-    if (at < 0 || !sceneData) { aiAcClose(); return; }
+    if (at < 0 || !sceneData || aiSim()) { aiAcClose(); return; }
     const q = ta.value.slice(at + 1, ta.selectionStart).toLowerCase();
     const all = aiNameList();
     const head = all.filter((x) => x.name.toLowerCase().startsWith(q));

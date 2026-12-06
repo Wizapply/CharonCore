@@ -1248,6 +1248,8 @@ xml::Element nodeElement(const NodeDesc& n) {
     if (nodeIsUi(n.kind) && !n.element.empty()) e.set("element", n.element);
     // オーディオのノード: 鳴らす / 止める音源の名前（空 = 対象に付いている音源の全部）。
     if (nodeIsAudio(n.kind) && !n.element.empty()) e.set("source", n.element);
+    // メッセージのトリガー: 受ける名前（空 = どの名前でも）。
+    if (nodeIsMessage(n.kind) && !n.element.empty()) e.set("message", n.element);
     if (n.kind == NodeKind::SetUiProp) {
         if (!n.prop.empty()) e.set("prop", n.prop);
         setUiPropValue(e, n);
@@ -1287,6 +1289,8 @@ NodeDesc nodeFromXml(const xml::Element& e, Warn& warn) {
                       e.number("elevation", kOrbitElevation), 0.0};
     } else if (nodeIsAudio(n.kind)) {
         n.element = e.attr("source");
+    } else if (nodeIsMessage(n.kind)) {
+        n.element = e.attr("message");
     } else if (nodeIsUi(n.kind)) {
         // 値の欄は全部読む（書くのは性質の型で決まる 1 つ = setUiPropValue）。
         n.element = e.attr("element");

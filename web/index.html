@@ -1890,10 +1890,11 @@
     <span class="vhSpacer"></span>
     <button id="vhAudio" onclick="audioToggleMute()"
             title="クリックで音を出す">🔇</button>
-    <button id="vhModeEdit" class="modeBtn" onclick="setMode('editor')"
-            title="物理を止めて配置・設計する">✎ エディタ</button>
-    <button id="vhModeSim" class="modeBtn" onclick="setMode('simulate')"
-            title="設計した状態からシミュレートする">▶ シミュレート</button>
+    <!-- エディタ ⇄ シミュレートの切替は 1 個のトグルスイッチ（押すたびに
+         反対のモードへ）。つまみが今のモードの側に寄る。 -->
+    <button id="vhMode" class="modeSwitch" role="switch" aria-checked="false"
+            onclick="toggleMode()"><span class="msOpt msEdit">✎ エディタ</span><span
+            class="msOpt msSim">▶ シミュレート</span></button>
     <!-- 右サイドバー（AI アシスタント）の表示 / 非表示。生成中は印が付く。 -->
     <button id="vhAi" onclick="toggleAiGen()"
             title="AI アシスタント（右サイドバー）の表示 / 非表示">🤖&#xFE0E; AI</button>
@@ -2199,7 +2200,7 @@
   <div id="aiResize" hidden title="ドラッグで幅を変える"></div>
   <aside id="aiSidebar" hidden>
     <div class="aiHead">
-      <span class="aiTitle">🤖&#xFE0E; AI アシスタント</span>
+      <span id="aiTitle" class="aiTitle">🤖&#xFE0E; AI（エディタ）</span>
       <button id="aiHistClear" onclick="aiHistoryClear(event)"
               title="このシーンの会話（これまでの流れ）を消す = LLM に渡さなくなる">🧹</button>
       <button onclick="closeAiGen()" title="閉じる">✕</button>

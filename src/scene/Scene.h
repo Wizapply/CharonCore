@@ -384,6 +384,16 @@ public:
     // INPUT thread: offers a browser command to every component; true when one
     // of them consumed it.
     bool dispatchCommand(std::size_t camIndex, const nlohmann::json& msg);
+    // ほかのスレッド（シミュレートの AI = AutoGenComponent の操作のワーカー）からコマンドを
+    // 積む。INPUT スレッドが takePostedCommands で取り出して dispatchCommand へ渡す = ブラウザの
+    // コマンドと同じ口・同じスレッド（コンポーネントの onCommand は INPUT スレッドだけが呼ぶ、
+    // の約束を崩さない。検証もブラウザから来たときと同じ）。
+    void postCommand(std::size_t camIndex, nlohmann::json msg);
+    std::vector<std::pair<std::size_t, nlohmann::json>> takePostedCommands();
+    // メッセージを送る（イベントのトリガー OnMessage が名前で受ける）。どのスレッドからでも。
+    // シミュレート中だけ受け付ける（エディタでは false）。PHYSICS の runEventGraph が次の
+    // ステップで取り出す。モードをまたいだ・Reset をまたいだメッセージは捨てる。
+    bool postMessage(const std::string& name);
 
     PhysicsWorld& physics() { return physics_; }
     wizengine::Renderer& renderer() { return renderer_; }
@@ -750,6 +760,8 @@ private:
     // このステップのボタンのクリックを UiState から取り出す（runEventGraph の先頭で毎ステップ
     // 1 回。取り出さないと積んだ物が上限まで溜まる）。
     void collectUiClicks();
+    // このステップのメッセージ（postMessage）を取り出す（runEventGraph の先頭で毎ステップ）。
+    void collectMessages();
     // UI のトリガー（OnUiClick）が発火する文脈を fires に足す（ほかの種類は何もしない）。
     void collectUiTriggers(const wizengine::editor::NodeDesc& node, const GraphContext& base,
                            std::vector<GraphContext>& fires);
@@ -1499,6 +1511,14 @@ private:
     // 制御器（スクリプト）が書いた空気の値（airNow / setAirOverride）。書いたときの世代と
     // 組で持ち、世代が変わったら使わない。airMutex_ の下（HTTP の /scene も読む）。
     std::mutex airMutex_;
+    // postCommand / postMessage の受け渡し（INPUT / PHYSICS が取り出す）。
+    std::mutex postMutex_;
+    std::vector<std::pair<std::size_t, nlohmann::json>> postedCommands_;
+    struct PostedMessage {
+        std::string name;
+        std::uint64_t modeEpoch = 0;   // 送ったときの EditorState::modeEpoch
+    };
+    std::vector<PostedMessage> postedMessages_;
     wizengine::fluid::AirOverride airOverride_;
     std::uint64_t airOverrideGeneration_ = ~std::uint64_t(0);
 
@@ -1551,6 +1571,8 @@ private:
         // カメラのアクションの注文（カメラ番号ごと、PHYSICS 専用）。毎ステップ
         // の終わりに cameraRigs_ へ写す。
         std::vector<CameraRig> rigs;
+        // このステップに届いたメッセージの名前（collectMessages が毎ステップ入れ替える）。
+        std::vector<std::string> messages;
         // UI のノードの実行状態（SceneUiEvents.cpp）。
         struct UiPart {
             // このステップのクリック（collectUiClicks が毎ステップ入れ替える）。

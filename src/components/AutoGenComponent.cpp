@@ -5,6 +5,8 @@
 #include <filesystem>
 #include <thread>
 #include <cmath>
+#include <cstdio>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -102,6 +104,7 @@ std::vector<ShotPlan> planShots(const wizengine::editor::SceneDocument& doc,
 
 AutoGenComponent::AutoGenComponent(ag::AiConfig cfg)
     : generator_(cfg),
+      operator_(cfg),
       history_(std::make_shared<ag::SceneHistoryStore>(
           (std::filesystem::path(cfg.assetRoot) / cfg.generatedDir / "history").string())) {
     const auto& c = generator_.config();
@@ -117,21 +120,36 @@ AutoGenComponent::AutoGenComponent(ag::AiConfig cfg)
 bool AutoGenComponent::onCommand(Scene& scene, std::size_t camIndex,
                                  const nlohmann::json& msg) {
     const std::string cmd = msg.value("cmd", "");
-    if (cmd != "ai.generate" && cmd != "ai.cancel" && cmd != "ai.history.clear") return false;
-    EditorState& state = scene.editor();
-    // シーンを書き換える操作 = エディタモード × エディタカメラのページだけ。
-    if (camIndex != scene.editorCamera() || !state.isEditor()) {
-        state.setStatus("AI シーン生成はエディタモードの Editor Camera のページで使えます");
-        return true;
+    if (cmd != "ai.generate" && cmd != "ai.cancel" && cmd != "ai.history.clear" &&
+        cmd != "ai.operate") {
+        return false;
     }
-
+    EditorState& state = scene.editor();
+    // 取り消しはどのページ・どのモードからでも（走っている方が止まる）。
     if (cmd == "ai.cancel") {
         generator_.cancel();
+        operator_.cancel();
         return true;
     }
+    // シミュレートの AI（操作）: シミュレート中・どのカメラのページからでも。
+    if (cmd == "ai.operate") return operate(scene, camIndex, msg);
+    // 会話を消す: 今のモードの AI のぶん。
     if (cmd == "ai.history.clear") {
+        if (!state.isEditor()) {
+            operator_.clearHistory(state.sceneFile());
+            state.setStatus("AI: このシーンのシミュレートの会話を消しました");
+            return true;
+        }
+        if (camIndex != scene.editorCamera()) return true;
         history_->clear(state.sceneFile());
         state.setStatus("AI: このシーンの履歴を消しました");
+        return true;
+    }
+    // エディタの AI（シーンを書き換える）= エディタモード × エディタカメラのページだけ。
+    if (camIndex != scene.editorCamera() || !state.isEditor()) {
+        state.setStatus(state.isEditor()
+                            ? "AI シーン生成はエディタモードの Editor Camera のページで使えます"
+                            : "シミュレート中はシーンを生成・編集できません（エディタへ戻ってください）");
         return true;
     }
 
@@ -333,12 +351,18 @@ bool AutoGenComponent::onCommand(Scene& scene, std::size_t camIndex,
         // ステータスに出す。"ai" の印 = 適用し終えたシーンを AI の基準として
         // 覚えさせる（SceneEdit の xml / xml.append）。
         [&state, editorCam, pushed](const ag::GenOutcome& res) {
+            // シミュレート中はシーンを書き換えない（生成の途中でシミュレートへ切り替えた）。
+            if (!state.isEditor()) {
+                state.setStatus("AI: シミュレート中なので、生成したシーンは適用しませんでした");
+                return false;
+            }
             EditorState::Op op;
             op.kind = res.mode == ag::GenMode::Append ? "xml.append" : "xml";
             op.args = {{"text", res.xml}, {"ai", true}};
             op.camera = editorCam;
             pushed->fetch_add(1);
             state.push(std::move(op));
+            return true;
         },
         whyNot, std::move(snapshot), std::move(done));
     if (started) {
@@ -362,6 +386,17 @@ bool AutoGenComponent::onCommand(Scene& scene, std::size_t camIndex,
 }
 
 void AutoGenComponent::onRenderUnlocked(Scene& scene) {
+    // モードが変わったら、もう合わないモードの AI を取り消す（エディタの AI は
+    // シミュレート中に適用しない・シミュレートの AI はエディタで操作しない）。どちらも
+    // 走っていなければ何もしない。描画が止まっている間（視聴者なし）は、それぞれの
+    // 係が自分で確かめる（apply の isEditor・操作の live）。
+    {
+        const std::uint64_t epoch = scene.editor().modeEpoch();
+        if (seenModeEpoch_.exchange(epoch) != epoch) {
+            if (scene.editor().isEditor()) operator_.cancel();
+            else generator_.cancel();
+        }
+    }
     int width = 0, height = 0;
     {
         std::lock_guard<std::mutex> lk(snap_->mutex);
@@ -407,8 +442,204 @@ void AutoGenComponent::onRenderUnlocked(Scene& scene) {
     snap_->cv.notify_all();
 }
 
+// ---- シミュレートの AI（操作）---------------------------------------------------
+
+namespace {
+std::string num(double v) {
+    char buf[64];
+    std::snprintf(buf, sizeof buf, "%.4g", std::isfinite(v) ? v : 0.0);
+    return buf;
+}
+}  // namespace
+
+ag::OperatorSurface AutoGenComponent::buildSurface(Scene& scene) {
+    namespace ed = wizengine::editor;
+    EditorState& state = scene.editor();
+    ag::OperatorSurface s;
+    for (const ed::ParamDesc& p : state.params()) {
+        ag::OperatorSurface::Param q;
+        q.name = p.name;
+        q.label = p.label;
+        q.value = p.value;
+        q.min = p.min;
+        q.max = p.max;
+        q.step = p.step;
+        q.options = ed::paramOptionList(p.options);
+        q.isSwitch = q.options.empty() && p.min == 0.0 && p.max == 1.0 && p.step == 1.0;
+        s.params.push_back(std::move(q));
+    }
+    // 付いているイベントアセット（シーン全体 + 生きているオブジェクト）の OnMessage。
+    std::set<std::string> attached;
+    for (const auto& n : state.worldEvents()) attached.insert(n);
+    std::string bodies;
+    int listed = 0;
+    {
+        auto lk = scene.lockObjects();
+        for (std::size_t i = 0; i < scene.objectCount(); ++i) {
+            const GameObject& o = scene.object(i);
+            if (!o.alive) continue;
+            for (const auto& n : o.desc.events) attached.insert(n);
+            if (o.desc.hasVehicle || o.desc.hasSoftCar) s.drivable = true;
+            if (o.desc.name.empty() || listed >= 40) continue;
+            BodyTransform t{};
+            if (!scene.latestPose(i, t)) continue;
+            bodies += "  " + o.desc.name + ": position (" + num(t.px) + ", " + num(t.py) + ", " +
+                      num(t.pz) + ") m" + (o.desc.fixed ? ", fixed" : "") + "\n";
+            ++listed;
+        }
+    }
+    std::set<std::string> names;
+    for (const auto& a : state.eventAssets()) {
+        if (!attached.count(a.name)) continue;
+        for (const auto& n : a.nodes) {
+            if (n.kind != ed::NodeKind::OnMessage) continue;
+            if (n.element.empty()) s.anyMessage = true;
+            else names.insert(n.element);
+        }
+    }
+    s.messages.assign(names.begin(), names.end());
+    for (const auto& b : scene.ui().namedButtons()) s.buttons.push_back({b.canvas, b.element});
+
+    // 今の様子（英語）。計測値は main が渡す probe から。
+    std::string t;
+    const nlohmann::json p = probe_ ? probe_() : nlohmann::json::object();
+    auto number = [&p](const char* key, double fallback) {
+        const auto it = p.find(key);
+        return (it != p.end() && it->is_number()) ? it->get<double>() : fallback;
+    };
+    t += "simulation time: " + num(number("simTime", 0.0)) + " s";
+    if (p.value("paused", false)) t += " (PAUSED)";
+    t += ", time scale " + num(number("timeScale", 1.0)) + "x\n";
+    for (const char* key : {"vehicle", "softcar"}) {
+        const auto it = p.find(key);
+        if (it == p.end() || !it->is_object()) continue;
+        t += std::string(key) + ": ";
+        bool first = true;
+        for (const auto& kv : it->items()) {
+            if (!kv.value().is_number()) continue;
+            t += (first ? "" : ", ") + kv.key() + " " + num(kv.value().get<double>());
+            first = false;
+        }
+        t += std::string(key) == "vehicle" ? " (speed in m/s)\n" : "\n";
+    }
+    const auto ctl = p.find("control");
+    if (ctl != p.end() && ctl->is_object()) {
+        const auto list = ctl->find("controllers");
+        if (list != ctl->end() && list->is_array()) {
+            for (const auto& c : *list) {
+                t += "controller " + c.value("formula", std::string()) +
+                     (c.value("enabled", true) ? "" : " (disabled)") + ": ";
+                const auto outs = c.find("outputs");
+                const auto last = c.find("last");
+                if (outs != c.end() && last != c.end() && outs->is_array() && last->is_array()) {
+                    for (std::size_t k = 0; k < outs->size() && k < last->size() && k < 24; ++k) {
+                        if (!(*outs)[k].is_string() || !(*last)[k].is_number()) continue;
+                        t += (k ? ", " : "") + (*outs)[k].get<std::string>() + " = " +
+                             num((*last)[k].get<double>());
+                    }
+                }
+                t += "\n";
+            }
+        }
+        const auto vars = ctl->find("vars");
+        if (vars != ctl->end() && vars->is_object() && !vars->empty()) {
+            t += "variables: ";
+            bool first = true;
+            for (const auto& kv : vars->items()) {
+                if (!kv.value().is_number()) continue;
+                t += (first ? "" : ", ") + kv.key() + " = " + num(kv.value().get<double>());
+                first = false;
+            }
+            t += "\n";
+        }
+    }
+    if (!bodies.empty()) t += "objects (y is up):\n" + bodies;
+    s.stateText = std::move(t);
+    return s;
+}
+
+bool AutoGenComponent::operate(Scene& scene, std::size_t camIndex, const nlohmann::json& msg) {
+    EditorState& state = scene.editor();
+    if (state.isEditor()) {
+        state.setStatus("シミュレートの AI はシミュレート中に使えます（エディタではシーンの生成・編集の AI）");
+        return true;
+    }
+    std::string prompt = (msg.contains("prompt") && msg["prompt"].is_string())
+                             ? msg["prompt"].get<std::string>()
+                             : std::string();
+    if (prompt.size() > kMaxPromptBytes) prompt.resize(kMaxPromptBytes);
+    if (prompt.empty()) {
+        state.setStatus("AI: 依頼文が空です");
+        return true;
+    }
+    ag::OperatorSurface surface = buildSurface(scene);
+    const std::uint64_t epoch = state.modeEpoch();
+    ag::OperatorExec exec;
+    // まだ同じ走り（依頼したときのシミュレート）か。エディタへ戻ったら止める。
+    exec.live = [&state, epoch] { return !state.isEditor() && state.modeEpoch() == epoch; };
+    auto probe = probe_;
+    // 操作はブラウザのコマンドと同じ口（Scene::postCommand → INPUT スレッド）へ積む。
+    // メッセージと UI のボタンはスレッド安全な口へ直接。
+    exec.run = [&scene, &state, camIndex, probe](const ag::OpAction& a, std::string& why) {
+        using K = ag::OpAction::Kind;
+        auto paused = [&probe] {
+            if (!probe) return false;
+            const nlohmann::json p = probe();
+            return p.value("paused", false);
+        };
+        switch (a.kind) {
+            case K::Param:
+                scene.postCommand(camIndex, {{"cmd", "edit.param.set"},
+                                             {"name", a.name},
+                                             {"value", a.value}});
+                return true;
+            case K::Drive:
+                scene.postCommand(camIndex, {{"cmd", "drive"},
+                                             {"throttle", a.throttle},
+                                             {"brake", a.brake},
+                                             {"steer", a.steer},
+                                             {"handbrake", a.handbrake}});
+                return true;
+            case K::Message:
+                if (!scene.postMessage(a.name)) {
+                    why = "シミュレート中ではありません";
+                    return false;
+                }
+                return true;
+            case K::Click:
+                if (!scene.ui().pushNamedClick(a.canvas, a.element, state.modeEpoch(), why)) {
+                    return false;
+                }
+                return true;
+            case K::Pause:
+                if (!paused()) scene.postCommand(camIndex, {{"cmd", "pause"}});
+                return true;
+            case K::Resume:
+                if (paused()) scene.postCommand(camIndex, {{"cmd", "pause"}});
+                return true;
+            case K::Reset:
+                scene.postCommand(camIndex, {{"cmd", "reset"}});
+                return true;
+            case K::Speed:
+                scene.postCommand(camIndex, {{"cmd", "timescale"}, {"scale", a.value}});
+                return true;
+            case K::Wait:
+                return true;
+        }
+        return false;
+    };
+    std::string whyNot;
+    if (operator_.start(state.sceneFile(), prompt, std::move(surface), std::move(exec), whyNot)) {
+        state.setStatus("AI: シミュレートを操作しています...");
+    } else {
+        state.setStatus("AI: " + whyNot);
+    }
+    return true;
+}
+
 nlohmann::json AutoGenComponent::statusJson(const std::string& sceneFile) const {
     nlohmann::json j = generator_.statusJson();
+    j["op"] = operator_.statusJson(sceneFile);
     // このシーンの履歴（🤖 の画面の「これまでの流れ」）。LLM に渡すのは直近 history 件。
     const int n = generator_.config().historyEntries;
     j["historyLimit"] = n;
@@ -425,4 +656,5 @@ void AutoGenComponent::shutdown() {
     }
     snap_->cv.notify_all();
     generator_.shutdown();
+    operator_.shutdown();
 }

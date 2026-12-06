@@ -76,6 +76,23 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
         return true;
     }
 
+    // ---- メッセージの送信（イベントのトリガー OnMessage が名前で受ける）--------
+    // event.send {name}。シミュレート中だけ・どのカメラのページからでも（Pause と同じ =
+    // シーンの書き換えではない）。シミュレートの AI の message もこれと同じ口
+    // （Scene::postMessage）を通る。
+    if (cmd == "event.send") {
+        const std::string raw = (msg.contains("name") && msg["name"].is_string())
+                                    ? msg["name"].get<std::string>()
+                                    : std::string();
+        const std::string name = wizengine::sanitizeSafeName(raw);
+        if (name.empty() || name != raw) {
+            state.setStatus("メッセージの名前は英数字と _ - で付けてください");
+        } else if (!scene.postMessage(name)) {
+            state.setStatus("メッセージはシミュレート中だけ送れます");
+        }
+        return true;
+    }
+
     // ---- ライト / カメラの選択（サイドバーのクリック）----------------------
     // シーンは書き換えないが、エディタ選択はエディタモード×エディタカメラ
     // 専用の状態なので同じ縛りにする。選択の実体は EditorState の atomic。
