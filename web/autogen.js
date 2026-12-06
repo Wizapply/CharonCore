@@ -1,46 +1,69 @@
-// Charon web UI: AI シーン生成のモーダル（index.html の #aiGen）。app.js の後ろに
-// 読む古典スクリプトで、そのトップレベル（send / sceneData / isEditorCam /
-// storeJson / loadStoredJson）をそのまま使う。ここの関数もグローバルのまま
-// （index.html の onclick= が名前で呼ぶ）。
+// Charon web UI: AI アシスタント（右サイドバー。index.html の #aiSidebar）。app.js の
+// 後ろに読む古典スクリプトで、そのトップレベル（send / sceneData / isEditorCam /
+// storeJson / loadStoredJson / makeSplitter）をそのまま使う。ここの関数もグローバルの
+// まま（index.html の onclick= が名前で呼ぶ）。
 //
-// やることは「依頼文を ai.generate で送る」と「/scene の ai を描く」だけ。
+// やることは「依頼文を ai.generate で送る」と「/scene の ai を会話として描く」だけ。
 // LLM と Meshy を呼ぶのも、できた文書を検証して適用するのもサーバー
 // （src/autogen/ + AutoGenComponent）。API キーはブラウザに来ない。
+//
+// 会話の中身はサーバーの「これまでの流れ」（src/autogen/SceneHistory、シーンごと）:
+// AI の依頼 = ユーザーの吹き出し、その結果 = AI の吹き出し、その間に手で変えた所 =
+// 中央の注記。送ったばかりでまだ記録に載っていない依頼は、このページが覚えて
+// いるぶん（aiPending）を吹き出しにし、生成中の進み具合とログをその下に出す。
 
   let aiGenOpen = false;
-  let aiLogSeq = -1;
-  const AI_PROMPT_KEY = 'wiz.ai.prompt';
+  const AI_PROMPT_KEY = 'wiz.ai.prompt';  // 打ちかけの依頼文（送ると消す）
+  const AI_OPEN_KEY = 'wiz.ai.open';      // 右サイドバーを開いていたか
+  const AI_MODE_KEY = 'wiz.ai.mode';      // 新規 / 編集 / 追加 の最後の選択
   const AI_STAGE_LABEL = {
     llm: 'LLM に問い合わせ中', meshes: '3D モデルを生成中', layout: '配置を整えています',
     review: '画面を撮って見た目を確認中',
     cancelling: 'キャンセル中', done: '完了', failed: '失敗'
   };
+  const AI_MODE_LABEL = { new: '新規', edit: '編集', append: '追加' };
 
+  // 送ったけれどまだ履歴に載っていない依頼（{prompt, mode, last}。last = 送った
+  // ときの履歴の最後の項目の印。それが変わったら記録に載った = 消す）。
+  let aiPending = null;
+
+  function setAiOpen(open) {
+    aiGenOpen = open;
+    document.getElementById('aiSidebar').hidden = !open;
+    document.getElementById('aiResize').hidden = !open;
+    document.getElementById('vhAi').classList.toggle('on', open);
+    storeJson(AI_OPEN_KEY, open);
+  }
   function openAiGen() {
-    aiGenOpen = true;
-    document.getElementById('aiGen').hidden = false;
+    const was = aiGenOpen;
+    setAiOpen(true);
     const ta = document.getElementById('aiPrompt');
     if (!ta.value) {
       const saved = loadStoredJson(AI_PROMPT_KEY);
       if (typeof saved === 'string') ta.value = saved;
     }
-    aiLogSeq = -1;  // 開くたびに描き直す
+    if (!was) aiChatKey = '';  // 開くたびに描き直す
     renderAiGen();
     ta.focus();
   }
-  function closeAiGen() {
-    aiGenOpen = false;
-    document.getElementById('aiGen').hidden = true;
-  }
+  function closeAiGen() { setAiOpen(false); }
+  function toggleAiGen() { if (aiGenOpen) closeAiGen(); else openAiGen(); }
 
   function aiMode() {
     const el = document.querySelector('input[name="aiMode"]:checked');
     return el ? el.value : 'new';
   }
 
+  function aiHistSig(list) {
+    const e = list.length ? list[list.length - 1] : null;
+    return e ? JSON.stringify([list.length, e.time, e.source, e.request, e.outcome]) : '';
+  }
+
   function aiGenerate() {
-    const prompt = document.getElementById('aiPrompt').value.trim();
-    if (!prompt) { document.getElementById('aiPrompt').focus(); return; }
+    const ta = document.getElementById('aiPrompt');
+    const prompt = ta.value.trim();
+    if (!prompt) { ta.focus(); return; }
+    if (document.getElementById('aiGo').disabled) return;
     const mode = aiMode();
     // @ の名前はサーバーも確かめるが（無い名前なら送らずに断る）、ここで先に止める。
     const m = aiResolveMentions(prompt, aiNameList().map((x) => x.name));
@@ -59,7 +82,6 @@
         !confirm('生成したシーンで現在のシーンを置き換えます（未保存の変更は失われます）。よろしいですか？')) {
       return;
     }
-    storeJson(AI_PROMPT_KEY, prompt);
     // テレインの未保存の筆を捨てる確認（XML の適用と同じ扱い）。
     if (mode !== 'append' && typeof discardTerrain === 'function') discardTerrain();
     send('ai.generate', {
@@ -70,11 +92,32 @@
       useSelection: !document.getElementById('aiSelLbl').hidden &&
                     document.getElementById('aiUseSel').checked
     });
+    const hist = (sceneData && sceneData.ai && sceneData.ai.history) || [];
+    aiPending = { prompt: prompt, mode: mode, last: aiHistSig(hist), sent: Date.now() };
+    // チャットと同じく、送った文は欄から消す（打ちかけの保存も消す）。
+    ta.value = '';
+    storeJson(AI_PROMPT_KEY, '');
+    aiAcClose();
+    renderAiPointing();
     document.getElementById('aiStage').textContent = '送信しました...';
+    aiChatKey = '';
+    renderAiGen();
   }
   function aiCancel() { send('ai.cancel'); }
 
+  // 右上の 🤖 AI の印（開いているか・生成中か）は閉じていても毎回直す。
+  function renderAiButton() {
+    const b = document.getElementById('vhAi');
+    if (!b) return;
+    const ai = sceneData && sceneData.ai;
+    const busy = !!(ai && ai.busy);
+    b.classList.toggle('busy', busy && !aiGenOpen);
+    b.title = 'AI アシスタント（右サイドバー）の表示 / 非表示' +
+      (busy ? ' - 生成中: ' + (AI_STAGE_LABEL[ai.stage] || ai.stage) : '');
+  }
+
   function renderAiGen() {
+    renderAiButton();
     if (!aiGenOpen || !sceneData) return;
     const ai = sceneData.ai;
     const conf = document.getElementById('aiConf');
@@ -82,6 +125,7 @@
     const stop = document.getElementById('aiStop');
     if (!ai) {
       conf.textContent = 'このサーバーは AI シーン生成に対応していません';
+      conf.classList.add('bad');
       go.disabled = true;
       stop.disabled = true;
       return;
@@ -101,6 +145,7 @@
     parts.push(ai.meshy ? ('3D: ' + ai.meshyHost + (ai.meshyRefine ? '（テクスチャ付き）' : '（形のみ）'))
                         : '3D: ' + why(ai.meshyIssue, ai.meshyHost, '未設定（config.json の ai.meshy.apiKey）'));
     if (!ai.https && ai.llmIssue !== 'https' && ai.meshyIssue !== 'https') parts.push('https 不可のビルド');
+    if (!editable) parts.push('送信はエディタモードの Editor Camera のページで');
     conf.textContent = parts.join(' ／ ');
     conf.classList.toggle('bad', !ai.llm);
 
@@ -112,76 +157,166 @@
       : 'Meshy 互換の API キーが設定されていません';
 
     go.disabled = ai.busy || !ai.llm || !editable;
-    go.title = !editable ? 'エディタモードの Editor Camera のページで使えます' : '';
+    go.title = !editable ? 'エディタモードの Editor Camera のページで使えます' : '送信（Enter）';
     stop.disabled = !ai.busy;
     document.getElementById('aiBarFill').style.width =
       Math.round((ai.busy || ai.stage === 'done' ? ai.progress : 0) * 100) + '%';
-    document.getElementById('aiStage').textContent =
-      ai.busy ? ((AI_STAGE_LABEL[ai.stage] || ai.stage) + ' ' +
-                 Math.round(ai.progress * 100) + '%')
-              : (ai.message || '');
-    renderAiPointing();
-    renderAiHistory(ai);
-    if (ai.seq !== aiLogSeq) {
-      aiLogSeq = ai.seq;
-      const log = document.getElementById('aiLog');
-      log.textContent = (ai.log || []).join('\n');
-      log.scrollTop = log.scrollHeight;
+    const stage = document.getElementById('aiStage');
+    if (ai.busy) {
+      stage.textContent = (AI_STAGE_LABEL[ai.stage] || ai.stage) + ' ' +
+                          Math.round(ai.progress * 100) + '%';
+    } else if (!stage.textContent.startsWith('「新規」') && !stage.textContent.startsWith('シーンに無い')) {
+      stage.textContent = '';
     }
+    renderAiPointing();
+    renderAiChat(ai);
   }
 
-  // ---- これまでの流れ ----------------------------------------------------------
+  // ---- 会話（これまでの流れ）--------------------------------------------------
   // サーバー（src/autogen/SceneHistory）がシーンごとに記録する「AI の依頼と結果」と
-  // 「その間にユーザーが手で変えた所」。次の依頼で直近 historyLimit 件が LLM に渡る。
-  // 中身が変わったときだけ組み直す（開いている <details> と選択を保つ）。
-  let aiHistKey = '';
-  function renderAiHistory(ai) {
+  // 「その間にユーザーが手で変えた所」。次の依頼で直近 historyLimit 件が LLM に渡る
+  // （それより古いぶんは薄く出す）。中身が変わったときだけ組み直し、下端を見て
+  // いたときだけ下へ送る（上を読み返している最中に飛ばさない）。
+  let aiChatKey = '';
+
+  // サーバーの結果の英文（SceneHistory の outcome）を日本語の一言に。
+  function aiOutcomeText(o) {
+    if (!o) return '';
+    if (o.startsWith('cancelled')) return 'キャンセルしました（何も適用していません）';
+    if (o.startsWith('failed')) return '失敗しました（何も適用していません）';
+    let t = 'シーンに適用しました';
+    const r = /revised (\d+)x/.exec(o);
+    if (r) t += '（画面を見て ' + r[1] + ' 回直しました）';
+    if (o.includes('unknown')) t += '（変わった所は不明）';
+    return t;
+  }
+
+  function aiChangesList(changes) {
+    const ul = document.createElement('ul');
+    changes.slice(0, 12).forEach((c) => {
+      const it = document.createElement('li');
+      it.textContent = c;
+      ul.appendChild(it);
+    });
+    if (changes.length > 12) {
+      const it = document.createElement('li');
+      it.textContent = '... ほか ' + (changes.length - 12) + ' 件';
+      ul.appendChild(it);
+    }
+    return ul;
+  }
+
+  function aiMsg(cls, text) {
+    const d = document.createElement('div');
+    d.className = 'aiMsg ' + cls;
+    if (text) d.append(text);
+    return d;
+  }
+  function aiMeta(text) {
+    const s = document.createElement('span');
+    s.className = 'meta';
+    s.textContent = text;
+    return s;
+  }
+  function aiUserMsg(mode, prompt, when, old) {
+    const d = aiMsg('user' + (old ? ' old' : ''));
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    tag.textContent = AI_MODE_LABEL[mode] || mode || 'AI';
+    d.append(tag, prompt || '');
+    if (when) d.append(aiMeta(when));
+    return d;
+  }
+  function aiLogDetails(ai, open) {
+    const det = document.createElement('details');
+    if (open) det.open = true;
+    const sum = document.createElement('summary');
+    sum.textContent = '詳細ログ（' + (ai.log || []).length + ' 行）';
+    const pre = document.createElement('pre');
+    pre.className = 'aiLog';
+    pre.textContent = (ai.log || []).join('\n');
+    det.append(sum, pre);
+    det.addEventListener('toggle', () => { if (det.open) pre.scrollTop = pre.scrollHeight; });
+    return det;
+  }
+
+  function renderAiChat(ai) {
     const list = ai.history || [];
     const limit = ai.historyLimit || 0;
-    const key = JSON.stringify([list, limit]);
-    if (key === aiHistKey) return;
-    aiHistKey = key;
-    document.getElementById('aiHistHead').textContent =
-      'これまでの流れ（' + list.length + ' 件' +
-      (limit > 0 ? '。LLM に渡すのは直近 ' + Math.min(limit, list.length) + ' 件）'
-                 : '。LLM には渡さない設定）');
+    // 載ったら（最後の項目が変わったら）送ったぶんの吹き出しは記録のほうに任せる。
+    if (aiPending && !ai.busy && aiHistSig(list) !== aiPending.last) aiPending = null;
+    const key = JSON.stringify([list, limit, aiPending, ai.busy, ai.stage,
+                                Math.round((ai.progress || 0) * 20), ai.seq, ai.message]);
+    if (key === aiChatKey) return;
+    aiChatKey = key;
     document.getElementById('aiHistClear').disabled = list.length === 0;
-    const ol = document.getElementById('aiHistList');
-    ol.innerHTML = '';
+    const chat = document.getElementById('aiChat');
+    const atBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 40;
+    // 開いている詳細ログは描き直しても開いたままにする。
+    const openLog = !!chat.querySelector('details[open]');
+    chat.innerHTML = '';
+
+    if (!list.length && !aiPending && !ai.busy) {
+      const w = document.createElement('div');
+      w.className = 'aiWelcome';
+      w.innerHTML =
+        '作りたいシーンを日本語で書いて送ってください。<br>' +
+        '<b>新規</b> = 今のシーンを置き換えて作る、<b>編集</b> = 今のシーンを直す、' +
+        '<b>追加</b> = 今のシーンに足す。<br>' +
+        '編集・追加では <b>@名前</b> でシーンの物を名指しでき、選択中の物は「これ」で通じます' +
+        '（オブジェクトの右クリック「🤖 AI の依頼で名指し」でも入ります）。<br>' +
+        '結果は今のシーンへ反映されます（ファイルには書きません。残すなら 💾 保存）。' +
+        'やり取りはシーンごとに記録され、次の依頼で LLM に渡ります。';
+      chat.appendChild(w);
+    }
+
     list.forEach((e, i) => {
-      const li = document.createElement('li');
-      if (limit <= 0 || i < list.length - limit) li.className = 'old';
-      const who = document.createElement('span');
-      who.className = 'who' + (e.source === 'user' ? ' user' : '');
-      who.textContent = e.source === 'user'
-        ? '✋ 手で変更'
-        : '🤖 ' + ({ new: '新規', edit: '編集', append: '追加' }[e.mode] || e.mode || 'AI') +
-          '「' + (e.request || '') + '」';
-      const when = document.createElement('span');
-      when.className = 'when';
-      when.textContent = (e.time || '') + (e.source === 'user' ? '' : ' ' + (e.outcome || ''));
-      li.append(who, when);
-      if (e.changes && e.changes.length) {
-        const ul = document.createElement('ul');
-        e.changes.slice(0, 12).forEach((c) => {
-          const it = document.createElement('li');
-          it.textContent = c;
-          ul.appendChild(it);
-        });
-        if (e.changes.length > 12) {
-          const it = document.createElement('li');
-          it.textContent = '... ほか ' + (e.changes.length - 12) + ' 件';
-          ul.appendChild(it);
-        }
-        li.appendChild(ul);
+      const old = limit <= 0 || i < list.length - limit;
+      const isLast = i === list.length - 1;
+      if (e.source === 'user') {
+        const d = aiMsg('note' + (old ? ' old' : ''), '✋ 手で変更');
+        if (e.time) d.append(aiMeta(e.time));
+        if (e.changes && e.changes.length) d.appendChild(aiChangesList(e.changes));
+        chat.appendChild(d);
+        return;
       }
-      ol.appendChild(li);
+      chat.appendChild(aiUserMsg(e.mode, e.request, e.time, old));
+      const failed = /^(failed|cancelled)/.test(e.outcome || '');
+      const b = aiMsg('bot' + (failed ? ' fail' : '') + (old ? ' old' : ''),
+                      '🤖 ' + aiOutcomeText(e.outcome));
+      // 最後の 1 件はサーバーの一言（物体の数・失敗の理由）とログも付ける。
+      if (isLast && !aiPending && !ai.busy && ai.message) b.append(aiMeta(ai.message));
+      if (e.changes && e.changes.length) b.appendChild(aiChangesList(e.changes));
+      if (isLast && !aiPending && !ai.busy && (ai.log || []).length) {
+        b.appendChild(aiLogDetails(ai, openLog));
+      }
+      chat.appendChild(b);
     });
-    ol.scrollTop = ol.scrollHeight;
+
+    if (aiPending || ai.busy) {
+      if (aiPending) chat.appendChild(aiUserMsg(aiPending.mode, aiPending.prompt, '', false));
+      const b = aiMsg('bot live');
+      if (ai.busy) {
+        const s = document.createElement('span');
+        s.className = 'aiDots';
+        s.textContent = '🤖 ' + (AI_STAGE_LABEL[ai.stage] || ai.stage) + ' ' +
+                        Math.round((ai.progress || 0) * 100) + '%';
+        b.appendChild(s);
+        const lines = ai.log || [];
+        if (lines.length) b.append(aiMeta(lines[lines.length - 1]));
+      } else {
+        // 生成が始まらなかった（断られた）か、終わったがまだ記録に載っていない。
+        b.append('🤖 ' + (ai.message || '受け付け待ち…'));
+      }
+      if ((ai.log || []).length) b.appendChild(aiLogDetails(ai, openLog));
+      chat.appendChild(b);
+    }
+    if (atBottom || aiPending || ai.busy) chat.scrollTop = chat.scrollHeight;
   }
   function aiHistoryClear(ev) {
-    if (ev) { ev.preventDefault(); ev.stopPropagation(); }  // <summary> の開閉にしない
-    if (!confirm('このシーンの AI の履歴（これまでの流れ）を消します。よろしいですか？')) return;
+    if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+    if (!confirm('このシーンの AI の会話（これまでの流れ）を消します。LLM にも渡さなくなります。よろしいですか？')) return;
+    aiPending = null;
     send('ai.history.clear');
   }
 
@@ -383,22 +518,39 @@
   (function wireAiPrompt() {
     const ta = document.getElementById('aiPrompt');
     if (!ta) return;
-    ta.addEventListener('input', () => { aiAcUpdate(); renderAiPointing(); });
+    ta.addEventListener('input', () => {
+      aiAcUpdate();
+      renderAiPointing();
+      storeJson(AI_PROMPT_KEY, ta.value);  // 打ちかけは閉じても・読み直しても残す
+    });
     ta.addEventListener('click', aiAcUpdate);
     ta.addEventListener('blur', aiAcClose);
     ta.addEventListener('keydown', (e) => {
-      if (aiAcAt < 0 || !aiAcItems.length) return;
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      // 日本語入力の変換を確定する Enter は送信にしない。
+      if (e.isComposing || e.keyCode === 229) return;
+      if (aiAcAt >= 0 && aiAcItems.length) {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          const n = aiAcItems.length;
+          aiAcPick = (aiAcPick + (e.key === 'ArrowDown' ? 1 : n - 1)) % n;
+          aiAcUpdate();
+          return;
+        }
+        if ((e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.shiftKey) || e.key === 'Tab') {
+          e.preventDefault();
+          aiAcAccept(aiAcPick);
+          return;
+        }
+        if (e.key === 'Escape') {
+          e.preventDefault();  // 一覧だけ閉じる
+          aiAcClose();
+          return;
+        }
+      }
+      // Enter で送信、Shift+Enter で改行（Ctrl+Enter も送信）。
+      if (e.key === 'Enter' && !e.shiftKey && !e.altKey) {
         e.preventDefault();
-        const n = aiAcItems.length;
-        aiAcPick = (aiAcPick + (e.key === 'ArrowDown' ? 1 : n - 1)) % n;
-        aiAcUpdate();
-      } else if ((e.key === 'Enter' && !e.ctrlKey && !e.metaKey) || e.key === 'Tab') {
-        e.preventDefault();
-        aiAcAccept(aiAcPick);
-      } else if (e.key === 'Escape') {
-        e.preventDefault();  // 下の document の Esc（モーダルを閉じる）より先に一覧だけ閉じる
-        aiAcClose();
+        aiGenerate();
       }
     });
     // ←→ や Home / End でカーソルが @ の語から出たら閉じる（keyup で位置が決まる）。
@@ -407,23 +559,30 @@
       if (e.key === 'Home' || e.key === 'End') aiAcUpdate();
     });
     document.querySelectorAll('input[name="aiMode"]').forEach((r) =>
-      r.addEventListener('change', renderAiPointing));
+      r.addEventListener('change', () => {
+        storeJson(AI_MODE_KEY, aiMode());
+        renderAiPointing();
+      }));
+    const mode = loadStoredJson(AI_MODE_KEY);
+    const radio = mode && document.querySelector('input[name="aiMode"][value="' + mode + '"]');
+    if (radio) radio.checked = true;
+
+    // 幅のつまみ（左のサイドバーと同じ makeSplitter。右側にあるので向きを逆に）。
+    if (typeof makeSplitter === 'function') {
+      makeSplitter(document.getElementById('aiResize'), {
+        vertical: true, invert: true, varName: '--ai-width', fallback: 340,
+        min: 260, max: () => Math.min(720, window.innerWidth - 320)
+      });
+    }
+    // 前回開いていたら開いて始める（プレビュー窓 ?popup=1 と狭い画面では開かない）。
+    if (loadStoredJson(AI_OPEN_KEY) === true && !document.body.classList.contains('popup') &&
+        window.matchMedia('(min-width: 901px)').matches) {
+      setAiOpen(true);
+      const saved = loadStoredJson(AI_PROMPT_KEY);
+      if (typeof saved === 'string') ta.value = saved;
+    }
   })();
 
-  // app.js の pollScene（500ms）が sceneData を更新する。こちらは開いている
-  // 間だけ同じ間隔で描き直す（pollScene に手を入れずに済む）。
+  // app.js の pollScene（500ms）が sceneData を更新する。こちらも同じ間隔で
+  // 描き直す（閉じている間は右上のボタンの印だけ。pollScene に手を入れずに済む）。
   setInterval(renderAiGen, 500);
-
-  // Esc で閉じる。app.js のキー処理は入力欄にフォーカスがあると何もしない
-  // ので、依頼文を打っている最中でも閉じられるようにここで受ける。
-  document.addEventListener('keydown', (e) => {
-    if (e.defaultPrevented) return;  // @ の補完が受けたキー（Esc で一覧だけ閉じる等）
-    if (e.key === 'Escape' && aiGenOpen) {
-      e.preventDefault();
-      closeAiGen();
-    } else if (aiGenOpen && e.key === 'Enter' && (e.ctrlKey || e.metaKey) &&
-               !document.getElementById('aiGo').disabled) {
-      e.preventDefault();  // Ctrl+Enter で生成
-      aiGenerate();
-    }
-  });

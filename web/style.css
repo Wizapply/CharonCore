@@ -224,6 +224,9 @@
   #viewHead {
     display: flex; align-items: center; gap: 8px; margin: 0 0 10px;
     min-height: 32px;
+    /* 左右のサイドバーを開いて映像エリアが狭いときは、右端のボタン（モード・
+       🤖 AI）がはみ出して隠れないように折り返す。 */
+    flex-wrap: wrap; row-gap: 6px;
   }
   #vhSidebar {
     font-size: 15px; padding: 5px 10px; margin: 0; cursor: pointer;
@@ -757,6 +760,8 @@
   }
   .asItem:hover { background: #23262e; border-color: #3a3d45; }
   .asItem.sel { border-color: #4a70ad; background: #232b3a; }
+  /* シングルクリックで選んだタイル（操作はダブルクリック）。 */
+  .asItem.pick { border-color: #7aa7ef; box-shadow: inset 0 0 0 1px #7aa7ef; }
   .asItem .ico { font-size: 24px; line-height: 1.35; display: block; }
   .asItem .name {
     display: block; font-size: 11px; color: #c3c8d0; margin-top: 2px;
@@ -1072,87 +1077,163 @@
     #perf { font-size: 11px; line-height: 1.5; }
   }
 
-  /* ---- AI シーン生成のモーダル（web/autogen.js）-------------------------- */
-  /* #stage の外（普通のフォーム）。ノードエディタと同じ .ndBack / .ndWin を
-     使い、ウィンドウだけ小さめにする。 */
-  #aiGen {
-    position: fixed; inset: 0; z-index: 60;
+  /* ---- AI アシスタント（右サイドバー。web/autogen.js）-------------------- */
+  /* 左のサイドバーと同じ作り（sticky で画面の高さ、幅は変数でつまみが変える）。
+     中身は上から見出し・接続先・会話（伸びる）・入力欄。 */
+  :root { --ai-width: 340px; }
+  #aiSidebar {
+    flex: 0 0 var(--ai-width); width: var(--ai-width); box-sizing: border-box;
+    background: #17181c; border-left: 1px solid #303239;
+    display: flex; flex-direction: column;
+    position: sticky; top: 0; align-self: flex-start;
+    height: 100vh; overflow: hidden;
+  }
+  #aiSidebar[hidden], #aiResize[hidden] { display: none; }
+  #aiResize {
+    flex: 0 0 10px; margin-left: -4px; margin-right: -5px; z-index: 41;
+    cursor: col-resize; touch-action: none; align-self: stretch;
+    background: transparent; position: relative;
     display: flex; align-items: center; justify-content: center;
   }
-  #aiGen[hidden] { display: none; }
-  #aiGen .ndBack { cursor: pointer; }
-  #aiGen .ndWin { width: min(760px, calc(100% - 32px)); height: auto; max-height: 90%; }
-  #aiGen .ndHead button {
-    margin: 0 0 0 auto; padding: 3px 8px; font-size: 11px;
-    background: #2a2d34; color: #dfe2e7; border: 1px solid #3a3d45; border-radius: 4px;
+  #aiResize::after {
+    content: ''; position: relative; width: 4px; height: 42px;
+    border-radius: 2px; background: #4a4e58;
+    box-shadow: 0 0 0 3px #20242c;
   }
+  #aiResize:hover::after, #aiResize.dragging::after { background: #7c828e; }
+  .aiHead {
+    display: flex; align-items: center; gap: 6px;
+    padding: 10px 10px 6px;
+  }
+  .aiTitle { font-weight: 600; font-size: 14px; color: #e8e8e8; margin-right: auto; }
+  .aiHead button {
+    margin: 0; padding: 3px 8px; font-size: 12px; cursor: pointer;
+    background: #24262c; color: #dfe2e7; border: 1px solid #3a3d45; border-radius: 4px;
+  }
+  .aiHead button:hover:enabled { background: #30333a; }
+  .aiHead button:disabled { opacity: .4; }
   .aiConf {
-    font-size: 11px; color: #9aa3b2; min-width: 0;
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    padding: 0 10px 8px; font-size: 11px; color: #8b8f99;
+    border-bottom: 1px solid #26282e; line-height: 1.5;
   }
   .aiConf.bad { color: #e0a060; }
-  .aiBody {
-    display: flex; flex-direction: column; gap: 8px; padding: 10px 12px;
-    overflow: auto; min-height: 0;
-  }
-  .aiRow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 12px; }
-  .aiRow label { display: inline-flex; align-items: center; gap: 4px; }
   .aiSub { color: #7b7f88; font-size: 11px; }
+
+  /* 会話。ユーザーの依頼は右寄せの青、AI の結果は左寄せの灰、手で変えた所は
+     中央の注記。古い（LLM に渡さない）ぶんは薄く。 */
+  .aiChat {
+    flex: 1 1 auto; min-height: 0; overflow-y: auto;
+    padding: 10px; display: flex; flex-direction: column; gap: 8px;
+    font-size: 12px; line-height: 1.55; color: #d6dae1;
+  }
+  .aiMsg { max-width: 88%; padding: 7px 10px; border-radius: 10px;
+           white-space: pre-wrap; word-break: break-word; }
+  .aiMsg.user { align-self: flex-end; background: #2f5ea8; color: #fff;
+                border-bottom-right-radius: 3px; }
+  .aiMsg.bot { align-self: flex-start; background: #24272e; border: 1px solid #30333b;
+               border-bottom-left-radius: 3px; }
+  .aiMsg.note { align-self: center; max-width: 94%; background: transparent;
+                border: 1px dashed #4a4536; color: #d9bf86; font-size: 11px; }
+  .aiMsg.old { opacity: .5; }
+  .aiMsg .tag { display: inline-block; font-size: 10px; padding: 0 6px; margin-right: 6px;
+                border-radius: 8px; background: rgba(255,255,255,.18); }
+  .aiMsg .meta { display: block; font-size: 10px; color: #8b909a; margin-top: 3px; }
+  .aiMsg.user .meta { color: #c8d7f2; text-align: right; }
+  .aiMsg ul { margin: 4px 0 0; padding-left: 16px; color: #a9b1be; font-size: 11px;
+              white-space: normal; }
+  .aiMsg.note ul { color: #c9b07a; }
+  .aiMsg.bot.live { border-color: #3d6fc0; }
+  .aiMsg.bot.fail { border-color: #8a5a3a; }
+  .aiMsg details { margin-top: 4px; white-space: normal; }
+  .aiMsg summary { cursor: pointer; font-size: 11px; color: #8fa6c9; }
+  .aiLog {
+    margin: 4px 0 0; padding: 6px 8px; max-height: 220px; overflow: auto;
+    background: #101216; color: #aeb5c1; border-radius: 6px;
+    font: 10.5px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+    white-space: pre-wrap; word-break: break-word;
+  }
+  .aiWelcome { color: #8b909a; font-size: 12px; line-height: 1.7; padding: 6px 2px; }
+  .aiWelcome b { color: #cfd4dc; }
+  .aiDots::after { content: '…'; animation: aiBlink 1.2s infinite; }
+  @keyframes aiBlink { 50% { opacity: .2; } }
+
+  /* 入力欄（下に固定）。 */
+  .aiCompose {
+    flex: 0 0 auto; border-top: 1px solid #26282e; padding: 8px 10px 10px;
+    display: flex; flex-direction: column; gap: 6px; font-size: 12px;
+  }
+  .aiModes { display: flex; border: 1px solid #3a3d45; border-radius: 6px; overflow: hidden; }
+  .aiModes label { flex: 1 1 0; cursor: pointer; }
+  .aiModes input { position: absolute; opacity: 0; pointer-events: none; }
+  .aiModes span { display: block; text-align: center; padding: 4px 0; color: #b4bac4;
+                  background: #1d1f24; }
+  .aiModes label + label span { border-left: 1px solid #3a3d45; }
+  .aiModes input:checked + span { background: #2f5ea8; color: #fff; }
+  .aiModes input:focus-visible + span { outline: 1px solid #7aa7ef; outline-offset: -2px; }
+  .aiOpts { display: flex; flex-direction: column; gap: 3px; color: #b4bac4; font-size: 11px; }
+  .aiOpts label { display: flex; align-items: center; gap: 5px; }
+  .aiOpts label[hidden] { display: none; }
   #aiPrompt {
-    width: 100%; box-sizing: border-box; resize: vertical; min-height: 90px;
-    padding: 8px 10px; border: 1px solid #3a3d45; border-radius: 6px; outline: none;
+    width: 100%; box-sizing: border-box; resize: vertical; min-height: 64px; max-height: 40vh;
+    padding: 7px 9px; border: 1px solid #3a3d45; border-radius: 6px; outline: none;
     background: #101216; color: #dfe2e7; font: 13px/1.5 system-ui, sans-serif;
   }
   #aiPrompt:focus { border-color: #4a70ad; }
-  /* @ の補完（依頼文の欄のすぐ下に出す一覧。カーソル位置には追従しない）。 */
+  #aiMentions:empty { display: none; }
+  #aiMentions .ok { color: #7fc48a; }
+  #aiMentions .bad { color: #e0a060; }
+  /* @ の補完（入力欄は下にあるので、一覧は欄の上へ開く）。 */
   .aiPromptWrap { position: relative; }
   .aiAc {
-    position: absolute; left: 8px; top: 100%; z-index: 5; margin-top: 2px;
-    min-width: 220px; max-width: 70%; max-height: 220px; overflow: auto;
+    position: absolute; left: 4px; right: 4px; bottom: 100%; z-index: 5; margin-bottom: 2px;
+    max-height: 220px; overflow: auto;
     background: #1b1e24; border: 1px solid #3a3d45; border-radius: 6px;
-    box-shadow: 0 6px 18px rgba(0,0,0,.45); font-size: 12px;
+    box-shadow: 0 -6px 18px rgba(0,0,0,.45); font-size: 12px;
   }
   .aiAc div { padding: 4px 10px; cursor: pointer; white-space: nowrap; display: flex; gap: 8px; }
   .aiAc div.on, .aiAc div:hover { background: #2f5ea8; color: #fff; }
   .aiAc .aiAcKind { color: #8a909b; font-size: 11px; margin-left: auto; }
   .aiAc div.on .aiAcKind, .aiAc div:hover .aiAcKind { color: #dfe6f3; }
-  #aiMentions .ok { color: #7fc48a; }
-  #aiMentions .bad { color: #e0a060; }
-  .aiRow button {
-    padding: 5px 14px; font-size: 12px; border-radius: 4px;
-    background: #2f5ea8; color: #fff; border: 1px solid #3d6fc0;
+  .aiSendRow { display: flex; align-items: center; gap: 6px; }
+  .aiSendRow .aiSub { flex: 0 1 auto; min-width: 0; overflow: hidden;
+                      text-overflow: ellipsis; white-space: nowrap; }
+  .aiSendRow button {
+    margin: 0; padding: 5px 12px; font-size: 12px; border-radius: 4px; cursor: pointer;
+    background: #2f5ea8; color: #fff; border: 1px solid #3d6fc0; flex: 0 0 auto;
   }
-  .aiRow button#aiStop { background: #2a2d34; border-color: #3a3d45; color: #dfe2e7; }
-  .aiRow button:disabled { opacity: .45; }
+  .aiSendRow button#aiStop { padding: 5px 9px; background: #2a2d34; border-color: #3a3d45; color: #dfe2e7; }
+  .aiSendRow button:disabled { opacity: .45; cursor: default; }
+  .aiSendRow button:hover:enabled { background: #3a6dbd; }
+  .aiSendRow button#aiStop:hover:enabled { background: #34373f; }
   .aiBar {
-    flex: 1 1 120px; height: 6px; min-width: 80px; border-radius: 3px;
+    flex: 1 1 60px; height: 5px; min-width: 40px; border-radius: 3px;
     background: #2a2d34; overflow: hidden;
   }
   #aiBarFill { height: 100%; width: 0; background: #4a8ae0; transition: width .4s; }
-  .aiLog {
-    margin: 0; padding: 8px 10px; min-height: 60px; max-height: 220px; overflow: auto;
-    background: #101216; color: #aeb5c1; border-radius: 6px;
-    font: 11px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
-    white-space: pre-wrap; word-break: break-word;
+
+  /* 映像ヘッダー右端の 🤖 AI（右サイドバーの開閉）。開いている間は青く、
+     閉じたまま生成中なら右上に点を出す。 */
+  #vhAi {
+    position: relative; font-size: 13px; padding: 5px 11px; margin: 0; cursor: pointer;
+    background: #24262c; color: #ddd; border: 1px solid #3a3d45; border-radius: 5px;
+    flex: 0 0 auto;
   }
-  #aiGen .ndHint { padding: 0; }
-  /* これまでの流れ（AI の依頼と、その間にユーザーが手で変えた所）。 */
-  .aiHist { font-size: 12px; color: #c9ced6; }
-  .aiHist summary { cursor: pointer; display: flex; align-items: center; gap: 8px; }
-  .aiHist summary button {
-    margin-left: auto; padding: 2px 8px; font-size: 11px; border-radius: 4px;
-    background: #2a2d34; color: #dfe2e7; border: 1px solid #3a3d45;
+  #vhAi:hover { background: #30333a; }
+  #vhAi.on { background: #2f5ea8; border-color: #3d6fc0; color: #fff; }
+  #vhAi.busy::after {
+    content: ''; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px;
+    border-radius: 50%; background: #4a8ae0; box-shadow: 0 0 0 2px #17181c;
+    animation: aiBlink 1.2s infinite;
   }
-  .aiHist ol {
-    margin: 6px 0 0; padding: 6px 10px 6px 28px; max-height: 220px; overflow: auto;
-    background: #101216; border-radius: 6px;
+  body.popup #aiSidebar, body.popup #aiResize, body.popup #vhAi { display: none; }
+  /* 狭い画面では左のサイドバーと同じく映像の上に重ねる。 */
+  @media (max-width: 900px) {
+    #aiSidebar {
+      position: fixed; right: 0; top: 0; bottom: 0; z-index: 40;
+      width: min(var(--ai-width), 100vw); box-shadow: 0 0 24px rgba(0,0,0,.6);
+    }
+    #aiResize { display: none; }
   }
-  .aiHist li { margin: 0 0 6px; }
-  .aiHist li.old { opacity: .5; }           /* LLM に渡さない古いぶん */
-  .aiHist .who { font-weight: 600; }
-  .aiHist .who.user { color: #e0b060; }
-  .aiHist .when { color: #7b7f88; font-size: 11px; margin-left: 6px; }
-  .aiHist ul { margin: 2px 0 0; padding-left: 16px; color: #9aa3b2; font-size: 11px; }
 
   /* ---- スコープ（制御器の時系列。control.js）---------------------------- */
   #scopeWin {

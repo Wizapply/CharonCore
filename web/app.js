@@ -395,7 +395,7 @@
     if (!isEditorCam()) return;  // ギズモが出ないページで切り替えても意味がない
     if (e.key === 'Delete' || e.key === 'Backspace') {
       // モーダル（ノードエディタ等）が開いている間は、裏のシーンを消さない。
-      const modal = ['nodeEd', 'xmlEd', 'fxEd', 'aiGen'].some((id) => {
+      const modal = ['nodeEd', 'xmlEd', 'fxEd'].some((id) => {
         const el = document.getElementById(id);
         return el && !el.hidden;
       });
@@ -1027,7 +1027,8 @@
     });
     el.addEventListener('pointermove', (e) => {
       if (!el.hasPointerCapture(e.pointerId)) return;
-      const delta = (opts.vertical ? e.clientX : e.clientY) - start;
+      // invert: 右側に置いたパネル（AI アシスタント）は左へ引くほど広がる。
+      const delta = ((opts.vertical ? e.clientX : e.clientY) - start) * (opts.invert ? -1 : 1);
       setSize(opts.varName, clamp(startSize + delta, opts.min, opts.max()));
     });
     const stop = (e) => {
@@ -3309,9 +3310,15 @@
     currentAsset();  // ndAsset を今ある一覧に合わせる（タイルの選択表示用）
     currentFormula();
     const BADGE = '<span class="asBadge">🌐</span>';
+    // タイルの操作（置く・使う・開く）は**ダブルクリック**。シングルクリックは
+    // タイルを選んで強調するだけ（パネルの上で何気なく押して物が増えないように）。
+    // 呼び手は従来どおり onclick= で書き、ここで ondblclick= に直す（説明の
+    // 「クリック」も「ダブルクリック」に。右クリックはそのまま）。
     const tile = (attrs, title, ico, name, kind, cls) =>
-      '<div class="asItem' + (cls ? ' ' + cls : '') + '" ' + attrs + ' title="' +
-      ndEsc(title) + '"><span class="ico">' + ico + '</span><span class="name">' +
+      '<div class="asItem' + (cls ? ' ' + cls : '') + '" ' +
+      attrs.replace(/\bonclick=/g, 'ondblclick=') + ' title="' +
+      ndEsc(title.replace(/(?<![右ル])クリック/g, 'ダブルクリック')) +
+      '"><span class="ico">' + ico + '</span><span class="name">' +
       name + '</span><span class="kind">' + kind + '</span></div>';
     const uiTiles = uiAssetTiles(tile, BADGE);  // 宣言した UI と共用 UI（ui.js）
     const key = files.join('|') + '@' + (sceneData.sceneFile || '') + '#' +
@@ -3406,9 +3413,9 @@
     };
     const prefabTile = (p) => {
       const global = !!p.file;
-      return tile('data-prefab="' + p.name + '"',
+      return tile('data-prefab="' + p.name + '" onclick="attachPrefabTile(this.dataset.prefab)"',
         p.parts + ' 部品' + (global ? '\nグローバル（' + p.file + '）' : '') +
-        ' ／ 右クリック: メニュー（選択オブジェクトに付ける）',
+        '\nクリック: 選択オブジェクトに付ける ／ 右クリック: メニュー',
         '🧩' + (global ? BADGE : ''), ndEsc(p.name), 'prefab');
     };
     for (const e of events) if (!e.file) local += eventTile(e);
@@ -3454,13 +3461,32 @@
     const sec = (cls, label, hint) =>
       '<div class="asSec ' + cls + '"><b>' + label + '</b><span>' + hint + '</span></div>';
     let html =
-      sec('create', '🧱 作成', 'クリックで置く・追加する') + create +
+      sec('create', '🧱 作成', 'ダブルクリックで置く・追加する') + create +
       sec('local', '📍 ローカル', 'このシーンだけ（中身はシーンの XML に入る）。右クリック →「🌐 グローバルにする」で全シーン共通に') +
       (local || '<div class="asEmpty">このシーンだけのアセットはありません</div>') +
-      sec('global', '🌐 グローバル', '全シーン共通（中身は assets/ のファイル）。薄いものはこのシーンで未使用 = クリックで使う') +
+      sec('global', '🌐 グローバル', '全シーン共通（中身は assets/ のファイル）。薄いものはこのシーンで未使用 = ダブルクリックで使う') +
       (global || '<div class="asEmpty">グローバルのアセットはありません</div>');
     document.getElementById('assetList').innerHTML = html;
   }
+  // プレハブのタイルのダブルクリック: 選択中のオブジェクトに付ける（右クリックの
+  // 「＋ 選択オブジェクトに付ける」と同じ edit.prefab.attach）。
+  function attachPrefabTile(name) {
+    const sel = sceneData && sceneData.selected;
+    if (!sel) {
+      alert('プレハブ「' + name + '」を付けるオブジェクトを先に選択してください。');
+      return;
+    }
+    send('edit.prefab.attach', { index: sel.index, name: name });
+  }
+  // シングルクリックはタイルを選んで強調するだけ（操作はダブルクリック）。
+  document.getElementById('assetList').addEventListener('click', (e) => {
+    const t = e.target.closest ? e.target.closest('.asItem') : null;
+    if (!t) return;
+    for (const o of document.querySelectorAll('#assetList .asItem.pick')) {
+      if (o !== t) o.classList.remove('pick');
+    }
+    t.classList.add('pick');
+  });
   function assetLoad(name) {
     if (!confirm('シーン「' + name +
                  '」を読み込みます。現在の配置は置き換わります。')) {

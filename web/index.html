@@ -1894,6 +1894,9 @@
             title="物理を止めて配置・設計する">✎ エディタ</button>
     <button id="vhModeSim" class="modeBtn" onclick="setMode('simulate')"
             title="設計した状態からシミュレートする">▶ シミュレート</button>
+    <!-- 右サイドバー（AI アシスタント）の表示 / 非表示。生成中は印が付く。 -->
+    <button id="vhAi" onclick="toggleAiGen()"
+            title="AI アシスタント（右サイドバー）の表示 / 非表示">🤖&#xFE0E; AI</button>
   </div>
   <div id="stage">
     <video id="video" autoplay playsinline muted></video>
@@ -2162,7 +2165,7 @@
     <div class="asHead" onclick="toggleAssets()">
       <span><span class="caret"></span>Assets</span>
     </div>
-    <!-- 操作列。新規シーン・保存・XML・AI・取込（配置も読込もこのパネルの
+    <!-- 操作列。新規シーン・保存・XML・取込（配置も読込もこのパネルの
          仕事なので、道具も同じ場所に置く）。シーンの名前は「新規シーン」の
          ときに決める（無題のまま保存すると、そのとき聞く）。今の名前は映像
          ヘッダーのシーンタイトル。新しく置く物の大きさ・色の欄は置かない -
@@ -2176,9 +2179,6 @@
         <button onclick="toggleXmlEditor()"
                 title="シーンを XML で見る・編集して適用する"
                 >📄 XML</button>
-        <button onclick="openAiGen()"
-                title="依頼文から LLM（OpenAI 互換）と 3D 生成（Meshy 互換）でシーンを自動で組む"
-                >🤖 AI</button>
         <button onclick="importModel()"
                 title="URDF / OpenSim / ADAMS のモデルを今のシーンに足す（assets/ 相対のファイル名。Chrono::Parsers 付きビルド）"
                 >📥 取込</button>
@@ -2188,59 +2188,52 @@
     </div>
     <div id="assetList" class="asList"></div>
   </div>
-  <!-- AI シーン生成（web/autogen.js）。#stage の外に置く = 映像の入力・
-       自前カーソルの対象外（普通のフォーム）。見た目は .ndBack / .ndWin の
-       流儀。生成はサーバーの専用スレッドで回り、状態は /scene の "ai"。 -->
-  <div id="aiGen" hidden>
-    <div class="ndBack" onclick="closeAiGen()" title="クリックで閉じる"></div>
-    <div class="ndWin">
-      <div class="ndHead">
-        <span class="ndTitle">🤖&#xFE0E; AI シーン生成</span>
-        <span id="aiConf" class="aiConf"></span>
-        <button onclick="closeAiGen()" title="閉じる（Esc）">✕</button>
-      </div>
-      <div class="aiBody">
-        <div class="aiRow">
-          <label><input type="radio" name="aiMode" value="new" checked> 新規
-            <span class="aiSub">（今のシーンを置き換え）</span></label>
-          <label><input type="radio" name="aiMode" value="edit"> 編集
-            <span class="aiSub">（今のシーンを直す）</span></label>
-          <label><input type="radio" name="aiMode" value="append"> 追加
-            <span class="aiSub">（今のシーンに足す）</span></label>
-        </div>
-        <div class="aiRow">
-          <label id="aiMeshesLbl"><input type="checkbox" id="aiMeshes" checked>
-            3D モデルを生成する（Meshy 互換。1 個あたり数分・有料）</label>
-        </div>
-        <div class="aiPromptWrap">
-          <textarea id="aiPrompt" spellcheck="false" rows="5"
-                    placeholder="例: 木のテーブルの上にリンゴとマグカップ。テーブルの横に椅子を 2 脚。夕方の光で。&#10;編集・追加では @ でシーンの物を名指しできます（例: @table の上に花瓶を置いて）。"></textarea>
-          <div id="aiAc" class="aiAc" hidden></div>
-        </div>
-        <div class="aiRow" id="aiPointRow">
-          <label id="aiSelLbl" hidden><input type="checkbox" id="aiUseSel" checked>
-            選択中の <b id="aiSelName"></b> を「これ」として渡す</label>
-          <span id="aiMentions" class="aiSub"></span>
-        </div>
-        <div class="aiRow">
-          <button id="aiGo" onclick="aiGenerate()">▶ 生成</button>
-          <button id="aiStop" onclick="aiCancel()" disabled>■ キャンセル</button>
-          <div class="aiBar"><div id="aiBarFill"></div></div>
-          <span id="aiStage" class="aiSub"></span>
-        </div>
-        <pre id="aiLog" class="aiLog"></pre>
-        <details id="aiHist" class="aiHist">
-          <summary><span id="aiHistHead">これまでの流れ</span>
-            <button id="aiHistClear" onclick="aiHistoryClear(event)" title="このシーンの履歴を消す（LLM に渡さなくなる）">🧹 消す</button></summary>
-          <ol id="aiHistList"></ol>
-        </details>
-        <div class="ndHint">結果は「✓ 適用」と同じく現在のシーンへ反映されます（ファイルには書きません。残すなら 💾 保存）。生成したモデルは assets/generated/ に保存され、同じ説明文なら次回は再生成しません。LLM が数値を誤ることがあるので、重なった物は自動で上へ載せ直します。接続先とキーはサーバーの config.json の "ai" 節で設定します（キーは環境変数でも可）。</div>
-      </div>
-    </div>
-  </div>
   <div id="perf">measuring...</div>
   <div id="link">connecting...</div>
   </main>
+
+  <!-- AI アシスタント（web/autogen.js）。映像の右に出す開閉式のサイドバーで、
+       映像ヘッダー右端の 🤖 AI が開け閉めする（入口はここだけ）。
+       #stage の外 = 映像の入力・自前カーソルの対象外（普通のフォーム）。
+       生成はサーバーの専用スレッドで回り、状態は /scene の "ai"。 -->
+  <div id="aiResize" hidden title="ドラッグで幅を変える"></div>
+  <aside id="aiSidebar" hidden>
+    <div class="aiHead">
+      <span class="aiTitle">🤖&#xFE0E; AI アシスタント</span>
+      <button id="aiHistClear" onclick="aiHistoryClear(event)"
+              title="このシーンの会話（これまでの流れ）を消す = LLM に渡さなくなる">🧹</button>
+      <button onclick="closeAiGen()" title="閉じる">✕</button>
+    </div>
+    <div id="aiConf" class="aiConf"></div>
+    <!-- 会話。サーバーの「これまでの流れ」（シーンごと）を吹き出しで描き、生成中は
+         その進み具合とログを最後の吹き出しに出す。 -->
+    <div id="aiChat" class="aiChat"></div>
+    <div class="aiCompose">
+      <div class="aiModes" role="radiogroup" aria-label="生成のしかた">
+        <label title="今のシーンを置き換えて新しく作る"><input type="radio" name="aiMode" value="new" checked><span>新規</span></label>
+        <label title="今のシーンを直す（触らない物はそのまま）"><input type="radio" name="aiMode" value="edit"><span>編集</span></label>
+        <label title="今のシーンに足す"><input type="radio" name="aiMode" value="append"><span>追加</span></label>
+      </div>
+      <div class="aiOpts">
+        <label id="aiMeshesLbl"><input type="checkbox" id="aiMeshes" checked>
+          3D モデルを生成（Meshy 互換・有料）</label>
+        <label id="aiSelLbl" hidden><input type="checkbox" id="aiUseSel" checked>
+          選択中の <b id="aiSelName"></b> を「これ」として渡す</label>
+      </div>
+      <div class="aiPromptWrap">
+        <div id="aiAc" class="aiAc" hidden></div>
+        <textarea id="aiPrompt" spellcheck="false" rows="3"
+                  placeholder="例: 木のテーブルの上にリンゴとマグカップ。夕方の光で。&#10;@ でシーンの物を名指し（編集・追加）。Enter で送信、Shift+Enter で改行。"></textarea>
+      </div>
+      <div id="aiMentions" class="aiSub"></div>
+      <div class="aiSendRow">
+        <div class="aiBar"><div id="aiBarFill"></div></div>
+        <span id="aiStage" class="aiSub"></span>
+        <button id="aiStop" onclick="aiCancel()" disabled title="生成をキャンセル（今の通信が終わってから効く）">■</button>
+        <button id="aiGo" onclick="aiGenerate()" title="送信（Enter）">▶ 送信</button>
+      </div>
+    </div>
+  </aside>
 </div>
 <script src="app.js"></script>
 <script src="ui.js"></script>
