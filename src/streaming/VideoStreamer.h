@@ -2,11 +2,17 @@
 
 #include <gst/gst.h>
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
+
+namespace wizengine::x11 {
+class Connection;  // streaming/X11Window.h（Linux の X11 で窓を動かす・全画面にする）
+}
 
 // How rendered frames are presented.
 enum class OutputMode {
@@ -37,13 +43,14 @@ struct WindowOptions {
     int monitor = 0;          // 出すモニター（VideoStreamer::monitors() の番号 1..N、0 = OS 任せ）
 };
 
-// このマシンのモニター（Windows のみ。他の OS は空）。番号は 1 = 主モニター、2.. = 残りを
-// 左から（同じ左端なら上から）。config.json の window.monitors はこの番号で書く。
+// このマシンのモニター（Windows と Linux の X11。XRandR。どちらでもなければ空）。番号は
+// 1 = 主モニター、2.. = 残りを左から（同じ左端なら上から）。config.json の window.monitors は
+// この番号で書く。
 struct MonitorInfo {
     int x = 0, y = 0, width = 0, height = 0;          // 画面全体（仮想デスクトップの座標）
     int workX = 0, workY = 0, workW = 0, workH = 0;   // タスクバーを除いた作業領域
     bool primary = false;
-    std::string name;  // Windows の名前（DISPLAY1 など）
+    std::string name;  // OS の名前（Windows は DISPLAY1、X11 は XRandR の HDMI-1 など）
 };
 
 // Wraps a GStreamer pipeline. Feed RGBA frames with pushFrame().
@@ -69,11 +76,12 @@ public:
     // 理由は why へ。
     bool pollError(std::string& why);
 
-    // 全画面の切り替え（Window モード。シンクが fullscreen を持たなければ何もせず false）。
+    // 全画面の切り替え（Window モード。X11 では窓が見つかっていればウィンドウマネージャへ
+    // 頼む。それ以外でシンクが fullscreen を持たなければ何もせず false）。
     // シンクのプロパティを触るので、窓のスレッド（navigation の受け手）からではなく
     // 描画スレッドから呼ぶ。
     bool toggleFullscreen();
-    bool fullscreenSupported() const { return fullscreenProp_; }
+    bool fullscreenSupported() const { return fullscreenProp_ || x11_ != nullptr; }
     // 窓の世話（Windows。描画スレッドが毎フレーム呼ぶ。中で間引く）:
     //  ・この窓を探す（このプロセスの見えている窓のうち、文字列がタイトルそのものか
     //    「タイトル : 」で始まるもの。d3d12videosink はタグのタイトルに「 : 実行ファイル名」を
@@ -81,7 +89,10 @@ public:
     //  ・タイトルを WindowOptions::title のとおりに書き直す。
     //  ・WindowOptions::monitor があれば、そのモニターの作業領域の中央へ動かし、着いてから
     //    全画面にする（シンクの全画面は窓のいるモニターに広がるため）。
-    // 他の OS は全画面の頼みを当てるだけ。
+    // Linux の X11: 窓はシンクがバスに出す have-window-handle の ID（無ければタイトル）で
+    // 知り、XRandR のモニターへ動かして、全画面は EWMH（_NET_WM_STATE_FULLSCREEN）で頼む
+    // （streaming/X11Window）。X11 につながらなければ（Wayland だけ）全画面の頼みを
+    // シンクのプロパティで当てるだけ。
     void maintainWindow();
 
     // このマシンのモニターの一覧（番号順。Windows 以外は空）。
@@ -90,6 +101,11 @@ public:
 private:
     static GstPadProbeReturn onUpstreamEvent(GstPad* pad, GstPadProbeInfo* info,
                                              gpointer self);
+    // バスの同期の受け手（ストリーミングのスレッド）: シンクが窓を作ったときの
+    // have-window-handle から窓の ID を拾う（Linux の X11）。
+    static GstBusSyncReply onBusSync(GstBus* bus, GstMessage* msg, gpointer self);
+    // 頼まれていた全画面を当てる（X11 の窓が分かっていれば EWMH、無ければシンクのプロパティ）。
+    void applyFullscreen();
 
     std::mutex navMutex_;
     std::function<void(const NavEvent&)> navHandler_;
@@ -106,6 +122,9 @@ private:
     bool placed_ = true;               // 動かし終えた（動かす先が無ければ最初から true）
     int placeTries_ = 0;
     bool fullscreenPending_ = false;   // 動かし終えてから全画面にする
+    std::unique_ptr<wizengine::x11::Connection> x11_;  // Linux の X11（つながらなければ null）
+    std::atomic<std::uint64_t> sinkWindow_{0};         // シンクが知らせた窓の ID
+    unsigned long xwin_ = 0;                           // 使っている X の窓
     int width_;
     int height_;
     int fps_;

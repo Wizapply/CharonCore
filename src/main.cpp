@@ -1009,6 +1009,14 @@ int run(int argc, char** argv) {
             if (e.type == T::MousePress) {
                 LOGD("window", "cam %zu mouse %d down at (%.0f, %.0f)%s", cam, e.button, e.x, e.y,
                      ctrl ? " ctrl" : "");
+                // X11 の古いシンクはホイールを「ボタン 4（上）/ 5（下）を押した」として送る
+                // （スクロールのイベントにしない）。1 回 = 1 刻み（Windows のシンクは出さない）。
+                if (e.button == 4 || e.button == 5) {
+                    post({{"cmd", "mouse"}, {"type", "wheel"}, {"ctrl", ctrl},
+                          {"shift", e.shift}, {"alt", alt}, {"dx", 0.0},
+                          {"dy", e.button == 4 ? -100.0 : 100.0}});
+                    return;
+                }
                 if (win->grabbing || win->dragButton != 0) return;  // 押している途中
                 win->lastX = e.x;
                 win->lastY = e.y;

@@ -1,5 +1,6 @@
 #include "streaming/VideoStreamer.h"
 #include "core/Log.h"
+#include "streaming/X11Window.h"
 
 #include <gst/app/gstappsrc.h>
 #include <gst/video/navigation.h>
@@ -99,12 +100,36 @@ VideoStreamer::VideoStreamer(OutputMode mode, int width, int height, int fps,
         fullscreenProp_ =
             videosink_ &&
             g_object_class_find_property(G_OBJECT_GET_CLASS(videosink_), "fullscreen");
+#if !defined(_WIN32)
+        // Linux: X11 につながれば、窓のモニターへの移動と全画面はこちらが X11 で受け持つ
+        // （autovideosink は fullscreen を持たない）。窓の ID はシンクが窓を作ったときに
+        // バスへ出す have-window-handle で知る。
+        {
+            auto x = std::make_unique<wizengine::x11::Connection>();
+            if (x->open()) {
+                x11_ = std::move(x);
+                if (GstBus* bus = gst_element_get_bus(pipeline_)) {
+                    gst_bus_set_sync_handler(bus, &VideoStreamer::onBusSync, this, nullptr);
+                    gst_object_unref(bus);
+                }
+            }
+        }
+        // 窓を探せるか: X11 につながっている。
+        const bool canFind = x11_ != nullptr;
+#else
+        // 窓を探せるか: タイトルで探すので、タイトルがある。
+        const bool canFind = !title_.empty();
+#endif
         // 出すモニター。番号が無ければ警告して OS 任せ。
         if (window.monitor > 0) {
             const auto mons = monitors();
-            if (window.monitor <= int(mons.size())) {
+            if (mons.empty()) {
+                LOGW("video", "monitor %d: choosing a monitor needs Windows or X11 (DISPLAY) - "
+                              "the OS places the window",
+                     window.monitor);
+            } else if (window.monitor <= int(mons.size())) {
                 target_ = mons[std::size_t(window.monitor - 1)];
-                hasTarget_ = !title_.empty();  // 窓はタイトルで探すので、無ければ動かせない
+                hasTarget_ = canFind;
                 placed_ = !hasTarget_;
             } else {
                 LOGW("video", "monitor %d does not exist (this machine has %zu) - "
@@ -112,20 +137,23 @@ VideoStreamer::VideoStreamer(OutputMode mode, int width, int height, int fps,
                      window.monitor, mons.size());
             }
         }
+        const bool canFullscreen = fullscreenProp_ || x11_ != nullptr;
         if (window.fullscreen) {
-            if (!fullscreenProp_) {
+            if (!canFullscreen) {
                 LOGW("video", "this video sink has no fullscreen mode - starting windowed");
-            } else if (hasTarget_) {
-                // シンクの全画面は窓のいるモニターに広がるので、そのモニターへ動かしてから。
+            } else if (hasTarget_ || x11_) {
+                // 全画面は窓のいるモニターに広がるので、そのモニターへ動かしてから。X11 は
+                // 窓が出て（map されて）からでないとウィンドウマネージャが頼みを受けない。
                 fullscreenPending_ = true;
             } else {
                 g_object_set(videosink_, "fullscreen", TRUE, nullptr);
             }
         }
-        LOGI("video", "window sink: %s%s%s",
+        LOGI("video", "window sink: %s%s%s%s",
              videosink_ ? GST_OBJECT_NAME(gst_element_get_factory(videosink_)) : "?",
-             window.fullscreen && fullscreenProp_ ? " (fullscreen)" : "",
-             hasTarget_ ? (" on monitor " + std::to_string(window.monitor)).c_str() : "");
+             window.fullscreen && canFullscreen ? " (fullscreen)" : "",
+             hasTarget_ ? (" on monitor " + std::to_string(window.monitor)).c_str() : "",
+             x11_ ? " [x11]" : "");
     }
 
     // 窓のキー / マウスはシンクから上流へ navigation イベントとして流れてくる
@@ -157,6 +185,12 @@ VideoStreamer::VideoStreamer(OutputMode mode, int width, int height, int fps,
 }
 
 VideoStreamer::~VideoStreamer() {
+    if (pipeline_ && x11_) {
+        if (GstBus* bus = gst_element_get_bus(pipeline_)) {
+            gst_bus_set_sync_handler(bus, nullptr, nullptr, nullptr);
+            gst_object_unref(bus);
+        }
+    }
     if (videosink_) gst_object_unref(videosink_);
     if (appsrc_) {
         gst_app_src_end_of_stream(GST_APP_SRC(appsrc_));
@@ -168,7 +202,43 @@ VideoStreamer::~VideoStreamer() {
     }
 }
 
+GstBusSyncReply VideoStreamer::onBusSync(GstBus*, GstMessage* msg, gpointer user) {
+    // gst_video_overlay_got_window_handle() が出す要素メッセージ
+    // （"have-window-handle"、窓の ID は guint64 の "window-handle"）。
+    if (GST_MESSAGE_TYPE(msg) == GST_MESSAGE_ELEMENT) {
+        const GstStructure* s = gst_message_get_structure(msg);
+        guint64 handle = 0;
+        if (s && gst_structure_has_name(s, "have-window-handle") &&
+            gst_structure_get_uint64(s, "window-handle", &handle) && handle != 0) {
+            static_cast<VideoStreamer*>(user)->sinkWindow_.store(handle);
+        }
+    }
+    return GST_BUS_PASS;
+}
+
+void VideoStreamer::applyFullscreen() {
+    fullscreenPending_ = false;
+#if !defined(_WIN32)
+    if (x11_ && xwin_) {
+        x11_->setFullscreen(xwin_, 1);
+        return;
+    }
+#endif
+    if (videosink_ && fullscreenProp_) {
+        g_object_set(videosink_, "fullscreen", TRUE, nullptr);
+    } else {
+        LOGW("video", "this video sink has no fullscreen mode - staying windowed");
+    }
+}
+
 bool VideoStreamer::toggleFullscreen() {
+#if !defined(_WIN32)
+    if (x11_ && xwin_ && x11_->exists(xwin_)) {
+        x11_->setFullscreen(xwin_, 2);
+        LOGI("video", "window fullscreen toggled (x11)");
+        return true;
+    }
+#endif
     if (!videosink_ || !fullscreenProp_) return false;
     gboolean cur = FALSE;
     g_object_get(videosink_, "fullscreen", &cur, nullptr);
@@ -206,13 +276,17 @@ std::vector<MonitorInfo> VideoStreamer::monitors() {
             return TRUE;
         },
         reinterpret_cast<LPARAM>(&out));
+#else
+    // Linux の X11（XRandR）。つながらなければ（Wayland だけ）空。
+    wizengine::x11::Connection x;
+    if (x.open()) out = x.monitors();
+#endif
     // 1 = 主モニター、残りは左から（同じ左端なら上から）。
     std::stable_sort(out.begin(), out.end(), [](const MonitorInfo& a, const MonitorInfo& b) {
         if (a.primary != b.primary) return a.primary;
         if (a.x != b.x) return a.x < b.x;
         return a.y < b.y;
     });
-#endif
     return out;
 }
 
@@ -224,10 +298,7 @@ void VideoStreamer::maintainWindow() {
     if (++titleTick_ < (settling ? 3 : 30)) return;
     titleTick_ = 0;
     if (title_.empty()) {
-        if (fullscreenPending_) {
-            fullscreenPending_ = false;
-            g_object_set(videosink_, "fullscreen", TRUE, nullptr);
-        }
+        if (fullscreenPending_) applyFullscreen();
         return;
     }
     std::wstring want;
@@ -273,10 +344,7 @@ void VideoStreamer::maintainWindow() {
                 LOGW("video", "could not find the window \"%s\" - not placing it",
                      title_.c_str());
                 placed_ = true;
-                if (fullscreenPending_) {
-                    fullscreenPending_ = false;
-                    g_object_set(videosink_, "fullscreen", TRUE, nullptr);
-                }
+                if (fullscreenPending_) applyFullscreen();
             }
             return;
         }
@@ -315,11 +383,54 @@ void VideoStreamer::maintainWindow() {
             return;
         }
     }
-#endif
-    if (placed_ && fullscreenPending_) {
-        fullscreenPending_ = false;
-        g_object_set(videosink_, "fullscreen", TRUE, nullptr);
+    if (placed_ && fullscreenPending_) applyFullscreen();
+#else
+    // ---- Linux（X11） ----
+    if (!x11_) {  // X11 につながらない（Wayland だけ）: 全画面の頼みだけシンクへ
+        if (fullscreenPending_) applyFullscreen();
+        return;
     }
+    // X11 ではタイトルの書き直しは要らない（シンクがタグのとおりに付ける）ので、窓を
+    // 見つけて（F11 の全画面に要る）動かし終え、全画面を当てたら何もしない。それまでは
+    // 3 フレームに 1 回。
+    if (placed_ && !fullscreenPending_ && (xwin_ || findTries_ >= 200)) return;
+    if (++titleTick_ < 3) return;
+    titleTick_ = 0;
+    if (xwin_ && !x11_->exists(xwin_)) xwin_ = 0;
+    if (!xwin_) {
+        xwin_ = static_cast<unsigned long>(sinkWindow_.load());
+        if (!xwin_) xwin_ = x11_->findByTitle(title_);
+        if (!xwin_) {
+            // 10 秒ほど探して見つからなければ動かすのを諦め、全画面はシンクのプロパティで。
+            if (++findTries_ == 200) {
+                LOGW("video", "could not find the X11 window \"%s\" - not placing it",
+                     title_.c_str());
+                placed_ = true;
+                if (fullscreenPending_) applyFullscreen();
+            }
+            return;
+        }
+        LOGD("video", "X11 window 0x%lx for \"%s\"", xwin_, title_.c_str());
+    }
+    // 画面に出る（map される）前の頼みは、ウィンドウマネージャが受けない（全画面は捨てられ、
+    // 位置は map のときに置き直される）。
+    if (!x11_->viewable(xwin_)) return;
+    if (!placed_) {
+        if (x11_->isOn(xwin_, target_)) {
+            placed_ = true;
+            LOGI("video", "window \"%s\" is on monitor %s", title_.c_str(),
+                 target_.name.c_str());
+        } else if (++placeTries_ > 20) {
+            placed_ = true;
+            LOGW("video", "could not move the window \"%s\" to monitor %s", title_.c_str(),
+                 target_.name.c_str());
+        } else {
+            x11_->moveToCenter(xwin_, target_);
+            return;
+        }
+    }
+    if (fullscreenPending_) applyFullscreen();
+#endif
 }
 
 bool VideoStreamer::pollError(std::string& why) {

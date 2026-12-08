@@ -405,6 +405,7 @@ set(WIZ_RENDER_SOURCES
 set(WIZ_STREAMING_SOURCES
     src/streaming/HttpServer.cpp
     src/streaming/VideoStreamer.cpp
+    src/streaming/X11Window.cpp
     src/streaming/WebRtcStreamer.cpp
     src/streaming/AudioDecode.cpp
     src/audio/AudioClip.cpp
@@ -909,6 +910,31 @@ endif()
 
 if(UNIX AND NOT APPLE)
     target_link_libraries(CharonCore PRIVATE ${CMAKE_DL_LIBS})
+
+    # Window モードの窓を X11 で世話する（モニターへ動かす・全画面。src/streaming/X11Window）。
+    # 無ければ窓は出るが、モニターの選択と全画面が効かないだけ。XRandR はモニターの一覧
+    # （無ければ画面全体を 1 台として扱う）。-DWIZ_WITH_X11=OFF で外せる。
+    option(WIZ_WITH_X11 "Window mode: place windows on monitors and go fullscreen via X11" ON)
+    if(WIZ_WITH_X11)
+        find_package(X11)
+        if(X11_FOUND)
+            target_compile_definitions(CharonCore PRIVATE WIZ_HAVE_X11)
+            target_include_directories(CharonCore PRIVATE ${X11_INCLUDE_DIR})
+            target_link_libraries(CharonCore PRIVATE ${X11_LIBRARIES})
+            if(X11_Xrandr_FOUND)
+                target_compile_definitions(CharonCore PRIVATE WIZ_HAVE_XRANDR)
+                target_include_directories(CharonCore PRIVATE ${X11_Xrandr_INCLUDE_PATH})
+                target_link_libraries(CharonCore PRIVATE ${X11_Xrandr_LIB})
+                message(STATUS "WizEngine: X11 + XRandR found - window mode can pick monitors")
+            else()
+                message(STATUS "WizEngine: X11 found, XRandR not (libxrandr-dev) - "
+                               "window mode sees the whole screen as one monitor")
+            endif()
+        else()
+            message(STATUS "WizEngine: X11 not found (libx11-dev) - window mode cannot pick "
+                           "monitors or go fullscreen")
+        endif()
+    endif()
 endif()
 
 if(WIN32)

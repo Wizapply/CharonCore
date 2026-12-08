@@ -1319,8 +1319,25 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
   `MonitorFromWindow` で着いたのを確かめる（3 フレームに 1 回、20 回で諦める）。
   **全画面はモニターへ着いてから当てる**（`fullscreenPending_`）: シンクの全画面は窓のいる
   モニターに広がるため。モニターの指定が無い窓は従来どおり PLAYING の前に全画面にする。
-  複数台のモニターでの移動は未確認（この開発機は 1 台。主モニターへの配置・遅らせた全画面・
-  無い番号の警告までを確認）。
+  **Linux は X11 で同じことをする**（`src/streaming/X11Window.{h,cpp}`、Xlib のヘッダは
+  この .cpp の中だけ = None / Bool などのマクロを他へ漏らさない。CMake が X11 を見つけたら
+  `WIZ_HAVE_X11`、XRandR も見つけたら `WIZ_HAVE_XRANDR`。`-DWIZ_WITH_X11=OFF` で外せる）:
+  シンクは autovideosink のまま（xvimagesink / ximagesink / glimagesink などから動く物を
+  選ぶ）。窓は**シンクがバスに出す `have-window-handle`**（`gst_video_overlay_got_window_handle`
+  の要素メッセージ。バスの同期の受け手 `onBusSync` が X の窓 ID を拾う）で知り、無ければ
+  タイトル（`_NET_WM_NAME` / `WM_NAME`、根から 4 段まで）で探す。モニターは XRandR 1.5 の
+  `XRRGetMonitors`（無ければ画面全体を 1 台）、作業領域は `_NET_WORKAREA` との重なり。
+  移動は `USPosition` の size hints + `XMoveResizeWindow`、**全画面は EWMH の
+  `_NET_WM_STATE_FULLSCREEN`**（根へ ClientMessage。autovideosink は fullscreen を持たないので
+  F11 もこれ）。どちらも窓が map されてから（前に頼むとウィンドウマネージャが捨てる）。
+  X11 の接続はシンクとは別に窓ごとに 1 本、描画スレッドだけが使う。Xlib の既定のエラー
+  処理は exit するので、消えた窓を触った BadWindow などは黙って捨てる（`XSetErrorHandler`、
+  プロセスで一度）。古い X のシンクはホイールを「ボタン 4 / 5 を押した」で送るので、
+  main がそれも 1 刻みのホイールにする。**Wayland だけの環境ではモニターの選択も全画面も
+  効かない**（アプリから窓の位置を決める口が無い。XWayland = DISPLAY があれば効く）。
+  確認: 複数台のモニターでの移動は未確認（この開発機は Windows・1 台。主モニターへの配置・
+  遅らせた全画面・無い番号の警告までを確認）。**Linux（X11）側は Linux のビルド環境が無い
+  まま書いたので、コンパイルも実行も未確認**。
   **全画面**: シンクは autovideosink に任せず明示で選ぶ（d3d12videosink
   `fullscreen-on-alt-enter=true` → d3d11videosink `fullscreen-toggle-mode=alt-enter+property`
   → autovideosink）= どちらも `fullscreen` プロパティを持つ。初期状態は config.json の
@@ -2911,6 +2928,7 @@ src/
                  ShaftNetworks（1D シャフト網 = AT の駆動系）, FluidParticles（Multicore の流体粒子）
   render/        Renderer（Filament）, GltfLoader, EnvironmentLoader, ImageLoader
   streaming/     HttpServer, WebRtcStreamer（映像 + Opus の音声）, VideoStreamer（GStreamer）,
+                 X11Window（Linux の Window モードの窓をモニターへ動かす・全画面にする）,
                  AudioDecode（WAV 以外の音のファイルを GStreamer で復号）
   audio/         オーディオの純粋な計算（AudioFrame・AudioClip = PCM と WAV・別スレッドの
                  読み込み、AudioMixer = 2D / 3D の混ぜ合わせ、AudioOutput = 音声のスレッド。
