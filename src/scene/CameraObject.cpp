@@ -21,6 +21,11 @@ void CameraObject::addElevation(double delta) {
 }
 
 void CameraObject::stepOrbit(double yawSteps, double pitchSteps) {
+    if (isXr()) {
+        // XR は頭を回す（右 = yaw が減る、上 = 上を見る）。
+        xrLook(-yawSteps * cfg_.keyStep, pitchSteps * cfg_.keyStep);
+        return;
+    }
     azim_.store(azim_.load() + yawSteps * cfg_.keyStep);
     addElevation(pitchSteps * cfg_.keyStep);
 }
@@ -82,10 +87,18 @@ void CameraObject::setTarget(double x, double y, double z) {
 }
 
 filament::math::double3 CameraObject::target() const {
+    if (isXr()) {
+        std::lock_guard<std::mutex> lk(xrMutex_);
+        return xrTarget_;
+    }
     return {tx_.load(), ty_.load(), tz_.load()};
 }
 
 filament::math::double3 CameraObject::eye() const {
+    if (isXr()) {
+        std::lock_guard<std::mutex> lk(xrMutex_);
+        return xrEye_;
+    }
     const double azim = azim_.load();
     const double elev = elev_.load();
     const double radius = radius_.load();
@@ -99,4 +112,98 @@ void CameraObject::applyTo(wizengine::Renderer& renderer,
                            std::size_t viewIndex) const {
     renderer.setCamera(viewIndex, eye(), target());
     viewIndex_.store(int(viewIndex), std::memory_order_relaxed);
+}
+
+// ---- XR カメラ ---------------------------------------------------------------
+
+namespace {
+constexpr double kPi = 3.14159265358979323846;
+constexpr double kDegToRad = kPi / 180.0;
+}  // namespace
+
+void CameraObject::setXr(bool on, const XrDesign& design) {
+    std::lock_guard<std::mutex> lk(xrMutex_);
+    if (on) {
+        xrDesign_ = design;
+        xrDesign_.rig = wizengine::xr::clampRig(design.rig);
+        xrResetLocked();
+    }
+    xrInput_ = {};
+    xrInputExpires_ = -1.0;
+    xr_.store(on, std::memory_order_relaxed);
+}
+
+CameraObject::XrDesign CameraObject::xrDesign() const {
+    std::lock_guard<std::mutex> lk(xrMutex_);
+    return xrDesign_;
+}
+
+void CameraObject::setXrDesign(const XrDesign& design, bool resetRuntime) {
+    std::lock_guard<std::mutex> lk(xrMutex_);
+    const bool parentChanged = design.body != xrDesign_.body;
+    xrDesign_ = design;
+    xrDesign_.rig = wizengine::xr::clampRig(design.rig);
+    if (resetRuntime || parentChanged) {
+        xrResetLocked();
+    } else {
+        xrUpdateViewLocked(xrLastParent_);
+    }
+}
+
+void CameraObject::xrResetRuntime() {
+    std::lock_guard<std::mutex> lk(xrMutex_);
+    xrResetLocked();
+}
+
+void CameraObject::xrResetLocked() {
+    wizengine::xr::RigState s;
+    s.pos = wizengine::xr::Vec3{xrDesign_.x, xrDesign_.y, xrDesign_.z};
+    s.yaw = std::remainder(xrDesign_.yawDeg * kDegToRad, 2.0 * kPi);
+    xrState_ = s;
+    if (xrDesign_.body < 0) xrLastParent_ = XrParent{};
+    xrUpdateViewLocked(xrLastParent_);
+}
+
+wizengine::xr::RigState CameraObject::xrState() const {
+    std::lock_guard<std::mutex> lk(xrMutex_);
+    return xrState_;
+}
+
+void CameraObject::xrLook(double dYawRad, double dPitchRad) {
+    if (!std::isfinite(dYawRad) || !std::isfinite(dPitchRad)) return;
+    std::lock_guard<std::mutex> lk(xrMutex_);
+    wizengine::xr::look(xrState_, dYawRad, dPitchRad);
+    xrUpdateViewLocked(xrLastParent_);
+}
+
+void CameraObject::xrSetInput(const wizengine::xr::RigInput& in, double expiresAt) {
+    std::lock_guard<std::mutex> lk(xrMutex_);
+    xrInput_ = in;
+    xrInputExpires_ = expiresAt;
+}
+
+bool CameraObject::xrStep(double now, double dt, const wizengine::xr::World* world,
+                          const XrParent& parent) {
+    std::lock_guard<std::mutex> lk(xrMutex_);
+    if (xrInputExpires_ >= 0.0 && now > xrInputExpires_) {
+        xrInput_ = {};
+        xrInputExpires_ = -1.0;
+    }
+    xrLastParent_ = parent;
+    const wizengine::xr::StepResult r =
+        wizengine::xr::stepRig(xrDesign_.rig, xrState_, xrInput_, dt, world);
+    if (r.fellOut) xrResetLocked();
+    xrUpdateViewLocked(parent);
+    return r.fellOut;
+}
+
+void CameraObject::xrUpdateViewLocked(const XrParent& parent) {
+    wizengine::xr::Vec3 eye, dir;
+    wizengine::xr::eyePose(xrDesign_.rig, xrState_, eye, dir);
+    if (parent.valid) {
+        eye = parent.pos + parent.rot.rotate(eye);
+        dir = parent.rot.rotate(dir);
+    }
+    xrEye_ = {eye.x, eye.y, eye.z};
+    xrTarget_ = {eye.x + dir.x, eye.y + dir.y, eye.z + dir.z};
 }

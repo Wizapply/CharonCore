@@ -43,11 +43,38 @@ public:
             ev.dy = std::clamp(wizengine::editor::jsonNumber(msg, "dy", 0.0), -lim, lim);
             if (!std::isfinite(ev.dx)) ev.dx = 0.0;
             if (!std::isfinite(ev.dy)) ev.dy = 0.0;
-            if (scene.mode() == wizengine::editor::AppMode::Editor) {
+            if (scene.camera(cam).isXr()) {
+                // XR カメラは組み込み（どのモードでも）: ドラッグ = 見回す（右へ = 右を
+                // 向く、下へ = 下を見る。オービットと同じ手触りの量）。ホイールは使わない。
+                if (!ev.wheel) {
+                    namespace ed = wizengine::editor;
+                    scene.camera(cam).xrLook(-ev.dx * ed::kInputRotateRadPerPx,
+                                             -ev.dy * ed::kInputRotateRadPerPx);
+                }
+            } else if (scene.mode() == wizengine::editor::AppMode::Editor) {
                 applyBuiltin(scene.camera(cam), ev);
             } else {
                 scene.runInputEvents(cam, ev);
             }
+        } else if (cmd == "xr.move") {
+            // XR カメラの移動の入力（押している間の値、-1..1）。そのページのカメラが
+            // XR のときだけ効く。ttl（秒）を付けた入力はその時間で 0 に戻る（ブラウザは
+            // 押している間 250 ms ごとに送り直す = タブが閉じても歩き続けない）。
+            // 運転（drive）と同じく、どのモード・どのカメラのページからでも受ける。
+            CameraObject& c = scene.camera(cam);
+            if (!c.isXr()) return true;
+            namespace ed = wizengine::editor;
+            wizengine::xr::RigInput in;
+            in.moveX = ed::jsonNumber(msg, "x", 0.0);
+            in.moveZ = ed::jsonNumber(msg, "z", 0.0);
+            in.moveY = ed::jsonNumber(msg, "y", 0.0);
+            in.turn = ed::jsonNumber(msg, "turn", 0.0);
+            in.run = msg.contains("run") && msg["run"].is_boolean() && msg["run"].get<bool>();
+            const double ttl = ed::jsonNumber(msg, "ttl", -1.0);
+            const double now = std::chrono::duration<double>(
+                                   std::chrono::steady_clock::now().time_since_epoch())
+                                   .count();
+            c.xrSetInput(in, (std::isfinite(ttl) && ttl > 0.0) ? now + std::min(ttl, 5.0) : -1.0);
         } else if (cmd == "pick") {
             const std::size_t hit =
                 scene.pickBoxAt(msg.value("x", 0.0), msg.value("y", 0.0), cam);
@@ -122,7 +149,11 @@ public:
                 ev.button = 0;
                 ev.dx = (x - lastPointer_[cam].x) * kTouchPxPerNdc;
                 ev.dy = -(y - lastPointer_[cam].y) * kTouchPxPerNdc;
-                if (scene.mode() == wizengine::editor::AppMode::Editor) {
+                if (scene.camera(cam).isXr()) {
+                    // XR カメラ: 指でなぞる = 見回す（マウスのドラッグと同じ）。
+                    scene.camera(cam).xrLook(-ev.dx * wizengine::editor::kInputRotateRadPerPx,
+                                             -ev.dy * wizengine::editor::kInputRotateRadPerPx);
+                } else if (scene.mode() == wizengine::editor::AppMode::Editor) {
                     scene.camera(cam).orbit(-ev.dx * wizengine::editor::kInputRotateRadPerPx,
                                             ev.dy * wizengine::editor::kInputRotateRadPerPx);
                 } else {
@@ -1622,6 +1653,12 @@ void Scene::updateCameraRigs(const std::vector<BodyTransform>& poses,
     for (std::size_t i = 0; i < cameras_.size(); ++i) {
         CameraObject& cam = *cameras_[i];
         CameraRigState& st = rigState_[i];
+        // XR カメラはイベントのカメラのアクションを受けない（一人称の視点を
+        // スクリプトが奪うと酔う。移動は組み込みのリグ = updateXrRigs）。
+        if (cam.isXr()) {
+            st.engaged = false;
+            continue;
+        }
         double dt = now - st.lastTime;
         st.lastTime = now;
         if (dt < 0.0 || dt > 0.25) dt = 0.0;  // 久しぶりのフレームで飛ばない
@@ -1719,6 +1756,8 @@ void Scene::applyToRenderer() {
     // イベントのカメラのアクションはこのフレームで描く姿勢から当てる（main は
     // この後で各カメラをビューへ当てる）。
     updateCameraRigs(poses, rigs, rigGeneration);
+    // XR カメラ（一人称のリグ）の移動も同じ姿勢で（載っている物・足場）。SceneXr.cpp。
+    updateXrRigs(poses, rigGeneration);
 
     // The cube/sphere meshes are unit-sized; scale them to the object's size
     // when placing. A model gets its own tuning factor instead (the mesh is

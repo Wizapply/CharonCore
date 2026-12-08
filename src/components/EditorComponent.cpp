@@ -1024,6 +1024,8 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
         op.kind = what;
         if (what == "camera.remove") {
             op.args = {{"index", msg.value("index", -1)}};
+        } else if (msg.contains("xr") && msg["xr"].is_boolean()) {
+            op.args = {{"xr", msg["xr"].get<bool>()}};  // XR カメラ（一人称）として足す
         }
         op.camera = camIndex;
         state.push(std::move(op));
@@ -1038,6 +1040,8 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
         for (const char* key : {"position", "rotation"}) {
             if (msg.contains(key)) args[key] = msg[key];
         }
+        // XR カメラの設定（部分更新。値の検査は Scene::editXrCamera と xr::rigFromJson）。
+        if (msg.contains("xr") && msg["xr"].is_object()) args["xr"] = msg["xr"];
         EditorState::Op op;
         op.kind = "camera.set";
         op.args = std::move(args);

@@ -528,11 +528,13 @@ int run(int argc, char** argv) {
     // **操作はブラウザ（app.js の映像の上の操作）に合わせる**（下の navigation の受け手）。
     struct WindowInput {  // 窓のスレッド（navigation）と描画ループが共有する
         bool w = false, s = false, a = false, d = false, space = false;
-        bool ctrlKey = false, altKey = false;  // キーの押し離しで覚えた修飾キー
+        bool q = false, e = false, c = false;  // XR カメラの回転（Q / E）と下降（C）
+        bool ctrlKey = false, altKey = false, shiftKey = false;  // 押し離しで覚えた修飾キー
         bool grabbing = false;                 // 左ドラッグで物を掴んでいる
         int dragButton = 0;                    // Ctrl + ドラッグのボタン（0 = なし）
         double lastX = 0.0, lastY = 0.0;
         double sent[4] = {0, 0, 0, 0};
+        double xrSent[5] = {0, 0, 0, 0, 0};    // 最後に送った xr.move（x z y turn run）
         std::chrono::steady_clock::time_point lastHover{};
         // 全画面の切り替えの頼み（窓のスレッド = F11 が立て、描画ループが下ろす）。
         std::atomic<bool> fullscreenToggle{false};
@@ -903,6 +905,8 @@ int run(int argc, char** argv) {
         //   F11 / Alt+Enter … 全画面、P … 一時停止 / 再開、R … 最初から、
         //   - / + … 時間の速さ（1 / 0.5 / 0.25 / 0.1 / 0.05 / 0.02 / 0.01）、
         //   ← → ↑ ↓ … カメラを回す
+        // XR カメラ（一人称）の窓は運転の代わりに W / S / A / D = 歩く、Q / E = 回る、
+        //   Space / C = 上下（fly）、Shift = 走る、Ctrl 無しの右ドラッグ = 見回す。
         // キー名はシンク（d3d11 / d3d12 / ximage …）で違うので、別名もまとめて受ける。
         // 運転（drive）はどの窓から送っても同じ車が走る。掴み・hover・カメラはその窓のカメラ。
         const double videoW = double(kWidth), videoH = double(kHeight);
@@ -937,6 +941,27 @@ int run(int argc, char** argv) {
                 post({{"cmd", "drive"}, {"throttle", v[0]}, {"brake", v[1]},
                       {"steer", v[2]}, {"handbrake", v[3]}});
             };
+            // この窓のカメラが歩く XR カメラか（物に載っている XR カメラは運転のまま =
+            // 車に載って運転する使い方）。
+            auto xrWalking = [&scene, cam] {
+                const CameraObject& c = scene.camera(cam);
+                return c.isXr() && c.xrDesign().body < 0;
+            };
+            // XR カメラの移動（ブラウザと同じ xr.move。窓は離すまで押したままなので ttl は
+            // 付けない = 次の入力まで保つ）。変わったときだけ送る。
+            auto sendXr = [&] {
+                const double v[5] = {(win->d ? 1.0 : 0.0) - (win->a ? 1.0 : 0.0),
+                                     (win->w ? 1.0 : 0.0) - (win->s ? 1.0 : 0.0),
+                                     (win->space ? 1.0 : 0.0) - (win->c ? 1.0 : 0.0),
+                                     (win->e ? 1.0 : 0.0) - (win->q ? 1.0 : 0.0),
+                                     win->shiftKey ? 1.0 : 0.0};
+                bool same = true;
+                for (int i = 0; i < 5; ++i) same = same && v[i] == win->xrSent[i];
+                if (same) return;
+                for (int i = 0; i < 5; ++i) win->xrSent[i] = v[i];
+                post({{"cmd", "xr.move"}, {"x", v[0]}, {"z", v[1]}, {"y", v[2]},
+                      {"turn", v[3]}, {"run", v[4] > 0.5}});
+            };
             // ブラウザの endPointer: 掴んでいれば離し、カメラのドラッグも終える。
             auto endPointer = [&] {
                 win->dragButton = 0;
@@ -955,13 +980,23 @@ int run(int argc, char** argv) {
                 if (is({"ctrl", "control", "control_l", "control_r", "lcontrol", "rcontrol",
                         "right ctrl", "left ctrl"})) {
                     win->ctrlKey = down;
-                    // ブラウザと同じく、Ctrl を離したらカメラのドラッグは終わる。
-                    if (!down && win->dragButton != 0) win->dragButton = 0;
+                    // ブラウザと同じく、Ctrl を離したらカメラのドラッグは終わる（XR カメラの
+                    // Ctrl 無しの右ドラッグ = 見回しは Ctrl と関係ないので続ける）。
+                    if (!down && win->dragButton != 0 &&
+                        !(win->dragButton == 3 && scene.camera(cam).isXr())) {
+                        win->dragButton = 0;
+                    }
                     return;
                 }
                 if (is({"alt", "alt_l", "alt_r", "menu", "lmenu", "rmenu", "right alt",
                         "left alt", "alt gr"})) {
                     win->altKey = down;
+                    return;
+                }
+                if (is({"shift", "shift_l", "shift_r", "lshift", "rshift", "left shift",
+                        "right shift"})) {
+                    win->shiftKey = down;
+                    if (xrWalking()) sendXr();  // XR カメラは Shift = 走る
                     return;
                 }
                 if (alt) {
@@ -970,6 +1005,23 @@ int run(int argc, char** argv) {
                     return;
                 }
                 if (ctrl) return;  // Ctrl 付きは運転にしない（ブラウザと同じ）
+                if (xrWalking()) {
+                    // XR カメラ: W / S / A / D = 歩く、Q / E = 回る、Space / C = 上下（fly）。
+                    bool* key = nullptr;
+                    if (is({"w"})) key = &win->w;
+                    else if (is({"s"})) key = &win->s;
+                    else if (is({"a"})) key = &win->a;
+                    else if (is({"d"})) key = &win->d;
+                    else if (is({"q"})) key = &win->q;
+                    else if (is({"e"})) key = &win->e;
+                    else if (is({"c"})) key = &win->c;
+                    else if (is({"space", " ", "spacebar"})) key = &win->space;
+                    if (key) {
+                        *key = down;
+                        sendXr();
+                        return;
+                    }
+                }
                 if (is({"w"})) { win->w = down; sendDrive(); return; }
                 if (is({"s"})) { win->s = down; sendDrive(); return; }
                 if (is({"a"})) { win->a = down; sendDrive(); return; }
@@ -1021,6 +1073,12 @@ int run(int argc, char** argv) {
                 win->lastX = e.x;
                 win->lastY = e.y;
                 if (!ctrl) {
+                    // XR カメラ: Ctrl 無しの右ドラッグ = 見回す（マウスのドラッグとして送る。
+                    // サーバーは XR カメラのドラッグをボタンによらず見回しにする）。
+                    if (e.button == 3 && scene.camera(cam).isXr()) {
+                        win->dragButton = 3;
+                        return;
+                    }
                     // ブラウザの左ドラッグ: 押した所を pick し、すぐ drag を送る。
                     if (e.button != 1) return;
                     const auto p = ndc(e.x, e.y);
@@ -1089,7 +1147,8 @@ int run(int argc, char** argv) {
         LOGI("app", "window input (same as the browser): drag = grab, Ctrl+drag = orbit, "
                     "Ctrl+right drag = pan, wheel = zoom, W/S/A/D drive, Space handbrake, "
                     "Alt+F / F11 / Alt+Enter fullscreen; window only: arrows camera, "
-                    "P pause, R reset, -/+ speed");
+                    "P pause, R reset, -/+ speed; XR camera: W/S/A/D walk, Q/E turn, "
+                    "Space/C up/down (fly), Shift run, right drag look");
     }
     for (std::size_t i = 0; i < endpoints.size(); ++i) {
         // standby = エディタの「カメラを追加」用の予備スロット。ページは

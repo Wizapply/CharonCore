@@ -14,6 +14,7 @@
 //   SceneTerrainPaint.cpp: 塗り分けの道具（自動塗り）
 //   SceneTerrainScatter.cpp: 散布物（木や小物）のサーバー側の操作
 //   SceneTerrainScatterBody.cpp: 散布物の幹の当たり判定のボディ
+//   SceneXr.cpp         : XR カメラ（一人称のリグ）の文書変換・編集・足場と移動
 
 #include "scene/StatusCaveat.h"  // warningCountCaveat
 #include "scene/Scene.h"

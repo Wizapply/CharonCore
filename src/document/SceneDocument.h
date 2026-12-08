@@ -91,6 +91,11 @@
 //                                        （XML には書かない。旧属性 texture /
 //                                        tile は読込で層 0 へ移す）。pos の y は最低点
 //       <light .../> <camera .../>
+//       <camera name="cam2" type="xr" pos="0 0 3" yaw="180" body="car"
+//               height locomotion="walk|fly" move="head|body" speed run
+//               turn="snap|smooth" snap turnspeed step radius/>
+//                                        ... XR カメラ（一人称のリグ = 足元と向き。
+//                                        頭は HMD / マウス。xr/XrTypes.h が属性の一覧）
 //       <body name pos euler fixed>
 //         <geom type size mass rgba collision="trimesh"
 //               friction restitution rolling cohesion   ... ボディごとの接触物性

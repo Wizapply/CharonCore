@@ -150,6 +150,14 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
         e["active"] = camerasActive_[c] != 0;
         const std::size_t sel = controllers_[c]->selected();
         e["selected"] = (sel == BoxController::kNone) ? -1 : int(sel);
+        // XR カメラ（一人称）: 設計値と、ブラウザが WASD を運転と移動のどちらに使うかの
+        // 判断（物に載っていれば運転）に要る載る物。
+        if (cameras_[c]->isXr()) {
+            const CameraObject::XrDesign d = cameras_[c]->xrDesign();
+            nlohmann::json x = wizengine::xr::toJson(d.rig);
+            x["body"] = d.body;
+            e["xr"] = x;
+        }
         j["cameras"].push_back(e);
     }
 
@@ -202,6 +210,16 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
             d["position"] = ed::toJson(pos);
             d["rotation"] = ed::toJson(rot);
             d["radius"] = cameras_[std::size_t(selIndex)]->radius();
+            const CameraObject& sc = *cameras_[std::size_t(selIndex)];
+            if (sc.isXr()) {
+                const CameraObject::XrDesign xd = sc.xrDesign();
+                nlohmann::json x = wizengine::xr::toJson(xd.rig);
+                x["body"] = xd.body;
+                // 実行状態（歩いた後の足元）。「今の位置を設計にする」の目安。
+                const wizengine::xr::RigState s = sc.xrState();
+                x["runtime"] = {{"x", s.pos.x}, {"y", s.pos.y}, {"z", s.pos.z}};
+                d["xr"] = x;
+            }
             j["selectedCamera"] = d;
         }
     }
@@ -562,16 +580,10 @@ ed::SceneDocument Scene::document() {
     }
     doc.hasLights = true;
 
-    // カメラ（全スロット、姿勢と有効フラグ。スロット番号 = 配列位置）。
+    // カメラ（全スロット、姿勢と有効フラグ。スロット番号 = 配列位置）。XR カメラの
+    // 載る物の番号は、下で物の番号を詰めた後に付け替える。
     for (std::size_t i = 0; i < cameras_.size(); ++i) {
-        ed::CameraPose p;
-        p.azimuth = cameras_[i]->azimuth();
-        p.elevation = cameras_[i]->elevation();
-        p.radius = cameras_[i]->radius();
-        const auto t = cameras_[i]->target();
-        p.target = {t.x, t.y, t.z};
-        p.active = camerasActive_[i] != 0;
-        doc.cameras.push_back(p);
+        doc.cameras.push_back(cameraPose(i));
     }
     doc.hasCameras = true;
 
@@ -647,6 +659,10 @@ ed::SceneDocument Scene::document() {
         doc.hasAudioListener = editor_.hasAudioListener();
         doc.audioListener = editor_.audioListener();
         doc.audioListener.body = remapBody(doc.audioListener.body);
+        // XR カメラの載る物も詰めた番号へ（消えた物なら -1 = ワールド）。
+        for (auto& c : doc.cameras) {
+            if (c.xr) c.xrBody = remapBody(c.xrBody);
+        }
     }
 
     // ---- イベントアセット --------------------------------------------------
@@ -771,10 +787,16 @@ void Scene::loadDocument(const ed::SceneDocument& doc, bool keepSameTerrain) {
     if (doc.hasCameras) {
         std::lock_guard<std::mutex> lk(objectsMutex_);
         for (std::size_t i = 0; i < cameras_.size(); ++i) {
-            if (i >= doc.cameras.size()) { camerasActive_[i] = 0; continue; }
-            const ed::CameraPose& p = doc.cameras[i];
-            cameras_[i]->setPose(p.azimuth, p.elevation, p.radius);
-            cameras_[i]->setTarget(p.target.x, p.target.y, p.target.z);
+            if (i >= doc.cameras.size()) {
+                camerasActive_[i] = 0;
+                cameras_[i]->setXr(false);  // 前のシーンの XR を予備のスロットに残さない
+                continue;
+            }
+            ed::CameraPose p = doc.cameras[i];
+            // XR カメラの載る物は今回足した物の先頭（base）からの番号。物はこの後で
+            // 足すので、base はここで先に数える（下の base と同じ値）。
+            if (p.xr && p.xrBody >= 0) p.xrBody += int(boxes_.size());
+            applyCameraPose(i, p);
             camerasActive_[i] = p.active ? 1 : 0;
         }
         camerasActive_[editorCamera()] = 1;  // エディタカメラは常に居る

@@ -282,6 +282,91 @@ PhysicsWorld.step(dt)
   シーン全体の設定は World タブに置く。入力欄は 500ms ポーリングで上書きされるが、
   **フォーカス中の欄だけは触らない**（打っている途中の数字が消えるため）。
 
+## XR カメラ（一人称のリグ。`src/xr/` + `scene/SceneXr.cpp` + `web/xr.js`）
+
+OpenXR 対応の第 1 段（Phase 1）。**カメラのスロットを「XR カメラ」にすると、オービット
+（注視点のまわりを回る）の代わりに一人称のリグで見る**: 足元の位置 + 体の向き（ヨー）の
+**リグ**と、その上の**頭**（見回しのヨー / ピッチ）。360° の見回しと移動（歩く・飛ぶ・
+段差を登る・壁で止まる・落ちる）はエンジンの組み込みで、ブラウザ・Window モードの窓・
+（将来の）OpenXR の HMD が同じリグを動かす。OpenXR のランタイムにつなぐ `server.mode="xr"`
+はまだ無い（下の「未」）。
+
+- **純粋な計算は `src/xr/`**（Chrono も Filament も知らない。`vehicle::Vec3` を使う）:
+  `XrTypes.h` = 設計値 `RigDesc`（eyeHeight・locomotion walk / fly・moveFrame head / body・
+  speed・runFactor・turn snap / smooth・snapDeg・turnSpeedDeg・stepHeight・radius）と
+  `clampRig`・JSON（キーは height locomotion move speed run turn snap turnSpeed step radius、
+  部分更新 = `rigFromJson`）、`XrRig.{h,cpp}` = 実行状態 `RigState`（足元・yaw・頭・落下の
+  速さ・段差のならし）と `stepRig`（入力 `RigInput` = moveX 右 + / moveZ 前 + / moveY 上 + /
+  turn 右 + / run）・`look`（ピッチ ±85°）・`eyePose`。足場と壁は呼び手が渡す `World`
+  （`ground(x, z, topY, maxDrop)` = 真下の一番高い面、`solid(x, z, y0, y1)` = 縦の線分が
+  固い物にかかるか）。**角度の約束**: yaw 0 = +Z を向く、正 = 左回り（前 = (sin, 0, cos)）=
+  エディタのカメラの「回転 Y」と同じ。snap 回転は入力が 0.6 を超えたら 1 刻み、0.3 を
+  切るまで次を刻まない。walk は段差（stepHeight）以内なら登り（目の高さは 0.08 s で
+  追いつく）、それより高い・頭までかかる物は壁（X / Z の片方ずつ試して壁に沿って滑る）、
+  足場が無ければ重力で落ち、y < -50 で設計の位置へ戻す。fly は上下に動けて床に潜らない。
+- **CameraObject が XR の状態を持つ**（`isXr` / `setXr` / `xrDesign` / `setXrDesign` /
+  `xrLook` / `xrSetInput` / `xrStep`、`xrMutex_` の下。`eye()` / `target()` は XR なら
+  リグの目と 1 m 先）。設計値（`XrDesign`: リグ + 足元 + ヨー + 載る物）と実行状態を
+  分け、**シミュレートの開始・停止・Reset（`rigGeneration_`）で設計の位置へ戻す**
+  （物の姿勢が desc へ戻るのと同じ原則）。歩くのはエディタ中でもよい（見て回る）。
+- **積分は RENDER スレッド**（`Scene::updateXrRigs`、applyToRenderer の中で
+  `updateCameraRigs` の直後）: 描画と同じ補間した姿勢（`renderPoses_`）で足場を作るので、
+  動く物の上でも揺れない。足場 = 地面の面（置き場所の傾き・`groundHalf` の範囲、
+  `<ground enabled>` のときだけ）・テレイン（`terrainField(&frame)` の raycast。壁は
+  上空から測った地表が足元より高いとき）・剛体の箱 / 球・プレハブの collide 部品
+  （`veh::rayHitsOrientedBox` / `rayHitsSphereSurface`、壁は線分と箱 / 球の交差）。
+  メッシュの当たり判定（凸包・三角メッシュ）・ソフトボディ・ソフトボディ車・流体は
+  見ない（未）。**載る物（`body`）があれば**足場を見ずにその物のローカルで動き（親の
+  姿勢を掛けて目を出す）、車に載って見回す使い方になる。
+- **文書**は `<camera>` の `type="xr"`（`SceneDocument.cpp` の `cameraElement` /
+  `cameraFromXml`）: `<camera name="cam2" type="xr" pos="x y z" yaw="度" body="名前"
+  height locomotion move speed run turn snap turnspeed step radius/>`。pos は足元（body が
+  あればそのローカル）、既定値と同じ属性は書かない。オービットの属性（target / azimuth /
+  elevation）の併記・未知の locomotion / move / turn・未知の type は warnings。body の名前を
+  引くためにカメラの読込は body の後へ移した。`CameraPose` の `xr` / `xrPos` / `xrYaw` /
+  `xrBody` / `rig`（メンバ名と名前空間 xr が重なるので `::wizengine::xr::RigDesc`）、
+  保存で物の番号を詰めるときは `xrBody` も付け替え（耳と同じ）、読込は base ぶんずらす。
+  物を消したら、その物に載っていた XR カメラはワールドへ降ろす（今の見た目の位置を保つ）。
+- **コマンド**: `xr.move {x, z, y, turn, run, ttl}`（押している間の値 -1..1。どのモード・
+  どのカメラのページからでも = 運転と同じ扱い。そのページのカメラが XR のときだけ効く。
+  ttl 秒で 0 に戻る、最大 5 s）、`edit.camera.add {xr: true}`（エディタカメラの注視点の
+  真下に、同じ向きで立つ XR カメラを足す）、`edit.camera.set {index, xr: {enabled,
+  capture, body, リグのキー…}}`（`Scene::editXrCamera`: enabled = オービット ⇄ XR を今の
+  視点を保って切り替え（**エディタカメラは XR にできない** - ギズモ・選択・配置の視点
+  なので）、capture = 歩いた今の位置を設計にする、body = 載る物を替える（見た目の位置を
+  保つ）、残りはリグの部分更新）。camera.set の position / rotation は XR なら目の位置と
+  ヨー（`xrEditPose` / `xrMove` / `xrRotate`。ピッチは設計に持たない = 回転 X は無効）。
+  マウスのドラッグ（`mouse {type: drag}`）とタッチの空振りの 1 本指は、XR カメラでは
+  **どのモードでも組み込みの見回し**（ボタンによらない。シミュレート中もイベント
+  アセットへ流さない）、ホイールは使わない。矢印キー（`camera`）も見回し。
+- **ブラウザ**（`web/xr.js`、app.js の後に読む）: XR カメラのページ（物に載っていない）
+  では W / S / A / D = 歩く、Q / E = 回る、Space / C = 上下（fly）、Shift = 走るを
+  50 ms ごと（変わったとき + 押している間 250 ms ごと、ttl 1 s）に `xr.move` で送り、
+  運転（drive）は送らない（載っている XR カメラは運転のまま）。ゲームパッドは左
+  スティック = 歩く、右スティック X = 回る、A / B = 上下、L3 = 走る。見回しは Ctrl 無しの
+  右ドラッグ（app.js の pointerdown）とタッチの 1 本指。Cameras の見出しの ＋ は
+  「カメラ / XR カメラ」のメニュー（`addCameraMenu`）、一覧の XR カメラに 🥽、Inspector の
+  選択カメラ節に「🥽 XR カメラにする / 通常に戻す」と XR の欄（`#cmXr`: 目の高さ・
+  移動方式・進む向き・速さ・走る倍率・回転・刻み角 / 回転速度・段差・体の半径・載る物・
+  「📍 今の位置を設計にする」= `renderXrInspector`）。`/scene` の cameras[] と
+  selectedCamera に `xr`（リグ + body、selectedCamera は今の足元 `runtime` も）。
+- **Window モードの窓**（main.cpp の navigation の受け手）: 窓のカメラが歩く XR カメラ
+  なら W / S / A / D・Q / E・Space / C・Shift を `xr.move`（ttl なし = 離すまで保つ。
+  変わったときだけ）、Ctrl 無しの右ドラッグ（GStreamer のボタン 3）= 見回し。
+- **確認**: リグの単体テスト（自由移動の速さ・右 = -X・走る・snap の 1 刻みと再刻み・
+  smooth の 90°/s・落下して床に立つ・0.3 m の段を登って降りる・0.6 m は登れない・
+  壁で止まる・斜めで壁に沿って滑る・床の外で落ちて戻る・fly の上下と床・ピッチの
+  頭打ち・head / body の進む向き・clamp と JSON の部分更新）と文書（XML の往復・
+  body の名前参照・打ち間違いの警告・JSON の往復・同梱の全シーンが警告 0 件のまま）を
+  スクラッチで（`tests/` は .gitignore 済み）。エンジン本体は Windows で Release ビルドが
+  通ることまで確認。**ブラウザ・窓で実際に歩く確認は未**。
+- **未（次の段）**: Phase 2 = OpenXR モード（`server.mode="xr"`、Filament の
+  `VulkanPlatform` を `XR_KHR_vulkan_enable2` で作らせ、スワップチェーンの画像を
+  `Texture::import` + RenderTarget で目ごとに描く。HMD の頭の姿勢をリグの頭へ、
+  コントローラのスティックを `RigInput` へ。XR では TAA / SSR / DOF / ビネットを切る）、
+  Phase 3 = コントローラでの掴み・テレポート・UI のレイ、Phase 4 = 全天球（360°）の配信。
+  メッシュ / ソフトボディの足場、しゃがみ、XR カメラのギズモのアイコンの区別も未。
+
 ## ローカルアセットとグローバルアセット（アセットパネル）
 
 アセットパネル（`renderAssets`）は **🧱 作成 / 📍 ローカル / 🌐 グローバル** の 3 区分
@@ -2930,12 +3015,14 @@ src/
   streaming/     HttpServer, WebRtcStreamer（映像 + Opus の音声）, VideoStreamer（GStreamer）,
                  X11Window（Linux の Window モードの窓をモニターへ動かす・全画面にする）,
                  AudioDecode（WAV 以外の音のファイルを GStreamer で復号）
+  xr/           XR カメラ（一人称のリグ）の設計値と移動の計算（XrTypes / XrRig。純粋）
   audio/         オーディオの純粋な計算（AudioFrame・AudioClip = PCM と WAV・別スレッドの
                  読み込み、AudioMixer = 2D / 3D の混ぜ合わせ、AudioOutput = 音声のスレッド。
                  Chrono も Filament も GStreamer も知らない）
   document/      EditorTypes, SceneDocument, SceneXml, AudioTypes（シーン文書。エンジン非依存）
   scene/         Scene（Scene.cpp / SceneEdit.cpp / SceneEvents.cpp /
-                 SceneSerialize.cpp / SceneFluid.cpp / SceneAudio.cpp + 私的ヘッダ SceneInternal.h）, SceneConfig,
+                 SceneSerialize.cpp / SceneFluid.cpp / SceneAudio.cpp / SceneXr.cpp + 私的ヘッダ
+                 SceneInternal.h）, SceneConfig,
                  EditorState, GameObject, CameraObject, BoxController,
                  SceneComponent, PrefabDefaults, PrefabFrame, SceneMath,
                  MathBridge, RenderBridge
@@ -3409,6 +3496,8 @@ tune=zerolatency ! rtph264pay ! udpsink host=127.0.0.1 port=5000` に置き換�
 - 済（実機でビルドと再生を確認。サーバー側のミキシングは実機待ち）: オーディオ（Unity の
   AudioSource / AudioListener。2D / 3D・距離の減衰・ドップラー。音はサーバーで作り、映像と
   同じ WebRTC の回線で同期して送る。上の「オーディオ」の章）。
+- 済（ビルドまで・操作の実機確認待ち）: XR カメラ（一人称のリグ。歩く・飛ぶ・見回す・
+  段差・壁・物に載る。ブラウザ / 窓の操作。上の「XR カメラ」の章。OpenXR モードは未）。
 - 済（Linux で実行を確認・Windows 実機待ち）: ソフトボディ車（BeamNG 風のノード＆ビームの車。衝突でへこみ・
   ちぎれ・車輪が外れる。上の「ソフトボディ車」の章）。
 - 済: ステップ3（姿勢反映）〜6（UDP配信）。

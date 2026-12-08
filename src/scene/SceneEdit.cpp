@@ -277,6 +277,12 @@ void Scene::destroyObject(std::size_t index) {
         }
     }
 
+    // この物に載っていた XR カメラはワールドへ降ろす（今の見た目の位置のまま）。
+    for (std::size_t c = 0; c < cameras_.size(); ++c) {
+        if (!cameras_[c]->isXr() || cameras_[c]->xrDesign().body != idx) continue;
+        editXrCamera(c, nlohmann::json{{"body", -1}});
+    }
+
     // このオブジェクトを見張る / 動かすイベントノードも一緒に掃除する
     // （付いていたアセットは desc ごと残るが、実体の一覧からは外れる）。
     pruneGraphForRemoved(ed::NodeTargetKind::Object, int(index));
@@ -417,6 +423,7 @@ void Scene::rotateLight(std::size_t index, double rx, double ry, double rz) {
 
 void Scene::moveCamera(std::size_t index, double x, double y, double z) {
     if (index >= cameras_.size() || !cameraActive(index)) return;
+    if (xrMove(index, x, y, z)) return;  // XR カメラ（SceneXr.cpp）
     CameraObject& c = *cameras_[index];
     // 平行移動: 向きと距離は保つ。eye = target + radius*v なので、
     // 新しい target は新しい eye から同じぶんだけ引いた位置。
@@ -427,6 +434,7 @@ void Scene::moveCamera(std::size_t index, double x, double y, double z) {
 
 void Scene::rotateCamera(std::size_t index, double pitchDeg, double yawDeg) {
     if (index >= cameras_.size() || !cameraActive(index)) return;
+    if (xrRotate(index, yawDeg)) return;  // XR カメラは yaw だけ（ピッチは頭が持つ）
     CameraObject& c = *cameras_[index];
     // その場で向きだけ変える: eye を固定し、注視点を回した先へ置き直す。
     const auto eye = c.eye();
@@ -440,6 +448,7 @@ void Scene::rotateCamera(std::size_t index, double pitchDeg, double yawDeg) {
 void Scene::cameraEditPose(std::size_t index, ed::Vec3d& pos,
                            ed::Vec3d& rot) const {
     if (index >= cameras_.size()) return;
+    if (xrEditPose(index, pos, rot)) return;
     const CameraObject& c = *cameras_[index];
     const auto eye = c.eye();
     pos = {eye.x, eye.y, eye.z};
@@ -465,6 +474,7 @@ void Scene::resetCamerasToDefaults() {
         const CameraObject::Config cfg =
             (i < cfgs.size()) ? cfgs[i] : cfgs.empty() ? CameraObject::Config{}
                                                        : cfgs[0];
+        cameras_[i]->setXr(false);
         cameras_[i]->setPose(cfg.azimuth, cfg.elevation, cfg.radius);
         cameras_[i]->setTarget(cfg.targetX, cfg.targetY, cfg.targetZ);
         camerasActive_[i] = (i < cfgs.size()) ? 1 : 0;
@@ -1497,13 +1507,27 @@ void Scene::applyEditorOp(const EditorState::Op& op) {
             camerasActive_[slot] = 1;
         }
         // 置き場所: 既定の見下ろし位置を、スロットごとに向きを変えて。
+        cameras_[slot]->setXr(false);
         cameras_[slot]->setPose(0.66 + 1.1 * double(slot), 0.30, 10.0);
         cameras_[slot]->setTarget(0.0, 1.0, 0.0);
+        const bool xrCam = a.contains("xr") && a["xr"].is_boolean() && a["xr"].get<bool>();
+        if (xrCam) {
+            // XR カメラ（一人称）: エディタカメラの注視点の真下の床に、エディタカメラと
+            // 同じ向きで立てる（今見ている所を、同じ向きから歩いて見られる）。
+            const CameraObject& ec = *cameras_[editorCamera()];
+            const auto t = ec.target();
+            CameraObject::XrDesign d;
+            d.x = t.x;
+            d.y = ground_.enabled ? ground_.position.y : 0.0;
+            d.z = t.z;
+            d.yawDeg = cameraYawDeg(ec);
+            cameras_[slot]->setXr(true, d);
+        }
         editor_.setSel(EditorState::SelKind::Camera, int(slot));
         if (op.camera < controllers_.size()) {
             controllers_[op.camera]->setSelected(BoxController::kNone);
         }
-        editor_.setStatus("カメラ " + std::to_string(slot) +
+        editor_.setStatus(std::string(xrCam ? "XR カメラ " : "カメラ ") + std::to_string(slot) +
                           " を追加（/cam" + std::to_string(slot) + "/）");
         return;
     }
@@ -1522,6 +1546,8 @@ void Scene::applyEditorOp(const EditorState::Op& op) {
             const ed::Vec3d r = ed::vec3FromJson(a["rotation"], ed::Vec3d{});
             rotateCamera(std::size_t(index), r.x, r.y);
         }
+        // XR カメラ（オービット ⇄ XR・載る物・今の位置を設計に・移動の設定）。
+        if (a.contains("xr")) editXrCamera(std::size_t(index), a["xr"]);
         return;
     }
 

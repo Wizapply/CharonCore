@@ -25,6 +25,7 @@
 #include "formula/Formula.h"
 #include "softcar/SoftCarTypes.h"
 #include "vehicle/VehicleTypes.h"
+#include "xr/XrTypes.h"
 
 // エディタモードが編集する「シーン文書」の型。
 //
@@ -885,6 +886,17 @@ struct CameraPose {
     double radius = 12.0;     // 注視点までの距離 (m)
     Vec3d target{0.0, 1.0, 0.0};
     bool active = true;
+    // ---- XR カメラ（一人称のリグ。xr/XrTypes.h・xr/XrRig.h）--------------------
+    // xr = true のスロットはオービットの値を使わず、足元の位置 xrPos と向き xrYaw
+    // （度。0 = +Z を向く、180 = -Z を向く = エディタのカメラの「回転 Y」と同じ約束）に
+    // 頭の姿勢を足して見る。xrBody >= 0 ならその物に載る（xrPos / xrYaw はその物の
+    // ローカル）。保存で物の番号を詰めるときは付け替える（耳 = <audiolistener> と同じ）。
+    bool xr = false;
+    Vec3d xrPos{0.0, 0.0, 0.0};
+    double xrYaw = 180.0;
+    int xrBody = -1;
+    // メンバ xr（bool）と名前空間 xr が重なるので完全修飾で書く。
+    ::wizengine::xr::RigDesc rig;
 };
 
 // ---- イベントグラフ（ノードベースのイベント設計）---------------------------
@@ -1982,6 +1994,13 @@ inline nlohmann::json toJson(const CameraPose& c) {
     j["radius"] = c.radius;
     j["target"] = toJson(c.target);
     j["active"] = c.active;
+    if (c.xr) {
+        nlohmann::json x = xr::toJson(c.rig);
+        x["pos"] = toJson(c.xrPos);
+        x["yaw"] = c.xrYaw;
+        x["body"] = c.xrBody;
+        j["xr"] = x;
+    }
     return j;
 }
 
@@ -1994,6 +2013,14 @@ inline CameraPose cameraPoseFromJson(const nlohmann::json& j,
     c.radius = j.value("radius", c.radius);
     c.target = vec3FromJson(j.value("target", nlohmann::json()), c.target);
     c.active = j.value("active", c.active);
+    const auto xit = j.find("xr");
+    if (xit != j.end() && xit->is_object()) {
+        c.xr = true;
+        c.rig = xr::rigFromJson(*xit, c.rig);
+        c.xrPos = vec3FromJson(xit->value("pos", nlohmann::json()), c.xrPos);
+        c.xrYaw = jsonNumber(*xit, "yaw", c.xrYaw);
+        c.xrBody = jsonInt(*xit, "body", c.xrBody);
+    }
     return c;
 }
 

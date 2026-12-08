@@ -2,8 +2,11 @@
 
 #include <atomic>
 #include <cstddef>
+#include <mutex>
 
 #include <math/vec3.h>
+
+#include "xr/XrRig.h"
 
 namespace wizengine {
 class Renderer;
@@ -67,11 +70,55 @@ public:
     // （ビューは遅延生成なので、カメラ番号とビュー番号は一致するとは限らない）。
     int viewIndex() const { return viewIndex_.load(std::memory_order_relaxed); }
 
+    // XR カメラなら一人称の目と、見ている先（目から 1 m 先）。
     filament::math::double3 eye() const;
     filament::math::double3 target() const;
 
+    // ---- XR カメラ（一人称のリグ。xr/XrRig.h）------------------------------
+    // XR のスロットはオービットの値を使わず、リグ（足元の位置と向き）に頭の姿勢を
+    // 足して見る。設計値（文書の値）と実行状態（歩いた後の位置・見回した頭）を
+    // 分けて持ち、実行状態は Scene が「やり直し」（開始・停止・Reset）のたびに設計へ
+    // 戻す（物が desc の姿勢へ戻るのと同じ原則）。
+    // スレッド: 設計値は PHYSICS（Op）・INPUT が書き、入力と頭は INPUT、積分は
+    // RENDER（Scene::updateXrRigs）。全部 xrMutex_（末端のロック）の下。
+    struct XrDesign {
+        wizengine::xr::RigDesc rig;
+        double x = 0.0, y = 0.0, z = 0.0;  // 足元（body があればそのローカル）
+        double yawDeg = 180.0;             // 0 = +Z を向く（エディタの回転 Y と同じ）
+        int body = -1;                     // 載る物（-1 = ワールド）
+    };
+    // 載っている物の姿勢（RENDER が描画の補間済みの姿勢から渡す）。
+    struct XrParent {
+        bool valid = false;
+        wizengine::xr::Vec3 pos;
+        wizengine::vehicle::Quat rot;
+    };
+    bool isXr() const { return xr_.load(std::memory_order_relaxed); }
+    // XR にする / やめる。on なら設計値を入れて実行状態もそこへ戻す。
+    void setXr(bool on, const XrDesign& design = XrDesign{});
+    XrDesign xrDesign() const;
+    // 設計値を差し替える。resetRuntime なら実行状態も設計の姿勢へ戻す（位置・向きを
+    // 編集したとき）。数値だけ（速さなど）の変更は false = 歩いた位置を保つ。
+    void setXrDesign(const XrDesign& design, bool resetRuntime);
+    // 実行状態を設計へ戻す（開始・停止・Reset、足場から落ちたとき）。
+    void xrResetRuntime();
+    // 実行状態（歩いた後の足元・向き・頭）。Inspector の「今の位置を設計にする」用。
+    wizengine::xr::RigState xrState() const;
+    // INPUT: 頭を回す（マウスで見回す・矢印キー）。
+    void xrLook(double dYawRad, double dPitchRad);
+    // INPUT: 移動の入力（押している間の値）。expiresAt（steady_clock の秒）を過ぎたら
+    // 0 に戻す（ブラウザのタブが閉じても歩き続けない）。負 = 次の入力まで保つ。
+    void xrSetInput(const wizengine::xr::RigInput& in, double expiresAt);
+    // RENDER: 1 フレーム進めて目の位置を決める。world が null なら足場と壁を見ない
+    // （物に載っている）。戻り値 = 落ちて設計の位置へ戻した。
+    bool xrStep(double now, double dt, const wizengine::xr::World* world,
+                const XrParent& parent);
+
 private:
     void addElevation(double delta);
+    // xrMutex_ を持って呼ぶ。実行状態から目と注視点を作り直す。
+    void xrUpdateViewLocked(const XrParent& parent);
+    void xrResetLocked();
 
     Config cfg_;
     std::atomic<double> azim_;
@@ -81,4 +128,15 @@ private:
     // applyTo（const）が書く。書くのも読むのも RENDER スレッドだが、ほかの
     // フィールドと同じく atomic にしておく（別のスレッドが読んでも壊れない）。
     mutable std::atomic<int> viewIndex_{-1};
+
+    // XR（xrMutex_ の下。xr_ だけは atomic = 毎回ロックせずに種類を見られる）。
+    std::atomic<bool> xr_{false};
+    mutable std::mutex xrMutex_;
+    XrDesign xrDesign_;
+    wizengine::xr::RigState xrState_;
+    wizengine::xr::RigInput xrInput_;
+    double xrInputExpires_ = -1.0;
+    XrParent xrLastParent_;
+    filament::math::double3 xrEye_{0.0, 1.6, 0.0};
+    filament::math::double3 xrTarget_{0.0, 1.6, -1.0};
 };

@@ -342,6 +342,7 @@ endif()
 #   autogen/    AI によるシーン自動構築（OpenAI 互換 LLM + Meshy 互換 Text to 3D。
 #               Chrono も Filament も知らない）
 #   ui/         UI の性質・矩形・文書の形（純粋な計算。tests/ui が使う）
+#   xr/         XR カメラ（一人称のリグ）と移動の計算（純粋）
 set(WIZ_APP_SOURCES
     src/app/AppConfig.cpp)
 set(WIZ_CORE_SOURCES
@@ -435,6 +436,7 @@ set(WIZ_SCENE_SOURCES
     src/scene/SceneTerrainSculpt.cpp
     src/scene/SceneUiEvents.cpp
     src/scene/SceneUiPlane.cpp
+    src/scene/SceneXr.cpp
     src/scene/SharedAssetFile.cpp
     src/scene/SoftLattice.cpp
     src/scene/UiFiles.cpp
@@ -485,6 +487,9 @@ set(WIZ_SOFTCAR_SOURCES
     src/softcar/SoftCarBuilder.cpp
     src/softcar/SoftCarMesh.cpp
     src/softcar/SoftCarSolver.cpp)
+# XR カメラ（一人称のリグと移動の計算。純粋 = Chrono も Filament も知らない）。
+set(WIZ_XR_SOURCES
+    src/xr/XrRig.cpp)
 # 流体（水面の浮力・抗力と流体粒子の配置。純粋な計算 = Chrono も Filament も知らない）。
 set(WIZ_FLUID_SOURCES
     src/fluid/FluidSeed.cpp
@@ -540,6 +545,7 @@ add_executable(CharonCore
     ${WIZ_VEHICLE_SOURCES}
     ${WIZ_SOFTCAR_SOURCES}
     ${WIZ_FLUID_SOURCES}
+    ${WIZ_XR_SOURCES}
     ${WIZ_TRANSMISSION_SOURCES}
     ${WIZ_FORMULA_SOURCES}
     ${WIZ_CONTROL_SOURCES}
