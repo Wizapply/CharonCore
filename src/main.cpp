@@ -173,8 +173,9 @@ static void printUsage() {
         "Its scene is the given name in assets/scenes (default: default); the\n"
         "control panel is served at http://127.0.0.1:<httpPort>/ for a browser.\n"
         "--scene NAME picks the startup scene in any mode.\n"
-        "--fullscreen / --windowed set how the window starts (config: window.fullscreen);\n"
-        "F11 or Alt+Enter toggles it.\n\n"
+        "--fullscreen / --windowed set how the windows start (config: window.fullscreen);\n"
+        "F11 or Alt+Enter toggles it. Each active camera gets its own window\n"
+        "(config: window.allCameras), on the monitor given by window.monitors.\n\n"
         "SPEC is a core list: \"0-11\", \"0,2,4\", \"3\" or \"0-3,8,12-13\".\n"
         "CODEC is h264 (default; every browser), h265 (Chrome/Safari only),\n"
         "av1 (needs an AV1-capable GPU) or vp9 (software).\n"
@@ -506,8 +507,6 @@ int run(int argc, char** argv) {
         std::chrono::steady_clock::time_point nextFrameDue{};
     };
     std::vector<std::unique_ptr<CameraEndpoint>> endpoints;
-    // Window モードの全画面の切り替えの頼み（窓のスレッド = F11 が立て、描画ループが下ろす）。
-    std::atomic<bool> fullscreenToggle{false};
     // Window モードの制御盤（ブラウザで開く panel.html と、その /scene /stats /control /
     // /input）。カメラのページは無い = 映像は窓に出る。listener より先に宣言 = 後に壊れる
     // （listener のルートがこれを指しているため）。
@@ -519,10 +518,32 @@ int run(int argc, char** argv) {
     std::unique_ptr<wizengine::audio::AudioClipCache> audioClips;
     std::unique_ptr<wizengine::audio::AudioOutput> audioOut;
 
-    // web mode -> WebRTC to the browser (no GStreamer sink). Other modes -> the
+    // web mode -> WebRTC to the browser (no GStreamer sink). stream / rtsp -> the
     // GStreamer VideoStreamer, which stays single-camera (camera 0).
     std::unique_ptr<VideoStreamer> streamer;
     std::function<void(const uint8_t*, size_t)> pushFrame;
+
+    // Window モードの窓 = シーンの有効なカメラごとに 1 つ（config.json の window.allCameras、
+    // 出すモニターは window.monitors）。窓のキー / マウスはその窓のカメラのコマンドになる。
+    // **操作はブラウザ（app.js の映像の上の操作）に合わせる**（下の navigation の受け手）。
+    struct WindowInput {  // 窓のスレッド（navigation）と描画ループが共有する
+        bool w = false, s = false, a = false, d = false, space = false;
+        bool ctrlKey = false, altKey = false;  // キーの押し離しで覚えた修飾キー
+        bool grabbing = false;                 // 左ドラッグで物を掴んでいる
+        int dragButton = 0;                    // Ctrl + ドラッグのボタン（0 = なし）
+        double lastX = 0.0, lastY = 0.0;
+        double sent[4] = {0, 0, 0, 0};
+        std::chrono::steady_clock::time_point lastHover{};
+        // 全画面の切り替えの頼み（窓のスレッド = F11 が立て、描画ループが下ろす）。
+        std::atomic<bool> fullscreenToggle{false};
+    };
+    struct CameraWindow {
+        std::size_t cam = 0;   // カメラの番号
+        std::size_t view = 0;  // そのカメラを描くビュー
+        std::unique_ptr<VideoStreamer> streamer;  // 閉じた窓は null
+        std::shared_ptr<WindowInput> input;
+    };
+    std::vector<CameraWindow> windows;
 
     // Live-tunable physics knobs, driven from any camera's browser page.
     // The commands land in PhysicsControlComponent (via dispatchCommand);
@@ -773,25 +794,53 @@ int run(int argc, char** argv) {
         LOGI("video", "%s @ %.1f Mbps, %zu camera(s)",
              endpoints[0]->webrtc->codecName(),
              endpoints[0]->webrtc->bitrateBps() / 1e6, endpoints.size());
-    } else {
-        // Window モードの窓: タイトルは「Charon Core - シーン名」（読めなかった・空の
-        // シーンは「Charon Core」）、全画面で始めるかは config.json の window.fullscreen。
-        WindowOptions winOpts;
-        if (outputMode == OutputMode::Window) {
-            const std::string sceneName = scene.editor().sceneFile();
-            winOpts.title = sceneName.empty() ? std::string("Charon Core")
-                                              : "Charon Core - " + sceneName;
-            winOpts.fullscreen = cfg.window.fullscreen;
+    } else if (outputMode == OutputMode::Window) {
+        // Window モードの窓: シーンの有効なカメラごとに 1 つ（window.allCameras = false なら
+        // カメラ 0 だけ）。タイトルは「Charon Core - シーン名」（読めなかった・空のシーンは
+        // 「Charon Core」）、窓が 2 つ以上なら「 - Camera N」を足す（窓をタイトルで探すので
+        // 別々の文字列にする）。全画面で始めるかは window.fullscreen、出すモニターは
+        // window.monitors[カメラ番号]。まだスレッドは動いていないので cameraActive は
+        // ロック無しで読んでよい。
+        std::vector<std::size_t> cams;
+        for (std::size_t i = 0; i < scene.cameraCount(); ++i) {
+            if (i == 0 || (cfg.window.allCameras && scene.cameraActive(i))) cams.push_back(i);
         }
+        const auto mons = VideoStreamer::monitors();
+        for (std::size_t m = 0; m < mons.size(); ++m) {
+            const auto& mi = mons[m];
+            LOGI("video", "monitor %zu: %dx%d at (%d, %d)%s %s", m + 1, mi.width, mi.height,
+                 mi.x, mi.y, mi.primary ? " primary" : "", mi.name.c_str());
+        }
+        const std::string sceneName = scene.editor().sceneFile();
+        const std::string baseTitle =
+            sceneName.empty() ? std::string("Charon Core") : "Charon Core - " + sceneName;
+        for (const std::size_t cam : cams) {
+            CameraWindow w;
+            w.cam = cam;
+            // カメラ 0 は Renderer が最初から持つビュー 0。
+            w.view = cam == 0 ? 0 : renderer.addView();
+            WindowOptions winOpts;
+            winOpts.title = cams.size() > 1 ? baseTitle + " - Camera " + std::to_string(cam)
+                                            : baseTitle;
+            winOpts.fullscreen = cfg.window.fullscreen;
+            if (cam < cfg.window.monitors.size()) winOpts.monitor = cfg.window.monitors[cam];
+            w.streamer = std::make_unique<VideoStreamer>(outputMode, kWidth, kHeight, kFps,
+                                                         std::string(), 0, winOpts);
+            w.input = std::make_shared<WindowInput>();
+            windows.push_back(std::move(w));
+        }
+        std::string camList;
+        for (const auto& w : windows) camList += " " + std::to_string(w.cam);
+        LOGI("video", "%zu window(s): camera%s", windows.size(), camList.c_str());
+    } else {
         streamer = std::make_unique<VideoStreamer>(
             outputMode, kWidth, kHeight, kFps,
-            (outputMode == OutputMode::Stream) ? host.c_str() : rtspUrl.c_str(),
-            port, winOpts);
+            (outputMode == OutputMode::Stream) ? host.c_str() : rtspUrl.c_str(), port);
         pushFrame = [&](const uint8_t* d, size_t sz) { streamer->pushFrame(d, sz); };
     }
 
     // ---- Window モード: 制御盤（ブラウザ）と窓のキー / マウス --------------------
-    // 窓に映すのはカメラ 0。エディタは無く（Scene::editorEnabled = false）、ブラウザ
+    // 窓はカメラごと（上）。エディタは無く（Scene::editorEnabled = false）、ブラウザ
     // からは制御盤だけを開ける: http://127.0.0.1:<port>/ → /cam0/（= panel.html）。
     // 制御盤の値・Play / Pause・速さ・Reset・運転・メッセージはカメラ 0 のコマンドとして
     // 入る（web モードの /cam0/ と同じ口。edit.* はパラメータの値だけが通る）。
@@ -842,7 +891,7 @@ int run(int argc, char** argv) {
             });
         listener->mount(*controlHttp, "/cam0");
 
-        // 窓のキー / マウス（GStreamer のスレッドから来る）→ カメラ 0 のコマンド。
+        // 窓のキー / マウス（GStreamer のスレッドから来る）→ その窓のカメラのコマンド。
         // **操作はブラウザ（app.js の映像の上の操作）に合わせる**:
         //   左ドラッグ … 物を掴む（pick → drag → release。引き寄せるのはシーンの
         //                イベントアセット = 既定の pickup。ブラウザと同じコマンド）
@@ -855,20 +904,16 @@ int run(int argc, char** argv) {
         //   - / + … 時間の速さ（1 / 0.5 / 0.25 / 0.1 / 0.05 / 0.02 / 0.01）、
         //   ← → ↑ ↓ … カメラを回す
         // キー名はシンク（d3d11 / d3d12 / ximage …）で違うので、別名もまとめて受ける。
-        struct WindowInput {
-            bool w = false, s = false, a = false, d = false, space = false;
-            bool ctrlKey = false, altKey = false;  // キーの押し離しで覚えた修飾キー
-            bool grabbing = false;                 // 左ドラッグで物を掴んでいる
-            int dragButton = 0;                    // Ctrl + ドラッグのボタン（0 = なし）
-            double lastX = 0.0, lastY = 0.0;
-            double sent[4] = {0, 0, 0, 0};
-            std::chrono::steady_clock::time_point lastHover{};
-        };
-        auto win = std::make_shared<WindowInput>();
+        // 運転（drive）はどの窓から送っても同じ車が走る。掴み・hover・カメラはその窓のカメラ。
         const double videoW = double(kWidth), videoH = double(kHeight);
-        streamer->setNavigationHandler([&scene, &tuning, &fullscreenToggle, win, videoW,
-                                        videoH](const NavEvent& e) {
-            auto post = [&scene](nlohmann::json msg) { scene.postCommand(0, std::move(msg)); };
+        for (auto& cw : windows) {
+        const std::size_t cam = cw.cam;
+        const auto win = cw.input;
+        cw.streamer->setNavigationHandler([&scene, &tuning, cam, win, videoW,
+                                           videoH](const NavEvent& e) {
+            auto post = [&scene, cam](nlohmann::json msg) {
+                scene.postCommand(cam, std::move(msg));
+            };
             auto is = [&e](std::initializer_list<const char*> names) {
                 for (const char* n : names) {
                     if (e.key == n) return true;
@@ -904,7 +949,7 @@ int run(int argc, char** argv) {
             const bool alt = e.alt || win->altKey;
             using T = NavEvent::Type;
             if (e.type == T::KeyPress || e.type == T::KeyRelease) {
-                LOGD("window", "key %s: \"%s\"", e.type == T::KeyPress ? "down" : "up",
+                LOGD("window", "cam %zu key %s: \"%s\"", cam, e.type == T::KeyPress ? "down" : "up",
                      e.key.c_str());
                 const bool down = e.type == T::KeyPress;
                 if (is({"ctrl", "control", "control_l", "control_r", "lcontrol", "rcontrol",
@@ -921,7 +966,7 @@ int run(int argc, char** argv) {
                 }
                 if (alt) {
                     // Alt+F = 全画面（ブラウザと同じ）。Alt+Enter はシンク自身が受ける。
-                    if (down && is({"f"})) fullscreenToggle.store(true);
+                    if (down && is({"f"})) win->fullscreenToggle.store(true);
                     return;
                 }
                 if (ctrl) return;  // Ctrl 付きは運転にしない（ブラウザと同じ）
@@ -933,7 +978,7 @@ int run(int argc, char** argv) {
                 if (!down) return;
                 if (is({"f11"})) {
                     // シンクのプロパティは描画スレッドで触る（ここは窓のスレッド）。
-                    fullscreenToggle.store(true);
+                    win->fullscreenToggle.store(true);
                 } else if (is({"left", "arrowleft"})) {
                     post({{"cmd", "camera"}, {"yaw", -1.0}, {"pitch", 0.0}});
                 } else if (is({"right", "arrowright"})) {
@@ -962,7 +1007,7 @@ int run(int argc, char** argv) {
                 return;
             }
             if (e.type == T::MousePress) {
-                LOGD("window", "mouse %d down at (%.0f, %.0f)%s", e.button, e.x, e.y,
+                LOGD("window", "cam %zu mouse %d down at (%.0f, %.0f)%s", cam, e.button, e.x, e.y,
                      ctrl ? " ctrl" : "");
                 if (win->grabbing || win->dragButton != 0) return;  // 押している途中
                 win->lastX = e.x;
@@ -1018,7 +1063,7 @@ int run(int argc, char** argv) {
 #else
                 constexpr double kUnitsPerNotch = 1.0;
 #endif
-                LOGD("window", "scroll dx %.3f dy %.3f", e.dx, e.dy);
+                LOGD("window", "cam %zu scroll dx %.3f dy %.3f", cam, e.dx, e.dy);
                 if (e.dy != 0.0) {
                     post({{"cmd", "mouse"}, {"type", "wheel"}, {"ctrl", ctrl},
                           {"shift", e.shift}, {"alt", alt}, {"dx", 0.0},
@@ -1026,6 +1071,7 @@ int run(int argc, char** argv) {
                 }
             }
         });
+        }
     }
 
     if (listener) listener->start();
@@ -1375,15 +1421,26 @@ int run(int argc, char** argv) {
 
         const auto loopStart = std::chrono::steady_clock::now();
 
-        // Window モード: 窓を閉じたら（シンクがエラーで止まる）アプリも終える。
-        if (outputMode == OutputMode::Window && streamer) {
-            if (fullscreenToggle.exchange(false) && !streamer->toggleFullscreen()) {
-                LOGW("video", "this video sink has no fullscreen mode");
+        // Window モード: 窓の世話（全画面の頼み・タイトル・モニターへの移動）。窓を閉じたら
+        // （シンクがエラーで止まる）その窓だけ畳み、最後の 1 つを閉じたらアプリも終える。
+        if (!windows.empty()) {
+            std::size_t open = 0;
+            for (auto& w : windows) {
+                if (!w.streamer) continue;
+                if (w.input->fullscreenToggle.exchange(false) && !w.streamer->toggleFullscreen()) {
+                    LOGW("video", "this video sink has no fullscreen mode");
+                }
+                w.streamer->maintainWindow();
+                std::string why;
+                if (w.streamer->pollError(why)) {
+                    LOGI("app", "window of camera %zu closed (%s)", w.cam, why.c_str());
+                    w.streamer.reset();
+                    continue;
+                }
+                ++open;
             }
-            streamer->maintainWindowTitle();
-            std::string why;
-            if (streamer->pollError(why)) {
-                LOGI("app", "video window stopped (%s) - shutting down", why.c_str());
+            if (open == 0) {
+                LOGI("app", "all video windows closed - shutting down");
                 g_run = 0;
                 break;
             }
@@ -1424,9 +1481,22 @@ int run(int argc, char** argv) {
             if (endpoints[i]->viewIndex == kNoView) continue;  // ビュー未生成
             scene.camera(i).applyTo(renderer, endpoints[i]->viewIndex);
         }
-        if (endpoints.empty()) scene.camera(0).applyTo(renderer);
+        for (const auto& w : windows) {
+            if (w.streamer) scene.camera(w.cam).applyTo(renderer, w.view);
+        }
+        if (endpoints.empty() && windows.empty()) scene.camera(0).applyTo(renderer);
         const auto renderStart = std::chrono::steady_clock::now();
-        if (endpoints.empty()) {
+        if (!windows.empty()) {
+            // Window モード: 開いている窓ごとに描いて、その窓へ押し込む。
+            for (auto& w : windows) {
+                if (!w.streamer) continue;
+                // onFrame はこの呼び出しの中で（前に描いた絵を）呼ばれるだけで、残らない。
+                VideoStreamer* vs = w.streamer.get();
+                renderer.renderFrame(w.view, [vs](const uint8_t* data, size_t size) {
+                    vs->pushFrame(data, size);
+                });
+            }
+        } else if (endpoints.empty()) {
             renderer.renderFrame([&](const uint8_t* data, size_t size) {
                 pushFrame(data, size);
             });

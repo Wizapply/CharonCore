@@ -4,6 +4,7 @@
 #include <gst/app/gstappsrc.h>
 #include <gst/video/navigation.h>
 
+#include <algorithm>
 #include <cctype>
 
 #ifdef _WIN32
@@ -98,16 +99,33 @@ VideoStreamer::VideoStreamer(OutputMode mode, int width, int height, int fps,
         fullscreenProp_ =
             videosink_ &&
             g_object_class_find_property(G_OBJECT_GET_CLASS(videosink_), "fullscreen");
-        if (window.fullscreen) {
-            if (fullscreenProp_) {
-                g_object_set(videosink_, "fullscreen", TRUE, nullptr);
+        // 出すモニター。番号が無ければ警告して OS 任せ。
+        if (window.monitor > 0) {
+            const auto mons = monitors();
+            if (window.monitor <= int(mons.size())) {
+                target_ = mons[std::size_t(window.monitor - 1)];
+                hasTarget_ = !title_.empty();  // 窓はタイトルで探すので、無ければ動かせない
+                placed_ = !hasTarget_;
             } else {
-                LOGW("video", "this video sink has no fullscreen mode - starting windowed");
+                LOGW("video", "monitor %d does not exist (this machine has %zu) - "
+                              "the OS places the window",
+                     window.monitor, mons.size());
             }
         }
-        LOGI("video", "window sink: %s%s",
+        if (window.fullscreen) {
+            if (!fullscreenProp_) {
+                LOGW("video", "this video sink has no fullscreen mode - starting windowed");
+            } else if (hasTarget_) {
+                // シンクの全画面は窓のいるモニターに広がるので、そのモニターへ動かしてから。
+                fullscreenPending_ = true;
+            } else {
+                g_object_set(videosink_, "fullscreen", TRUE, nullptr);
+            }
+        }
+        LOGI("video", "window sink: %s%s%s",
              videosink_ ? GST_OBJECT_NAME(gst_element_get_factory(videosink_)) : "?",
-             window.fullscreen && fullscreenProp_ ? " (fullscreen)" : "");
+             window.fullscreen && fullscreenProp_ ? " (fullscreen)" : "",
+             hasTarget_ ? (" on monitor " + std::to_string(window.monitor)).c_str() : "");
     }
 
     // 窓のキー / マウスはシンクから上流へ navigation イベントとして流れてくる
@@ -159,37 +177,149 @@ bool VideoStreamer::toggleFullscreen() {
     return true;
 }
 
-void VideoStreamer::maintainWindowTitle() {
+std::vector<MonitorInfo> VideoStreamer::monitors() {
+    std::vector<MonitorInfo> out;
 #ifdef _WIN32
-    if (title_.empty() || ++titleTick_ < 30) return;
-    titleTick_ = 0;
-    // このプロセスの見えているトップレベルの窓（コンソールを除く）= シンクの窓。
-    struct Ctx {
-        DWORD pid;
-        HWND console;
-        std::wstring title;
-    } ctx{GetCurrentProcessId(), GetConsoleWindow(), {}};
-    const int n = MultiByteToWideChar(CP_UTF8, 0, title_.c_str(), -1, nullptr, 0);
-    if (n <= 1) return;
-    ctx.title.resize(std::size_t(n - 1));
-    MultiByteToWideChar(CP_UTF8, 0, title_.c_str(), -1, ctx.title.data(), n);
-    EnumWindows(
-        [](HWND h, LPARAM lp) -> BOOL {
-            const auto& c = *reinterpret_cast<const Ctx*>(lp);
-            DWORD pid = 0;
-            GetWindowThreadProcessId(h, &pid);
-            if (pid != c.pid || h == c.console || !IsWindowVisible(h)) return TRUE;
-            wchar_t cur[512] = {0};
-            GetWindowTextW(h, cur, 512);
-            // 送るだけ（SetWindowText は窓のスレッドへ同期で送られ、窓が詰まると待つ）。
-            if (c.title != cur) {
-                SendMessageTimeoutW(h, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(c.title.c_str()),
-                                    SMTO_ABORTIFHUNG, 50, nullptr);
-            }
+    EnumDisplayMonitors(
+        nullptr, nullptr,
+        [](HMONITOR m, HDC, LPRECT, LPARAM lp) -> BOOL {
+            MONITORINFOEXW mi{};
+            mi.cbSize = sizeof(mi);
+            if (!GetMonitorInfoW(m, &mi)) return TRUE;
+            MonitorInfo info;
+            info.x = mi.rcMonitor.left;
+            info.y = mi.rcMonitor.top;
+            info.width = mi.rcMonitor.right - mi.rcMonitor.left;
+            info.height = mi.rcMonitor.bottom - mi.rcMonitor.top;
+            info.workX = mi.rcWork.left;
+            info.workY = mi.rcWork.top;
+            info.workW = mi.rcWork.right - mi.rcWork.left;
+            info.workH = mi.rcWork.bottom - mi.rcWork.top;
+            info.primary = (mi.dwFlags & MONITORINFOF_PRIMARY) != 0;
+            char name[64] = {0};
+            WideCharToMultiByte(CP_UTF8, 0, mi.szDevice, -1, name, sizeof(name), nullptr,
+                                nullptr);
+            info.name = name;
+            // "\\.\DISPLAY1" の頭は読みにくいので落とす。
+            if (info.name.rfind("\\\\.\\", 0) == 0) info.name.erase(0, 4);
+            reinterpret_cast<std::vector<MonitorInfo>*>(lp)->push_back(info);
             return TRUE;
         },
-        reinterpret_cast<LPARAM>(&ctx));
+        reinterpret_cast<LPARAM>(&out));
+    // 1 = 主モニター、残りは左から（同じ左端なら上から）。
+    std::stable_sort(out.begin(), out.end(), [](const MonitorInfo& a, const MonitorInfo& b) {
+        if (a.primary != b.primary) return a.primary;
+        if (a.x != b.x) return a.x < b.x;
+        return a.y < b.y;
+    });
 #endif
+    return out;
+}
+
+void VideoStreamer::maintainWindow() {
+    if (!videosink_) return;
+#ifdef _WIN32
+    // 動かし終えるまでは 3 フレームに 1 回、その後はタイトルの見張りだけ 30 フレームに 1 回。
+    const bool settling = !placed_ || fullscreenPending_ || !hwnd_;
+    if (++titleTick_ < (settling ? 3 : 30)) return;
+    titleTick_ = 0;
+    if (title_.empty()) {
+        if (fullscreenPending_) {
+            fullscreenPending_ = false;
+            g_object_set(videosink_, "fullscreen", TRUE, nullptr);
+        }
+        return;
+    }
+    std::wstring want;
+    {
+        const int n = MultiByteToWideChar(CP_UTF8, 0, title_.c_str(), -1, nullptr, 0);
+        if (n <= 1) return;
+        want.resize(std::size_t(n - 1));
+        MultiByteToWideChar(CP_UTF8, 0, title_.c_str(), -1, want.data(), n);
+    }
+    HWND hwnd = static_cast<HWND>(hwnd_);
+    if (hwnd && !IsWindow(hwnd)) hwnd = nullptr;
+    if (!hwnd) {
+        // このプロセスの見えているトップレベルの窓（コンソールを除く）のうち、文字列が
+        // タイトルそのもの（書き直した後）か「タイトル : 」で始まるもの（シンクが付けた後）。
+        struct Ctx {
+            DWORD pid;
+            HWND console;
+            const std::wstring* want;
+            HWND found;
+        } ctx{GetCurrentProcessId(), GetConsoleWindow(), &want, nullptr};
+        EnumWindows(
+            [](HWND h, LPARAM lp) -> BOOL {
+                auto& c = *reinterpret_cast<Ctx*>(lp);
+                DWORD pid = 0;
+                GetWindowThreadProcessId(h, &pid);
+                if (pid != c.pid || h == c.console || !IsWindowVisible(h)) return TRUE;
+                wchar_t cur[512] = {0};
+                GetWindowTextW(h, cur, 512);
+                const std::wstring text(cur);
+                if (text == *c.want || text.rfind(*c.want + L" : ", 0) == 0) {
+                    c.found = h;
+                    return FALSE;
+                }
+                return TRUE;
+            },
+            reinterpret_cast<LPARAM>(&ctx));
+        hwnd = ctx.found;
+        hwnd_ = hwnd;
+        if (!hwnd) {
+            // 10 秒ほど探して見つからなければ（タイトルが付かないシンクなど）動かすのを
+            // 諦め、全画面の頼みだけ当てる。
+            if (++findTries_ == 200) {
+                LOGW("video", "could not find the window \"%s\" - not placing it",
+                     title_.c_str());
+                placed_ = true;
+                if (fullscreenPending_) {
+                    fullscreenPending_ = false;
+                    g_object_set(videosink_, "fullscreen", TRUE, nullptr);
+                }
+            }
+            return;
+        }
+    }
+    // 送るだけ（SetWindowText は窓のスレッドへ同期で送られ、窓が詰まると待つ）。
+    {
+        wchar_t cur[512] = {0};
+        GetWindowTextW(hwnd, cur, 512);
+        if (want != cur) {
+            SendMessageTimeoutW(hwnd, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(want.c_str()),
+                                SMTO_ABORTIFHUNG, 50, nullptr);
+        }
+    }
+    if (!placed_) {
+        const POINT center{target_.x + target_.width / 2, target_.y + target_.height / 2};
+        const HMONITOR wantMon = MonitorFromPoint(center, MONITOR_DEFAULTTONEAREST);
+        if (MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) == wantMon) {
+            placed_ = true;
+            LOGI("video", "window \"%s\" is on monitor %s", title_.c_str(),
+                 target_.name.c_str());
+        } else if (++placeTries_ > 20) {
+            placed_ = true;
+            LOGW("video", "could not move the window \"%s\" to monitor %s", title_.c_str(),
+                 target_.name.c_str());
+        } else {
+            // 大きさは今のまま（作業領域に収まるように縮める）で、作業領域の中央へ。
+            // 非同期 = 窓のスレッドを待たない。着いたかは次の回に確かめる。
+            RECT r{};
+            GetWindowRect(hwnd, &r);
+            const int w = std::min(int(r.right - r.left), target_.workW);
+            const int h = std::min(int(r.bottom - r.top), target_.workH);
+            const int x = target_.workX + (target_.workW - w) / 2;
+            const int y = target_.workY + (target_.workH - h) / 2;
+            SetWindowPos(hwnd, nullptr, x, y, w, h,
+                         SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+            return;
+        }
+    }
+#endif
+    if (placed_ && fullscreenPending_) {
+        fullscreenPending_ = false;
+        g_object_set(videosink_, "fullscreen", TRUE, nullptr);
+    }
 }
 
 bool VideoStreamer::pollError(std::string& why) {

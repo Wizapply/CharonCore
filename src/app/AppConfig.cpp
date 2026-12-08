@@ -118,6 +118,37 @@ public:
         out = v->get<bool>();
     }
 
+    // 整数の配列（[1, 2, 0]）。要素ごとに範囲へ丸め、整数でない要素は def にして警告する。
+    void intList(const char* path, std::vector<int>& out, int lo, int hi, int def) {
+        const json* v = find(path);
+        if (!v) return;
+        if (!v->is_array()) {
+            typeWarning(path, "an array of integers", *v, "[]");
+            return;
+        }
+        std::vector<int> list;
+        for (std::size_t i = 0; i < v->size(); ++i) {
+            const json& e = (*v)[i];
+            const std::string where = std::string(path) + "[" + std::to_string(i) + "]";
+            if (!(e.is_number_integer() || e.is_number_unsigned() ||
+                  (e.is_number_float() && std::floor(e.get<double>()) == e.get<double>()))) {
+                typeWarning(where.c_str(), "an integer", e, std::to_string(def));
+                list.push_back(def);
+                continue;
+            }
+            const double d = e.get<double>();
+            if (d < lo || d > hi) {
+                const int c = int(std::clamp(d, double(lo), double(hi)));
+                warn(where + ": " + e.dump() + " is out of range (" + std::to_string(lo) +
+                     ".." + std::to_string(hi) + ") - using " + std::to_string(c));
+                list.push_back(c);
+                continue;
+            }
+            list.push_back(int(d));
+        }
+        out = std::move(list);
+    }
+
     // 値として null を許すキー（「送らない」を null で書けるように）。
     bool isNull(const char* path) {
         const json* v = find(path);
@@ -215,6 +246,8 @@ bool parseAppConfig(const std::string& text, AppConfig& cfg,
 
     // ---- window ----
     r.boolean("window.fullscreen", cfg.window.fullscreen);
+    r.boolean("window.allCameras", cfg.window.allCameras);
+    r.intList("window.monitors", cfg.window.monitors, 0, 16, 0);
 
     // ---- video ----
     auto& vd = cfg.video;

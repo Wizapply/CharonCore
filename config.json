@@ -25,7 +25,12 @@
   },
 
   "window": {
-    "fullscreen": false          // mode = window の窓を全画面で始める（F11 / Alt+Enter で切替）
+    "fullscreen": false,         // mode = window の窓を全画面で始める（F11 / Alt+Enter で切替）
+    "allCameras": true,          // シーンの有効なカメラごとに窓を出す（false = カメラ 0 だけ）
+    // 窓を出すモニター: [カメラ 0, カメラ 1, ...] の順にモニターの番号。1 = 主モニター、
+    // 2.. = 残りを左から（起動ログの "monitor N:" に一覧）。0 / 書かない = OS 任せ。
+    // 例: [1, 2] = カメラ 0 を主モニター、カメラ 1 を 2 台目に（fullscreen ならそこで全画面）
+    "monitors": []
   },
 
   "video": {

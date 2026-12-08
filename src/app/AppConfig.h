@@ -43,6 +43,11 @@ struct AppConfig {
     // Window モード（server.mode = window）の窓。
     struct Window {
         bool fullscreen = false;  // 起動時に全画面（F11 / Alt+Enter で切り替え）
+        // シーンの有効なカメラごとに窓を出す（false = カメラ 0 の窓だけ）。
+        bool allCameras = true;
+        // カメラ N の窓を出すモニターの番号 = monitors[N]（1 = 主モニター、2.. = 残りを
+        // 左から。VideoStreamer::monitors()、起動ログに一覧）。0 / 書かない = OS 任せ。
+        std::vector<int> monitors;
     } window;
 
     struct Video {

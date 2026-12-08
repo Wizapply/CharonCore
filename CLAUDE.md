@@ -1250,7 +1250,7 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
 | 節 | 中身 |
 |---|---|
 | `server` | `mode`（web / window / stream / rtsp）・`httpPort`・`streamHost` / `streamPort`・`rtspUrl` |
-| `window` | `fullscreen`（Window モードの窓を全画面で始める。exe 引数 `--fullscreen` / `--windowed` で上書き） |
+| `window` | `fullscreen`（Window モードの窓を全画面で始める。exe 引数 `--fullscreen` / `--windowed` で上書き）・`allCameras`（有効なカメラごとに窓を出す）・`monitors`（カメラ N の窓を出すモニターの番号） |
 | `video` | `width` / `height`（偶数）・`fps`・`codec`（h264 / h265 / av1 / vp9）・`encoder`・`bitrate`・`gpuConvert` |
 | `cpu` | `physicsCores` / `renderCores`（"0-11" 形式）・`physicsThreads` |
 | `log` | `level`（debug / info / warn / error。環境変数 `WIZENGINE_LOG` が優先） |
@@ -1267,7 +1267,7 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
   拡張子やパスを付けても名前だけを使う）。**API キー**は config.json の apiKey が
   空のときだけ環境変数から補う。
 - **Window モード**（`CharonCore window [シーン名]`）: このマシンの窓（GStreamer の
-  ビデオシンク、カメラ 0）でシミュレーションを見るだけの起動。**エディタは無い**
+  ビデオシンク）でシミュレーションを見るだけの起動。**エディタは無い**
   （`SceneSystemConfig::editorEnabled = false`、`Scene::editorEnabled()`）: 起動から
   シミュレートで、`mode` でエディタへ戻れず（ステータスで断る）、EditorComponent は
   どのページもエディタカメラでないものとして扱う = `edit.*` は `edit.param.set` の
@@ -1278,7 +1278,7 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
   /scene /stats /control /input はカメラ 0 として入る（INPUT スレッドが `controlHttp` を
   drain）。**窓のキー / マウス**: シンクが上流へ流す navigation イベントを appsrc の出口の
   プローブで拾い（`VideoStreamer::setNavigationHandler`、`NavEvent`）、main が
-  `Scene::postCommand(0, …)` に直す。**操作はブラウザ（app.js の映像の上）に合わせる**:
+  `Scene::postCommand(その窓のカメラ, …)` に直す。**操作はブラウザ（app.js の映像の上）に合わせる**:
   左ドラッグ = 物を掴む（ブラウザと同じ pick → drag → release。座標は映像のピクセルを
   ブラウザと同じ正規化座標に直す。引き寄せるのはイベントアセット = 既定の pickup）、
   Ctrl + 左ドラッグ = orbit、Ctrl + 右 / 中ドラッグ = pan、Ctrl + ホイール = zoom（窓には
@@ -1293,17 +1293,40 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
   **窓にはボタンが無いので、ブラウザのボタンに当たるものはキーにも置く**: ← → ↑ ↓ =
   camera（stepOrbit）、P = pause、R = reset、- / + = 速さ、F11 = 全画面の切替。キー名は
   シンクで違う（d3d11 / d3d12 は GetKeyNameText の小文字 = "f11" "num +" "ctrl"。JIS 配列の
-  + は ";"、US の = の位置は "^" と出る）ので別名をまとめて受ける。**窓を閉じると
-  終わる**（シンクが出すエラーを描画ループが `VideoStreamer::pollError` で見る）。
-  **窓のタイトルは「Charon Core - <シーン名>」**（拡張子は付けない）（`VideoStreamer::WindowOptions::title`）:
-  appsrc へ GST_TAG_TITLE のタグを流すが、d3d12videosink はそれに " : CharonCore.exe" を
-  足すので、Windows では描画ループの `maintainWindowTitle`（30 回に 1 回、このプロセスの
-  見えているトップレベル窓のうちコンソール以外の文字列が違えば WM_SETTEXT）で直す。
+  + は ";"、US の = の位置は "^" と出る）ので別名をまとめて受ける。
+  **窓はカメラごと**（main の `windows` = `CameraWindow`: カメラ番号・ビュー・VideoStreamer・
+  窓の入力の状態 `WindowInput`）: 起動時に有効なカメラ（`cameraActive`）ごとに 1 つ、
+  カメラ 0 はビュー 0、他は `renderer.addView()`。描画ループは開いている窓ごとにカメラを
+  ビューへ当てて `renderFrame(view)` し、その窓へ押し込む（3 窓・1080p で 60 fps を確認）。
+  config.json の `window.allCameras = false` ならカメラ 0 だけ。**カメラを書かない文書は
+  初期構成の 3 台**（`cameraConfigs()`、ブラウザの一覧と同じ）なので default は 3 窓になる。
+  掴み・hover・カメラの操作はその窓のカメラ、運転・P / R / 速さはどの窓からでも同じ。
+  制御盤（ブラウザ）は従来どおりカメラ 0。**窓を閉じるとその窓だけ畳み**（シンクが出す
+  エラーを描画ループが `VideoStreamer::pollError` で見て streamer を捨てる）、**最後の窓を
+  閉じたら終わる**。
+  **窓のタイトルは「Charon Core - <シーン名>」、窓が 2 つ以上なら「 - Camera N」を足す**
+  （拡張子は付けない）（`VideoStreamer::WindowOptions::title`）: appsrc へ GST_TAG_TITLE の
+  タグを流すが、d3d12videosink はそれに " : CharonCore.exe" を足すので、Windows では描画
+  ループの `maintainWindow` が直す。**窓はタイトルで探す**（このプロセスの見えている窓の
+  うち、文字列がタイトルそのものか「タイトル : 」で始まるもの。見つけた HWND は覚える）
+  ので、窓ごとにタイトルを別々にしてある。
+  **出すモニター**: config.json の `window.monitors`（`[カメラ 0, カメラ 1, ...]` の順に
+  モニターの番号、0 / 書かない = OS 任せ）。番号は `VideoStreamer::monitors()`
+  （EnumDisplayMonitors）で **1 = 主モニター、2.. = 残りを左から（同じ左端なら上から）**、
+  起動ログの `monitor N:` に一覧が出る。無い番号は警告して OS 任せ。`maintainWindow` が
+  見つけた窓を、大きさはそのまま（作業領域に収まるように縮める）でそのモニターの作業領域の
+  中央へ `SetWindowPos`（`SWP_ASYNCWINDOWPOS` = 窓のスレッドを待たない）し、
+  `MonitorFromWindow` で着いたのを確かめる（3 フレームに 1 回、20 回で諦める）。
+  **全画面はモニターへ着いてから当てる**（`fullscreenPending_`）: シンクの全画面は窓のいる
+  モニターに広がるため。モニターの指定が無い窓は従来どおり PLAYING の前に全画面にする。
+  複数台のモニターでの移動は未確認（この開発機は 1 台。主モニターへの配置・遅らせた全画面・
+  無い番号の警告までを確認）。
   **全画面**: シンクは autovideosink に任せず明示で選ぶ（d3d12videosink
   `fullscreen-on-alt-enter=true` → d3d11videosink `fullscreen-toggle-mode=alt-enter+property`
   → autovideosink）= どちらも `fullscreen` プロパティを持つ。初期状態は config.json の
-  `window.fullscreen`（PLAYING の前に設定）、切替は Alt+Enter（シンク自身）と F11
-  （navigation のキー → `fullscreenToggle` → 描画ループが `toggleFullscreen`）。
+  `window.fullscreen`（PLAYING の前に設定。モニターの指定があれば着いてから）、切替は
+  Alt+Enter（シンク自身）と F11（navigation のキー → 窓ごとの `WindowInput::fullscreenToggle`
+  → 描画ループがその窓の `toggleFullscreen`）。
   全画面のプロパティが無いシンクでは F11 は何もしない（LOGW）。
 - **SceneConfig.h との分担**: 「どのマシンで・どう動かすか」で変わる値が
   config.json、物理の手触り（摩擦・減衰・反復回数・スリープ）やライトの初期
