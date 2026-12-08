@@ -26,6 +26,7 @@ void Renderer::setRenderSettings(const RenderSettings& settings) {
         before.tint != settings_.tint;
     if (gradingChanged) rebuildColorGrading();
     for (auto& slot : views_) applyViewSettings(slot);
+    for (auto& slot : xrEyes_) applyXrEyeSettings(slot);
     // 板の UI の sRGB への直しは後処理の有無に従う（RendererUiMeshes.cpp）。
     if (before.postProcess != settings_.postProcess) refreshUiPlateSrgbOut();
     applyShadowSettings();
@@ -67,6 +68,7 @@ void Renderer::rebuildColorGrading() {
     }
     // 先に全ビューへ差し替えてから古い方を壊す（使用中の LUT を消さない）。
     for (auto& slot : views_) slot.view->setColorGrading(next);
+    for (auto& slot : xrEyes_) slot.view->setColorGrading(next);
     if (colorGrading_) engine_->destroy(colorGrading_);
     colorGrading_ = next;
 }

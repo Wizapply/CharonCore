@@ -113,6 +113,24 @@ public:
     // （物に載っている）。戻り値 = 落ちて設計の位置へ戻した。
     bool xrStep(double now, double dt, const wizengine::xr::World* world,
                 const XrParent& parent);
+    // ---- OpenXR（XR モード。RENDER）----
+    // 足場と壁の当たり判定を使うか（既定 true。文書には保存しない起動の設定）。OpenXR
+    // モードで HMD が見るカメラは false = 床・段差・壁を見ずに自由に動く（重力も無い。
+    // 高さは設計の足元のまま、fly なら上下できる）。HMD は頭を実際に動かすので、リグだけが
+    // 段差を登る・壁で止まると、体の感覚と食い違って酔う・おかしく見える。
+    void setXrCollision(bool on) { xrCollide_.store(on, std::memory_order_relaxed); }
+    bool xrCollision() const { return xrCollide_.load(std::memory_order_relaxed); }
+    // HMD の向きを頭へ（リグからの相対のヨーとピッチ、ラジアン。ピッチは ±85° で頭打ち）。
+    // 移動の「頭の向き」とミラーの窓の視点がこれに付いていく。
+    void xrSetHead(double headYawRad, double headPitchRad);
+    // OpenXR のトラッキング空間（STAGE / LOCAL）をワールドのどこに置くか。原点 = 足元
+    // （floorLevel = false のときは目の高さを足す = LOCAL は原点が目の高さ）、向き = 空間の
+    // -Z がリグの前。載っている物があればその姿勢も掛ける。
+    struct XrStage {
+        wizengine::xr::Vec3 pos;
+        wizengine::vehicle::Quat rot;
+    };
+    XrStage xrStage(bool floorLevel) const;
 
 private:
     void addElevation(double delta);
@@ -131,6 +149,7 @@ private:
 
     // XR（xrMutex_ の下。xr_ だけは atomic = 毎回ロックせずに種類を見られる）。
     std::atomic<bool> xr_{false};
+    std::atomic<bool> xrCollide_{true};
     mutable std::mutex xrMutex_;
     XrDesign xrDesign_;
     wizengine::xr::RigState xrState_;

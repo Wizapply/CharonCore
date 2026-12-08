@@ -17,7 +17,7 @@
 //    MESHY_API_KEY）で渡してもよい（ここに書いた値が優先）。
 {
   "server": {
-    "mode": "web",               // web | window | stream | rtsp
+    "mode": "web",               // web | window | stream | rtsp | xr（HMD。OpenXR）
     "httpPort": 8080,            // ブラウザの UI（全カメラで 1 ポート、/cam0/ ...）
     "streamHost": "127.0.0.1",   // mode = stream の送り先
     "streamPort": 5000,

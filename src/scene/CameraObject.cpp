@@ -1,5 +1,6 @@
 #include "scene/CameraObject.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include "render/Renderer.h"
@@ -195,6 +196,31 @@ bool CameraObject::xrStep(double now, double dt, const wizengine::xr::World* wor
     if (r.fellOut) xrResetLocked();
     xrUpdateViewLocked(parent);
     return r.fellOut;
+}
+
+void CameraObject::xrSetHead(double headYawRad, double headPitchRad) {
+    if (!std::isfinite(headYawRad) || !std::isfinite(headPitchRad)) return;
+    constexpr double kMaxPitch = 85.0 * kDegToRad;
+    std::lock_guard<std::mutex> lk(xrMutex_);
+    xrState_.headYaw = std::remainder(headYawRad, 2.0 * kPi);
+    xrState_.headPitch = std::clamp(headPitchRad, -kMaxPitch, kMaxPitch);
+    xrUpdateViewLocked(xrLastParent_);
+}
+
+CameraObject::XrStage CameraObject::xrStage(bool floorLevel) const {
+    std::lock_guard<std::mutex> lk(xrMutex_);
+    XrStage st;
+    const double lift = xrState_.stepSmooth + (floorLevel ? 0.0 : xrDesign_.rig.eyeHeight);
+    st.pos = xrState_.pos + wizengine::xr::Vec3{0.0, lift, 0.0};
+    // 空間の回転 RotY(θ) は -Z を (-sinθ, 0, -cosθ) へ写す。リグの前は (sin yaw, 0, cos yaw)
+    // なので θ = yaw + π（右 +X も (-cos yaw, 0, sin yaw) = リグの右へ写る）。
+    st.rot = wizengine::vehicle::Quat::fromAxisAngle(wizengine::xr::Vec3{0.0, 1.0, 0.0},
+                                                     xrState_.yaw + kPi);
+    if (xrLastParent_.valid) {
+        st.pos = xrLastParent_.pos + xrLastParent_.rot.rotate(st.pos);
+        st.rot = (xrLastParent_.rot * st.rot).normalized();
+    }
+    return st;
 }
 
 void CameraObject::xrUpdateViewLocked(const XrParent& parent) {

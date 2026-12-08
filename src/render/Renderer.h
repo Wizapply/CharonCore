@@ -35,6 +35,9 @@ class IndirectLight;
 class Texture;
 class Skybox;
 class ColorGrading;
+namespace backend {
+class Platform;
+}
 }  // namespace filament
 
 // ヘッドレスの Filament 描画エンジン。コンストラクタが作るのは下地だけ
@@ -201,7 +204,11 @@ inline bool operator==(const BatchShape& x, const BatchShape& y) {
 
 class Renderer {
 public:
-    Renderer(int width, int height, const std::string& materialPath);
+    // platform: Filament の Vulkan の platform を差し替えるとき（OpenXR モード =
+    // openxr::Session::platform。HMD の GPU とランタイムの Vulkan で Engine を作る）。
+    // null = Filament の既定（ヘッドレス）。
+    Renderer(int width, int height, const std::string& materialPath,
+             filament::backend::Platform* platform = nullptr);
     ~Renderer();
 
     Renderer(const Renderer&) = delete;
@@ -650,6 +657,22 @@ public:
     // Canvas の基準の高さ（設計上の画素。CanvasDesc::height）。
     void setUiCanvasDesignHeight(std::size_t id, float designHeight);
 
+    // ---- OpenXR の目（RendererXr.cpp。RENDER スレッド）----------------------
+    // 目 1 つぶんのビュー。nativeSwapChain は openxr::Session::eyeSwapChainToken（platform が
+    // OpenXR のスワップチェーンとして扱う印）。カメラのビュー（views_）とは別の番号。
+    std::size_t addXrEye(void* nativeSwapChain, int width, int height);
+    std::size_t xrEyeCount() const { return xrEyes_.size(); }
+    // 1 つの目を描く。worldFromEye は目の姿勢（列優先の 4x4、-Z が前・+Y が上）、視野は
+    // OpenXR の角度（ラジアン。左と下は負）。false = Filament がフレームを飛ばした
+    // （その目は描けていない）。TAA・スクリーン空間反射・被写界深度・ビネットは切る
+    // （前のフレームや画面の外を使う・目ごとに食い違う・HMD では不快）。
+    bool renderXrEye(std::size_t eye, const double worldFromEye[16], double angleLeft,
+                     double angleRight, double angleUp, double angleDown);
+    // 目を描き終えた: GPU まで待つ（OpenXR へ画像を返し終えてから xrEndFrame するため）。
+    void finishXrFrame();
+    // 目のビューとスワップチェーンを壊して GPU を待つ（openxr::Session::releaseEyes の前）。
+    void releaseXrEyes();
+
 private:
     // 全ビューのカメラの投影（垂直画角・near・far）。型は Camera::setProjection
     // の引数（double）に合わせる。アスペクト比だけがビューの大きさで決まる。
@@ -677,6 +700,8 @@ private:
     struct ViewSlot;   // 下で定義（宣言だけ先に要る）
     struct ShapeSlot;  // 同上
     void applyViewSettings(ViewSlot& slot);
+    // OpenXR の目: applyViewSettings + HMD で使わない後処理を切る（RendererXr.cpp）。
+    void applyXrEyeSettings(ViewSlot& slot);
     // そのビューのカメラへ投影を入れる（kFovDegrees / kNearPlane / kFarPlane、
     // アスペクト比は slot.width / slot.height）。addView とリサイズが呼ぶ。
     void applyProjection(ViewSlot& slot);
@@ -744,6 +769,8 @@ private:
     // 使わない）。views_ には入れない = カメラのビューの番号をずらさない。
     ViewSlot snapshot_;
     void destroySnapshot();
+    // OpenXR の目（views_ に入れない = カメラのページの番号をずらさない）。
+    std::vector<ViewSlot> xrEyes_;
 
     // ---- UI（RendererUiViews.cpp / RendererUiMeshes.cpp）----------------------
     // テクスチャ 1 枚と、それを使う材質インスタンス（画像用と字用。テクスチャを

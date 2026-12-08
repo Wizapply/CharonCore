@@ -26,6 +26,8 @@ assets/generated/
 # 無視しない。手動で置くローカルインストール品だけを個別に除外する。
 /third_parties/chrono-install/
 /third_parties/filament-*/
+# ただし OpenXR モードのために同梱した Filament の Vulkan / bluevk のヘッダは入れる。
+!/third_parties/filament-bluevk/
 tests/
 
 # Python のキャッシュ（tools/ のスクリプト）

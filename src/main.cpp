@@ -56,6 +56,8 @@
 #include "autogen/AiConfig.h"
 #include "autogen/HttpClient.h"
 #include "physics/PhysicsTuning.h"
+#include "openxr/OpenXrSession.h"
+#include "xr/XrRig.h"
 #include "physics/PhysicsWorld.h"
 #include "render/Renderer.h"
 #include "scene/Scene.h"
@@ -306,11 +308,13 @@ int run(int argc, char** argv) {
                 LOGW("http", "port '%s' is out of range - using %d",
                      positional[1].c_str(), cfg.server.httpPort);
             }
-        } else if (cfg.server.mode == "window" && positional.size() > 1) {
-            // CharonCore window <シーン名>
+        } else if ((cfg.server.mode == "window" || cfg.server.mode == "xr") &&
+                   positional.size() > 1) {
+            // CharonCore window <シーン名> / CharonCore xr <シーン名>
             sceneArg = positional[1];
             sceneArgGiven = true;
-        } else if (cfg.server.mode != "web" && cfg.server.mode != "window") {
+        } else if (cfg.server.mode != "web" && cfg.server.mode != "window" &&
+                   cfg.server.mode != "xr") {
             LOGW("app", "unknown mode '%s' - using web", cfg.server.mode.c_str());
             cfg.server.mode = "web";
         }
@@ -319,6 +323,10 @@ int run(int argc, char** argv) {
     // （シミュレート固定）、起動シーンは引数（無ければ default）。config.json の
     // scene.startupScene / startMode は見ない = 「どのシーンを走らせるか」は起動の
     // たびに決める物なので。
+    // XR モード = Window モード + HMD（OpenXR）。窓は XR カメラのミラーになる。
+    // OpenXR が使えなければ（ランタイムが無い・HMD が無い）Window モードとして走る。
+    const bool xrMode = cfg.server.mode == "xr";
+    if (xrMode) cfg.server.mode = "window";
     if (cfg.server.mode == "window") {
         cfg.scene.editorEnabled = false;
         cfg.scene.startMode = wizengine::editor::AppMode::Simulate;
@@ -433,7 +441,24 @@ int run(int argc, char** argv) {
          "backend: requested=%s  compiled-in multicore=%s  using=%s",
          requested == PhysicsBackend::Multicore ? "multicore" : "core",
          multicoreAvailable() ? "yes" : "no", physics.backendName());
-    wizengine::Renderer renderer(kWidth, kHeight, materialPath);
+    // ---- OpenXR（XR モード）: Engine を作る前にランタイムと HMD を探す --------------
+    // Filament の Vulkan のデバイスを OpenXR に作らせる（HMD がつながった GPU）ので、
+    // Renderer より先。Renderer より後に壊れるようにここで宣言する（インスタンスは
+    // Vulkan の後に返す）。
+    wizengine::openxr::Session xrSession;
+    bool xrOn = false;
+    if (xrMode) {
+        std::string why;
+        if (xrSession.createInstance(why)) {
+            xrOn = true;
+            LOGI("xr", "OpenXR runtime: %s, HMD: %s", xrSession.runtimeName().c_str(),
+                 xrSession.systemName().c_str());
+        } else {
+            LOGW("xr", "OpenXR is not available (%s) - running as window mode", why.c_str());
+        }
+    }
+    wizengine::Renderer renderer(kWidth, kHeight, materialPath,
+                                 xrOn ? xrSession.platform() : nullptr);
     // カメラのスロット・起動シーンとモード・休止・バックエンドの選び方
     // （config.json の scene / physics）。
     Scene scene(physics, renderer, cfg.scene);
@@ -469,6 +494,52 @@ int run(int argc, char** argv) {
     LOGI("app", "start mode: %s (%s)", wizengine::editor::modeName(scene.mode()),
          scene.editorEnabled() ? "switchable from the browser header"
                                : "window mode: simulate only, no editor");
+
+    // ---- OpenXR: セッションと目 ---------------------------------------------------
+    // 目で見るカメラ = 最初の有効な XR カメラ。無ければカメラ 0 を XR カメラにする
+    // （今の視点の真下に立つ。シーンの文書は書き換えない = 保存しない起動なので）。
+    std::size_t xrCam = 0;
+    if (xrOn) {
+        std::string why;
+        if (!xrSession.start(why)) {
+            LOGW("xr", "could not start the OpenXR session (%s) - running as window mode",
+                 why.c_str());
+            xrSession.releaseEyes();
+            xrOn = false;
+        }
+    }
+    if (xrOn) {
+        bool found = false;
+        for (std::size_t i = 0; i < scene.cameraCount(); ++i) {
+            if (scene.cameraActive(i) && scene.camera(i).isXr()) {
+                xrCam = i;
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            scene.editXrCamera(0, nlohmann::json{{"enabled", true}});
+            xrCam = 0;
+            // 足元はオービットの視点の真下（宙のことがある）。HMD のカメラは当たり判定も
+            // 重力も使わないので、地面の高さへ下ろしておく（地面が無ければ y = 0）。
+            CameraObject::XrDesign d = scene.camera(0).xrDesign();
+            if (d.body < 0) {
+                d.y = scene.groundEnabled() ? scene.groundPosition().y : 0.0;
+                scene.camera(0).setXrDesign(d, true);
+            }
+            LOGI("xr", "the scene has no XR camera - camera 0 became one");
+        }
+        for (int e = 0; e < xrSession.eyeCount(); ++e) {
+            renderer.addXrEye(xrSession.eyeSwapChainToken(e), xrSession.eyeWidth(),
+                              xrSession.eyeHeight());
+        }
+        // HMD のカメラは当たり判定を使わない（床・段差・壁を見ずに自由に動く）。頭は実際に
+        // 動くので、リグだけが段差を登る・壁で止まると体の感覚と食い違う。
+        // TODO（Phase 3）: コントローラ（手）と物の当たり判定はここではなく別に持つ。
+        scene.camera(xrCam).setXrCollision(false);
+        LOGI("xr", "HMD view: camera %zu, %d x %d per eye (no collision for the rig)", xrCam,
+             xrSession.eyeWidth(), xrSession.eyeHeight());
+    }
 
     // This thread runs the render loop; keep it off the physics cores.
     if (!renderCores.empty() && !wizengine::pinCurrentThread(renderCores)) {
@@ -804,8 +875,14 @@ int run(int argc, char** argv) {
         // window.monitors[カメラ番号]。まだスレッドは動いていないので cameraActive は
         // ロック無しで読んでよい。
         std::vector<std::size_t> cams;
-        for (std::size_t i = 0; i < scene.cameraCount(); ++i) {
-            if (i == 0 || (cfg.window.allCameras && scene.cameraActive(i))) cams.push_back(i);
+        if (xrOn) {
+            cams.push_back(xrCam);  // XR モード: HMD で見ているカメラのミラーだけ
+        } else {
+            for (std::size_t i = 0; i < scene.cameraCount(); ++i) {
+                if (i == 0 || (cfg.window.allCameras && scene.cameraActive(i))) {
+                    cams.push_back(i);
+                }
+            }
         }
         const auto mons = VideoStreamer::monitors();
         for (std::size_t m = 0; m < mons.size(); ++m) {
@@ -1459,6 +1536,7 @@ int run(int argc, char** argv) {
     const bool gateOnViewer =
         scene.idleWhenUnwatched() && outputMode == OutputMode::None;
     bool wasActive = true;
+    bool xrPadActive = false;  // OpenXR のコントローラを前のフレームで触っていたか
 
     while (g_run) {
         if (gateOnViewer) {
@@ -1537,8 +1615,82 @@ int run(int argc, char** argv) {
             }
         }
 
+        // ---- OpenXR: フレームの始まり（xrWaitFrame が HMD のリフレッシュに合わせて待つ）--
+        // 頭の向きとコントローラは applyToRenderer の前に入れる（リグの積分 =
+        // updateXrRigs が「頭の向きに進む」「スティックで歩く」をこのフレームに使う）。
+        using XrFrame = wizengine::openxr::Session::Frame;
+        XrFrame xrFrame = XrFrame::Idle;
+        wizengine::openxr::EyeView xrViews[2];
+        bool xrFloor = true;
+        if (xrOn) {
+            xrFrame = xrSession.beginFrame(xrViews, xrFloor);
+            if (xrFrame == XrFrame::Quit) {
+                LOGI("app", "the OpenXR session ended - shutting down");
+                g_run = 0;
+                break;
+            }
+            CameraObject& xc = scene.camera(xrCam);
+            if (xrFrame == XrFrame::Render) {
+                // 視線（左目の向き。両目は同じ向き）= 空間の -Z を回したもの。空間の -Z が
+                // リグの前（CameraObject::xrStage）なので、リグから見た頭のヨー・ピッチに直す。
+                const double* q = xrViews[0].rot;  // x y z w
+                const wizengine::vehicle::Quat hq{q[3], q[0], q[1], q[2]};
+                const wizengine::xr::Vec3 d = hq.rotate(wizengine::xr::Vec3{0.0, 0.0, -1.0});
+                const double headYaw = std::atan2(-d.x, -d.z);
+                const double headPitch = std::asin(std::clamp(d.y, -1.0, 1.0));
+                xc.xrSetHead(headYaw, headPitch);
+            }
+            // コントローラ: 触っている間だけ入れ、離した瞬間に 0 を 1 回（窓のキーの
+            // 入力を毎フレーム 0 で潰さない）。
+            const wizengine::openxr::ControllerInput ci = xrSession.controllers();
+            if (ci.active || xrPadActive) {
+                wizengine::xr::RigInput in;
+                if (ci.active) {
+                    in.moveX = ci.moveX;
+                    in.moveZ = ci.moveZ;
+                    in.moveY = ci.moveY;
+                    in.turn = ci.turn;
+                    in.run = ci.run;
+                }
+                xc.xrSetInput(in, -1.0);
+                xrPadActive = ci.active;
+            }
+        }
+        // xrWaitFrame が待つ間は自前の間合い（sleep_until）を取らない。
+        const bool xrPaced = xrFrame == XrFrame::Render || xrFrame == XrFrame::Skip;
+
         // Copy the latest physics poses to the renderables.
         scene.applyToRenderer();
+
+        // ---- OpenXR: 目を描いて HMD へ ---------------------------------------------
+        if (xrPaced) {
+            bool rendered = false;
+            if (xrFrame == XrFrame::Render) {
+                // 空間（STAGE / LOCAL）のワールドでの置き場所 = リグの足元と向き（積分の後）。
+                const CameraObject::XrStage st = scene.camera(xrCam).xrStage(xrFloor);
+                rendered = true;
+                for (int e = 0; e < 2; ++e) {
+                    const wizengine::openxr::EyeView& v = xrViews[e];
+                    const wizengine::vehicle::Quat le{v.rot[3], v.rot[0], v.rot[1], v.rot[2]};
+                    const wizengine::vehicle::Quat wq = (st.rot * le).normalized();
+                    const wizengine::xr::Vec3 wp =
+                        st.pos + st.rot.rotate(wizengine::xr::Vec3{v.pos[0], v.pos[1], v.pos[2]});
+                    // 列優先の 4x4（回転 + 位置）。
+                    const double w = wq.w, x = wq.x, y = wq.y, z = wq.z;
+                    const double m[16] = {
+                        1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y), 0,
+                        2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x), 0,
+                        2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y), 0,
+                        wp.x, wp.y, wp.z, 1};
+                    if (!renderer.renderXrEye(std::size_t(e), m, v.angleLeft, v.angleRight,
+                                              v.angleUp, v.angleDown)) {
+                        rendered = false;
+                    }
+                }
+                renderer.finishXrFrame();
+            }
+            xrSession.endFrame(rendered);
+        }
 
         // Each camera turns its state into eye/target for its own view.
         // applyToRenderer の後: イベントのカメラのアクション（注視・後ろへ・
@@ -1553,7 +1705,20 @@ int run(int argc, char** argv) {
         }
         if (endpoints.empty() && windows.empty()) scene.camera(0).applyTo(renderer);
         const auto renderStart = std::chrono::steady_clock::now();
-        if (!windows.empty()) {
+        // XR モードのミラーの窓は HMD のリフレッシュ（90 Hz など）ではなく video.fps で描く。
+        bool drawWindows = true;
+        if (xrPaced) {
+            const auto nowTp = std::chrono::steady_clock::now();
+            if (nowTp < next) {
+                drawWindows = false;
+            } else {
+                next += frameStep;
+                if (next < nowTp) next = nowTp;
+            }
+        }
+        if (!windows.empty() && !drawWindows) {
+            // このフレームは HMD だけ
+        } else if (!windows.empty()) {
             // Window モード: 開いている窓ごとに描いて、その窓へ押し込む。
             for (auto& w : windows) {
                 if (!w.streamer) continue;
@@ -1634,6 +1799,8 @@ int run(int argc, char** argv) {
             loopMs = 0.0;
         }
 
+        // XR モードで HMD が走っている間は xrWaitFrame が間合いを取る（上で待った）。
+        if (xrPaced) continue;
         // Fixed-cadence pacing: fall back to "now" if we slipped a whole frame
         // so we never spin trying to catch up on a large stall.
         next += frameStep;
@@ -1651,6 +1818,10 @@ int run(int argc, char** argv) {
     // encoders and their buffers go away.
     if (audioOut) audioOut->stop();  // sink（WebRtcStreamer）へ書くスレッドを先に止める
     renderer.finishPendingReadbacks();
+    // OpenXR: Filament の目（スワップチェーン）→ OpenXR のスワップチェーンとセッション →
+    // （main を抜けて）Renderer = Vulkan のデバイス → OpenXR のインスタンス、の順で返す。
+    renderer.releaseXrEyes();
+    xrSession.releaseEyes();
     if (listener) listener->stop();
     std::puts("\nstopped.");
     return 0;

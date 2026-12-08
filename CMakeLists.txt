@@ -345,6 +345,11 @@ endif()
 #   xr/         XR カメラ（一人称のリグ）と移動の計算（純粋）
 set(WIZ_APP_SOURCES
     src/app/AppConfig.cpp)
+# OpenXR の係（XR モード）。Filament の Vulkan の platform のヘッダを含むので
+# WIZ_RENDER_SOURCES と同じく MSVC では C++20。OpenXR が無いビルドでも同じファイルが
+# 「使えない」を返す実装になる（WIZ_HAVE_OPENXR が無いとき）。
+set(WIZ_OPENXR_SOURCES
+    src/openxr/OpenXrSession.cpp)
 set(WIZ_CORE_SOURCES
     src/core/AssetError.cpp
     src/core/CpuAffinity.cpp
@@ -402,7 +407,8 @@ set(WIZ_RENDER_SOURCES
     src/render/RendererUiMeshes.cpp
     src/render/RendererUiTextures.cpp
     src/render/RendererUiViews.cpp
-    src/render/RendererSnapshot.cpp)
+    src/render/RendererSnapshot.cpp
+    src/render/RendererXr.cpp)
 set(WIZ_STREAMING_SOURCES
     src/streaming/HttpServer.cpp
     src/streaming/VideoStreamer.cpp
@@ -546,6 +552,7 @@ add_executable(CharonCore
     ${WIZ_SOFTCAR_SOURCES}
     ${WIZ_FLUID_SOURCES}
     ${WIZ_XR_SOURCES}
+    ${WIZ_OPENXR_SOURCES}
     ${WIZ_TRANSMISSION_SOURCES}
     ${WIZ_FORMULA_SOURCES}
     ${WIZ_CONTROL_SOURCES}
@@ -571,7 +578,7 @@ set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT C
 # that include Filament headers as C++20. The rest of the project stays C++17
 # (CMAKE_CXX_STANDARD above).
 if(MSVC)
-    set_source_files_properties(${WIZ_RENDER_SOURCES}
+    set_source_files_properties(${WIZ_RENDER_SOURCES} ${WIZ_OPENXR_SOURCES}
         PROPERTIES COMPILE_OPTIONS "/std:c++20")
 
     # Sources (and string literals) are UTF-8. Without this MSVC reads them as
@@ -595,6 +602,37 @@ if(WIZ_WITH_PARDISO)
 endif()
 if(WIZ_WITH_MUMPS)
     target_compile_definitions(CharonCore PRIVATE WIZ_WITH_MUMPS)
+endif()
+
+# ---- OpenXR（XR モード = server.mode "xr"。src/openxr/）-----------------------
+# ローダーは third_parties/openxr（Khronos の OpenXR-SDK、サブモジュール）から一緒に
+# ビルドする（Windows は静的ライブラリ + 動的 CRT = /MD）。Filament の Vulkan の
+# platform を差し替えるので、Filament の配布に入っていない bluevk と Vulkan の
+# ヘッダ（third_parties/filament-bluevk、Filament v1.74.0 の libs/bluevk/include）も使う。
+# -DWIZ_WITH_OPENXR=OFF で外せる（XR モードは「このビルドには無い」で断る）。
+set(_wiz_openxr_default OFF)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_parties/openxr/CMakeLists.txt"
+   AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_parties/filament-bluevk/include/bluevk/BlueVK.h")
+    set(_wiz_openxr_default ON)
+endif()
+option(WIZ_WITH_OPENXR "Build the OpenXR (HMD) mode" ${_wiz_openxr_default})
+if(WIZ_WITH_OPENXR)
+    set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(BUILD_API_LAYERS OFF CACHE BOOL "" FORCE)
+    set(BUILD_CONFORMANCE_TESTS OFF CACHE BOOL "" FORCE)
+    set(BUILD_SDK_TESTS OFF CACHE BOOL "" FORCE)
+    set(BUILD_CONFORMANCE_CLI OFF CACHE BOOL "" FORCE)
+    set(DYNAMIC_LOADER OFF CACHE BOOL "" FORCE)
+    set(INSTALL_SYMBOLS OFF CACHE BOOL "" FORCE)
+    add_subdirectory(third_parties/openxr EXCLUDE_FROM_ALL)
+    target_link_libraries(CharonCore PRIVATE openxr_loader)
+    target_include_directories(CharonCore PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/third_parties/openxr/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/third_parties/filament-bluevk/include)
+    target_compile_definitions(CharonCore PRIVATE WIZ_HAVE_OPENXR)
+    message(STATUS "WizEngine: OpenXR mode enabled (third_parties/openxr)")
+else()
+    message(STATUS "WizEngine: OpenXR mode disabled")
 endif()
 
 target_include_directories(CharonCore PRIVATE

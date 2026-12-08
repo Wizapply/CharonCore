@@ -39,41 +39,6 @@ double wrapDeg(double d) {
     return d;
 }
 
-// 縦などの線分 a→b が向き付きの箱にかかるか（箱のローカルへ直して slab の交わり）。
-bool segmentHitsBox(const veh::Vec3& a, const veh::Vec3& b, const veh::Vec3& center,
-                    const veh::Quat& rot, const veh::Vec3& half) {
-    const veh::Vec3 p = rot.rotateBack(a - center);
-    const veh::Vec3 d = rot.rotateBack(b - a);
-    double t0 = 0.0, t1 = 1.0;
-    const double ps[3] = {p.x, p.y, p.z};
-    const double ds[3] = {d.x, d.y, d.z};
-    const double hs[3] = {half.x, half.y, half.z};
-    for (int i = 0; i < 3; ++i) {
-        if (std::fabs(ds[i]) < 1e-12) {
-            if (std::fabs(ps[i]) > hs[i]) return false;
-            continue;
-        }
-        double ta = (-hs[i] - ps[i]) / ds[i];
-        double tb = (hs[i] - ps[i]) / ds[i];
-        if (ta > tb) std::swap(ta, tb);
-        t0 = std::max(t0, ta);
-        t1 = std::min(t1, tb);
-        if (t0 > t1) return false;
-    }
-    return true;
-}
-
-bool segmentHitsSphere(const veh::Vec3& a, const veh::Vec3& b, const veh::Vec3& center,
-                       double radius) {
-    const veh::Vec3 ab = b - a;
-    const double len2 = ab.dot(ab);
-    double t = len2 > 1e-12 ? (center - a).dot(ab) / len2 : 0.0;
-    t = std::clamp(t, 0.0, 1.0);
-    const veh::Vec3 c = a + ab * t;
-    const veh::Vec3 d = c - center;
-    return d.dot(d) <= radius * radius;
-}
-
 }  // namespace
 
 // ---- 文書の値との変換 ---------------------------------------------------------
@@ -178,7 +143,7 @@ void Scene::editXrCamera(std::size_t index, const nlohmann::json& x) {
     const auto en = x.find("enabled");
     if (en != x.end() && en->is_boolean()) {
         const bool want = en->get<bool>();
-        if (want && !c.isXr() && index == editorCamera()) {
+        if (want && !c.isXr() && editorEnabled() && index == editorCamera()) {
             // エディタカメラはオービットのまま（ギズモ・選択・配置の視点なので）。
             editor_.setStatus("エディタカメラは XR カメラにできません");
         } else if (want && !c.isXr()) {
@@ -264,12 +229,8 @@ void Scene::updateXrRigs(const std::vector<BodyTransform>& poses, std::uint64_t 
     }
     if (!any) return;
 
-    // 足場の材料（このフレームで 1 回だけ集める）。
-    const std::uint64_t pv = editor_.prefabVersion();
-    if (pv != xrPrefabVersion_) {
-        xrPrefabs_ = editor_.prefabAssets();
-        xrPrefabVersion_ = pv;
-    }
+    // 足場の材料（このフレームで 1 回だけ集める）。物（剛体・プレハブの部品）とは
+    // 当たらない = 地面とテレインだけ（物に引っかかる・押し上げられるのがおかしく見えたため）。
     wizengine::terrain::TerrainFrame terrainFrame;
     std::shared_ptr<const wizengine::terrain::HeightField> field;
     if (hasTerrain_) {
@@ -304,49 +265,7 @@ void Scene::updateXrRigs(const std::vector<BodyTransform>& poses, std::uint64_t 
         y = topY - t;
         return true;
     };
-    // 剛体の箱 / 球とプレハブの collide 部品を 1 つずつ渡す。
-    struct Shape {
-        bool sphere = false;
-        veh::Vec3 center;
-        veh::Quat rot;
-        veh::Vec3 half;  // 球なら x が半径
-    };
-    std::vector<Shape> shapes;
     const std::size_t n = std::min(poses.size(), boxes_.size());
-    for (std::size_t k = 0; k < n; ++k) {
-        const GameObject& o = boxes_[k];
-        if (!o.alive || o.physId == GameObject::kInvalidId || o.lattice) continue;
-        const BodyTransform& t = poses[k];
-        const veh::Vec3 center{t.px, t.py, t.pz};
-        const veh::Quat rot{t.qw, t.qx, t.qy, t.qz};
-        if (o.desc.collision == ed::ShapeKind::Box) {
-            shapes.push_back({false, center, rot,
-                              veh::Vec3{o.desc.size.x * 0.5, o.desc.size.y * 0.5,
-                                        o.desc.size.z * 0.5}});
-        } else if (o.desc.collision == ed::ShapeKind::Sphere) {
-            shapes.push_back({true, center, rot, veh::Vec3{o.desc.radius(), 0.0, 0.0}});
-        }
-        if (o.desc.prefab.empty()) continue;
-        for (const ed::PrefabDesc& p : xrPrefabs_) {
-            if (p.name != o.desc.prefab) continue;
-            for (const ed::PartDesc& part : p.parts) {
-                if (!part.collide || !part.socket.empty()) continue;
-                const veh::Vec3 pc =
-                    center + rot.rotate(veh::Vec3{part.position.x, part.position.y, part.position.z});
-                if (part.kind == ed::PartKind::Sphere) {
-                    shapes.push_back({true, pc, rot, veh::Vec3{part.size.x * 0.5, 0.0, 0.0}});
-                } else if (part.kind == ed::PartKind::Box) {
-                    const veh::Quat prot = rot * toVehQuat(scenemath::quatFromEulerDegrees(
-                                                     part.rotation.x, part.rotation.y,
-                                                     part.rotation.z));
-                    shapes.push_back({false, pc, prot,
-                                      veh::Vec3{part.size.x * 0.5, part.size.y * 0.5,
-                                                part.size.z * 0.5}});
-                }
-            }
-            break;
-        }
-    }
 
     wxr::World world;
     world.ground = [&](double x, double z, double topY, double maxDrop, double& groundY) {
@@ -362,28 +281,10 @@ void Scene::updateXrRigs(const std::vector<BodyTransform>& poses, std::uint64_t 
         if (groundHeight(x, z, gy)) consider(gy);
         double ty = 0.0;
         if (terrainHit(x, z, topY, maxDrop, ty)) consider(ty);
-        const veh::Vec3 origin{x, topY, z};
-        const veh::Vec3 down{0.0, -1.0, 0.0};
-        for (const Shape& s : shapes) {
-            double t = 0.0;
-            veh::Vec3 nrm;
-            // 戻り値は一度変数に受けてから使う（出力引数と同じ式に並べない規約）。
-            const bool hit =
-                s.sphere ? veh::rayHitsSphereSurface(origin, down, s.center, s.half.x, maxDrop, t, nrm)
-                         : veh::rayHitsOrientedBox(origin, down, s.center, s.rot, s.half, maxDrop,
-                                                   t, nrm);
-            if (hit) consider(topY - t);
-        }
         if (found) groundY = best;
         return found;
     };
     world.solid = [&](double x, double z, double y0, double y1) {
-        const veh::Vec3 a{x, y0, z}, b{x, y1, z};
-        for (const Shape& s : shapes) {
-            const bool hit = s.sphere ? segmentHitsSphere(a, b, s.center, s.half.x)
-                                      : segmentHitsBox(a, b, s.center, s.rot, s.half);
-            if (hit) return true;
-        }
         // 段差より高い地面・テレイン（急な斜面・崖）も壁。
         double gy = 0.0;
         if (groundHeight(x, z, gy) && gy > y0) return true;
@@ -411,7 +312,9 @@ void Scene::updateXrRigs(const std::vector<BodyTransform>& poses, std::uint64_t 
             parent.pos = wxr::Vec3{t.px, t.py, t.pz};
             parent.rot = veh::Quat{t.qw, t.qx, t.qy, t.qz};
         }
-        c.xrStep(now, dt, parent.valid ? nullptr : &world, parent);
+        // 物に載っている・当たり判定を切った（OpenXR の HMD のカメラ）なら足場と壁を見ない。
+        const bool collide = !parent.valid && c.xrCollision();
+        c.xrStep(now, dt, collide ? &world : nullptr, parent);
     }
 }
 

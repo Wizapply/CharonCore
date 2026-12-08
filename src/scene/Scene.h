@@ -1640,8 +1640,8 @@ private:
 
     // ---- XR カメラ（一人称のリグ。SceneXr.cpp）-------------------------------
     // RENDER スレッド（applyToRenderer の中 = objectsMutex_ を持っている）。XR の
-    // カメラごとに、載っている物の姿勢（描画の補間済み）と足場（地面・テレイン・
-    // 剛体・プレハブの collide 部品）を渡してリグを 1 フレーム進める。やり直し
+    // カメラごとに、載っている物の姿勢（描画の補間済み）と足場（地面・テレインだけ。
+    // 物 = 剛体・プレハブの部品とは当たらない）を渡してリグを 1 フレーム進める。やり直し
     // （generation が変わった = 開始・停止・Reset）なら設計の位置へ戻す。
     void updateXrRigs(const std::vector<BodyTransform>& poses, std::uint64_t generation);
     // cameraEditPose / moveCamera / rotateCamera の XR 版（XR でなければ false = 呼び手が
@@ -1652,9 +1652,6 @@ private:
     bool xrRotate(std::size_t index, double yawDeg);
     std::vector<std::uint64_t> xrGeneration_;  // RENDER 専用: カメラごとに最後に見た世代
     double xrLastTime_ = -1.0;                 // RENDER 専用: 前のフレームの時刻
-    // 足場の問い合わせに使うプレハブの写し（版が変わったときだけ取り直す。RENDER 専用）。
-    std::vector<wizengine::editor::PrefabDesc> xrPrefabs_;
-    std::uint64_t xrPrefabVersion_ = ~std::uint64_t(0);
 
     // ---- マウスの掴み（PHYSICS スレッド）----------------------------------
     // 掴んだ時点のカメラからの奥行き。掴み直すたびに測り直す（held）ので、

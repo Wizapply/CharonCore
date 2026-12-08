@@ -282,14 +282,13 @@ PhysicsWorld.step(dt)
   シーン全体の設定は World タブに置く。入力欄は 500ms ポーリングで上書きされるが、
   **フォーカス中の欄だけは触らない**（打っている途中の数字が消えるため）。
 
-## XR カメラ（一人称のリグ。`src/xr/` + `scene/SceneXr.cpp` + `web/xr.js`）
+## XR カメラ（一人称のリグ。`src/xr/` + `scene/SceneXr.cpp` + `web/xr.js`、HMD は `src/openxr/`）
 
 OpenXR 対応の第 1 段（Phase 1）。**カメラのスロットを「XR カメラ」にすると、オービット
 （注視点のまわりを回る）の代わりに一人称のリグで見る**: 足元の位置 + 体の向き（ヨー）の
 **リグ**と、その上の**頭**（見回しのヨー / ピッチ）。360° の見回しと移動（歩く・飛ぶ・
 段差を登る・壁で止まる・落ちる）はエンジンの組み込みで、ブラウザ・Window モードの窓・
-（将来の）OpenXR の HMD が同じリグを動かす。OpenXR のランタイムにつなぐ `server.mode="xr"`
-はまだ無い（下の「未」）。
+OpenXR の HMD（`server.mode="xr"`、下の「OpenXR モード」の項）が同じリグを動かす。
 
 - **純粋な計算は `src/xr/`**（Chrono も Filament も知らない。`vehicle::Vec3` を使う）:
   `XrTypes.h` = 設計値 `RigDesc`（eyeHeight・locomotion walk / fly・moveFrame head / body・
@@ -310,13 +309,13 @@ OpenXR 対応の第 1 段（Phase 1）。**カメラのスロットを「XR カ�
   分け、**シミュレートの開始・停止・Reset（`rigGeneration_`）で設計の位置へ戻す**
   （物の姿勢が desc へ戻るのと同じ原則）。歩くのはエディタ中でもよい（見て回る）。
 - **積分は RENDER スレッド**（`Scene::updateXrRigs`、applyToRenderer の中で
-  `updateCameraRigs` の直後）: 描画と同じ補間した姿勢（`renderPoses_`）で足場を作るので、
-  動く物の上でも揺れない。足場 = 地面の面（置き場所の傾き・`groundHalf` の範囲、
-  `<ground enabled>` のときだけ）・テレイン（`terrainField(&frame)` の raycast。壁は
-  上空から測った地表が足元より高いとき）・剛体の箱 / 球・プレハブの collide 部品
-  （`veh::rayHitsOrientedBox` / `rayHitsSphereSurface`、壁は線分と箱 / 球の交差）。
-  メッシュの当たり判定（凸包・三角メッシュ）・ソフトボディ・ソフトボディ車・流体は
-  見ない（未）。**載る物（`body`）があれば**足場を見ずにその物のローカルで動き（親の
+  `updateCameraRigs` の直後）: 描画と同じ補間した姿勢（`renderPoses_`）を使う。
+  足場 = 地面の面（置き場所の傾き・`groundHalf` の範囲、`<ground enabled>` のときだけ）と
+  テレイン（`terrainField(&frame)` の raycast。壁は上空から測った地表が足元より高いとき）
+  **だけ**。**物（剛体の箱 / 球・プレハブの collide 部品・メッシュ・ソフトボディ・車）とは
+  当たらない**（以前は箱 / 球と部品に載る・壁で止まるようにしていたが、default の箱に
+  引っかかる・押し上げられるのがおかしく見えたので外した。手と物の当たり判定は Phase 3
+  のコントローラで別に持つ）。**載る物（`body`）があれば**足場を見ずにその物のローカルで動き（親の
   姿勢を掛けて目を出す）、車に載って見回す使い方になる。
 - **文書**は `<camera>` の `type="xr"`（`SceneDocument.cpp` の `cameraElement` /
   `cameraFromXml`）: `<camera name="cam2" type="xr" pos="x y z" yaw="度" body="名前"
@@ -360,12 +359,71 @@ OpenXR 対応の第 1 段（Phase 1）。**カメラのスロットを「XR カ�
   body の名前参照・打ち間違いの警告・JSON の往復・同梱の全シーンが警告 0 件のまま）を
   スクラッチで（`tests/` は .gitignore 済み）。エンジン本体は Windows で Release ビルドが
   通ることまで確認。**ブラウザ・窓で実際に歩く確認は未**。
-- **未（次の段）**: Phase 2 = OpenXR モード（`server.mode="xr"`、Filament の
-  `VulkanPlatform` を `XR_KHR_vulkan_enable2` で作らせ、スワップチェーンの画像を
-  `Texture::import` + RenderTarget で目ごとに描く。HMD の頭の姿勢をリグの頭へ、
-  コントローラのスティックを `RigInput` へ。XR では TAA / SSR / DOF / ビネットを切る）、
-  Phase 3 = コントローラでの掴み・テレポート・UI のレイ、Phase 4 = 全天球（360°）の配信。
-  メッシュ / ソフトボディの足場、しゃがみ、XR カメラのギズモのアイコンの区別も未。
+- **OpenXR モード（Phase 2。`CharonCore xr [シーン名]` / config.json の `server.mode="xr"`）**:
+  **Window モード + HMD**（エディタ無し・シミュレート固定・起動シーンは引数、制御盤の
+  ブラウザも同じ）。窓は HMD で見ている XR カメラのミラー 1 つだけ。**OpenXR が使えない
+  （ランタイムが無い・HMD が無い = `XR_ERROR_FORM_FACTOR_UNAVAILABLE`・セッションを作れない）
+  ときは LOGW を出して Window モードとして走る**。見るカメラは最初の有効な XR カメラ、
+  無ければカメラ 0 を XR カメラにする（文書は書き換えない。`editXrCamera` の「エディタ
+  カメラは XR にできない」はエディタのある起動だけ）。
+  * **係は `src/openxr/OpenXrSession.{h,cpp}`**（`wizengine::openxr::Session`、pimpl。
+    ヘッダは OpenXR / Vulkan / Filament の型を出さない）。流れ: `createInstance`
+    （`XR_KHR_vulkan_enable2` の有無・HMD の system・ブレンドモード = OPAQUE 優先・
+    Vulkan の要求版）→ `platform()` を `Renderer` のコンストラクタへ（`Engine::Builder().
+    backend(VULKAN).platform(...)`）→ `start`（セッション・STAGE 空間（無ければ LOCAL）・
+    目ごとのスワップチェーン・コントローラの操作）→ 毎フレーム `beginFrame`（イベント・
+    `xrWaitFrame` = HMD のリフレッシュで待つ・`xrBeginFrame`・`xrLocateViews`）→
+    `Renderer::renderXrEye` ×2 → `finishXrFrame`（`flushAndWait`）→ `endFrame`（投影
+    レイヤ。描けなかったフレームはレイヤ 0 枚）。終わりは `Renderer::releaseXrEyes` →
+    `Session::releaseEyes`（スワップチェーン・深度の画像・セッション）→ Renderer の破棄
+    （Vulkan のデバイス）→ `Session` の破棄（インスタンス）の順。
+  * **Filament の Vulkan を OpenXR に作らせる**（`XrVulkanPlatform` = Filament の
+    `VulkanPlatformWindows` / `Linux` の派生）: `createVkInstance` / `selectVkPhysicalDevice` /
+    `createVkDevice` を `xrCreateVulkanInstanceKHR` / `xrGetVulkanGraphicsDevice2KHR` /
+    `xrCreateVulkanDeviceKHR` に差し替え（= HMD のつながった GPU・ランタイムと同じデバイス）、
+    目のスワップチェーンは platform の `createSwapChain` / `getSwapChainBundle` / `acquire`
+    （`xrAcquireSwapchainImage` + `xrWaitSwapchainImage`）/ `present`（描き終わりの
+    セマフォを待つ空の submit の後 `xrReleaseSwapchainImage`）で渡す。ドライバのスレッドが
+    呼ぶ。present 用のレイアウト遷移は切る（`transitionSwapChainImageLayoutForPresent =
+    false`）。画像は sRGB の形式 + MUTABLE_FORMAT で作り、Filament には同じ並びの UNORM
+    として見せる（ColorGrading はそのまま = sRGB の書き込みは表示側）。深度は目ごとに
+    自前の D32_SFLOAT。Filament の配布には Vulkan / bluevk のヘッダが無いので
+    `third_parties/filament-bluevk`（Filament v1.74.0 の `libs/bluevk/include`）を同梱。
+    **Filament の版を上げたらここも差し替えて platform の仮想関数を照合する**。
+  * **目のビュー**（`src/render/RendererXr.cpp`）は `views_` に入れない（カメラのページの
+    番号をずらさない）。描画設定はカメラのビューと同じ（`applyXrEyeSettings` =
+    `applyViewSettings` + TAA・SSR・被写界深度・ビネット・ガードバンドを切る）、映すのは
+    シーンのレイヤだけ。投影は OpenXR の非対称の視野から（`setCustomProjection`、near 3 cm）。
+  * **空間とリグ**: `CameraObject::xrStage(floorLevel)` = トラッキング空間のワールドでの
+    置き場所（原点 = リグの足元、空間の -Z = リグの前 = `RotY(yaw + π)`、載る物があれば
+    その姿勢も掛ける。LOCAL 空間は原点が目の高さなので `eyeHeight` を足す）。目の姿勢 =
+    空間 × OpenXR の目。**HMD の視線をリグの頭へ**（`xrSetHead`）= 「頭の向きに進む」と
+    ミラーの窓が HMD に付いていく。コントローラ（アクションセット `locomotion`: 左スティック
+    = 歩く、右スティック X = 回る / Y = 上下（fly）、左スティック押し込み = 走る。
+    Oculus Touch・Valve Index・WMR・Vive のバインディング、デッドゾーン 0.15）は
+    触っている間だけ `xrSetInput`（離した瞬間に 0 を 1 回 = 窓のキーを潰さない）。
+  * **HMD のカメラはリグの当たり判定を使わない**（`CameraObject::setXrCollision(false)`、
+    main が HMD のカメラにだけ立てる。文書には保存しない）: 足場・段差・壁・重力を見ずに
+    自由に動く（`updateXrRigs` が world = null で `xrStep` = 物に載っているときと同じ経路。
+    高さは設計の足元のまま、fly なら上下）。HMD は頭が実際に動くので、リグだけが段差を
+    登る・壁で止まると体の感覚と食い違っておかしく見えた（実機）。カメラ 0 を自動で XR
+    カメラにしたときは足元を地面の高さへ下ろす。コントローラ（手）と物の当たり判定は
+    Phase 3 で別に持つ。ブラウザ・窓だけで見る XR カメラは地面とテレインには立つ
+    （物とはどの XR カメラも当たらない。上の「積分は RENDER スレッド」の項）。
+  * ループの間合い: HMD が走っている間は `xrWaitFrame` が待ち、ミラーの窓だけ
+    `video.fps` に間引く。セッションが走っていない（HMD を外した等）間は従来の間合い。
+  * CMake: `WIZ_WITH_OPENXR`（`third_parties/openxr` = Khronos の OpenXR-SDK
+    release-1.1.65 のサブモジュールと filament-bluevk があれば ON）。ローダーは一緒に
+    ビルドして静的リンク（Windows は /MD）、`WIZ_HAVE_OPENXR`。OFF のビルドは
+    `createInstance` が理由を返して Window モードへ落ちる。`OpenXrSession.cpp` は Filament の
+    backend のヘッダを含むので MSVC では C++20。
+  * **確認**: Windows で Release ビルドが通る、HMD の無い SteamVR で起動して
+    `XR_ERROR_FORM_FACTOR_UNAVAILABLE` → Window モードで走るところまで。**HMD での実機
+    確認は未**（Vulkan のインスタンス / デバイスの作成、目の描画、sRGB、空間の向き、
+    コントローラのバインディング）。
+- **未（次の段）**: Phase 3 = コントローラでの掴み・テレポート・UI のレイ、Phase 4 =
+  全天球（360°）の配信。しゃがみ、XR カメラのギズモの
+  アイコンの区別、HMD の手の表示も未。
 
 ## ローカルアセットとグローバルアセット（アセットパネル）
 
@@ -1334,7 +1392,7 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
 
 | 節 | 中身 |
 |---|---|
-| `server` | `mode`（web / window / stream / rtsp）・`httpPort`・`streamHost` / `streamPort`・`rtspUrl` |
+| `server` | `mode`（web / window / stream / rtsp / xr）・`httpPort`・`streamHost` / `streamPort`・`rtspUrl` |
 | `window` | `fullscreen`（Window モードの窓を全画面で始める。exe 引数 `--fullscreen` / `--windowed` で上書き）・`allCameras`（有効なカメラごとに窓を出す）・`monitors`（カメラ N の窓を出すモニターの番号） |
 | `video` | `width` / `height`（偶数）・`fps`・`codec`（h264 / h265 / av1 / vp9）・`encoder`・`bitrate`・`gpuConvert` |
 | `cpu` | `physicsCores` / `renderCores`（"0-11" 形式）・`physicsThreads` |
@@ -3016,6 +3074,8 @@ src/
                  X11Window（Linux の Window モードの窓をモニターへ動かす・全画面にする）,
                  AudioDecode（WAV 以外の音のファイルを GStreamer で復号）
   xr/           XR カメラ（一人称のリグ）の設計値と移動の計算（XrTypes / XrRig。純粋）
+  openxr/        OpenXR モードの係（OpenXrSession: ランタイム・HMD・セッション・目の
+                 スワップチェーン・コントローラと、Filament の Vulkan の platform の差し替え）
   audio/         オーディオの純粋な計算（AudioFrame・AudioClip = PCM と WAV・別スレッドの
                  読み込み、AudioMixer = 2D / 3D の混ぜ合わせ、AudioOutput = 音声のスレッド。
                  Chrono も Filament も GStreamer も知らない）
@@ -3058,7 +3118,8 @@ samples/         見本シーンの素材を作るもの（エンジンのビル
                  Meshy の代わりの第 1 段。README.md）
 web/             ブラウザ UI（ビルド時に assets/web/ へコピー）
 assets/          実行時に読むもの（materials / textures / scenes）
-third_parties/   サブモジュール（Chrono, Eigen, Blaze, Thrust, LuaJIT, json, httplib, cgltf, stb）
+third_parties/   サブモジュール（Chrono, Eigen, Blaze, Thrust, LuaJIT, json, httplib, cgltf, stb,
+                 openxr = OpenXR-SDK）と同梱の filament-bluevk（Filament の Vulkan / bluevk のヘッダ）
 ```
 
 - **製品名・版番号・コードネームは `src/core/Versions.h` が唯一の定義**
@@ -3497,7 +3558,8 @@ tune=zerolatency ! rtph264pay ! udpsink host=127.0.0.1 port=5000` に置き換�
   AudioSource / AudioListener。2D / 3D・距離の減衰・ドップラー。音はサーバーで作り、映像と
   同じ WebRTC の回線で同期して送る。上の「オーディオ」の章）。
 - 済（ビルドまで・操作の実機確認待ち）: XR カメラ（一人称のリグ。歩く・飛ぶ・見回す・
-  段差・壁・物に載る。ブラウザ / 窓の操作。上の「XR カメラ」の章。OpenXR モードは未）。
+  段差・壁・物に載る。ブラウザ / 窓の操作）と OpenXR モード（HMD に目ごとに描く・頭の
+  向き・コントローラで歩く。HMD の実機確認待ち）。上の「XR カメラ」の章。
 - 済（Linux で実行を確認・Windows 実機待ち）: ソフトボディ車（BeamNG 風のノード＆ビームの車。衝突でへこみ・
   ちぎれ・車輪が外れる。上の「ソフトボディ車」の章）。
 - 済: ステップ3（姿勢反映）〜6（UDP配信）。

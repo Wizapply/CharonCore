@@ -238,7 +238,7 @@ bool parseAppConfig(const std::string& text, AppConfig& cfg,
 
     // ---- server ----
     auto& sv = cfg.server;
-    r.str("server.mode", sv.mode, {"web", "window", "stream", "rtsp"});
+    r.str("server.mode", sv.mode, {"web", "window", "stream", "rtsp", "xr"});
     r.integer("server.httpPort", sv.httpPort, 1, 65535);
     r.str("server.streamHost", sv.streamHost);
     r.integer("server.streamPort", sv.streamPort, 1, 65535);
