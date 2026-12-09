@@ -2217,7 +2217,7 @@
     <div class="asHead" onclick="toggleAssets()">
       <span><span class="caret"></span>Assets</span>
     </div>
-    <!-- 操作列。新規シーン・保存・XML・取込（配置も読込もこのパネルの
+    <!-- 操作列。新規シーン・保存・XML・アセットの取込（配置も読込もこのパネルの
          仕事なので、道具も同じ場所に置く）。シーンの名前は「新規シーン」の
          ときに決める（無題のまま保存すると、そのとき聞く）。今の名前は映像
          ヘッダーのシーンタイトル。新しく置く物の大きさ・色の欄は置かない -
@@ -2231,9 +2231,13 @@
         <button onclick="toggleXmlEditor()"
                 title="シーンを XML で見る・編集して適用する"
                 >📄 XML</button>
-        <button onclick="importModel()"
-                title="URDF / OpenSim / ADAMS のモデルを今のシーンに足す（assets/ 相対のファイル名。Chrono::Parsers 付きビルド）"
-                >📥 取込</button>
+        <button onclick="pickAssetFiles()"
+                title="このパソコンのファイルを assets/ にアップロードする（パネルへのドラッグ &amp; ドロップでも可）。&#10;モデル .glb .gltf → 置く / テクスチャ .png .jpg / 環境光 .hdr / 音 .wav .ogg .mp3 / フォント .ttf .otf&#10;シーン・イベント・計算式・プレハブ・UI の .xml → 一覧へ / URDF .urdf・OpenSim .osim・ADAMS .adm → 今のシーンに足す"
+                >📥 アセットを取込</button>
+        <!-- 「アセットを取込」が開くファイル選択（見えない。複数可）。 -->
+        <input type="file" id="assetUpload" multiple hidden
+               accept=".glb,.gltf,.png,.jpg,.jpeg,.hdr,.wav,.ogg,.mp3,.flac,.m4a,.aac,.opus,.webm,.ttf,.otf,.urdf,.osim,.adm,.xml"
+               onchange="uploadAssetFiles(this.files); this.value = ''">
       </span>
       <!-- サーバーのステータス（保存・名前の変更などの結果）。pollScene が出す。 -->
       <span id="asStatus" class="xmStatus"></span>

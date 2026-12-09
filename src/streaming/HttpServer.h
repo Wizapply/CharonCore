@@ -1,6 +1,7 @@
 #pragma once
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -63,6 +64,14 @@ public:
     // ▶ 試聴だけが使う。シミュレート中の音はサーバーが作って WebRTC で送る）。root は assets/ のフォルダ、allowed がパスと拡張子の関所。
     void setClipSource(std::string root, std::function<bool(const std::string&)> allowed);
 
+    // "POST <prefix>/upload?name=<ファイル名>&overwrite=1": 本文 = ファイルの中身そのもの
+    // （アセットパネルの「📥 アセットを取込」）。handler は (名前, 上書き, 中身, status) を
+    // 受けて JSON の応答を返す（status は既定 200、断るときに書き換える）。置き場の判定と
+    // 書き込み・誰から受けるか（エディタカメラのページだけ）は handler 側。無ければ 503。
+    using UploadHandler = std::function<std::string(const std::string& name, bool overwrite,
+                                                    const std::string& body, int& status)>;
+    void setUploadHandler(UploadHandler handler);
+
     // The page served at "<prefix>/" (default index.html). Window mode serves the
     // control panel (panel.html) there instead - it has no video to show.
     // Call before HttpListener::mount.
@@ -97,6 +106,7 @@ private:
     std::function<std::string(const std::string&)> controlCsvProvider_;
     std::string clipRoot_;
     std::function<bool(const std::string&)> clipAllowed_;
+    UploadHandler uploadHandler_;
 
     // Single-viewer session state.
     static constexpr std::chrono::seconds kViewerTimeout{6};
@@ -109,7 +119,9 @@ private:
 // prefix, then start(). "/" redirects to the first mounted camera.
 class HttpListener {
 public:
-    explicit HttpListener(int port);
+    // maxPayload: 受け付ける本文の上限（バイト。0 = cpp-httplib の既定）。アセットの
+    // アップロードがいちばん大きい（assetupload::kMaxUploadBytes）。
+    explicit HttpListener(int port, std::size_t maxPayload = 0);
     ~HttpListener();
 
     HttpListener(const HttpListener&) = delete;

@@ -62,8 +62,13 @@ std::string trimmed(const std::string& s) {
 
 constexpr std::chrono::seconds HttpServer::kViewerTimeout;
 
-HttpListener::HttpListener(int port)
-    : port_(port), server_(std::make_unique<httplib::Server>()) {}
+HttpListener::HttpListener(int port, std::size_t maxPayload)
+    : port_(port), server_(std::make_unique<httplib::Server>()) {
+    if (maxPayload > 0) server_->set_payload_max_length(maxPayload);
+    // 大きなファイルのアップロードが途中で切れないように、読みの待ちを延ばす
+    // （既定 5 秒は 1 回の読みの待ちなので、普通の回線なら十分だが余裕を持たせる）。
+    server_->set_read_timeout(30, 0);
+}
 
 HttpListener::~HttpListener() { stop(); }
 
@@ -321,6 +326,29 @@ void HttpServer::registerRoutes(httplib::Server& srv,
         res.set_content(body, mimeForPath(file).c_str());
     });
 
+    // アセットの取込（本文 = ファイルの中身）。置き場の判定・書き込み・誰から受けるかは
+    // handler（main が Scene とつなぐ）。
+    srv.Post(prefix + "/upload", [this](const httplib::Request& req, httplib::Response& res) {
+        UploadHandler handler;
+        {
+            std::lock_guard<std::mutex> lock(offerMutex_);
+            handler = uploadHandler_;
+        }
+        if (!handler) {
+            res.status = 503;
+            res.set_content("{\"error\":\"upload is not available\"}", "application/json");
+            return;
+        }
+        const std::string name = req.has_param("name") ? req.get_param_value("name") : "";
+        const bool overwrite =
+            req.has_param("overwrite") && req.get_param_value("overwrite") == "1";
+        int status = 200;
+        const std::string reply = handler(name, overwrite, req.body, status);
+        res.status = status;
+        res.set_header("Cache-Control", "no-store");
+        res.set_content(reply, "application/json");
+    });
+
     // Performance counters for the browser overlay.
     srv.Get(prefix + "/stats", [this](const httplib::Request&, httplib::Response& res) {
         std::function<std::string()> provider;
@@ -415,6 +443,11 @@ void HttpServer::setClipSource(std::string root,
     std::lock_guard<std::mutex> lock(offerMutex_);
     clipRoot_ = std::move(root);
     clipAllowed_ = std::move(allowed);
+}
+
+void HttpServer::setUploadHandler(UploadHandler handler) {
+    std::lock_guard<std::mutex> lock(offerMutex_);
+    uploadHandler_ = std::move(handler);
 }
 
 std::vector<std::string> HttpServer::drainCommands() {

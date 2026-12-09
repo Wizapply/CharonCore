@@ -715,6 +715,8 @@
      ここは CSS だけで済ませる。scrollbar-gutter で幅を確保しておき、
      アクティブにした瞬間にタイルが横へずれないようにする。 */
   #assets.active { border-color: #4a70ad; }
+  /* ファイルを運んでいる間（アセットの取込のドロップ先）。 */
+  #assets.dropping { border-color: #5fb37a; box-shadow: 0 0 0 2px #5fb37a55 inset; }
   #assets.active .asList {
     overflow-y: auto; scrollbar-color: #4a70ad transparent;
     /* 一覧の端に着いてもページへ流さない（アクティブ中は一覧がホイールを

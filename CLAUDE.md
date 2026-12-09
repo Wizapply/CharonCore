@@ -258,7 +258,7 @@ PhysicsWorld.step(dt)
   メッシュはダブルクリックで配置、**イベントアセット（⚡）はダブルクリックで
   ノードエディタに開く**（「✨ 新しいイベント」で作成）、保存済み
   シーンはダブルクリックで読込（confirm 付き。読込は現在の配置を置き換える
-  ため）。見出し下の操作列（`.asBar`）に、✨ 新規シーン・💾保存・📄 XML・📥 取込
+  ため）。見出し下の操作列（`.asBar`）に、✨ 新規シーン・💾保存・📄 XML・📥 アセットを取込
   （旧 Inspector の配置・シーン節の移設先。読込ボタンと保存済み select は廃止＝
   タイルが受け持つ）。**シーンの名前は「新規シーン」で決める**（`edit.new {name}` =
   空のシーンにして sceneFile をその名前にする。ファイルはまだ書かない。既にある
@@ -505,6 +505,34 @@ OpenXR の HMD（`server.mode="xr"`、下の「OpenXR モード」の項）が�
   いる物は濃く（🌐 の印）、まだ使っていない物は薄く**（ダブルクリック = このシーンで使う =
   `edit.lib.import`。モデルはこのシーンに宣言して置く = `edit.mesh.add` を送り終えて
   から `edit.add`。fetch は並行に飛ぶので続けて送ると逆順に着くことがある）。
+
+**アセットの取込（アップロード。`src/scene/AssetUpload.{h,cpp}` + `HttpServer` の
+`POST <prefix>/upload`）**: アセットパネルの操作列の「📥 アセットを取込」（ファイル選択、
+複数可）と**パネルへのドラッグ & ドロップ**で、このパソコンのファイルをサーバーの assets/ の
+下へ置く（app.js の `uploadAssetFiles`。本文 = ファイルの中身そのもの、名前は
+`?name=`、1 ファイルずつ順に送る）。置き場は `assetupload::classify` が唯一の定義:
+.glb .gltf → `models/`、.png .jpg → `textures/`、.hdr → `env/`、音 → `audio/`、
+.ttf .otf → `fonts/`、.urdf .osim .adm（ルートが `<robot>` の .xml も .urdf にして）→
+`robots/`、.xml はルート要素で `<wizengine>` → `scenes/`・`<event>` → `events/`・
+`<formula>` → `formulas/`・`<prefab>` → `prefabs/`・`<ui>` → `ui/`。中身の印も見る
+（glb の "glTF"・PNG・JPEG・Radiance の "#?"・WAV の "RIFF"。外のファイルを参照する
+.gltf は断る = .glb で上げてもらう）。語幹は `sanitizeSafeName`（英数字と _ - だけ =
+ライブラリの参照名 = 語幹の約束）、英数字が残らない名前は種類の名前から採番
+（`audio_2` …）。同じ名前があれば 409 で、ブラウザが上書きを聞いて `overwrite=1` で
+送り直す（読み込み済みのモデル・画像は再起動まで前の中身）。上限 256 MB
+（`kMaxUploadBytes`、`HttpListener` の受け付けの上限も同じ）。書くのは HTTP の
+スレッド（一時ファイル → 置き換え = `writeFileBytes`）で、受けるのは**エディタ
+カメラのページだけ**（main の受け手が見る。Window モードには口が無い）。書いたら
+一覧を取り直し（シーンは `refreshSceneFiles`、他は `refreshLibraries`）、その後は
+ブラウザが種類ごとに既存の edit.* で頼む: モデルはこのシーンに置く（グローバルの
+タイルのダブルクリックと同じ `placeLibraryMesh`）、ロボットは `edit.import` で今の
+シーンに足す、他は一覧に出るだけ（シーン = タイルのダブルクリックで読込、ライブラリ =
+薄いタイルのダブルクリックで使う、テクスチャ・環境光・音・フォントは Inspector /
+World タブの欄にパスを書く）。Chrono::Parsers の無いビルドではロボットを書く前に
+断る（使い道の無いファイルを残さない）。確認: 振り分け・印・上書き・採番・パスの外しは
+スクラッチの単体テスト、実機（Windows・web モード）で curl の各応答（200 / 409 /
+上書き / 他のカメラ 403 / 種類違い 400 / Parsers 無しの URDF 400）、ブラウザで .glb を
+上げて置かれる・同名で上書きを聞く・パネルへのドロップ。
 
 **グローバルの計算式・プレハブはイベントの共通化と同じ流儀**（`src/scene/SceneLibrary.cpp`）:
 シーンの XML は `<formula name file="formulas/x.xml"/>` / `<prefab name
@@ -2062,7 +2090,9 @@ Chrono の「中規模」の機能（新モジュールのリンクか設計変�
   プレハブ（凸包・三角メッシュは外接箱で警告）。リンクは ChLinkLock 系・
   モータ・自在継手・距離・TSDA（可動範囲 `LimitRz / LimitZ` も拾う）。URDF は
   Z-up なので X まわり -90° で Y-up に置く。見た目のメッシュは読まない。CMake の
-  `WIZ_WITH_CHRONO_PARSERS`。Assets パネルの「📥 取込」。
+  `WIZ_WITH_CHRONO_PARSERS`。入口は Assets パネルの「📥 アセットを取込」で .urdf / .osim /
+  .adm をアップロードすると、置いた `robots/<名前>` をブラウザが `edit.import` で頼む
+  （下の「アセットの取込」の項）。
 - **SMC（22）**: `<option contact="nsc|smc" young poisson>` と `<geom young
   poisson>`（`SurfaceDesc::young / poisson`、-1 = シーン設定）。Core は
   `ChSystemSMC`、Multicore は `ChSystemMulticoreSMC`（`use_material_properties`

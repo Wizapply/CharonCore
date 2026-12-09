@@ -2454,12 +2454,119 @@
     });
   }
   function removeCable(index) { send('edit.cable.remove', { index: index }); }
-  // 取込（Chrono::Parsers）。assets/ 相対のファイル名を聞いて足す。
-  function importModel() {
-    const f = window.prompt('取り込むモデル（assets/ からの相対パス。.urdf / .osim / .adm）', 'robot.urdf');
-    if (!f) return;
-    send('edit.import', { file: f.trim() });
+  // ---- アセットの取込（アップロード）----------------------------------------
+  // アセットパネルの「📥 アセットを取込」とパネルへのドロップ。ファイルの中身を
+  // そのまま POST upload?name=… で送り、サーバー（scene/AssetUpload）が種類を見て
+  // assets/ の下へ置く（モデル → models/、テクスチャ → textures/ …）。置いた後に
+  // する事は種類ごと: モデルはこのシーンに置く（グローバルのタイルのダブルクリックと
+  // 同じ placeLibraryMesh）、URDF などは今のシーンに足す（edit.import）、それ以外は
+  // 一覧に出るだけ。同じ名前があれば上書きを聞く。1 ファイルずつ順に送る（モデルの
+  // 配置の順を崩さない・大きなファイルを並べて送らない）。
+  const UPLOAD_KIND_LABEL = {
+    model: 'モデル', texture: 'テクスチャ', hdr: '環境光', audio: '音', font: 'フォント',
+    robot: 'ロボット', scene: 'シーン', event: 'イベント', formula: '計算式',
+    prefab: 'プレハブ', ui: 'UI'
+  };
+  let uploadBusy = false;
+  function pickAssetFiles() {
+    const input = document.getElementById('assetUpload');
+    if (input) input.click();
   }
+  async function uploadAssetFiles(fileList) {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    if (!owner) { showAssetStatus('取込: まだ接続していません'); return; }
+    if (uploadBusy) { showAssetStatus('取込: 前のアップロードが終わるまでお待ちください'); return; }
+    uploadBusy = true;
+    let done = 0;
+    try {
+      for (let i = 0; i < files.length; ++i) {
+        const f = files[i];
+        showAssetStatus('取込中 (' + (i + 1) + '/' + files.length + '): ' + f.name +
+                        ' ' + (f.size / 1048576).toFixed(1) + ' MB');
+        const r = await uploadOneAsset(f);
+        if (r) { ++done; afterAssetUpload(r); }
+      }
+    } finally {
+      uploadBusy = false;
+    }
+    if (files.length > 1) showAssetStatus('取込: ' + done + ' / ' + files.length + ' 件');
+  }
+  async function uploadOneAsset(file, overwrite) {
+    let res, reply = {};
+    try {
+      res = await fetch('upload?name=' + encodeURIComponent(file.name) +
+                        (overwrite ? '&overwrite=1' : ''), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: file
+      });
+      reply = await res.json().catch(() => ({}));
+    } catch (e) {
+      showAssetStatus('取込できません: ' + file.name + '（送信に失敗しました）');
+      return null;
+    }
+    if (res.status === 409 && reply.exists && !overwrite) {
+      if (!confirm('assets/' + reply.file + ' は既にあります。上書きしますか？\n' +
+                   '（読み込み済みのモデル・画像は再起動まで前の中身のままです）')) {
+        showAssetStatus('取込: ' + file.name + ' は取り込みませんでした');
+        return null;
+      }
+      return uploadOneAsset(file, true);
+    }
+    if (!res.ok || !reply.ok) {
+      showAssetStatus('取込できません: ' + (reply.error || (file.name + '（HTTP ' + res.status + '）')));
+      return null;
+    }
+    return reply;
+  }
+  function afterAssetUpload(r) {
+    const label = UPLOAD_KIND_LABEL[r.kind] || r.kind;
+    const where = 'assets/' + r.file;
+    if (r.kind === 'model') {
+      placeLibraryMesh(r.file);
+      showAssetStatus('取込: ' + label + ' ' + where + ' を置きました');
+    } else if (r.kind === 'robot') {
+      send('edit.import', { file: r.file });  // 結果（体の数など）はサーバーのステータスに出る
+      showAssetStatus('取込: ' + where + ' をシーンに足しています…');
+    } else if (r.kind === 'scene') {
+      showAssetStatus('取込: シーン「' + r.name + '」（ダブルクリックで読込）');
+    } else if (LIB_DIR[r.kind]) {
+      showAssetStatus('取込: グローバルの' + label + '「' + r.name + '」（ダブルクリックでこのシーンで使う）');
+    } else {
+      showAssetStatus('取込: ' + label + ' ' + where);
+    }
+  }
+  // パネルへのドラッグ & ドロップ。ファイルを運んでいる間だけ枠を光らせる
+  // （タイルの並べ替えなど、ファイル以外のドラッグには反応しない）。
+  (function () {
+    const panel = document.getElementById('assets');
+    if (!panel) return;
+    const hasFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+    let depth = 0;
+    panel.addEventListener('dragenter', (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      ++depth;
+      panel.classList.add('dropping');
+    });
+    panel.addEventListener('dragover', (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+    });
+    panel.addEventListener('dragleave', (e) => {
+      if (!hasFiles(e)) return;
+      if (--depth <= 0) { depth = 0; panel.classList.remove('dropping'); }
+    });
+    panel.addEventListener('drop', (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      depth = 0;
+      panel.classList.remove('dropping');
+      uploadAssetFiles(e.dataTransfer.files);
+    });
+  })();
 
   // シミュレート設定（World タブ）。物理レートはここでは送らない - Rate
   // セクション（rate コマンド）が受け持ち、サーバー側で保存値にも映る。

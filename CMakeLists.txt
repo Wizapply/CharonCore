@@ -444,6 +444,7 @@ set(WIZ_SCENE_SOURCES
     src/scene/SceneUiPlane.cpp
     src/scene/SceneXr.cpp
     src/scene/SceneXrHands.cpp
+    src/scene/AssetUpload.cpp
     src/scene/SharedAssetFile.cpp
     src/scene/SoftLattice.cpp
     src/scene/UiFiles.cpp

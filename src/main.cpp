@@ -62,6 +62,8 @@
 #include "physics/PhysicsWorld.h"
 #include "render/Renderer.h"
 #include "scene/Scene.h"
+#include "scene/AssetUpload.h"
+#include "physics/ModelImport.h"
 #include "core/Stats.h"
 #include "streaming/VideoStreamer.h"
 #include "streaming/WebRtcStreamer.h"
@@ -700,7 +702,8 @@ int run(int argc, char** argv) {
         // single shared listener. A port already in use (another instance, an
         // unrelated program) is skipped instead of failing to bind.
         listener = std::make_unique<HttpListener>(
-            wizengine::findFreePortRun(httpPort, 1));
+            wizengine::findFreePortRun(httpPort, 1),
+            std::size_t(wizengine::assetupload::kMaxUploadBytes + (1u << 20)));
         audioClips = std::make_unique<wizengine::audio::AudioClipCache>(wizengine::kAssetRoot);
         audioClips->setFallbackDecoder(wizengine::streaming::decodeAudioFileGst);
         audioOut = std::make_unique<wizengine::audio::AudioOutput>(scene.cameraCount(),
@@ -837,6 +840,50 @@ int run(int argc, char** argv) {
             // Inspector の ▶ 試聴だけが使うクリップの配信。
             ep->http->setClipSource(wizengine::kAssetRoot, [](const std::string& file) {
                 return wizengine::editor::audioClipAllowed(file);
+            });
+
+            // アセットの取込（アセットパネルの「📥 アセットを取込」・ドロップ）。assets/ へ
+            // 書くのは HTTP のスレッド（Chrono も Filament も触らない）、一覧の取り直しは
+            // EditorState のロックの下。置いた後の配置・取込（URDF）はブラウザが
+            // edit.* で頼む = 他の操作と同じ道。シーンを書き換える操作なので、他の
+            // edit.* と同じくエディタカメラのページからだけ受ける。
+            ep->http->setUploadHandler([&scene, camIndex](const std::string& name, bool overwrite,
+                                                          const std::string& body, int& status) {
+                nlohmann::json reply;
+                if (!scene.editorEnabled() || camIndex != scene.editorCamera()) {
+                    status = 403;
+                    reply["error"] = "アセットの取込はエディタカメラのページからだけできます";
+                    return reply.dump();
+                }
+                // ロボット（URDF など）は置いた後で取込（Chrono::Parsers）に回す。そのビルドで
+                // 取り込めないなら、使い道の無いファイルを書く前に断る。
+                {
+                    wizengine::assetupload::Plan plan;
+                    std::string why;
+                    if (wizengine::assetupload::classify(name, body, plan, why) &&
+                        plan.kind == "robot" && !wizengine::importAvailable()) {
+                        status = 400;
+                        reply["error"] = "このビルドには Chrono::Parsers が無いので、URDF / OpenSim / "
+                                         "ADAMS は取り込めません (-DWIZ_WITH_CHRONO_PARSERS=ON)";
+                        return reply.dump();
+                    }
+                }
+                const auto r = wizengine::assetupload::store(name, body, overwrite);
+                reply["ok"] = r.ok;
+                reply["file"] = r.file;
+                reply["kind"] = r.kind;
+                reply["name"] = r.name;
+                if (!r.ok) {
+                    status = r.exists ? 409 : 400;
+                    reply["exists"] = r.exists;
+                    reply["error"] = r.error;
+                    LOGW("http", "upload '%s' refused: %s", r.file.empty() ? "?" : r.file.c_str(),
+                         r.exists ? "exists" : "invalid");
+                    return reply.dump();
+                }
+                if (r.kind == "scene") scene.editor().refreshSceneFiles();
+                else scene.editor().refreshLibraries();
+                return reply.dump();
             });
 
             // シーン文書そのもの（保存されるのと同じ XML）。ブラウザの
