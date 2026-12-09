@@ -97,7 +97,14 @@ bool Renderer::renderXrEye(std::size_t eye, const double worldFromEye[16],
     p[3][2] = -2.0 * f * n / (f - n);
     slot.camera->setCustomProjection(p, n, f);
 
-    if (!renderer_->beginFrame(slot.swapChain)) return false;
+    // beginFrame の false（「GPU が遅れているのでこのフレームは飛ばせ」の合図）は無視して
+    // 必ず描く。間合いは xrWaitFrame が取っている。飛ばす判断に使う柵（2 つ前の endFrame）は
+    // Renderer 全体で 1 組なので、ミラーの窓（読み戻し付き）を描いた直後の目は「遅れている」と
+    // 見なされやすく、従うとそのフレームは HMD に絵を出せない（レイヤ 0 枚 = 黒）= 激しく
+    // ちらついた（実機）。Filament は false を無視して描いてよいと約束している（スワップ
+    // チェーンの acquire = xrAcquireSwapchainImage は beginFrame の中で済んでいて、飛ばすと
+    // 返さないまま残る）。
+    renderer_->beginFrame(slot.swapChain);
     renderer_->render(slot.view);
     renderer_->endFrame();
     return true;

@@ -1817,6 +1817,10 @@ int run(int argc, char** argv) {
                                      });
             }
         }
+        // XR: ミラーの窓の描画（ドライバのスレッドの vkQueueSubmit）が次の xrWaitFrame /
+        // xrBeginFrame と重ならないように、ここで終わりまで待つ。OpenXR の Vulkan はキューの
+        // 排他をアプリに求める（ランタイムが同じキューへ提出する）。
+        if (xrPaced && drawWindows && !windows.empty()) renderer.finishXrFrame();
         const auto renderEnd = std::chrono::steady_clock::now();
 
         renderMs +=std::chrono::duration<double, std::milli>(renderEnd - renderStart).count();

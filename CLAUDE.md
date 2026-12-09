@@ -411,7 +411,12 @@ OpenXR の HMD（`server.mode="xr"`、下の「OpenXR モード」の項）が�
     扱う（体と物の当たり判定は無いまま）。ブラウザ・窓だけで見る XR カメラは地面とテレインには立つ
     （物とはどの XR カメラも当たらない。上の「積分は RENDER スレッド」の項）。
   * ループの間合い: HMD が走っている間は `xrWaitFrame` が待ち、ミラーの窓だけ
-    `video.fps` に間引く。セッションが走っていない（HMD を外した等）間は従来の間合い。
+    `video.fps` に間引く。**目は Filament の `beginFrame` が false（フレームを飛ばせ）でも
+    描く**（`renderXrEye`）: 飛ばす判断の柵は Renderer 全体で 1 組なので、ミラーの窓を
+    描いた直後の目が「遅れている」と見なされ、従うとレイヤ 0 枚のフレームが混ざって
+    HMD が激しくちらついた（Quest 3 の実機）。ミラーの窓を描いたループは最後に
+    `finishXrFrame`（flushAndWait）= 次の xrWaitFrame / xrBeginFrame とキューの提出を
+    重ねない（OpenXR の Vulkan はキューの排他をアプリに求める）。セッションが走っていない（HMD を外した等）間は従来の間合い。
   * CMake: `WIZ_WITH_OPENXR`（`third_parties/openxr` = Khronos の OpenXR-SDK
     release-1.1.65 のサブモジュールと filament-bluevk があれば ON）。ローダーは一緒に
     ビルドして静的リンク（Windows は /MD）、`WIZ_HAVE_OPENXR`。OFF のビルドは
