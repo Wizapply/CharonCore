@@ -783,9 +783,32 @@ LightDesc lightFromXml(const xml::Element& e, Warn& warn) {
     return clampLight(l);
 }
 
-xml::Element cameraElement(const CameraPose& c, std::size_t slot) {
+xml::Element cameraElement(const CameraPose& c, std::size_t slot,
+                           const std::vector<BodyDesc>& bodies) {
     xml::Element e("camera");
     e.set("name", "cam" + std::to_string(slot));
+    if (c.xr) {
+        // XR カメラ（一人称のリグ。xr/XrTypes.h の冒頭が属性の一覧）。オービットの値は
+        // 使わないので書かない。既定値と同じ属性は書かない。
+        e.set("type", "xr");
+        if (c.xrBody >= 0) e.set("body", bodyRefText(bodies, c.xrBody));
+        setVec3(e, "pos", c.xrPos);
+        e.setNumber("yaw", c.xrYaw, 6);
+        const xr::RigDesc d;
+        const xr::RigDesc& r = c.rig;
+        if (r.eyeHeight != d.eyeHeight) e.setNumber("height", r.eyeHeight);
+        if (r.locomotion != d.locomotion) e.set("locomotion", xr::locomotionName(r.locomotion));
+        if (r.moveFrame != d.moveFrame) e.set("move", xr::moveFrameName(r.moveFrame));
+        if (r.speed != d.speed) e.setNumber("speed", r.speed);
+        if (r.runFactor != d.runFactor) e.setNumber("run", r.runFactor);
+        if (r.turn != d.turn) e.set("turn", xr::turnModeName(r.turn));
+        if (r.snapDeg != d.snapDeg) e.setNumber("snap", r.snapDeg);
+        if (r.turnSpeedDeg != d.turnSpeedDeg) e.setNumber("turnspeed", r.turnSpeedDeg);
+        if (r.stepHeight != d.stepHeight) e.setNumber("step", r.stepHeight);
+        if (r.radius != d.radius) e.setNumber("radius", r.radius);
+        e.setBool("active", c.active);
+        return e;
+    }
     setVec3(e, "target", c.target);
     // オービット表現のまま持つ（実体の CameraObject と同じ）。角度は度。
     // 角度は 6 桁で十分（0.000001 度 = 2e-8 ラジアン）。既定の 10 桁だと
@@ -797,8 +820,50 @@ xml::Element cameraElement(const CameraPose& c, std::size_t slot) {
     return e;
 }
 
-CameraPose cameraFromXml(const xml::Element& e) {
+CameraPose cameraFromXml(const xml::Element& e, const std::vector<BodyDesc>& bodies,
+                         Warn& warn) {
     CameraPose c;
+    const std::string type = e.attr("type", "orbit");
+    if (type == "xr") {
+        c.xr = true;
+        const std::string label = "<camera name=\"" + e.attr("name") + "\" type=\"xr\">";
+        c.xrBody = bodyRefIndex(bodies, e.attr("body", "world"), (label + " body").c_str(), warn);
+        c.xrPos = getVec3(e, "pos", c.xrPos);
+        c.xrYaw = e.number("yaw", c.xrYaw);
+        if (!std::isfinite(c.xrYaw)) c.xrYaw = 180.0;
+        xr::RigDesc& r = c.rig;
+        r.eyeHeight = e.number("height", r.eyeHeight);
+        r.speed = e.number("speed", r.speed);
+        r.runFactor = e.number("run", r.runFactor);
+        r.snapDeg = e.number("snap", r.snapDeg);
+        r.turnSpeedDeg = e.number("turnspeed", r.turnSpeedDeg);
+        r.stepHeight = e.number("step", r.stepHeight);
+        r.radius = e.number("radius", r.radius);
+        if (e.has("locomotion") && !xr::parseLocomotion(e.attr("locomotion"), r.locomotion)) {
+            warn(label + ": unknown locomotion=\"" + e.attr("locomotion") +
+                 "\" (walk | fly) - using walk");
+        }
+        if (e.has("move") && !xr::parseMoveFrame(e.attr("move"), r.moveFrame)) {
+            warn(label + ": unknown move=\"" + e.attr("move") + "\" (head | body) - using head");
+        }
+        if (e.has("turn") && !xr::parseTurnMode(e.attr("turn"), r.turn)) {
+            warn(label + ": unknown turn=\"" + e.attr("turn") + "\" (snap | smooth) - using snap");
+        }
+        // オービットの属性を書いても使わない（打ち間違いで type を付けた、を知らせる。
+        // radius は XR では体の半径なので数えない）。
+        for (const char* k : {"target", "azimuth", "elevation"}) {
+            if (e.has(k)) {
+                warn(label + ": " + k + " is ignored for an XR camera (use pos / yaw)");
+            }
+        }
+        c.rig = xr::clampRig(r);
+        c.active = e.boolean("active", c.active);
+        return c;
+    }
+    if (type != "orbit") {
+        warn("<camera name=\"" + e.attr("name") + "\">: unknown type=\"" + type +
+             "\" (orbit | xr) - reading as orbit");
+    }
     c.target = getVec3(e, "target", c.target);
     c.azimuth = toRadians(e.number("azimuth", toDegrees(c.azimuth)));
     c.elevation = toRadians(e.number("elevation", toDegrees(c.elevation)));
@@ -1703,7 +1768,7 @@ xml::Element toXml(const SceneDocument& doc) {
     if (doc.hasTerrain) world.append(terrainElement(doc.terrain));
     for (const auto& l : doc.lights) world.append(lightElement(l));
     for (std::size_t i = 0; i < doc.cameras.size(); ++i) {
-        world.append(cameraElement(doc.cameras[i], i));
+        world.append(cameraElement(doc.cameras[i], i, doc.bodies));
     }
     for (const auto& b : doc.bodies) world.append(bodyElement(b));
     for (const auto& c : doc.cables) world.append(cableElement(c, doc.bodies));
@@ -1991,10 +2056,6 @@ SceneDocument fromXml(const xml::Element& root,
             doc.lights.push_back(lightFromXml(*l, warn));
         }
         doc.hasLights = !doc.lights.empty();
-        for (const xml::Element* c : world->all("camera")) {
-            doc.cameras.push_back(cameraFromXml(*c));
-        }
-        doc.hasCameras = !doc.cameras.empty();
         // body は worldbody の直下だけを見る（MJCF の入れ子 body は
         // 親からの相対姿勢なので、姿勢を合成せずに平らへ落とすと物が
         // 別の場所に出てしまう。こちらの剛体一覧は元から平ら。入れ子が
@@ -2002,6 +2063,11 @@ SceneDocument fromXml(const xml::Element& root,
         for (const xml::Element* b : world->all("body")) {
             doc.bodies.push_back(bodyFromXml(*b, doc.meshes, warn));
         }
+        // カメラ（XR カメラの載る物 body は、body を全部読んだ後で解く）。
+        for (const xml::Element* c : world->all("camera")) {
+            doc.cameras.push_back(cameraFromXml(*c, doc.bodies, warn));
+        }
+        doc.hasCameras = !doc.cameras.empty();
         // ケーブル（FEA）。端の参照は body を全部読んだ後で解く。
         for (const xml::Element* c : world->all("cable")) {
             doc.cables.push_back(cableFromXml(*c, doc.bodies, warn));

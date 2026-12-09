@@ -32,7 +32,8 @@ namespace wizengine {
 struct AppConfig {
     struct Server {
         // web = ブラウザ（WebRTC）/ window = ローカルの窓 / stream = RTP/UDP /
-        // rtsp = RTSP サーバーへ送る。
+        // rtsp = RTSP サーバーへ送る / xr = HMD（OpenXR。窓は XR カメラのミラー。
+        // OpenXR が使えなければ window として走る）。
         std::string mode = "web";
         int httpPort = 8080;               // ブラウザの UI（全カメラで 1 ポート）
         std::string streamHost = "127.0.0.1";  // mode = stream の送り先

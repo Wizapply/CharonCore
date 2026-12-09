@@ -19,7 +19,8 @@ namespace wizengine {
 
 const float3 Renderer::kDefaultShapeColor{0.80f, 0.36f, 0.18f};
 
-Renderer::Renderer(int width, int height, const std::string& materialPath)
+Renderer::Renderer(int width, int height, const std::string& materialPath,
+                   filament::backend::Platform* platform)
     : width_(width), height_(height) {
     // The builder picks a default backend. For headless servers where the
     // default GL context fails, force Vulkan with the env var
@@ -47,7 +48,19 @@ Renderer::Renderer(int width, int height, const std::string& materialPath)
     engineConfig.driverHandleArenaSizeMB = 128;
     engineConfig.perFrameCommandsSizeMB = 8;
     engineConfig.perRenderPassArenaSizeMB = 10;
-    engine_ = Engine::Builder().config(&engineConfig).build();
+    if (platform) {
+        // OpenXR モード: Vulkan の作成を platform（openxr::Session）に任せる。
+        engine_ = Engine::Builder()
+                      .backend(Engine::Backend::VULKAN)
+                      .platform(platform)
+                      .config(&engineConfig)
+                      .build();
+        if (!engine_) {
+            throw std::runtime_error("could not create the Vulkan engine for OpenXR");
+        }
+    } else {
+        engine_ = Engine::Builder().config(&engineConfig).build();
+    }
 
     renderer_ = engine_->createRenderer();
     scene_ = engine_->createScene();
@@ -365,6 +378,7 @@ Renderer::~Renderer() {
     // UI（Canvas・テクスチャ・材質・UI のビュー）。ビューより先に壊す。
     destroyUi();
     destroySnapshot();  // スクリーンショット用のビュー（作っていれば）
+    releaseXrEyes();    // OpenXR の目（main が先に返していなければ）
     for (auto& slot : views_) {
         engine_->destroyCameraComponent(slot.cameraEntity);
         engine_->destroy(slot.cameraEntity);

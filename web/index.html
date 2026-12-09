@@ -62,8 +62,8 @@
       <div class="sbSecHead" onclick="toggleSection('cameras')">
         <span><span class="caret"></span>Cameras</span>
         <span id="camAddDel" class="secBtns" hidden>
-          <button id="camAdd" title="カメラを追加"
-                  onclick="event.stopPropagation(); addCamera()">＋</button>
+          <button id="camAdd" title="カメラを追加（通常 / XR）"
+                  onclick="event.stopPropagation(); addCameraMenu(event)">＋</button>
         </span>
       </div>
       <div class="secBody">
@@ -664,6 +664,57 @@
           <button onclick="openCamPage()"
                   title="このカメラのページへ移動する">▶ 見る</button>
           <button class="danger" onclick="removeCamera()">🗑 削除</button>
+        </div>
+        <!-- XR カメラ（一人称のリグ。xr.js）。位置 = 目の位置、回転 Y = 向き。 -->
+        <div class="edRow"><button id="cmXrToggle" class="wide">🥽 XR カメラにする</button></div>
+        <div id="cmXr" hidden>
+          <div class="edLabel">🥽 XR カメラ</div>
+          <label class="edRow" title="足元から目までの高さ (m)">目の高さ
+            <input id="cmXrHeight" class="num" type="number" step="0.05" min="0.2" max="3"
+                   onchange="applyXrField('height', 'cmXrHeight', 1.6)"></label>
+          <label class="edRow" title="walk = 地面と物の上を歩く（段差を登る・落ちる）／ fly = 自由に飛ぶ">移動方式
+            <select id="cmXrLoco" class="strSel" onchange="applyXrSelect('locomotion', 'cmXrLoco')">
+              <option value="walk">歩く（walk）</option>
+              <option value="fly">飛ぶ（fly）</option>
+            </select></label>
+          <label class="edRow" title="head = 見ている向きへ進む／ body = 体の向きへ進む（頭だけ回して見回せる）">進む向き
+            <select id="cmXrMove" class="strSel" onchange="applyXrSelect('move', 'cmXrMove')">
+              <option value="head">頭の向き（head）</option>
+              <option value="body">体の向き（body）</option>
+            </select></label>
+          <label class="edRow" title="歩く速さ (m/s)">速さ
+            <input id="cmXrSpeed" class="num" type="number" step="0.1" min="0" max="30"
+                   onchange="applyXrField('speed', 'cmXrSpeed', 1.5)"></label>
+          <label class="edRow" title="Shift（走る）の倍率">走る倍率
+            <input id="cmXrRun" class="num" type="number" step="0.1" min="1" max="5"
+                   onchange="applyXrField('run', 'cmXrRun', 2)"></label>
+          <label class="edRow" title="snap = 一定角ずつ回る（酔いにくい）／ smooth = なめらかに回る">回転
+            <select id="cmXrTurn" class="strSel" onchange="applyXrSelect('turn', 'cmXrTurn')">
+              <option value="snap">刻み（snap）</option>
+              <option value="smooth">なめらか（smooth）</option>
+            </select></label>
+          <label class="edRow" id="cmXrSnapRow" title="1 回の回転の角度 (度)">刻み角
+            <input id="cmXrSnap" class="num" type="number" step="5" min="5" max="90"
+                   onchange="applyXrField('snap', 'cmXrSnap', 30)"></label>
+          <label class="edRow" id="cmXrTurnSpeedRow" title="なめらかな回転の速さ (度/秒)">回転速度
+            <input id="cmXrTurnSpeed" class="num" type="number" step="10" min="10" max="360"
+                   onchange="applyXrField('turnSpeed', 'cmXrTurnSpeed', 90)"></label>
+          <label class="edRow" id="cmXrStepRow" title="歩いて登れる段差の高さ (m)">段差
+            <input id="cmXrStep" class="num" type="number" step="0.05" min="0" max="1"
+                   onchange="applyXrField('step', 'cmXrStep', 0.35)"></label>
+          <label class="edRow" title="壁に近づける距離（体の半径, m）">体の半径
+            <input id="cmXrRadius" class="num" type="number" step="0.05" min="0.05" max="1"
+                   onchange="applyXrField('radius', 'cmXrRadius', 0.25)"></label>
+          <label class="edRow" title="載る物（車など）。載っている間は物と一緒に動き、W/A/S/D は運転になる">載る物
+            <select id="cmXrBody" class="strSel" onchange="applyXrBody()"></select></label>
+          <div class="edRow btnRow">
+            <button onclick="applyXr({ capture: true })"
+                    title="歩いた今の位置と向きを設計（置いた場所）にする">📍 今の位置を設計にする</button>
+          </div>
+          <div id="cmXrRuntime" class="edHint"></div>
+          <div class="edHint">XR カメラのページでは W/S/A/D = 歩く、Q/E = 回る、
+            Space/C = 上下（fly）、Shift = 走る、右ドラッグ = 見回す。
+            シミュレートを止める・Reset で置いた場所へ戻ります。</div>
         </div>
         <!-- このカメラを対象にしたイベントノード。 -->
         <div class="edLabel">イベント</div>
@@ -2251,5 +2302,6 @@
 <script src="control.js"></script>
 <script src="panel.js"></script>
 <script src="audio.js"></script>
+<script src="xr.js"></script>
 </body>
 </html>

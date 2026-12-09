@@ -249,6 +249,14 @@
 
     // Mouse / pen.
     if (!e.ctrlKey) {
+      // XR カメラ（xr.js）: Ctrl 無しの右ドラッグ = 見回す。サーバーは XR カメラの
+      // ドラッグをボタンによらず見回しにする。
+      if (e.button === 2 && myXrCam()) {
+        dragButton = 2;
+        dragMods = { ctrl: false, shift: e.shiftKey, alt: e.altKey };
+        e.preventDefault();
+        return;
+      }
       if (e.button === 0) {
         grabIsTouch = false;
         grabNdc = toNdc(e.clientX, e.clientY);
@@ -321,7 +329,10 @@
   // 離れている間の指の up は届かないので、指の一覧も空にする。
   window.addEventListener('blur', () => { touches.clear(); endPointer(null); });
   window.addEventListener('keyup', (e) => {
-    if (e.key === 'Control') endPointer(null);
+    // Ctrl を離したらカメラのドラッグは終わる（XR カメラの Ctrl 無しの見回しは除く）。
+    if (e.key === 'Control' && !(dragButton === 2 && !dragMods.ctrl && myXrCam())) {
+      endPointer(null);
+    }
   });
   // Right-drag must not open the context menu over the video, and a long press
   // must not pop up the touch callout.
@@ -458,6 +469,7 @@
     if (focusInField()) return;
     if (!owner || !sceneData || sceneData.mode === 'editor') return;
     if (nodeEdOpen || xmlEdOpen) return;
+    if (down && xrWalking()) return;  // XR カメラのページは歩く（xr.js）
     const key = e.key === ' ' ? 'space' : e.key.toLowerCase();
     if (!(key in driveKeys)) return;
     e.preventDefault();
@@ -554,7 +566,7 @@
     // モーダルが開いている間）。最後に送った値が 0 でなければ 0 を 1 回送って
     // 車を止める - パッドを握ったままエディタに切り替えても走り続けない。
     const canDrive = owner && sceneData && sceneData.mode !== 'editor' &&
-                     !nodeEdOpen && !xmlEdOpen;
+                     !nodeEdOpen && !xmlEdOpen && !xrWalking();
     const pad = canDrive ? readGamepads() : null;
     const cur = {
       throttle: driveKeys.w ? 1 : 0,
@@ -1264,7 +1276,8 @@
       row.dataset.cam = c.index;  // 右クリックのメニューが引く
       row.innerHTML =
         '<span class="dot" style="background:' + c.color + '"></span>' +
-        '<span>' + cameraName(c.index) + (isMe ? ' (this)' : '') + '</span>' +
+        '<span>' + (c.xr ? '🥽 ' : '') + cameraName(c.index) +
+        (isMe ? ' (this)' : '') + '</span>' +
         '<span class="sub' + (busy && !isMe ? ' busy' : '') + '">' +
         state + '</span>';
       // 行クリックの意味はモードで変わる（Unity のヒエラルキーと同じ感覚）:
@@ -3074,6 +3087,7 @@
       setField('cmRX', round2(camSel.rotation.x));
       setField('cmRY', round2(camSel.rotation.y));
     }
+    renderXrInspector(camSel);  // XR カメラの欄（xr.js）
 
     document.getElementById('edNoSel').hidden = !!sel;
     document.getElementById('edProps').hidden = !sel;

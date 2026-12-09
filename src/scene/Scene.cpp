@@ -43,11 +43,38 @@ public:
             ev.dy = std::clamp(wizengine::editor::jsonNumber(msg, "dy", 0.0), -lim, lim);
             if (!std::isfinite(ev.dx)) ev.dx = 0.0;
             if (!std::isfinite(ev.dy)) ev.dy = 0.0;
-            if (scene.mode() == wizengine::editor::AppMode::Editor) {
+            if (scene.camera(cam).isXr()) {
+                // XR カメラは組み込み（どのモードでも）: ドラッグ = 見回す（右へ = 右を
+                // 向く、下へ = 下を見る。オービットと同じ手触りの量）。ホイールは使わない。
+                if (!ev.wheel) {
+                    namespace ed = wizengine::editor;
+                    scene.camera(cam).xrLook(-ev.dx * ed::kInputRotateRadPerPx,
+                                             -ev.dy * ed::kInputRotateRadPerPx);
+                }
+            } else if (scene.mode() == wizengine::editor::AppMode::Editor) {
                 applyBuiltin(scene.camera(cam), ev);
             } else {
                 scene.runInputEvents(cam, ev);
             }
+        } else if (cmd == "xr.move") {
+            // XR カメラの移動の入力（押している間の値、-1..1）。そのページのカメラが
+            // XR のときだけ効く。ttl（秒）を付けた入力はその時間で 0 に戻る（ブラウザは
+            // 押している間 250 ms ごとに送り直す = タブが閉じても歩き続けない）。
+            // 運転（drive）と同じく、どのモード・どのカメラのページからでも受ける。
+            CameraObject& c = scene.camera(cam);
+            if (!c.isXr()) return true;
+            namespace ed = wizengine::editor;
+            wizengine::xr::RigInput in;
+            in.moveX = ed::jsonNumber(msg, "x", 0.0);
+            in.moveZ = ed::jsonNumber(msg, "z", 0.0);
+            in.moveY = ed::jsonNumber(msg, "y", 0.0);
+            in.turn = ed::jsonNumber(msg, "turn", 0.0);
+            in.run = msg.contains("run") && msg["run"].is_boolean() && msg["run"].get<bool>();
+            const double ttl = ed::jsonNumber(msg, "ttl", -1.0);
+            const double now = std::chrono::duration<double>(
+                                   std::chrono::steady_clock::now().time_since_epoch())
+                                   .count();
+            c.xrSetInput(in, (std::isfinite(ttl) && ttl > 0.0) ? now + std::min(ttl, 5.0) : -1.0);
         } else if (cmd == "pick") {
             const std::size_t hit =
                 scene.pickBoxAt(msg.value("x", 0.0), msg.value("y", 0.0), cam);
@@ -122,7 +149,11 @@ public:
                 ev.button = 0;
                 ev.dx = (x - lastPointer_[cam].x) * kTouchPxPerNdc;
                 ev.dy = -(y - lastPointer_[cam].y) * kTouchPxPerNdc;
-                if (scene.mode() == wizengine::editor::AppMode::Editor) {
+                if (scene.camera(cam).isXr()) {
+                    // XR カメラ: 指でなぞる = 見回す（マウスのドラッグと同じ）。
+                    scene.camera(cam).xrLook(-ev.dx * wizengine::editor::kInputRotateRadPerPx,
+                                             -ev.dy * wizengine::editor::kInputRotateRadPerPx);
+                } else if (scene.mode() == wizengine::editor::AppMode::Editor) {
                     scene.camera(cam).orbit(-ev.dx * wizengine::editor::kInputRotateRadPerPx,
                                             ev.dy * wizengine::editor::kInputRotateRadPerPx);
                 } else {
@@ -340,6 +371,82 @@ bool Scene::cameraRay(std::size_t cameraIndex, double ndcX, double ndcY,
     return true;
 }
 
+namespace scene_detail {
+
+void pickVolumes(const ed::BodyDesc& d, const BodyTransform& t,
+                 const std::vector<ed::PrefabDesc>& prefabs, std::vector<PickVolume>& out) {
+    auto box = [&out](const BodyTransform& pose, double hx, double hy, double hz) {
+        PickVolume v;
+        v.pose = pose;
+        v.half = scenemath::Vec3(hx, hy, hz);
+        out.push_back(v);
+    };
+    auto ball = [&out](const BodyTransform& pose, double r) {
+        PickVolume v;
+        v.pose = pose;
+        v.sphere = true;
+        v.radius = r;
+        out.push_back(v);
+    };
+    if (d.shape == ed::ShapeKind::Box) {
+        box(t, d.size.x * 0.5, d.size.y * 0.5, d.size.z * 0.5);
+    } else if (d.shape != ed::ShapeKind::None) {
+        ball(t, d.radius());
+    }
+    // ソフトボディ車: 代理の姿勢（車体のノードに当てはめた姿勢）に置いた外形の箱。
+    // 代理の原点は床の中心の真下の地面なので、箱の中心は高さの半分だけ上。
+    if (d.hasSoftCar) {
+        const scenemath::Quat q(t.qw, t.qx, t.qy, t.qz);
+        const scenemath::Vec3 c =
+            scenemath::Vec3(t.px, t.py, t.pz) + q * scenemath::Vec3(0.0, d.softcar.height * 0.5, 0.0);
+        BodyTransform bt = t;
+        bt.px = c.x();
+        bt.py = c.y();
+        bt.pz = c.z();
+        box(bt, d.softcar.width * 0.5, d.softcar.height * 0.5, d.softcar.length * 0.5);
+    }
+    // 部品（車体に固定のものだけ。車輪に付く部品は走行中に動くので外す）。
+    // 付いていない車両は組み込みの見た目（builtinCarPrefab）が相手。
+    const ed::PrefabDesc* prefab = nullptr;
+    ed::PrefabDesc builtin;
+    if (!d.prefab.empty()) {
+        for (const auto& p : prefabs) {
+            if (p.name == d.prefab) prefab = &p;
+        }
+    } else if (d.hasVehicle) {
+        builtin = ed::builtinCarPrefab(d);
+        prefab = &builtin;
+    }
+    if (!prefab) return;
+    const scenemath::Quat rot(t.qw, t.qx, t.qy, t.qz);
+    const scenemath::Vec3 pos(t.px, t.py, t.pz);
+    for (const ed::PartDesc& part : prefab->parts) {
+        if (!part.socket.empty() || part.kind == ed::PartKind::Mesh) continue;
+        const scenemath::Vec3 wp =
+            pos + rot * scenemath::Vec3(part.position.x, part.position.y, part.position.z);
+        const scenemath::Quat wq =
+            rot * scenemath::quatFromEulerDegrees(part.rotation.x, part.rotation.y, part.rotation.z);
+        BodyTransform pt;
+        pt.px = wp.x();
+        pt.py = wp.y();
+        pt.pz = wp.z();
+        pt.qw = wq.w();
+        pt.qx = wq.x();
+        pt.qy = wq.y();
+        pt.qz = wq.z();
+        if (part.kind == ed::PartKind::Sphere) {
+            ball(pt, part.size.x * 0.5);
+        } else if (part.kind == ed::PartKind::Cylinder) {
+            // 軸 X の円柱は長さ x・直径 y の箱で近似（選択判定なので十分）。
+            box(pt, part.size.x * 0.5, part.size.y * 0.5, part.size.y * 0.5);
+        } else {
+            box(pt, part.size.x * 0.5, part.size.y * 0.5, part.size.z * 0.5);
+        }
+    }
+}
+
+}  // namespace scene_detail
+
 std::size_t Scene::pickBoxAt(double ndcX, double ndcY,
                              std::size_t cameraIndex) {
     // Ray from the camera through the clicked point, intersected with every
@@ -364,81 +471,18 @@ std::size_t Scene::pickBoxAt(double ndcX, double ndcY,
     std::unique_lock<std::mutex> lk(objectsMutex_);
     std::size_t best = BoxController::kNone;
     double bestT = 0.0;
+    std::vector<PickVolume> volumes;
     for (std::size_t i = 0; i < boxes_.size() && i < poses.size(); ++i) {
         if (!boxes_[i].alive) continue;
-        const ed::BodyDesc& d = boxes_[i].desc;
-        const BodyTransform t = poses[i];
-        auto consider = [&](double hit) {
-            if (hit < 0.0) return;
+        volumes.clear();
+        pickVolumes(boxes_[i].desc, poses[i], prefabs, volumes);
+        for (const PickVolume& v : volumes) {
+            const double hit = v.sphere ? scenemath::rayHitsSphere(basis.eye, dir, v.pose, v.radius)
+                                        : scenemath::rayHitsBox(basis.eye, dir, v.pose, v.half);
+            if (hit < 0.0) continue;
             if (best == BoxController::kNone || hit < bestT) {
                 best = i;
                 bestT = hit;
-            }
-        };
-        if (d.shape == ed::ShapeKind::Box) {
-            consider(scenemath::rayHitsBox(
-                basis.eye, dir, t,
-                scenemath::Vec3(d.size.x * 0.5, d.size.y * 0.5, d.size.z * 0.5)));
-        } else if (d.shape != ed::ShapeKind::None) {
-            consider(scenemath::rayHitsSphere(basis.eye, dir, t, d.radius()));
-        }
-        // ソフトボディ車: 代理の姿勢（車体のノードに当てはめた姿勢）に置いた外形の箱。
-        // 代理の原点は床の中心の真下の地面なので、箱の中心は高さの半分だけ上。
-        if (d.hasSoftCar) {
-            const scenemath::Quat q(t.qw, t.qx, t.qy, t.qz);
-            const scenemath::Vec3 c =
-                scenemath::Vec3(t.px, t.py, t.pz) +
-                q * scenemath::Vec3(0.0, d.softcar.height * 0.5, 0.0);
-            BodyTransform bt = t;
-            bt.px = c.x();
-            bt.py = c.y();
-            bt.pz = c.z();
-            consider(scenemath::rayHitsBox(
-                basis.eye, dir, bt,
-                scenemath::Vec3(d.softcar.width * 0.5, d.softcar.height * 0.5,
-                                d.softcar.length * 0.5)));
-        }
-        // 部品（車体に固定のものだけ。車輪に付く部品は走行中に動くので外す）。
-        // 付いていない車両は組み込みの見た目（builtinCarPrefab）が相手。
-        const ed::PrefabDesc* prefab = nullptr;
-        ed::PrefabDesc builtin;
-        if (!d.prefab.empty()) {
-            for (const auto& p : prefabs) {
-                if (p.name == d.prefab) prefab = &p;
-            }
-        } else if (d.hasVehicle) {
-            builtin = ed::builtinCarPrefab(d);
-            prefab = &builtin;
-        }
-        if (!prefab) continue;
-        const scenemath::Quat rot(t.qw, t.qx, t.qy, t.qz);
-        const scenemath::Vec3 pos(t.px, t.py, t.pz);
-        for (const ed::PartDesc& part : prefab->parts) {
-            if (!part.socket.empty() || part.kind == ed::PartKind::Mesh) continue;
-            const scenemath::Vec3 wp =
-                pos + rot * scenemath::Vec3(part.position.x, part.position.y, part.position.z);
-            const scenemath::Quat wq =
-                rot * scenemath::quatFromEulerDegrees(part.rotation.x, part.rotation.y,
-                                                      part.rotation.z);
-            BodyTransform pt;
-            pt.px = wp.x();
-            pt.py = wp.y();
-            pt.pz = wp.z();
-            pt.qw = wq.w();
-            pt.qx = wq.x();
-            pt.qy = wq.y();
-            pt.qz = wq.z();
-            if (part.kind == ed::PartKind::Sphere) {
-                consider(scenemath::rayHitsSphere(basis.eye, dir, pt, part.size.x * 0.5));
-            } else if (part.kind == ed::PartKind::Cylinder) {
-                // 軸 X の円柱は長さ x・直径 y の箱で近似（選択判定なので十分）。
-                consider(scenemath::rayHitsBox(
-                    basis.eye, dir, pt,
-                    scenemath::Vec3(part.size.x * 0.5, part.size.y * 0.5, part.size.y * 0.5)));
-            } else {
-                consider(scenemath::rayHitsBox(
-                    basis.eye, dir, pt,
-                    scenemath::Vec3(part.size.x * 0.5, part.size.y * 0.5, part.size.z * 0.5)));
             }
         }
     }
@@ -1622,6 +1666,12 @@ void Scene::updateCameraRigs(const std::vector<BodyTransform>& poses,
     for (std::size_t i = 0; i < cameras_.size(); ++i) {
         CameraObject& cam = *cameras_[i];
         CameraRigState& st = rigState_[i];
+        // XR カメラはイベントのカメラのアクションを受けない（一人称の視点を
+        // スクリプトが奪うと酔う。移動は組み込みのリグ = updateXrRigs）。
+        if (cam.isXr()) {
+            st.engaged = false;
+            continue;
+        }
         double dt = now - st.lastTime;
         st.lastTime = now;
         if (dt < 0.0 || dt > 0.25) dt = 0.0;  // 久しぶりのフレームで飛ばない
@@ -1719,6 +1769,8 @@ void Scene::applyToRenderer() {
     // イベントのカメラのアクションはこのフレームで描く姿勢から当てる（main は
     // この後で各カメラをビューへ当てる）。
     updateCameraRigs(poses, rigs, rigGeneration);
+    // XR カメラ（一人称のリグ）の移動も同じ姿勢で（載っている物・足場）。SceneXr.cpp。
+    updateXrRigs(poses, rigGeneration);
 
     // The cube/sphere meshes are unit-sized; scale them to the object's size
     // when placing. A model gets its own tuning factor instead (the mesh is

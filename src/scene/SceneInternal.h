@@ -14,6 +14,7 @@
 //   SceneTerrainPaint.cpp: 塗り分けの道具（自動塗り）
 //   SceneTerrainScatter.cpp: 散布物（木や小物）のサーバー側の操作
 //   SceneTerrainScatterBody.cpp: 散布物の幹の当たり判定のボディ
+//   SceneXr.cpp         : XR カメラ（一人称のリグ）の文書変換・編集・足場と移動
 
 #include "scene/StatusCaveat.h"  // warningCountCaveat
 #include "scene/Scene.h"
@@ -304,6 +305,19 @@ inline bool samePose(const BodyTransform& a, const BodyTransform& b) {
     return a.px == b.px && a.py == b.py && a.pz == b.pz && a.qw == b.qw && a.qx == b.qx &&
            a.qy == b.qy && a.qz == b.qz;
 }
+
+// ---- 選択・掴みの当たりの形 -------------------------------------------------------
+// オブジェクト 1 個の「当たりの形」を箱か球の並びにする（本体の形・ソフトボディ車の
+// 外形・プレハブの車体に固定の部品）。マウスのクリック（Scene::pickBoxAt）と XR の手
+// （Scene::updateXrHands）が同じ形に当てるための 1 か所（Scene.cpp）。
+struct PickVolume {
+    BodyTransform pose;
+    bool sphere = false;
+    scenemath::Vec3 half = scenemath::Vec3::Zero();  // 箱の半寸法
+    double radius = 0.0;                             // 球の半径
+};
+void pickVolumes(const ed::BodyDesc& d, const BodyTransform& t,
+                 const std::vector<ed::PrefabDesc>& prefabs, std::vector<PickVolume>& out);
 
 // ---- テレイン -----------------------------------------------------------------
 // 文書の値 → 高さ格子の生成パラメータ（src/terrain は文書の型を知らない）。
