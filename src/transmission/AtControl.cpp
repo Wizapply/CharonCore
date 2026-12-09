@@ -3,16 +3,13 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/Clamp.h"
+
 namespace wizengine {
 namespace transmission {
 
 namespace {
 
-constexpr double kPi = 3.14159265358979323846;
-constexpr double kRpm = 60.0 / (2.0 * kPi);  // rad/s → rpm
-
-double clamp01(double v) { return v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v); }
-double clampd(double v, double lo, double hi) { return v < lo ? lo : (v > hi ? hi : v); }
 double lerp(double a, double b, double t) { return a + (b - a) * t; }
 
 }  // namespace

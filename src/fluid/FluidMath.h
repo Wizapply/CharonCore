@@ -2,6 +2,8 @@
 
 #include <cmath>
 
+#include "core/MathConstants.h"
+
 // 流体（水面の浮力・抗力と、流体粒子の初期配置）専用の最小ベクトル / 四元数。
 //
 // なぜ自前か: src/fluid/ は Chrono にも Filament にも依存しない純粋な数値の
@@ -54,7 +56,7 @@ struct Quat {
     Vec3 rotateBack(const Vec3& v) const { return Quat{w, -x, -y, -z}.rotate(v); }
 };
 
-constexpr double kPi = 3.14159265358979323846;
+using wizengine::kPi;  // π は core/MathConstants.h の 1 か所
 
 }  // namespace fluid
 }  // namespace wizengine

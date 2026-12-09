@@ -205,6 +205,18 @@ private:
     }
 
     bool expectElement(Element& out) {
+        // 入れ子の深さの上限。子要素は再帰で読むので、<a><a><a>… を並べただけの文書
+        // （edit.xml は 1 MB まで = 25 万段）でスタックを使い切ってプロセスごと落ちる。
+        // 壊れた文書として行番号付きのエラーにする（木を壊すデストラクタも同じ深さで回る）。
+        struct Depth {
+            int& d;
+            explicit Depth(int& v) : d(v) { ++d; }
+            ~Depth() { --d; }
+        } depth(depth_);
+        if (depth_ > kMaxDepth) {
+            fail("elements are nested too deeply (more than 256 levels)");
+            return false;
+        }
         skipSpaceAndComments();
         if (peek() != '<') {
             fail("expected an element ('<')");
@@ -300,9 +312,13 @@ private:
         }
     }
 
+    // シーン文書・UI の文書の入れ子は多くて十数段（UI の要素の親子がいちばん深い）。
+    static constexpr int kMaxDepth = 256;
+
     const std::string& s_;
     std::string& error_;
     std::size_t i_ = 0;
+    int depth_ = 0;
 };
 
 }  // namespace

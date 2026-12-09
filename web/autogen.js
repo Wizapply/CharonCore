@@ -733,8 +733,11 @@
         storeJson(AI_MODE_KEY, aiMode());
         renderAiPointing();
       }));
+    // 覚えている値は型を見ない（壊れた値でセレクタを組むと querySelector が投げて、
+    // この後ろの初期化が全部止まる）。知っているモードの名前のときだけ使う。
     const mode = loadStoredJson(AI_MODE_KEY);
-    const radio = mode && document.querySelector('input[name="aiMode"][value="' + mode + '"]');
+    const radio = typeof mode === 'string' && /^[a-z]+$/.test(mode) &&
+      document.querySelector('input[name="aiMode"][value="' + mode + '"]');
     if (radio) radio.checked = true;
 
     // 幅のつまみ（左のサイドバーと同じ makeSplitter。右側にあるので向きを逆に）。

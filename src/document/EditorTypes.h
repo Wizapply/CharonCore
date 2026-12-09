@@ -13,11 +13,13 @@
 
 #include <nlohmann/json.hpp>
 
+#include "core/Ascii.h"
 #include "core/AssetFileRule.h"
 #include "core/Clamp.h"
 #include "core/Guid.h"
 #include "core/HexColor.h"
 #include "core/Json.h"
+#include "core/MathConstants.h"
 #include "core/SafeName.h"
 #include "core/SceneLimits.h"
 #include "core/Utf8.h"
@@ -45,6 +47,7 @@ namespace editor {
 // 1 か所だけ。新しいコードは core の名前を使う）。
 using wizengine::assetFileAllowed;
 using wizengine::clampAngleDegrees;
+using wizengine::jsonBool;
 using wizengine::jsonInt;
 using wizengine::jsonNumber;
 using wizengine::jsonString;
@@ -528,7 +531,7 @@ struct BodyDesc {
     double volume() const {
         if (collision == ShapeKind::Sphere) {
             const double r = size.x * 0.5;
-            return (4.0 / 3.0) * 3.14159265358979323846 * r * r * r;
+            return (4.0 / 3.0) * kPi * r * r * r;
         }
         const double v = size.x * size.y * size.z;
         return v > 1e-9 ? v : 1e-9;
@@ -1001,8 +1004,7 @@ inline const char* inputButtonName(int b) {
 // 修飾キーの並び（"ctrl+shift" など）の正規化: 知っている名前だけを ctrl → shift → alt の
 // 順に + でつなぐ（大文字・空白・区切りの違いを吸収し、知らない名前は落とす）。
 inline std::string normalizeInputKeys(const std::string& s) {
-    std::string low;
-    for (char c : s) low += char(std::tolower(static_cast<unsigned char>(c)));
+    const std::string low = toLowerAscii(s);
     auto has = [&low](const char* w) { return low.find(w) != std::string::npos; };
     std::string out;
     auto add = [&out](const char* w) {

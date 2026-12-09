@@ -16,6 +16,7 @@
 #include "autogen/SceneHistory.h"  // historyTimestamp
 #include "core/Log.h"
 #include "core/SafeName.h"
+#include "core/Utf8.h"
 
 namespace wizengine {
 namespace autogen {
@@ -377,6 +378,16 @@ struct SceneOperator::Shared {
         while (log.size() > kMaxLog) log.pop_front();
         ++seq;
     }
+    // ワーカーが例外で抜けたときの後始末: busy を下ろして「失敗」で終える。
+    void failWorker(const char* what) {
+        std::lock_guard<std::mutex> lk(m);
+        lastOk = false;
+        lastMessage = std::string("内部エラー: ") + what;
+        log.push_back(lastMessage);
+        ++seq;
+        busy = false;
+        stage = "failed";
+    }
     void setStage(const std::string& s, double p) {
         std::lock_guard<std::mutex> lk(m);
         if (stage == "cancelling") return;
@@ -438,8 +449,9 @@ bool SceneOperator::start(const std::string& sceneName, const std::string& reque
         st_->stage = "llm";
         st_->progress = 0.0;
         st_->log.clear();
-        st_->log.push_back("依頼: " + (request.size() > 120 ? request.substr(0, 120) + "..."
-                                                            : request));
+        st_->log.push_back("依頼: " + (request.size() > 120
+                                         ? request.substr(0, utf8PrefixLength(request, 120)) + "..."
+                                         : request));
         st_->lastMessage.clear();
         ++st_->seq;
         // これまでの流れ（直近 historyEntries 件）。
@@ -459,8 +471,8 @@ bool SceneOperator::start(const std::string& sceneName, const std::string& reque
     LOGI("ai", "operator started");
     std::shared_ptr<Shared> st = st_;
     AiConfig cfg = cfg_;
-    std::thread([st, cfg, sceneName, request, surface = std::move(surface),
-                 exec = std::move(exec), history]() {
+    auto worker = [st, cfg, sceneName, request, surface = std::move(surface),
+                   exec = std::move(exec), history]() {
         OperatorEntry entry;
         entry.time = historyTimestamp();
         entry.request = request;
@@ -615,6 +627,20 @@ bool SceneOperator::start(const std::string& sceneName, const std::string& reque
         st->stage = st->lastOk ? "done" : "failed";
         if (st->lastOk) st->progress = 1.0;
         if (st->alive) LOGI("ai", "operator finished: %s", outcome.c_str());
+    };
+    // 切り離したスレッドで未捕捉の例外はプロセスごと落とす（std::terminate）。本体が
+    // 自分で受けていない所（適用・撮影・画像の符号化・ファイルへの記録・メモリ不足）で
+    // 投げても、その依頼だけを失敗にして続ける。
+    std::thread([st, worker = std::move(worker)]() {
+        try {
+            worker();
+        } catch (const std::exception& e) {
+            LOGE("ai", "operator worker threw: %s", e.what());
+            st->failWorker(e.what());
+        } catch (...) {
+            LOGE("ai", "operator worker threw an unknown exception");
+            st->failWorker("unknown exception");
+        }
     }).detach();
     return true;
 }

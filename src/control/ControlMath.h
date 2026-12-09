@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "control/ControlSignals.h"
+#include "core/MathConstants.h"
 
 // 制御器のセンサ値の計算（純粋な数値。Chrono も Filament も知らない）。
 // ControlComponent が Chrono の値をここの型へ詰め替えて呼ぶ。
@@ -127,7 +128,6 @@ public:
         const Quat d = rel * conj(rel0_);
         const double proj = d.x * axis2_.x + d.y * axis2_.y + d.z * axis2_.z;
         double wrapped = 2.0 * std::atan2(proj, d.w);
-        const double kPi = 3.14159265358979323846;
         while (wrapped > kPi) wrapped -= 2.0 * kPi;
         while (wrapped < -kPi) wrapped += 2.0 * kPi;
         double step = wrapped - last_;

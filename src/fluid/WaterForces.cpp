@@ -4,12 +4,12 @@
 #include <cmath>
 #include <cstdint>
 
+#include "core/Clamp.h"
+
 namespace wizengine {
 namespace fluid {
 
 namespace {
-
-double clamp01(double v) { return v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v); }
 
 // 種と番号から 0..1 の一様な値（splitmix64。成分の向きと位相を決める）。
 double hash01(unsigned seed, int i, int salt) {

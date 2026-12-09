@@ -3,13 +3,14 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/MathConstants.h"
+
 namespace wizengine {
 namespace softcar {
 
 namespace {
 
 constexpr int kRing = 8;  // 断面 1 つのノード数（ヘッダの図）
-constexpr double kPi = 3.14159265358979323846;
 
 // n 元の連立一次方程式（部分ピボットのガウスの消去法）。A は n×n を行ごとに並べたもの。
 // 特異なら false。

@@ -4,6 +4,8 @@
 #include <cmath>
 #include <set>
 
+#include "core/MathConstants.h"
+
 namespace wizengine {
 namespace autogen {
 
@@ -11,7 +13,6 @@ namespace ed = wizengine::editor;
 
 namespace {
 
-constexpr double kPi = 3.14159265358979323846;
 constexpr double kGap = 0.01;        // 載せ直すときの隙間 (m)
 constexpr double kTolerance = 0.005; // これより浅い重なりは「触れている」扱い
 

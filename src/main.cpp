@@ -31,6 +31,8 @@
 
 #include "streaming/AudioDecode.h"
 #include "streaming/HttpServer.h"
+#include "core/Ascii.h"
+#include "core/Json.h"
 #include "core/Log.h"
 #include "core/Versions.h"
 #include "core/AssetError.h"
@@ -156,7 +158,7 @@ int main(int argc, char** argv) {
 // (CPU-encode) fallback. H265/AV1 fall back to H264 with a warning when
 // their pieces are missing.
 static std::optional<VideoCodec> codecFromName(std::string v) {
-    for (auto& ch : v) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+    v = wizengine::toLowerAscii(std::move(v));
     if (v == "h264") return VideoCodec::H264;
     if (v == "h265" || v == "hevc") return VideoCodec::H265;
     if (v == "av1") return VideoCodec::AV1;
@@ -801,7 +803,7 @@ int run(int argc, char** argv) {
                 j["cameraCount"] = int(scene.cameraCount());
                 // どのカメラがエディタか（ヘッダのラベルが名前で呼ぶため）。
                 j["editorCam"] = int(scene.editorCamera());
-                return j.dump();
+                return wizengine::jsonDumpLenient(j);
             });
 
             // Hierarchy for the sidebar: cameras and objects, with this
@@ -823,7 +825,7 @@ int run(int argc, char** argv) {
                 j["ai"] = aiComp->statusJson(scene.editor().sceneFile());
                 // 制御器の実行状態（コンパイルの成否・警告・評価回数）。
                 j["control"] = controlComp->statusJson();
-                return j.dump();
+                return wizengine::jsonDumpLenient(j);
             });
             // 制御器の記録（スコープの時系列と CSV）。
             ep->http->setControlProviders(
@@ -853,7 +855,7 @@ int run(int argc, char** argv) {
                 if (!scene.editorEnabled() || camIndex != scene.editorCamera()) {
                     status = 403;
                     reply["error"] = "アセットの取込はエディタカメラのページからだけできます";
-                    return reply.dump();
+                    return wizengine::jsonDumpLenient(reply);
                 }
                 // ロボット（URDF など）は置いた後で取込（Chrono::Parsers）に回す。そのビルドで
                 // 取り込めないなら、使い道の無いファイルを書く前に断る。
@@ -865,7 +867,7 @@ int run(int argc, char** argv) {
                         status = 400;
                         reply["error"] = "このビルドには Chrono::Parsers が無いので、URDF / OpenSim / "
                                          "ADAMS は取り込めません (-DWIZ_WITH_CHRONO_PARSERS=ON)";
-                        return reply.dump();
+                        return wizengine::jsonDumpLenient(reply);
                     }
                 }
                 const auto r = wizengine::assetupload::store(name, body, overwrite);
@@ -879,11 +881,11 @@ int run(int argc, char** argv) {
                     reply["error"] = r.error;
                     LOGW("http", "upload '%s' refused: %s", r.file.empty() ? "?" : r.file.c_str(),
                          r.exists ? "exists" : "invalid");
-                    return reply.dump();
+                    return wizengine::jsonDumpLenient(reply);
                 }
                 if (r.kind == "scene") scene.editor().refreshSceneFiles();
                 else scene.editor().refreshLibraries();
-                return reply.dump();
+                return wizengine::jsonDumpLenient(reply);
             });
 
             // シーン文書そのもの（保存されるのと同じ XML）。ブラウザの
@@ -1001,7 +1003,7 @@ int run(int argc, char** argv) {
             j["camera"] = 0;
             j["cameraCount"] = 1;
             j["window"] = true;
-            return j.dump();
+            return wizengine::jsonDumpLenient(j);
         });
         controlHttp->setSceneProvider([&] {
             nlohmann::json j = nlohmann::json::parse(scene.hierarchyJson(0), nullptr, false);
@@ -1009,7 +1011,7 @@ int run(int argc, char** argv) {
             j["ai"] = aiComp->statusJson(scene.editor().sceneFile());
             j["control"] = controlComp->statusJson();
             j["window"] = true;
-            return j.dump();
+            return wizengine::jsonDumpLenient(j);
         });
         controlHttp->setControlProviders(
             [controlComp](std::uint64_t since) { return controlComp->samplesJson(since); },
@@ -1123,6 +1125,26 @@ int run(int argc, char** argv) {
                     win->shiftKey = down;
                     if (xrWalking()) sendXr();  // XR カメラは Shift = 走る
                     return;
+                }
+                // 離した移動キーは修飾キーに関係なく下ろす（ブラウザの driveKey / xr.js と
+                // 同じ）。Ctrl（カメラのドラッグ）や Alt を押している間に W を離すと、下の
+                // 関所で捨てられて「押したまま」が残り、車が走り続けた。
+                if (!down) {
+                    bool* key = nullptr;
+                    if (is({"w"})) key = &win->w;
+                    else if (is({"s"})) key = &win->s;
+                    else if (is({"a"})) key = &win->a;
+                    else if (is({"d"})) key = &win->d;
+                    else if (is({"q"})) key = &win->q;
+                    else if (is({"e"})) key = &win->e;
+                    else if (is({"c"})) key = &win->c;
+                    else if (is({"space", " ", "spacebar"})) key = &win->space;
+                    if (key) {
+                        *key = false;
+                        if (xrWalking()) sendXr();
+                        else sendDrive();
+                        return;
+                    }
                 }
                 if (alt) {
                     // Alt+F = 全画面（ブラウザと同じ）。Alt+Enter はシンク自身が受ける。
@@ -1389,7 +1411,8 @@ int run(int argc, char** argv) {
                 // 更新だけを、描画と同じくらいの間隔で回す。
                 accumulator = 0.0;
                 prev = std::chrono::steady_clock::now();
-                scene.stepEditor(1.0 / 60.0);
+                // 置き直しや作り直しで Chrono を触る（投げれば下のステップと同じ扱い）。
+                guarded("editor step", [&] { scene.stepEditor(1.0 / 60.0); });
                 stats.physicsHz.store(0.0);
                 stats.physicsMs.store(0.0);
                 stats.realtime.store(1.0);
@@ -1451,9 +1474,11 @@ int run(int argc, char** argv) {
             stats.substeps.store(substeps);
 
             if (tuning.reset.exchange(false)) {
-                scene.reset();
+                // 置き直しと、流体があれば系ごとの作り直し（Chrono を触る）。
+                const bool resetOk = guarded("reset", [&] { scene.reset(); });
                 simTotal = 0.0;  // the sim clock restarts with the scene
                 stats.simTime.store(0.0);
+                if (!resetOk) continue;
             }
 
             const auto t0 = std::chrono::steady_clock::now();
@@ -1483,7 +1508,7 @@ int run(int argc, char** argv) {
             }
             // このパスの終わりの姿勢を描画の補間用に公開する（描画は前回と
             // 今回のパスの間を補間する = 物理 30 Hz でも 60 fps で滑らか）。
-            if (stepped > 0) scene.endPhysicsPass();
+            if (stepped > 0) guarded("end of pass", [&] { scene.endPhysicsPass(); });
             const auto t1 = std::chrono::steady_clock::now();
 
             if (stepped > 0) {
@@ -1539,6 +1564,18 @@ int run(int argc, char** argv) {
     // regardless of how heavy rendering gets.
     std::thread inputThread([&] {
         wizengine::logging::setThreadName("input");
+        // /input は誰でも叩ける。受け手（onCommand）は型を信じない読み方をする約束だが、
+        // 漏れた 1 か所で nlohmann が型違いの例外を投げると、このスレッドで未捕捉 =
+        // プロセスごと落ちる（{"cmd":"camera","yaw":"x"} の 1 通で落ちた）。ここを最後の
+        // 受け皿にして、そのコマンドだけ捨てて次へ進む。
+        auto dispatch = [&](std::size_t camIndex, const nlohmann::json& msg) {
+            try {
+                scene.dispatchCommand(camIndex, msg);
+            } catch (const std::exception& e) {
+                LOGW("input", "command '%s' dropped (camera %zu): %s",
+                     wizengine::jsonString(msg, "cmd", "").c_str(), camIndex, e.what());
+            }
+        };
         while (g_run) {
         for (std::size_t camIndex = 0; camIndex < endpoints.size(); ++camIndex) {
         for (const auto& body : endpoints[camIndex]->http->drainCommands()) {
@@ -1551,7 +1588,7 @@ int run(int argc, char** argv) {
             // (camera, grabbing, picking - and engine tuning, which lives in
             // PhysicsControlComponent). Adding a command never touches this
             // file again.
-            scene.dispatchCommand(camIndex, msg);
+            dispatch(camIndex, msg);
         }
         }
         // Window モードの制御盤（ブラウザ）からのコマンド = カメラ 0。
@@ -1561,18 +1598,32 @@ int run(int argc, char** argv) {
                 if (msg.is_discarded() || !msg.is_object()) continue;
                 const auto it = msg.find("cmd");
                 if (it == msg.end() || !it->is_string()) continue;
-                scene.dispatchCommand(0, msg);
+                dispatch(0, msg);
             }
         }
         // ほかのスレッドが積んだコマンド（シミュレートの AI の操作・窓のキー）。ブラウザのものと
         // 同じ口で、同じこのスレッドから渡す。
         for (const auto& posted : scene.takePostedCommands()) {
-            scene.dispatchCommand(posted.first, posted.second);
+            dispatch(posted.first, posted.second);
         }
 
         std::this_thread::sleep_for(std::chrono::milliseconds(4));
     }
     });
+
+    // 下の描画ループが例外で抜けたとき（遅延読込の材質が無い = AssetError など）、
+    // 結合していない std::thread の破棄は std::terminate になり、main の catch が
+    // 理由を出す前にプロセスが消える。ここで g_run を下ろして 2 本を待ってから
+    // 巻き戻す。正常に抜けたときは下の join が先に済んでいて何もしない。
+    struct ThreadJoiner {
+        std::thread& a;
+        std::thread& b;
+        ~ThreadJoiner() {
+            g_run = 0;
+            if (a.joinable()) a.join();
+            if (b.joinable()) b.join();
+        }
+    } joinThreads{inputThread, physicsThread};
 
     auto statWindow = std::chrono::steady_clock::now();
     int frames = 0;

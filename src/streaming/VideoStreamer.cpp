@@ -1,4 +1,5 @@
 #include "streaming/VideoStreamer.h"
+#include "core/Ascii.h"
 #include "core/Log.h"
 #include "streaming/X11Window.h"
 
@@ -469,8 +470,7 @@ GstPadProbeReturn VideoStreamer::onUpstreamEvent(GstPad*, GstPadProbeInfo* info,
             n.type = gst_navigation_event_get_type(ev) == GST_NAVIGATION_EVENT_KEY_PRESS
                          ? NavEvent::Type::KeyPress
                          : NavEvent::Type::KeyRelease;
-            n.key = key;
-            for (auto& c : n.key) c = char(std::tolower(static_cast<unsigned char>(c)));
+            n.key = wizengine::toLowerAscii(key);
             break;
         }
         case GST_NAVIGATION_EVENT_MOUSE_BUTTON_PRESS:

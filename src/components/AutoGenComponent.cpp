@@ -14,6 +14,8 @@
 #include "autogen/SceneDigest.h"
 #include "autogen/SceneHistory.h"
 #include "core/Log.h"
+#include "core/MathConstants.h"
+#include "core/Utf8.h"
 #include "document/SceneDocument.h"
 #include "render/Renderer.h"
 #include "scene/EditorState.h"
@@ -34,7 +36,7 @@ constexpr auto kSettle = std::chrono::milliseconds(1500);
 // ワーカーが撮影を待つ上限（描画が止まっている = 視聴者がいない間など）。
 constexpr auto kSnapshotWait = std::chrono::seconds(20);
 
-constexpr double kPi = 3.14159265358979323846;
+using wizengine::kPi;
 
 // 視点（オービット）→ 目の位置。CameraObject と同じ式
 // （azimuth は Y 軸まわり、0 で +Z の側から見る。elevation は水平から上向き）。
@@ -157,7 +159,9 @@ bool AutoGenComponent::onCommand(Scene& scene, std::size_t camIndex,
     req.prompt = (msg.contains("prompt") && msg["prompt"].is_string())
                      ? msg["prompt"].get<std::string>()
                      : std::string();
-    if (req.prompt.size() > kMaxPromptBytes) req.prompt.resize(kMaxPromptBytes);
+    if (req.prompt.size() > kMaxPromptBytes) {
+        req.prompt.resize(wizengine::utf8PrefixLength(req.prompt, kMaxPromptBytes));
+    }
     req.mode = ag::genModeFromName(
         (msg.contains("mode") && msg["mode"].is_string()) ? msg["mode"].get<std::string>()
                                                           : std::string(),
@@ -567,7 +571,9 @@ bool AutoGenComponent::operate(Scene& scene, std::size_t camIndex, const nlohman
     std::string prompt = (msg.contains("prompt") && msg["prompt"].is_string())
                              ? msg["prompt"].get<std::string>()
                              : std::string();
-    if (prompt.size() > kMaxPromptBytes) prompt.resize(kMaxPromptBytes);
+    if (prompt.size() > kMaxPromptBytes) {
+        prompt.resize(wizengine::utf8PrefixLength(prompt, kMaxPromptBytes));
+    }
     if (prompt.empty()) {
         state.setStatus("AI: 依頼文が空です");
         return true;

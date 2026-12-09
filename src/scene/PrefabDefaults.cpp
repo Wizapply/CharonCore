@@ -3,6 +3,8 @@
 #include <cmath>
 #include <string>
 
+#include "core/MathConstants.h"
+
 namespace wizengine {
 namespace editor {
 
@@ -38,7 +40,7 @@ PrefabDesc builtinCarPrefab(const BodyDesc& body, const std::string& name) {
         const double cabinFront = cabinZ - cabinL * 0.5;
         d.parts.push_back(box("cabin", 0.0, top + cabinH * 0.5, cabinZ, cabinW, cabinH,
                               cabinL, kGlass));
-        const double tilt = kWindshieldTiltDeg * 3.14159265358979323846 / 180.0;
+        const double tilt = kWindshieldTiltDeg * kPi / 180.0;
         const double run = cabinH * std::tan(tilt);
         const double len = cabinH / std::cos(tilt);
         PartDesc glass = box("windshield", 0.0, top + cabinH * 0.5, cabinFront - run * 0.5,

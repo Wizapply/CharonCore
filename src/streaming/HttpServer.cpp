@@ -1,5 +1,7 @@
 #include "streaming/HttpServer.h"
 
+#include "core/Ascii.h"
+
 #include <httplib.h>
 
 #include <algorithm>
@@ -14,8 +16,8 @@ namespace {
 // Content type from the file extension, so the browser knows what it got.
 std::string mimeForPath(const std::string& path) {
     const auto dot = path.find_last_of('.');
-    std::string ext = (dot == std::string::npos) ? "" : path.substr(dot + 1);
-    for (auto& c : ext) c = static_cast<char>(::tolower(c));
+    const std::string ext =
+        wizengine::toLowerAscii((dot == std::string::npos) ? "" : path.substr(dot + 1));
     if (ext == "html" || ext == "htm") return "text/html; charset=utf-8";
     if (ext == "js") return "text/javascript; charset=utf-8";
     if (ext == "css") return "text/css; charset=utf-8";

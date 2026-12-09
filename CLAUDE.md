@@ -221,7 +221,7 @@ PhysicsWorld.step(dt)
   上面が面）、見た目は `Renderer::setGroundTransform`（エンティティの変換）。
   **テレインの格子は原点基準**（中心 0・最低点 0。.terrain の decode と同じ）で、
   pos + euler は「テレインのフレーム」（`terrain/TerrainFrame.h`）として境界で
-  掛ける: 接触は `PhysicsWorld::setTerrainFrame`（`collectTerrainContacts` が
+  掛ける: 接触は `PhysicsWorld::setTerrainFrame`（`TerrainContact::collectContacts` が
   ボディの姿勢と速度をローカルへ直し、接触点と法線をワールドへ戻す）、車輪の
   レイは VehicleComponent が `Scene::terrainField(&pose)` で格子と組で取って
   ローカルで当てる（埋まり判定の「上」もテレインの上）、描画は
@@ -634,11 +634,13 @@ Scene（Chrono / Filament の実体） <-> SceneDocument <-> XML テキスト
   `<environment>` が WizEngine の拡張であることと、`<worldbody>` の直下しか
   見ないこと（MJCF の入れ子 body は親からの相対姿勢なので、姿勢を合成せずに
   平らに落とすと物が別の場所に出る）。
-- **XML の実装は自前**（`src/document/SceneXml.{h,cpp}`、依存なし）。要素・属性・入れ子と
+- **XML の実装は自前**（`src/core/Xml.{h,cpp}`、名前空間 `wizengine::xml`、依存なし）。要素・属性・入れ子と
   コメント・実体参照だけの部分集合で、テキストノードは持たない（値は全部属性）。
   属性は書いた順に出て、長い要素は要素名の下へ揃えて折り返す＝保存ファイルの
   差分が読める。**読み取りは失敗しない**（欠けた属性・型違いは既定値）。壊れた
-  XML だけが行番号付きのエラーになる。ただし「黙って別の意味になる」内容
+  XML だけが行番号付きのエラーになる（入れ子が 256 段を超える文書も壊れた
+  文書として弾く = 子要素は再帰で読むので、`<a><a>…` を並べただけでスタックを
+  使い切るため）。ただし「黙って別の意味になる」内容
   （未知の節・種類名の打ち間違い・見つからない body 参照・入れ子 body・
   零ベクトルの軸・不正なワイヤーなど）は **warnings に文で集まる**
   （`fromXml` / `parseXml` の第 4 引数）。シーン読込はこれを LOGW に全件、
@@ -938,6 +940,11 @@ WheelController**。`<body>` に `<vehicle>` 節を書いたオブジェクト�
   `EditorState::addFormulaWire` も同じ規則）。**integrate は前進オイラー**
   （以前は入力をその場で足して出す直達型だった）= Simulink の積分器と同じく
   連続系 x' = f(x) を輪のまま組める。車両専用だった magic / ellipse は廃止。
+- **数式の再帰には上限がある**（`FormulaText.cpp`）: 読み手は入れ子（括弧・関数の
+  引数・単項 -・^）400 段と式木の深さ 400（`a + b + …` の項の数）まで、超えたら
+  行番号付きのエラー。グラフ → テキストは 1 回だけ使う値の埋め込みを 64 段で切って
+  変数にする（XML に手で書いた数千ノードの直列でも `/scene` が落ちない。切った式は
+  必ず読み戻せる）。どれも再帰がスタックを使い切ってプロセスごと落ちるのを防ぐため。
 - **数式のテキスト ⇄ グラフ**（`FormulaText.{h,cpp}`）: `e = ref - y` /
   `out u = pid(e, kp, ki, kd, -50, 50)` / `joint:arm.target = u` のような
   1 行 1 文のテキストを再帰下降で読み、ノードのグラフに起こす
@@ -1516,7 +1523,9 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
   camera_control。下の「イベントアセット」の章。ホイールは 1 刻み = 100 px。
   Windows の d3d11 / d3d12 シンクは WM_MOUSEWHEEL の値をそのまま渡す =
   1 刻み 120 なので 120 で割る。割らずに使っていたときは 1 刻みで最小 / 最大まで飛んだ）、何も押していない間は
-  hover（14 Hz）、W / S / A / D・Space = drive（変わったときだけ。Ctrl 付きは送らない）、
+  hover（14 Hz）、W / S / A / D・Space = drive（変わったときだけ。Ctrl 付きは送らない。
+  **キーを離したぶんは修飾キーに関係なく受ける** = Ctrl / Alt を押したまま離しても
+  アクセルが入りっぱなしにならない。ブラウザの `driveKey` も同じ）、
   Alt+F = 全画面、Ctrl を離したらカメラのドラッグは終わる。修飾キーは navigation イベントの
   modifier state（GStreamer 1.22 以降、`NavEvent::ctrl / alt`）とキーの押し離しの両方で見る。
   **窓にはボタンが無いので、ブラウザのボタンに当たるものはキーにも置く**: ← → ↑ ↓ =
@@ -1672,7 +1681,10 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
   だけ、の約束どおり）。`shutdown()` の後は結果を Scene へ渡さない（main が
   join の後に呼ぶ。Scene の破棄も係を先に壊すようにした = `~Scene()` が
   `components_.clear()`）。通信中のスレッドは待たない（終了が LLM の応答待ちで
-  数分止まらないため）。
+  数分止まらないため）。**切り離したスレッドの本体は例外の受け皿で包む**
+  （SceneGenerator / SceneOperator の `worker` → `Shared::failWorker`）: 適用・撮影・
+  画像の符号化・記録のどこかが投げても、その依頼を「内部エラー」で終えるだけで
+  プロセスは落ちない。状態ログへ載せる依頼文は字の境界で切る（`utf8PrefixLength`）。
 - **接続先は実行環境の設定 = config.json の `ai` 節**（下の「起動設定」の章。
   キーの一覧は `AiConfig.h` の冒頭）: `ai.llm.url`（既定
   https://api.openai.com/v1、Ollama なら http://127.0.0.1:11434/v1）・
@@ -1699,8 +1711,9 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
   （`X509_get_subject_name` が const を返す・`ASN1_STRING` が不透明になった・
   `X509_NAME_get_text_by_NID` が非推奨、のどれも httplib 0.15.3 の書き方で通る。
   非推奨の警告 C4996 は出る）。プロキシは `HTTPS_PROXY` / `NO_PROXY`、CA は
-  `ai.caFile`。送るのは `model` と `messages` だけ（`max_tokens` /
-  `temperature` / `response_format` は提供元とモデルの世代で可否が違うので
+  `ai.caFile`。送るのは `model`・`messages`・`stream: false` と、config.json の
+  `ai.llm.temperature` を書いたときだけ `temperature`（既定 null = 送らない。
+  `max_tokens` / `response_format` は提供元とモデルの世代で可否が違うので
   送らない）。
 - **LLM に教えるのは文書の部分集合**（`ScenePrompt.cpp` の指示文、英語）: 箱・
   球・生成モデルの剛体、ライト、カメラ、地面、描画、基本のジョイント。車両・
@@ -1888,7 +1901,7 @@ geom の無いボディなので慣性は `addFrame` の既定（m / 24）で、
   目標値は `ChFunctionConst` で持ち、`setJointMotorTarget` が実行中に
   書き換える = イベントの `setMotor`）。**ばね `stiffness damping`**
   （spring 種類は 2 点間、hinge は `ChLinkRSDA` を拘束に添える、slide は
-  中心間の TSDA）。**破断 `breakforce`**（`step()` の末尾 `checkJointBreaks`
+  中心間の TSDA）。**破断 `breakforce`**（`step()` の末尾 `Joints::checkBreaks`
   が `GetReaction2()` の力の大きさを見て `RemoveLink`。外れた番号は
   `takeBrokenJoints()` → Scene が文書の番号に直して `onJointBreak`
   トリガーへ。線も消える）。
@@ -1950,7 +1963,7 @@ geom の無いボディなので慣性は `addFrame` の既定（m / 24）で、
   （`ChLinkMotor*Speed`）は専用の一覧に登録されて `RemoveLink` で外れない
   （停止 → 再開で解放済みのポインタを触る）。そのため Multicore では
   **ばねとトルク / 力モータを手計算の力積**（`JointRec::Manual`、
-  `applyManualJoints` を `DoStepDynamics` の前に。ソフトボディのばねと
+  `Joints::applyManual` を `DoStepDynamics` の前に。ソフトボディのばねと
   同じ流儀）にし、**速度モータは角度 / 位置モータ + ランプ関数**
   （`ChFunctionRamp`、傾き = 速度。目標変更は今の角度から引き直す）で
   作る。Core では Chrono のリンクをそのまま使う。**可動範囲も Multicore は
@@ -1959,7 +1972,7 @@ geom の無いボディなので慣性は `addFrame` の既定（m / 24）で、
   ±60° に達する step 7 で全ジョイントの反力が NaN）。そちらでは接触と
   同じ速度レベルの力積（範囲を超えて進む相対角速度 / 速度だけを打ち消し、
   めり込みは 1 ステップ 20% で押し戻す）にする。Core は `ChLinkLimit`。
-- **破断は `RemoveLink` ではなく `SetDisabled`**（`checkJointBreaks`）。走行中に
+- **破断は `RemoveLink` ではなく `SetDisabled`**（`Joints::checkBreaks`）。走行中に
   リンクを外して `Setup()` を呼ぶと Multicore のデータマネージャが崩れ、
   拘束の付いた物が全部 NaN になった（実機で確認: 1 ステップ目に距離拘束が
   325 N を返して破断 → 5 ステップ後に全 NaN）。無効化したリンクは停止時の
@@ -1974,9 +1987,14 @@ geom の無いボディなので慣性は `addFrame` の既定（m / 24）で、
   この順序だった理由）。
 - **物理スレッドは例外を捕まえる**（main.cpp の `guarded`）。Chrono の
   例外はそれまでプロセスごと落として原因が残らなかった。捕まえたら
-  `LOGE` とステータスに理由を出してエディタへ戻し、3 回続いたら物理を
-  止めて描画だけ続ける。「シミュレート開始で落ちる」の切り分けはまず
-  コンソールのこの行を見る。
+  `LOGE` とステータスに理由を出してエディタへ戻し、**通算 3 回**で物理を
+  止めて描画だけ続ける（回数は成功しても戻らず、止まった後は編集も読込も
+  処理しない = 再起動が要る）。包んであるのは編集の適用（`applyPendingEdits`）・
+  エディタの更新（`stepEditor`）・Reset・ステップ・パスの終わり（`endPhysicsPass`）。
+  「シミュレート開始で落ちる」の切り分けはまずコンソールのこの行を見る。
+  **型の違う値を持った編集操作は回数に数えない**: `applyPendingEdits` が Op を
+  1 件ずつ受け、nlohmann の型違いの例外はその Op だけ捨てて LOGW とステータスに
+  出す（以前は `edit.set {"mass":"x"}` を 3 通送るだけで物理が止まった）。
 - **実機で確認済み（Windows / Multicore、`mechanisms.xml`）**: モータ付きの
   腕・可動範囲付きの振り子・ばね・歯車・破断・材質違い・レイヤ・初速・
   無重力が動く。上の Multicore 向けの手計算（ばね / トルクモータ /
@@ -2597,7 +2615,7 @@ Box / Soft Ball** タイルと Inspector の「ソフトボディ」節（チェ
   選択の当たり判定がそのまま効く）。ジョイントは代表粒子に付く（限界）。
   `GameObject::lattice`（shared_ptr<const Lattice>）が「ソフトである」印で、
   `snapshot()` が `latestSoft_` に粒子位置を積む。
-- **ばねは `step()` の先頭で速度に織り込む**（`solveSoftSprings`。車両の
+- **ばねは `step()` の先頭で速度に織り込む**（`SoftBodies::solveSprings`。車両の
   「点に掛かる力」と同じく DoStepDynamics の前に速度を直接書く）。1 本ずつ
   implicit Euler で解く: v' = (v − dt k x / m) / (1 + dt (c + dt k) / m)、
   m は換算質量。これをガウス・ザイデルで `iterations` 回。1 本ずつが無条件
@@ -2904,8 +2922,11 @@ collide 部品の外接箱、当たり判定は collide 部品だけ）が実体
 - **当たり判定は NDC（画面）上**でやる（`scenemath::distanceToSegment2D`）。
   3D で線との距離を測ると奥の軸ほど掴みにくくなり「見えているとおりに掴めない」。
 - **`pick` を最初に見る**ので、コンポーネントの登録順は
-  Gizmo → Camera → Box。ハンドルに当たったら `pick` をそこで止め、選択の
-  作り直しと自由移動（グラブ）に渡さない。
+  UiInput → Gizmo → Camera → Box → UiRender（Scene のコンストラクタ。UI の枠・
+  つまみがギズモより先、UI の描画が最後）。ハンドルに当たったら `pick` を
+  そこで止め、選択の作り直しと自由移動（グラブ）に渡さない。カメラごとの
+  状態（`cams_`）はコンストラクタでカメラ数ぶん作り切る（以前は最初に
+  呼ばれたときに作っていて、INPUT・PHYSICS・RENDER が同時に伸ばせた）。
 - **ドラッグ中は開始時の値しか見ない**（開始姿勢・開始座標系・軸上の開始
   パラメータ）。現在値から差分を取ると、適用結果が次のフレームの入力に
   混ざって発散する。
@@ -3141,9 +3162,22 @@ CameraRotate / CameraPan / CameraZoom**（入力の量でカメラを動かす�
   ままなのでフルスクリーン中も出る）が後ろを `backdrop-filter: blur` で
   ぼかす（非対応ブラウザは @supports で濃い半透明に落とす）。✕ / Esc /
   外側クリックで閉じる。
-- **/input は誰でも叩けるので型を信じない**。数値の取り出しは
-  `EditorTypes.h` の `jsonNumber` / `jsonInt`（型が違えば既定値）を通す。
-  nlohmann の `value()` は型違いで投げ、処理スレッドごと落ちるため。
+- **/input は誰でも叩けるので型を信じない**。値の取り出しは
+  `core/Json.h` の `jsonNumber` / `jsonInt` / `jsonBool` / `jsonString`
+  （型が違えば既定値。`editor::` にも同じ名前で出してある）を通す。
+  nlohmann の `value()` は型違いで投げるため。**最後の受け皿は 2 つ**:
+  INPUT スレッドの `dispatch`（main.cpp。受け手が投げたらそのコマンドだけ
+  捨てて LOGW。以前は `{"cmd":"camera","yaw":"x"}` の 1 通でプロセスが落ちた）と、
+  物理スレッドの `applyPendingEdits`（Op ごと。上の「物理スレッドは例外を
+  捕まえる」の項）。古い受け手（EditorComponent・`EditorTypes.h` の `*FromJson`
+  など）には `value()` が残っていて、型違いは「既定値で続ける」ではなく
+  「そのコマンド / Op を捨てる」になる。巨大な値（1e300 など）は有限なので
+  通る: カメラの入力は `CameraControlComponent::routeInput` が ±1e5 px に丸め、
+  `cameraYawDeg` は 3600° を超える値を剰余で畳む（以前は while で 360 ずつ
+  引いて戻らなかった）。**HTTP で返す JSON は `jsonDumpLenient`**（`core/Json.h`。
+  不正な UTF-8 を U+FFFD に置き換える。素の `dump()` は字の途中で切れた
+  文字列や Shift-JIS のファイル名 1 つで投げ、`/scene` が 500 になって
+  ブラウザの UI が止まる）。
 
 ## ファイル
 
@@ -3153,9 +3187,18 @@ CameraRotate / CameraPan / CameraZoom**（入力の量でカメラを動かす�
 ```
 src/
   main.cpp       起動・引数解析・2 スレッドのループ
-  core/          Log, AssetError, Versions, Stats, CpuAffinity, PortScan
-                 （エンジン非依存の土台）
-  physics/       PhysicsWorld（Chrono）, MeshCollision（glTF 凸包）, ModelImport（URDF 等の取込）, PhysicsTuning,
+  core/          Log, AssetError, Versions, Stats, CpuAffinity, PortScan, FileBytes（ファイルの
+                 読み書き）, Trash（ごみ箱へ移す）, Xml（依存の無い XML DOM）, XmlWarnings,
+                 Json（型を信じない取り出し）, SafeName / AssetFileRule（名前とパスの関所）,
+                 SceneLimits, Clamp, Clock, Ascii, MathConstants（kPi）, Hex / HexColor /
+                 ColorText, Guid, Utf8, Vec3d, NearestName（エンジン非依存の土台。どの層からも
+                 使える小さな部品はここに 1 つだけ置く）
+  physics/       PhysicsWorld（Chrono の窓口。実装は PhysicsWorld*.cpp と、担当ごとの部品 =
+                 PhysicsSystem, BodyFactory, BodyRegistry, BodyMotion, BodyLoads, Joints /
+                 JointsManual, Cables, ContactMaterials, ContactReport, SoftBodies, Sleeping,
+                 GravityOverride, VelocityDamping, StaticPairs, TerrainContact, ModalAnalysis,
+                 Diagnostics。入れ物は PhysicsParts.h、Chrono の版の差は ChronoCompat.h）,
+                 MeshCollision（glTF 凸包）, ModelImport（URDF 等の取込）, PhysicsTuning,
                  ShaftNetworks（1D シャフト網 = AT の駆動系）, FluidParticles（Multicore の流体粒子）
   render/        Renderer（Filament）, GltfLoader, EnvironmentLoader, ImageLoader
   streaming/     HttpServer, WebRtcStreamer（映像 + Opus の音声）, VideoStreamer（GStreamer）,
@@ -3168,19 +3211,27 @@ src/
   audio/         オーディオの純粋な計算（AudioFrame・AudioClip = PCM と WAV・別スレッドの
                  読み込み、AudioMixer = 2D / 3D の混ぜ合わせ、AudioOutput = 音声のスレッド。
                  Chrono も Filament も GStreamer も知らない）
-  document/      EditorTypes, SceneDocument, SceneXml, AudioTypes（シーン文書。エンジン非依存）
+  document/      EditorTypes, SceneDocument, XmlValues, AudioTypes, FluidTypes / FluidXml
+                 （シーン文書。エンジン非依存。XML の DOM そのものは core/Xml）
   scene/         Scene（Scene.cpp / SceneEdit.cpp / SceneEvents.cpp /
-                 SceneSerialize.cpp / SceneFluid.cpp / SceneAudio.cpp / SceneXr.cpp / SceneXrHands.cpp + 私的ヘッダ
+                 SceneSerialize.cpp / SceneFluid.cpp / SceneAudio.cpp / SceneXr.cpp / SceneXrHands.cpp /
+                 SceneLibrary.cpp / SceneTerrain*.cpp / SceneUi*.cpp + 私的ヘッダ
                  SceneInternal.h）, SceneConfig,
                  EditorState, GameObject, CameraObject, BoxController,
                  SceneComponent, PrefabDefaults, PrefabFrame, SceneMath,
-                 MathBridge, RenderBridge
+                 MathBridge, RenderBridge, SoftLattice,
+                 LibraryFlow / LibraryStatus / SharedAssetFile（グローバルアセットの共用・読込・
+                 削除の流れと置き場）, AssetUpload（アセットの取込の振り分け）,
+                 UiState / UiOps / UiJson / UiFiles / UiLibraryOps（UI の設計値の持ち主と編集）
   components/    EditorComponent, GizmoComponent, PhysicsControlComponent,
                  StreamControlComponent, VehicleComponent, PrefabComponent,
                  AutoGenComponent, ControlComponent, EffectsComponent（パーティクル）,
                  AtDriveline（AT を Chrono のシャフト網として組む係）,
                  SoftCarComponent（ソフトボディ車の積分・反力・描画）,
-                 FluidComponent（水面の浮力・抗力と、水面・流体粒子の描画）
+                 FluidComponent（水面の浮力・抗力と、水面・流体粒子の描画）,
+                 TerrainComponent（テレインの筆の受け口とカーソル）, ScatterComponent（テレインの
+                 散布物の描画）, UiInputComponent / UiPointerInput（UI の選択・編集・ボタン）,
+                 UiRenderComponent / UiSelectionFrame（Canvas と選択枠の描画）
   app/           起動設定（config.json の読み込み = AppConfig）
   autogen/       AI によるシーン自動構築（LLM / Meshy の HTTP クライアント・指示文・
                  配置の後始末と、シミュレート中の操作 AI = SceneOperator。Chrono も
@@ -3193,8 +3244,14 @@ src/
   transmission/  遊星歯車式 AT の構造・変速制御（TCU）・信号・XML（純粋。動力学は Chrono）
   formula/       計算式（ノード式）の検証・実行（C++ / LuaJIT）・XML・数式テキスト
   control/       制御器の信号名・センサの計算・雛形（純粋。ControlComponent が使う）
-tests/vehicle/   車両モデルの単体テスト（-DWIZ_BUILD_TESTS=ON で本体からも回せる）
-tests/document/  シーン文書の単体テスト（同上。Chrono も Filament も要らない）
+  terrain/       テレインの高さ格子（HeightField の生成・問い合わせ・メッシュ化、.terrain の
+                 読み書き = TerrainFile、assets/terrains/ の窓口 = TerrainLibrary、筆・散布・
+                 取り消し・ハイトマップ。純粋）
+  ui/            UI（Canvas）の文書の形・性質の表・矩形の解き方・四角形の組み立て・字のアトラス
+                 （UiTypes / UiProps / UiValue / UiKinds / UiLayout / UiMesh / UiText / UiSdf /
+                 FontAtlas / UiXml。純粋）
+tests/           単体テスト（vehicle / softbody / softcar / document / terrain / ui。.gitignore 済みで
+                 リポジトリには入っていない。置いてあれば -DWIZ_BUILD_TESTS=ON で本体からも回せる）
 cmake/           LuaJIT.cmake（LuaJIT の検出・ビルド）
 samples/         見本シーンの素材を作るもの（エンジンのビルド・実行には使わない）。
                  v6_engine/ = V6 の部品メッシュと環境光を作る Python（manifold3d + trimesh）
@@ -3250,7 +3307,7 @@ third_parties/   サブモジュール（Chrono, Eigen, Blaze, Thrust, LuaJIT, j
   Core は非アクティブな変数を無視するので出ない（Chrono 9.0.0 の
   `ChConstraintTuple.h`）。掴み（GrabPull）は `bodyFixed` を見て引っぱり線
   ごと諦める。
-  **ボディの追加は必ず `registerBody` を通す**: Chrono 9 は衝突モデルを
+  **ボディの追加は必ず `BodyRegistry::add` を通す**: Chrono 9 は衝突モデルを
   最初のステップ（`Initialize` → `BindAll`）でまとめて登録し、**それ以降に
   `AddBody` したボディは Core / Multicore とも衝突系へ渡さない**。
   `bindCollision` が衝突系の初期化済みを見て `BindItem` を呼ぶ
@@ -3264,7 +3321,7 @@ third_parties/   サブモジュール（Chrono, Eigen, Blaze, Thrust, LuaJIT, j
   （`SetUseSleeping` / `SetSleepMinSpeed` / `SetSleepMinWvel`）にも自動で
   フォールバックする。眠ったボディは接触でしか起きないため、しきい値は既定より
   厳しめ（1.0s / 0.02 m/s / 0.02 rad/s）。リセット時は `wakeAll()`。
-  **眠りの計時は起こすたびにやり直す**（`resetSleepTimer`: 置き直し・固定
+  **眠りの計時は起こすたびにやり直す**（`Sleeping::resetTimer`: 置き直し・固定
   解除・新規ボディ・`wakeAll`）。Chrono の `sleep_starttime`（protected）は
   「最後に速度がしきい値を超えた時刻」で `TrySleeping()` の中でしか更新され
   ず、`SetSleeping(false)` では戻らない。置き直して静止させた物（新規は 0）は
@@ -3376,6 +3433,10 @@ third_parties/   サブモジュール（Chrono, Eigen, Blaze, Thrust, LuaJIT, j
   の PT を選び、offer の profile-level-id を answer にそのまま返す。
   ブラウザ側は `/stats` のコーデックだけを `setCodecPreferences` で提示。外部メディアサーバ不要。`handleOffer(offerSdp)` で WHEP 風シグナリング
   （SDP offer→answer、非トリクル ICE）。GLib メインループを別スレッドで実行。
+  交渉の状態（`OfferCtx`）は shared_ptr で持つ: webrtcbin のコールバックは 5 秒の
+  時間切れで `handleOffer` が戻った後にも来るので、スタックには置かない（約束の
+  user_data は強い参照、ICE の通知は弱い参照 = webrtc ⇄ 状態の輪を作らない。
+  状態は webrtcbin の参照を 1 つ持つ = 交渉の間に pipeline が畳まれても生きている）。
   要 GStreamer webrtc/nice プラグイン。**未実機検証**（要調整の可能性）。
 - `src/core/Stats.h` — スレッド間で共有する性能カウンタ（atomic）。物理スレッドが Hz と
   1更新の所要 ms、描画スレッドが fps と renderFrame の ms を書き、`/stats` が JSON で
@@ -3472,8 +3533,8 @@ third_parties/   サブモジュール（Chrono, Eigen, Blaze, Thrust, LuaJIT, j
   `ShapeKind` / `JointKind` / `BodyDesc` / `JointDesc` / `NodeDesc` /
   `EventAssetDesc` / `SimSettings` と、その JSON 変換・範囲クランプ）。Chrono も Filament も出てこないので、どのスレッド
   からでもコピーできる。保存フォーマットとブラウザ API のキーはここが唯一の定義。
-- `src/document/SceneXml.{h,cpp}` — 依存の無い最小 XML DOM（読み書き）。シーン文書の
-  ためだけの部分集合で、要素・属性・入れ子とコメント・実体参照まで。整形出力は
+- `src/core/Xml.{h,cpp}` — 依存の無い最小 XML DOM（読み書き。以前は
+  `src/document/SceneXml`）。シーン文書・UI の文書・車両・計算式が共用する部分集合で、要素・属性・入れ子とコメント・実体参照まで。整形出力は
   属性の順を保ち、長い要素を折り返す。
 - `src/document/SceneDocument.{h,cpp}` — シーン文書の値型（`SceneDocument`）と、その
   **MuJoCo 風 XML** への変換。保存フォーマットの定義はここ 1 か所（旧 JSON の
@@ -3678,5 +3739,6 @@ tune=zerolatency ! rtph264pay ! udpsink host=127.0.0.1 port=5000` に置き換�
   （車輪のレイが前の部品の距離を使って階段で車が跳ねた）。判定の戻り値を
   一度変数に受けてから使う。
 - C++17。外部依存の追加は最小限に。ただし Filament のヘッダが designated
-  initializer を使うため、MSVC では `Renderer.cpp`（Filament を含む唯一のTU）
-  だけ `/std:c++20` でビルドする（`CMakeLists.txt` で設定済み）。他は C++17。
+  initializer を使うため、MSVC では Filament のヘッダを含む TU（`src/render/` と
+  `src/openxr/` の全部 = `WIZ_RENDER_SOURCES` / `WIZ_OPENXR_SOURCES`）だけ
+  `/std:c++20` でビルドする（`CMakeLists.txt` で設定済み）。他は C++17。

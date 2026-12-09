@@ -798,20 +798,19 @@ struct GizmoComponent::Cam {
     double totalAngle = 0.0;        // 回転: 積算角
 };
 
-GizmoComponent::GizmoComponent() = default;
-GizmoComponent::~GizmoComponent() = default;
-
-void GizmoComponent::ensure(Scene& scene) {
-    if (cams_.size() == scene.cameraCount()) return;
-    cams_.clear();
-    for (std::size_t i = 0; i < scene.cameraCount(); ++i) {
+// カメラごとの状態はここで作り切る（カメラは固定プールで後から増えない）。以前は
+// 最初に呼ばれたときに作っていて、起動直後に INPUT（onCommand）・PHYSICS
+// （onEditorStep）・RENDER（onRender）の 3 スレッドが同じ vector を同時に伸ばせた。
+GizmoComponent::GizmoComponent(std::size_t cameraCount) {
+    cams_.reserve(cameraCount);
+    for (std::size_t i = 0; i < cameraCount; ++i) {
         cams_.push_back(std::make_unique<Cam>());
     }
 }
+GizmoComponent::~GizmoComponent() = default;
 
 bool GizmoComponent::onCommand(Scene& scene, std::size_t camIndex,
                                const nlohmann::json& msg) {
-    ensure(scene);
     if (camIndex >= cams_.size()) return false;
     Cam& cam = *cams_[camIndex];
     const std::string cmd = msg.value("cmd", "");
@@ -905,7 +904,6 @@ bool GizmoComponent::onCommand(Scene& scene, std::size_t camIndex,
 
 void GizmoComponent::onEditorStep(Scene& scene, double dt) {
     (void)dt;
-    ensure(scene);
     const ed::GizmoSettings g = scene.editor().gizmo();
 
     for (std::size_t c = 0; c < cams_.size(); ++c) {
@@ -1144,7 +1142,6 @@ void GizmoComponent::onEditorStep(Scene& scene, double dt) {
 }
 
 void GizmoComponent::onRender(Scene& scene) {
-    ensure(scene);
     const ed::GizmoSettings g = scene.editor().gizmo();
     const bool editing = scene.editor().isEditor();
 

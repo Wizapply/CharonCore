@@ -9,6 +9,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "core/Ascii.h"
 #include "core/AssetError.h"
 #include "core/FileBytes.h"
 #include "core/Log.h"
@@ -17,11 +18,6 @@
 namespace wizengine {
 namespace assetupload {
 namespace {
-
-std::string lower(std::string s) {
-    for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
 
 bool startsWith(const std::string& body, const char* magic) {
     const std::size_t n = std::strlen(magic);
@@ -99,7 +95,7 @@ bool classify(const std::string& filename, const std::string& body, Plan& out,
         error = "拡張子の無いファイルは取り込めません: " + base;
         return false;
     }
-    const std::string ext = lower(base.substr(dot));
+    const std::string ext = toLowerAscii(base.substr(dot));
     const std::string stem = sanitizeSafeName(base.substr(0, dot));
     if (body.empty()) {
         error = "空のファイルです: " + base;

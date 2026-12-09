@@ -11,6 +11,8 @@
 #include <set>
 #include <sstream>
 
+#include "core/MathConstants.h"
+
 namespace wizengine {
 namespace formula {
 
@@ -114,6 +116,7 @@ struct Expr {
     std::string name;  // Name: 変数名 / Input: 入力名 / Call: 関数名（ノードの種類）
     std::vector<std::unique_ptr<Expr>> args;
     int line = 1;
+    int depth = 1;  // この式木の深さ（葉 = 1）。Parser が上限を見る
 };
 using ExprP = std::unique_ptr<Expr>;
 
@@ -180,6 +183,31 @@ struct Parser {
     std::size_t p = 0;
     std::string error;
 
+    // 再帰の深さの上限。式は再帰下降で読み、できた式木も再帰で辿る（emit・破棄）ので、
+    // "((((…" や "----…"、"1+1+1+…" を 256 KB ぶん並べた式でスタックを使い切って
+    // プロセスごと落ちる。ふつうの式は数段〜数十段。
+    static constexpr int kMaxNest = 400;   // 括弧・関数の引数・単項 - ・^ の入れ子
+    static constexpr int kMaxDepth = 400;  // 式木の深さ（a + b + c + … の項の数）
+    int nest = 0;
+    struct Nest {
+        int& n;
+        explicit Nest(int& v) : n(v) { ++n; }
+        ~Nest() { --n; }
+    };
+    bool tooNested() {
+        if (nest <= kMaxNest) return false;
+        fail("the expression is nested too deeply");
+        return true;
+    }
+    // 式木が深くなりすぎたら失敗にして nullptr（呼び手はそのまま return する）。
+    ExprP capped(ExprP e) {
+        if (e && e->depth > kMaxDepth) {
+            fail("the expression is too long (split it into several statements)");
+            return nullptr;
+        }
+        return e;
+    }
+
     explicit Parser(const std::vector<Token>& tokens) : t(tokens) {}
 
     const Token& peek() const { return t[p]; }
@@ -241,12 +269,15 @@ struct Parser {
     ExprP call(const char* fn, ExprP a, ExprP b = nullptr) {
         auto e = make(Expr::Call, a->line);
         e->name = fn;
+        e->depth = 1 + std::max(a->depth, b ? b->depth : 0);
         e->args.push_back(std::move(a));
         if (b) e->args.push_back(std::move(b));
         return e;
     }
 
     ExprP expr() {
+        Nest guard(nest);
+        if (tooNested()) return nullptr;
         ExprP a = additive();
         if (!a) return nullptr;
         if (isOp(">") || isOp("<")) {
@@ -266,7 +297,8 @@ struct Parser {
             ++p;
             ExprP b = term();
             if (!b) return nullptr;
-            a = call(op == "+" ? "add" : "sub", std::move(a), std::move(b));
+            a = capped(call(op == "+" ? "add" : "sub", std::move(a), std::move(b)));
+            if (!a) return nullptr;
         }
         return a;
     }
@@ -278,11 +310,14 @@ struct Parser {
             ++p;
             ExprP b = unary();
             if (!b) return nullptr;
-            a = call(op == "*" ? "mul" : "div", std::move(a), std::move(b));
+            a = capped(call(op == "*" ? "mul" : "div", std::move(a), std::move(b)));
+            if (!a) return nullptr;
         }
         return a;
     }
     ExprP unary() {
+        Nest guard(nest);
+        if (tooNested()) return nullptr;
         if (isOp("-")) {
             ++p;
             ExprP a = unary();
@@ -347,6 +382,7 @@ struct Parser {
                     for (;;) {
                         ExprP a = expr();
                         if (!a) return nullptr;
+                        e->depth = std::max(e->depth, 1 + a->depth);
                         e->args.push_back(std::move(a));
                         if (isOp(",")) {
                             ++p;
@@ -364,7 +400,7 @@ struct Parser {
             }
             if (name == "pi") {
                 auto e = make(Expr::Num, line);
-                e->number = 3.14159265358979323846;
+                e->number = kPi;
                 return e;
             }
             if (name == "time" || name == "dt") {
@@ -844,10 +880,19 @@ std::string formulaToText(const FormulaGraphDesc& graph) {
     auto inlineLeaf = [&](const FormulaNodeDesc& n) {
         return n.kind == "in" || n.kind == "const" || n.kind == "time" || n.kind == "dt";
     };
+    // 式へ埋め込む深さの上限。1 回だけ使う値は式の中へ埋め込むが、直列に長い鎖（XML に
+    // 手で書いた数千ノード）や循環（壊れたグラフ。文書としては読める）をそのまま辿ると、
+    // 下の exprOf の再帰がスタックを使い切ってプロセスごと落ちる（/scene が毎回ここを通る）。
+    // 上限に達した所は変数に切る（forced）。その文は下の文のループか、その後で足す。
+    // 読み手（Parser::kMaxNest = 400）は 1 段の埋め込みで入れ子を 2〜3 数えるので、
+    // ここで切った式は必ず読み戻せる（64 × 3 < 400）。
+    constexpr int kMaxInlineDepth = 64;
+    std::set<int> forced;
+    int inlineDepth = 0;
     auto named = [&](int id) {
         const FormulaNodeDesc& n = *byId[id];
         if (n.kind == "out" || inlineLeaf(n)) return false;
-        return uses[id] != 1 || feedsBreaker[id];
+        return uses[id] != 1 || feedsBreaker[id] || forced.count(id) > 0;
     };
 
     // 式の文字列と優先順位（括弧を必要なところだけに付けるため）:
@@ -913,7 +958,15 @@ std::string formulaToText(const FormulaGraphDesc& graph) {
     };
     exprOf = [&](int id) -> Text {
         if (named(id)) return Text{nameOf(id), 5};
-        return body(id);
+        if (inlineLeaf(*byId[id])) return body(id);  // 葉はそれ以上辿らない
+        if (inlineDepth >= kMaxInlineDepth) {
+            forced.insert(id);
+            return Text{nameOf(id), 5};
+        }
+        ++inlineDepth;
+        Text t = body(id);
+        --inlineDepth;
+        return t;
     };
 
     // 文の順: compile と同じ整列（delay / integrate へ入る線は数えない）。
@@ -945,6 +998,7 @@ std::string formulaToText(const FormulaGraphDesc& graph) {
     }
 
     std::ostringstream o;
+    std::set<int> written;  // 変数の文を書いたノード
     o << "# " << (graph.name.empty() ? std::string("formula") : graph.name) << "\n";
     for (int id : order) {
         const FormulaNodeDesc& n = *byId[id];
@@ -956,8 +1010,23 @@ std::string formulaToText(const FormulaGraphDesc& graph) {
                                         : nameToken(n.name);
             o << lhs << " = " << rhs << "\n";
         } else if (named(id)) {
+            written.insert(id);
             o << nameOf(id) << " = " << body(id).s << "\n";
         }
+    }
+    // 埋め込みの上限で変数に切った値のうち、上のループが通り過ぎた後に切られたもの
+    // （書いている間にも増える）。文の順は意味を変えない（名前で結ぶ）。
+    for (;;) {
+        int next = -1;
+        for (int id : forced) {
+            if (!written.count(id)) {
+                next = id;
+                break;
+            }
+        }
+        if (next < 0) break;
+        written.insert(next);
+        o << nameOf(next) << " = " << body(next).s << "\n";
     }
     return o.str();
 }

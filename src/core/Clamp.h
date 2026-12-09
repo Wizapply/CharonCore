@@ -15,6 +15,13 @@ inline double clampOrFallback(double v, double lo, double hi, double fallback) {
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
+// 範囲へ収めるだけの素の版（有限かどうかは見ない = NaN はそのまま通る）。計算の途中の
+// 値に使う。外から来た値（文書・ブラウザ）の丸めは上の clampOrFallback。
+inline double clampd(double v, double lo, double hi) {
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+inline double clamp01(double v) { return clampd(v, 0.0, 1.0); }
+
 // float の欄の clampOrFallback（規則は同じ。double 版の多重定義にしないのは、float と
 // double の混ざった呼び出しが曖昧になり、`auto cl = clampOrFallback;` も書けなくなるため）。
 inline float clampFloatOrFallback(float v, float lo, float hi, float fallback) {

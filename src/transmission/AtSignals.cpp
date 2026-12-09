@@ -3,15 +3,12 @@
 #include <cmath>
 #include <cstddef>
 
+#include "core/Clamp.h"
+
 namespace wizengine {
 namespace transmission {
 
 namespace {
-
-constexpr double kPi = 3.14159265358979323846;
-constexpr double kRpm = 60.0 / (2.0 * kPi);
-
-double clampd(double v, double lo, double hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
 enum SensorId {
     sEngineRpm, sTurbineRpm, sOutputRpm, sWheelRpm, sEngineTorque, sLoadTorque,

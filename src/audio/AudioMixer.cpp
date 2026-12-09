@@ -4,12 +4,12 @@
 #include <cmath>
 #include <limits>
 
+#include "core/MathConstants.h"
+
 namespace wizengine {
 namespace audio {
 
 namespace {
-
-constexpr double kPi = 3.14159265358979323846;
 
 AudioVec3 sub(const AudioVec3& a, const AudioVec3& b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 double dot(const AudioVec3& a, const AudioVec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }

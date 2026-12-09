@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/Clamp.h"
 #include "physics/PhysicsWorld.h"
 
 namespace at = wizengine::transmission;
@@ -10,13 +11,13 @@ namespace ph = wizengine::physics;
 
 namespace {
 
-constexpr double kPi = 3.14159265358979323846;
-constexpr double kRpm = 60.0 / (2.0 * kPi);  // rad/s → rpm
+using wizengine::kPi;
+using at::kRpm;  // rad/s → rpm
 constexpr double kG = 9.81;
 constexpr std::size_t kNone = static_cast<std::size_t>(-1);
 
-double clamp01(double v) { return v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v); }
-double clampd(double v, double lo, double hi) { return v < lo ? lo : (v > hi ? hi : v); }
+using wizengine::clamp01;
+using wizengine::clampd;
 
 // トルコンの表（K は rpm/√(N·m)、0 = 容量ゼロ）を Chrono の容量係数
 // （(rad/s)/√(N·m)）の細かい折れ線に直す。点の間は容量 c = 1/K² を直線でつなぐ

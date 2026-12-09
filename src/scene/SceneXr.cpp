@@ -20,11 +20,6 @@ namespace {
 namespace veh = wizengine::vehicle;
 namespace wxr = wizengine::xr;
 
-double nowSeconds() {
-    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch())
-        .count();
-}
-
 veh::Quat toVehQuat(const scenemath::Quat& q) { return veh::Quat{q.w(), q.x(), q.y(), q.z()}; }
 
 // 前 = +Z の物の向き（Y まわりの角度、度）。物が傾いていれば水平への射影で見る。
@@ -213,7 +208,7 @@ void Scene::editXrCamera(std::size_t index, const nlohmann::json& x) {
 // ---- RENDER: リグを 1 フレーム進める -------------------------------------------
 
 void Scene::updateXrRigs(const std::vector<BodyTransform>& poses, std::uint64_t generation) {
-    const double now = nowSeconds();
+    const double now = wizengine::steadyNowSeconds();
     double dt = xrLastTime_ < 0.0 ? 0.0 : now - xrLastTime_;
     xrLastTime_ = now;
     if (!(dt >= 0.0)) dt = 0.0;

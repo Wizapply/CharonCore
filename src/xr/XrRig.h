@@ -25,6 +25,7 @@
 //   world が null（物に載っている）なら壁も足場も見ない（親のフレームの中を自由に動く）。
 #include <functional>
 
+#include "core/MathConstants.h"
 #include "vehicle/VehicleMath.h"
 #include "xr/XrTypes.h"
 
@@ -36,7 +37,7 @@ using Vec3 = vehicle::Vec3;
 constexpr double kGravity = 9.81;
 constexpr double kMaxFallSpeed = 50.0;  // 落ちる速さの上限 m/s
 constexpr double kKillY = -50.0;         // これより下へ落ちたら設計の位置へ戻す
-constexpr double kMaxPitch = 85.0 * 3.14159265358979323846 / 180.0;
+constexpr double kMaxPitch = 85.0 * kPi / 180.0;
 constexpr double kStepSmoothSeconds = 0.08;  // 段差を登った目の高さの追いつく時定数
 
 // 1 フレームの入力（-1..1。ブラウザ / 窓のキー、OpenXR のスティック）。

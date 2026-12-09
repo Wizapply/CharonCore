@@ -279,6 +279,11 @@ inline double cameraPitchDeg(const CameraObject& c) {
 }
 inline double cameraYawDeg(const CameraObject& c) {
     double yaw = c.azimuth() * kRadToDeg + 180.0;
+    // 方位角は折り返さずに積まれる（orbit / setPose）。360 を引き続けるだけだと、巨大な値
+    // （1e300 など。360 を引いても値が変わらない）と無限大で永久に回り、呼び手の持つ
+    // オブジェクト一覧のロックごと固まる。先に 1 回で畳んでおく（普通の値は今までどおり）。
+    if (!std::isfinite(yaw)) return 0.0;
+    if (std::fabs(yaw) > 3600.0) yaw = std::remainder(yaw, 360.0);
     while (yaw > 180.0) yaw -= 360.0;
     while (yaw < -180.0) yaw += 360.0;
     return yaw;

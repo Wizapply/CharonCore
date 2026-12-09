@@ -12,7 +12,6 @@
 // ソフトボディ車でない）で見る - 走行中にイベントで固定された物は grabPull が動かさない。
 #include "scene/SceneInternal.h"
 
-#include <chrono>
 
 using namespace scene_detail;
 
@@ -20,11 +19,6 @@ namespace {
 
 namespace veh = wizengine::vehicle;
 namespace wxr = wizengine::xr;
-
-double nowSeconds() {
-    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch())
-        .count();
-}
 
 // 手の近くとみなす距離（握りの中心から物の表面まで）と、レイで掴める遠さ。
 constexpr double kNearDistance = 0.06;
@@ -93,7 +87,7 @@ void Scene::updateXrHands(std::size_t camera, const wxr::HandInput hands[2],
         std::lock_guard<std::mutex> pl(poseMutex_);
         poses = latestPoses_;
     }
-    const double now = nowSeconds();
+    const double now = wizengine::steadyNowSeconds();
 
     std::vector<wizengine::BatchShape> shapes[kBatchCount];
     XrGrabTarget targets[2];
@@ -356,7 +350,7 @@ void Scene::collectXrGrabs(std::vector<PointerGrab>& out) {
         targets[0] = xrGrabs_[0];
         targets[1] = xrGrabs_[1];
     }
-    const double now = nowSeconds();
+    const double now = wizengine::steadyNowSeconds();
     for (const XrGrabTarget& t : targets) {
         if (!t.valid || now - t.time > kGrabStale) continue;
         if (t.index >= boxes_.size() || !boxes_[t.index].alive) continue;

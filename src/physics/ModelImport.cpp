@@ -1,5 +1,6 @@
 #include "physics/ModelImport.h"
 
+#include "core/Ascii.h"
 #include "core/AssetError.h"
 #include "core/Log.h"
 
@@ -413,9 +414,7 @@ void systemToDocument(ChSystem& sys, const std::string& stem, ed::SceneDocument&
 std::string lowerExt(const std::string& file) {
     const std::size_t dot = file.rfind('.');
     if (dot == std::string::npos) return "";
-    std::string ext = file.substr(dot + 1);
-    for (auto& c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
-    return ext;
+    return toLowerAscii(file.substr(dot + 1));
 }
 
 }  // namespace

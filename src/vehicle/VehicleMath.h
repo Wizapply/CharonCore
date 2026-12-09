@@ -2,6 +2,9 @@
 
 #include <cmath>
 
+#include "core/Clamp.h"
+#include "core/MathConstants.h"
+
 // 車両モデル専用の最小ベクトル / 四元数。
 //
 // なぜ自前か: src/vehicle/ は Chrono にも Filament にも依存しない純粋な
@@ -153,12 +156,10 @@ inline bool rayHitsSphereSurface(const Vec3& origin, const Vec3& dir, const Vec3
     return true;
 }
 
-inline double clampd(double v, double lo, double hi) {
-    return v < lo ? lo : (v > hi ? hi : v);
-}
+using wizengine::clampd;  // 定義は core/Clamp.h の 1 か所
 inline double signd(double v) { return v < 0.0 ? -1.0 : (v > 0.0 ? 1.0 : 0.0); }
 
-constexpr double kPi = 3.14159265358979323846;
+using wizengine::kPi;  // π は core/MathConstants.h の 1 か所
 inline double degToRad(double d) { return d * kPi / 180.0; }
 inline double radToDeg(double r) { return r * 180.0 / kPi; }
 inline double rpmToRad(double rpm) { return rpm * 2.0 * kPi / 60.0; }

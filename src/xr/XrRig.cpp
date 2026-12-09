@@ -3,12 +3,13 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/MathConstants.h"
+
 namespace wizengine {
 namespace xr {
 
 namespace {
 
-constexpr double kPi = 3.14159265358979323846;
 constexpr double kDegToRad = kPi / 180.0;
 constexpr double kMaxDrop = 1000.0;  // 足場を探す深さ（実質どこまでも）
 

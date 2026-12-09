@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <set>
 
+#include "core/MathConstants.h"
+
 namespace wizengine {
 namespace autogen {
 
@@ -12,7 +14,6 @@ namespace ed = editor;
 
 namespace {
 
-constexpr double kPi = 3.14159265358979323846;
 // 「載っている」とみなす隙間（底と上面の高さの差）。エディタで手で置いた物は
 // 数 mm ずれるので少し甘くする。
 constexpr double kRestGap = 0.03;

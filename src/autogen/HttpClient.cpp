@@ -1,5 +1,7 @@
 #include "autogen/HttpClient.h"
 
+#include "core/Ascii.h"
+
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -14,11 +16,6 @@ namespace net {
 
 namespace {
 
-std::string lower(std::string s) {
-    for (auto& c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
-
 std::string envValue(const char* upper, const char* lowerName) {
     if (const char* v = std::getenv(upper); v && *v) return v;
     if (const char* v = std::getenv(lowerName); v && *v) return v;
@@ -28,9 +25,9 @@ std::string envValue(const char* upper, const char* lowerName) {
 // NO_PROXY（"localhost,.example.com,10.0.0.1"）に当たるか。末尾一致で見る
 // （".example.com" も "example.com" も example.com の下を全部含む）。
 bool bypassProxy(const std::string& host) {
-    const std::string h = lower(host);
+    const std::string h = toLowerAscii(host);
     if (h == "localhost" || h == "127.0.0.1" || h == "::1" || h == "[::1]") return true;
-    const std::string list = lower(envValue("NO_PROXY", "no_proxy"));
+    const std::string list = toLowerAscii(envValue("NO_PROXY", "no_proxy"));
     std::size_t start = 0;
     while (start <= list.size()) {
         std::size_t end = list.find(',', start);
@@ -125,7 +122,7 @@ Url parseUrl(const std::string& url) {
     Url u;
     const auto sep = url.find("://");
     if (sep == std::string::npos) return u;
-    u.scheme = lower(url.substr(0, sep));
+    u.scheme = toLowerAscii(url.substr(0, sep));
     if (u.scheme != "http" && u.scheme != "https") return u;
     std::string rest = url.substr(sep + 3);
     const auto slash = rest.find_first_of("/?");

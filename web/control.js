@@ -158,7 +158,7 @@
   const SCOPE_HIDDEN_KEY = 'wiz.scope.hidden';
   const scope = {
     open: false, since: 0, run: -1, series: {}, current: '', windowSec: 10,
-    paused: false, timer: null, dirty: false, hidden: {},
+    paused: false, timer: null, dirty: false, hidden: {}, polling: false,
   };
   {
     const saved = loadStoredJson(SCOPE_HIDDEN_KEY);
@@ -197,6 +197,10 @@
 
   async function scopePoll() {
     if (!scope.open) return;
+    // 取得は重ねない（制御盤の panelPoll と同じ）。応答が 200 ms を超えると同じ since の
+    // 取得が 2 本飛び、同じ行を 2 回積んで時刻が逆戻りした。
+    if (scope.polling) return;
+    scope.polling = true;
     try {
       const r = await fetch('control?since=' + scope.since);
       if (!r.ok) return;
@@ -227,7 +231,8 @@
         scope.current = names.length ? names[0] : '';
       }
       scopeRenderHead();
-    } catch (e) { /* サーバーが忙しい / 落ちた: 次のティックで */ }
+    } catch (e) { /* サーバーが忙しい / 落ちた: 次のティックで */
+    } finally { scope.polling = false; }
   }
 
   let scopeHeadKey = '';

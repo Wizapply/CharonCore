@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/MathConstants.h"
 #include "render/Renderer.h"
 
 CameraObject::CameraObject(const Config& config)
@@ -118,7 +119,7 @@ void CameraObject::applyTo(wizengine::Renderer& renderer,
 // ---- XR カメラ ---------------------------------------------------------------
 
 namespace {
-constexpr double kPi = 3.14159265358979323846;
+using wizengine::kPi;
 constexpr double kDegToRad = kPi / 180.0;
 }  // namespace
 

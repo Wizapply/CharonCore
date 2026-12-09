@@ -59,11 +59,6 @@ std::vector<std::string> listAudioFiles() {
     return found;
 }
 
-double nowSeconds() {
-    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch())
-        .count();
-}
-
 }  // namespace
 
 // ---- 実行中の指示 -------------------------------------------------------------------
@@ -137,15 +132,6 @@ void Scene::setAudioOverride(int source, double volume, double pitch) {
     AudioRuntime& r = audioRt_[std::size_t(source)];
     r.volume = volume;
     r.pitch = pitch;
-}
-
-int Scene::audioSourceIndex(const std::string& name) {
-    if (name.empty()) return -1;
-    const auto sources = editor_.audioSources();
-    for (std::size_t i = 0; i < sources.size(); ++i) {
-        if (sources[i].name == name) return int(i);
-    }
-    return -1;
 }
 
 // ---- 描いたフレームの音の状態（RENDER スレッド）-------------------------------------
@@ -257,7 +243,7 @@ nlohmann::json Scene::audioSceneJson() {
     // assets/ の音のファイル（5 秒ごとに取り直す）。
     {
         std::lock_guard<std::mutex> lk(audioClipsMutex_);
-        const double now = nowSeconds();
+        const double now = wizengine::steadyNowSeconds();
         if (now - audioClipsAt_ > 5.0) {
             audioClips_ = listAudioFiles();
             audioClipsAt_ = now;

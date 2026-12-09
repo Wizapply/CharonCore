@@ -3,12 +3,14 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/Clamp.h"
+#include "core/MathConstants.h"
+
 namespace wizengine {
 namespace softcar {
 
 namespace {
 
-constexpr double kPi = 3.14159265358979323846;
 // 断面の半分（右側）の点の数。ラムダの中で配列の大きさに使うので、関数の中ではなく
 // ここ（名前空間）に置く: MSVC は関数の中の constexpr をラムダから定数として読めず
 // （暗黙の取り込み扱い）、配列の大きさが決まらずに C2078「初期化子が多すぎる」になる。
@@ -16,7 +18,6 @@ constexpr int kHalf = 12;
 // 前後の面の格子の横の分割数。
 constexpr int kCapCols = 14;
 
-double clamp01(double v) { return v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v); }
 double smooth01(double v) {
     v = clamp01(v);
     return v * v * (3.0 - 2.0 * v);

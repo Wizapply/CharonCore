@@ -40,11 +40,6 @@ using wizengine::LibraryKind;
 constexpr const char* kFormulaKind = "formula";
 constexpr const char* kPrefabKind = "prefab";
 
-bool argIsTrue(const nlohmann::json& a, const char* key) {
-    const auto it = a.find(key);
-    return it != a.end() && it->is_boolean() && it->get<bool>();
-}
-
 }  // namespace
 
 // ---- 読み書き ------------------------------------------------------------------
@@ -221,7 +216,7 @@ bool Scene::applyLibraryOp(const EditorState::Op& op) {
         return true;
     }
     const wizengine::LibraryResult r =
-        wizengine::applyLibraryFlow(k, what, name, argIsTrue(a, "overwrite"),
+        wizengine::applyLibraryFlow(k, what, name, ed::jsonBool(a, "overwrite", false),
                                     editor_.mode() != ed::AppMode::Simulate, libBaseline_);
     // UI の「読めなかった」の印は覚えの写し（共用にした・読み込んだで覚えが変わる）。
     if (kind == wizengine::uifiles::kUiLibraryKind) {

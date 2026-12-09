@@ -12,8 +12,10 @@
 
 #include <chrono>
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <future>
+#include <memory>
 #include <string>
 #include <vector>
 #include <stdexcept>
@@ -21,11 +23,28 @@
 namespace {
 
 // Per-offer state carried through the async webrtcbin negotiation callbacks.
+//
+// コールバック（GStreamer のスレッド）は handleOffer が 5 秒の時間切れで戻った後にも
+// 来るので、スタックには置かず shared_ptr で持つ（以前はスタックの変数のアドレスを
+// 渡していて、時間切れの後の応答と ICE の通知が解放済みの場所を読み書きした）。
+// 約束（GstPromise）の user_data は強い参照、ICE の通知は弱い参照: 通知は webrtcbin が
+// 生きている間つながったままなので、強く持つと webrtc ⇄ ctx の輪になって返らない。
 struct OfferCtx {
+    // 参照を 1 つ持つ = 交渉の間に視聴者が去って pipeline が畳まれても、コールバックが
+    // 触る webrtcbin は生きている。
     GstElement* webrtc = nullptr;
     std::promise<std::string> answer;
-    bool done = false;
+    std::atomic<bool> done{false};  // 応答と通知は別のスレッドから来る
+    ~OfferCtx() {
+        if (webrtc) gst_object_unref(webrtc);
+    }
 };
+using OfferRef = std::shared_ptr<OfferCtx>;
+using OfferWeak = std::weak_ptr<OfferCtx>;
+
+// user_data の箱の後始末（GLib が要らなくなったときに呼ぶ）。
+void freeOfferRef(gpointer p) { delete static_cast<OfferRef*>(p); }
+void freeOfferWeak(gpointer p, GClosure*) { delete static_cast<OfferWeak*>(p); }
 
 std::string localDescriptionSdp(GstElement* webrtc) {
     GstWebRTCSessionDescription* desc = nullptr;
@@ -38,28 +57,31 @@ std::string localDescriptionSdp(GstElement* webrtc) {
     return out;
 }
 
-void finish(OfferCtx* ctx) {
-    if (ctx->done) return;
-    ctx->done = true;
-    ctx->answer.set_value(localDescriptionSdp(ctx->webrtc));
+void finish(OfferCtx& ctx) {
+    if (ctx.done.exchange(true)) return;  // 答えを入れるのは 1 回だけ（2 回目は投げる）
+    ctx.answer.set_value(localDescriptionSdp(ctx.webrtc));
 }
 
 void onIceGatheringNotify(GstElement* webrtc, GParamSpec*, gpointer user_data) {
-    auto* ctx = static_cast<OfferCtx*>(user_data);
+    const OfferRef ctx = static_cast<OfferWeak*>(user_data)->lock();
+    if (!ctx) return;  // 交渉は終わっている（応答済み・時間切れ）
     GstWebRTCICEGatheringState state = GST_WEBRTC_ICE_GATHERING_STATE_NEW;
     g_object_get(webrtc, "ice-gathering-state", &state, nullptr);
-    if (state == GST_WEBRTC_ICE_GATHERING_STATE_COMPLETE) finish(ctx);
+    if (state == GST_WEBRTC_ICE_GATHERING_STATE_COMPLETE) finish(*ctx);
 }
 
 void onAnswerCreated(GstPromise* promise, gpointer user_data) {
-    auto* ctx = static_cast<OfferCtx*>(user_data);
+    // 先に写す: promise の最後の参照を返すと user_data の箱も消える。
+    const OfferRef ctx = *static_cast<OfferRef*>(user_data);
     const GstStructure* reply = gst_promise_get_reply(promise);
     GstWebRTCSessionDescription* answer = nullptr;
-    gst_structure_get(reply, "answer", GST_TYPE_WEBRTC_SESSION_DESCRIPTION, &answer,
-                      nullptr);
+    if (reply) {  // 取り消された約束（pipeline が畳まれた）は応答を持たない
+        gst_structure_get(reply, "answer", GST_TYPE_WEBRTC_SESSION_DESCRIPTION, &answer,
+                          nullptr);
+    }
     gst_promise_unref(promise);
     if (!answer) {
-        finish(ctx);
+        finish(*ctx);
         return;
     }
 
@@ -70,17 +92,19 @@ void onAnswerCreated(GstPromise* promise, gpointer user_data) {
     gst_webrtc_session_description_free(answer);
 
     // Non-trickle ICE: return the answer once gathering completes.
-    g_signal_connect(ctx->webrtc, "notify::ice-gathering-state",
-                     G_CALLBACK(onIceGatheringNotify), ctx);
+    g_signal_connect_data(ctx->webrtc, "notify::ice-gathering-state",
+                          G_CALLBACK(onIceGatheringNotify), new OfferWeak(ctx),
+                          freeOfferWeak, GConnectFlags(0));
     GstWebRTCICEGatheringState state = GST_WEBRTC_ICE_GATHERING_STATE_NEW;
     g_object_get(ctx->webrtc, "ice-gathering-state", &state, nullptr);
-    if (state == GST_WEBRTC_ICE_GATHERING_STATE_COMPLETE) finish(ctx);
+    if (state == GST_WEBRTC_ICE_GATHERING_STATE_COMPLETE) finish(*ctx);
 }
 
 void onRemoteSet(GstPromise* promise, gpointer user_data) {
-    auto* ctx = static_cast<OfferCtx*>(user_data);
+    const OfferRef ctx = *static_cast<OfferRef*>(user_data);  // 先に写す（上と同じ）
     gst_promise_unref(promise);
-    GstPromise* p = gst_promise_new_with_change_func(onAnswerCreated, ctx, nullptr);
+    GstPromise* p = gst_promise_new_with_change_func(onAnswerCreated, new OfferRef(ctx),
+                                                     freeOfferRef);
     g_signal_emit_by_name(ctx->webrtc, "create-answer", nullptr, p);
 }
 
@@ -794,8 +818,12 @@ std::string WebRtcStreamer::handleOffer(const std::string& offerSdp) {
         teardownPipeline();
         buildPipeline(pc.pt, pc.profileLevelId, audioPt);
         webrtc = webrtc_;
+        // 交渉の間の参照（ロックの中で取る = stopSession が畳む前）。ctx が返す。
+        if (webrtc) gst_object_ref(webrtc);
     }
     if (!webrtc) return {};
+    const OfferRef ctx = std::make_shared<OfferCtx>();
+    ctx->webrtc = webrtc;
 
     GstSDPMessage* sdp = nullptr;
     gst_sdp_message_new(&sdp);
@@ -808,11 +836,10 @@ std::string WebRtcStreamer::handleOffer(const std::string& offerSdp) {
     GstWebRTCSessionDescription* offer =
         gst_webrtc_session_description_new(GST_WEBRTC_SDP_TYPE_OFFER, sdp);
 
-    OfferCtx ctx;
-    ctx.webrtc = webrtc;
-    auto fut = ctx.answer.get_future();
+    auto fut = ctx->answer.get_future();
 
-    GstPromise* p = gst_promise_new_with_change_func(onRemoteSet, &ctx, nullptr);
+    GstPromise* p =
+        gst_promise_new_with_change_func(onRemoteSet, new OfferRef(ctx), freeOfferRef);
     g_signal_emit_by_name(webrtc, "set-remote-description", offer, p);
     gst_webrtc_session_description_free(offer);
 

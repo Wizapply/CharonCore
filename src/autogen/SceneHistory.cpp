@@ -474,7 +474,7 @@ void SceneHistoryStore::save(const std::string& key, const Data& d) const {
             LOGW("ai", "history: cannot write %s", tmp.c_str());
             return;
         }
-        out << j.dump(1);
+        out << jsonDumpLenient(j, 1);
     }
     fs::rename(tmp, path, ec);
     if (ec) {

@@ -99,7 +99,7 @@ struct TireDesc {
     int rays = 9;
     // ---- ソフトタイヤ（vehicle/SoftTire.h）---------------------------------
     // soft = true でタイヤの見た目が質点ばねの変形メッシュになり、物理では
-    // 径方向ばね（サスと直列。潰れ = 荷重 / stiffness、上限は半径の 45%）が
+    // 径方向ばね（サスと直列。潰れ = 荷重 / stiffness、上限は半径の 25%）が
     // 効く。damping はメッシュのばねの減衰比、segments / rows はメッシュの
     // 分割（周方向 / 幅方向のトレッド列）、iterations はばね反復。
     bool soft = false;

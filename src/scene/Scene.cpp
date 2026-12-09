@@ -7,7 +7,6 @@
 #include "components/UiInputComponent.h"
 #include "components/UiRenderComponent.h"
 
-#include <chrono>
 
 using namespace chrono;
 using namespace scene_detail;
@@ -22,40 +21,34 @@ namespace {
 //     （Scene::runInputEvents。既定は camera_control）。外せばカメラは動かない =
 //     掴んだ物を引き寄せる pickup と同じ整理。
 // 矢印キー（`camera`）はどちらのモードでも組み込み。
+//
+// /input は誰でも叩けるので、どのコマンドも型を信じない（jsonNumber / jsonInt /
+// jsonBool / jsonString。nlohmann の value() は型違いで投げる）。
 class CameraControlComponent : public SceneComponent {
 public:
+    // 1 回ぶんの移動量の上限 (px)。壊れた値・巨大な値でカメラが吹き飛ばない。
+    static constexpr double kMaxInputPx = 1.0e5;
+    // 矢印キーの 1 コマンドの刻みの数の上限。
+    static constexpr double kMaxKeySteps = 1.0e3;
+
     bool onCommand(Scene& scene, std::size_t cam,
                    const nlohmann::json& msg) override {
-        const std::string cmd = msg.value("cmd", "");
+        namespace ed = wizengine::editor;
+        const std::string cmd = ed::jsonString(msg, "cmd", "");
         if (cmd == "camera") {  // arrow keys: fixed-size orbit steps
-            scene.camera(cam).stepOrbit(msg.value("yaw", 0.0),
-                                        msg.value("pitch", 0.0));
+            scene.camera(cam).stepOrbit(
+                std::clamp(ed::jsonNumber(msg, "yaw", 0.0), -kMaxKeySteps, kMaxKeySteps),
+                std::clamp(ed::jsonNumber(msg, "pitch", 0.0), -kMaxKeySteps, kMaxKeySteps));
         } else if (cmd == "mouse") {
-            // /input は誰でも叩けるので型を信じない（jsonNumber / jsonInt）。
             Scene::InputEvent ev;
-            ev.wheel = msg.value("type", std::string()) == "wheel";
-            ev.button = ev.wheel ? -1 : wizengine::editor::jsonInt(msg, "button", 0);
-            ev.ctrl = msg.contains("ctrl") && msg["ctrl"].is_boolean() && msg["ctrl"].get<bool>();
-            ev.shift = msg.contains("shift") && msg["shift"].is_boolean() && msg["shift"].get<bool>();
-            ev.alt = msg.contains("alt") && msg["alt"].is_boolean() && msg["alt"].get<bool>();
-            const double lim = 1.0e5;  // 1 回ぶんの量の上限（壊れた値で吹き飛ばない）
-            ev.dx = std::clamp(wizengine::editor::jsonNumber(msg, "dx", 0.0), -lim, lim);
-            ev.dy = std::clamp(wizengine::editor::jsonNumber(msg, "dy", 0.0), -lim, lim);
-            if (!std::isfinite(ev.dx)) ev.dx = 0.0;
-            if (!std::isfinite(ev.dy)) ev.dy = 0.0;
-            if (scene.camera(cam).isXr()) {
-                // XR カメラは組み込み（どのモードでも）: ドラッグ = 見回す（右へ = 右を
-                // 向く、下へ = 下を見る。オービットと同じ手触りの量）。ホイールは使わない。
-                if (!ev.wheel) {
-                    namespace ed = wizengine::editor;
-                    scene.camera(cam).xrLook(-ev.dx * ed::kInputRotateRadPerPx,
-                                             -ev.dy * ed::kInputRotateRadPerPx);
-                }
-            } else if (scene.mode() == wizengine::editor::AppMode::Editor) {
-                applyBuiltin(scene.camera(cam), ev);
-            } else {
-                scene.runInputEvents(cam, ev);
-            }
+            ev.wheel = ed::jsonString(msg, "type", "") == "wheel";
+            ev.button = ev.wheel ? -1 : ed::jsonInt(msg, "button", 0);
+            ev.ctrl = ed::jsonBool(msg, "ctrl", false);
+            ev.shift = ed::jsonBool(msg, "shift", false);
+            ev.alt = ed::jsonBool(msg, "alt", false);
+            ev.dx = ed::jsonNumber(msg, "dx", 0.0);
+            ev.dy = ed::jsonNumber(msg, "dy", 0.0);
+            routeInput(scene, cam, ev);
         } else if (cmd == "xr.move") {
             // XR カメラの移動の入力（押している間の値、-1..1）。そのページのカメラが
             // XR のときだけ効く。ttl（秒）を付けた入力はその時間で 0 に戻る（ブラウザは
@@ -69,15 +62,13 @@ public:
             in.moveZ = ed::jsonNumber(msg, "z", 0.0);
             in.moveY = ed::jsonNumber(msg, "y", 0.0);
             in.turn = ed::jsonNumber(msg, "turn", 0.0);
-            in.run = msg.contains("run") && msg["run"].is_boolean() && msg["run"].get<bool>();
+            in.run = ed::jsonBool(msg, "run", false);
             const double ttl = ed::jsonNumber(msg, "ttl", -1.0);
-            const double now = std::chrono::duration<double>(
-                                   std::chrono::steady_clock::now().time_since_epoch())
-                                   .count();
+            const double now = wizengine::steadyNowSeconds();
             c.xrSetInput(in, (std::isfinite(ttl) && ttl > 0.0) ? now + std::min(ttl, 5.0) : -1.0);
         } else if (cmd == "pick") {
-            const std::size_t hit =
-                scene.pickBoxAt(msg.value("x", 0.0), msg.value("y", 0.0), cam);
+            const std::size_t hit = scene.pickBoxAt(ed::jsonNumber(msg, "x", 0.0),
+                                                    ed::jsonNumber(msg, "y", 0.0), cam);
             LOGD("scene", "pick (camera %zu): %s", cam,
                  hit == BoxController::kNone
                      ? "(none)"
@@ -86,6 +77,27 @@ public:
             return false;
         }
         return true;
+    }
+
+    // カメラのドラッグ / ホイールの 1 回ぶんを、そのカメラとモードに合う先へ流す（唯一の
+    // 定義。マウスの `mouse` と、何も掴まなかったタッチの 1 本指 = BoxControlComponent が
+    // 同じここを通る）。量は上限へ丸める。
+    static void routeInput(Scene& scene, std::size_t cam, Scene::InputEvent ev) {
+        namespace ed = wizengine::editor;
+        ev.dx = std::isfinite(ev.dx) ? std::clamp(ev.dx, -kMaxInputPx, kMaxInputPx) : 0.0;
+        ev.dy = std::isfinite(ev.dy) ? std::clamp(ev.dy, -kMaxInputPx, kMaxInputPx) : 0.0;
+        if (scene.camera(cam).isXr()) {
+            // XR カメラは組み込み（どのモードでも）: ドラッグ = 見回す（右へ = 右を
+            // 向く、下へ = 下を見る。オービットと同じ手触りの量）。ホイールは使わない。
+            if (!ev.wheel) {
+                scene.camera(cam).xrLook(-ev.dx * ed::kInputRotateRadPerPx,
+                                         -ev.dy * ed::kInputRotateRadPerPx);
+            }
+        } else if (scene.mode() == ed::AppMode::Editor) {
+            applyBuiltin(scene.camera(cam), ev);
+        } else {
+            scene.runInputEvents(cam, ev);
+        }
     }
 
     // エディタの組み込みの操作。量の換算はイベントのカメラのアクションと同じ値
@@ -128,14 +140,15 @@ public:
 
     bool onCommand(Scene& scene, std::size_t cam,
                    const nlohmann::json& msg) override {
-        const std::string cmd = msg.value("cmd", "");
+        namespace ed = wizengine::editor;
+        const std::string cmd = ed::jsonString(msg, "cmd", "");
         if (cmd == "drag") {
-            const double x = msg.value("x", 0.0);
-            const double y = msg.value("y", 0.0);
+            const double x = ed::jsonNumber(msg, "x", 0.0);
+            const double y = ed::jsonNumber(msg, "y", 0.0);
             BoxController& ctl = scene.boxController(cam);
             if (ctl.selected() != BoxController::kNone) {
                 ctl.setPointer(x, y);  // holding something: pull it
-            } else if (msg.value("touch", false) &&
+            } else if (ed::jsonBool(msg, "touch", false) &&
                        lastPointer_.size() > cam && lastPointer_[cam].valid) {
                 // Touch only: a finger that grabbed nothing orbits instead.
                 // The client cannot know whether the press hit an object
@@ -145,20 +158,12 @@ public:
                 // camera and a plain drag that hits nothing does nothing.
                 // 移動量は px に直して左ドラッグと同じ入力として扱う（エディタは組み込み、
                 // シミュレートはイベントの OnMouseDrag = 既定の camera_control が回す）。
+                // XR カメラなら見回し。流し先と量の上限はマウスと同じ 1 か所。
                 Scene::InputEvent ev;
                 ev.button = 0;
                 ev.dx = (x - lastPointer_[cam].x) * kTouchPxPerNdc;
                 ev.dy = -(y - lastPointer_[cam].y) * kTouchPxPerNdc;
-                if (scene.camera(cam).isXr()) {
-                    // XR カメラ: 指でなぞる = 見回す（マウスのドラッグと同じ）。
-                    scene.camera(cam).xrLook(-ev.dx * wizengine::editor::kInputRotateRadPerPx,
-                                             -ev.dy * wizengine::editor::kInputRotateRadPerPx);
-                } else if (scene.mode() == wizengine::editor::AppMode::Editor) {
-                    scene.camera(cam).orbit(-ev.dx * wizengine::editor::kInputRotateRadPerPx,
-                                            ev.dy * wizengine::editor::kInputRotateRadPerPx);
-                } else {
-                    scene.runInputEvents(cam, ev);
-                }
+                CameraControlComponent::routeInput(scene, cam, ev);
             }
             if (lastPointer_.size() <= cam) lastPointer_.resize(cam + 1);
             lastPointer_[cam] = {true, x, y};
@@ -179,7 +184,7 @@ public:
             return true;
         }
         if (cmd == "select") {  // clicked in the sidebar hierarchy
-            const int idx = msg.value("index", -1);
+            const int idx = ed::jsonInt(msg, "index", -1);
             // INPUT スレッドからオブジェクト一覧を見るのでロックする。
             auto lk = scene.lockObjects();
             const bool ok = idx >= 0 && std::size_t(idx) < scene.objectCount() &&
@@ -341,7 +346,7 @@ Scene::Scene(PhysicsWorld& physics, wizengine::Renderer& renderer,
     addComponent(std::make_unique<UiInputComponent>(cameras_.size()));
     // 次がギズモ。pick / drag をカメラやグラブより先に見て、ハンドルに
     // 当たっていればそこで止める（選択し直しや自由移動をさせないため）。
-    addComponent(std::make_unique<GizmoComponent>());
+    addComponent(std::make_unique<GizmoComponent>(cameras_.size()));
     addComponent(std::make_unique<CameraControlComponent>());
     addComponent(std::make_unique<BoxControlComponent>());
     // UI の描画。onRender（ロックの中）はカメラの写しだけで、組み立てと転送は
@@ -669,10 +674,7 @@ void Scene::stepPhysics(double dt) {
 }
 
 void Scene::endPhysicsPass() {
-    const double wall =
-        std::chrono::duration<double>(
-            std::chrono::steady_clock::now().time_since_epoch())
-            .count();
+    const double wall = wizengine::steadyNowSeconds();
     // 流体粒子の位置（描画が補間する 2 フレームと同じ区切りで写す。ロックの外で
     // Chrono から読む = 物理スレッドなので触ってよい）。
     std::vector<std::vector<float>> fluidPts;
@@ -1117,10 +1119,7 @@ void lerpPoints(const std::vector<std::vector<float>>& a,
 }  // namespace
 
 void Scene::buildRenderFrame() {
-    const double now =
-        std::chrono::duration<double>(
-            std::chrono::steady_clock::now().time_since_epoch())
-            .count();
+    const double now = wizengine::steadyNowSeconds();
     const bool simulating = editor_.mode() == ed::AppMode::Simulate;
     std::lock_guard<std::mutex> lk(poseMutex_);
     // 補間するのは「シミュレート中で、2 つのフレームの間にも、最後のフレーム
@@ -1214,13 +1213,6 @@ void Scene::snapshot(bool cut) {
     }
     cableTension_.swap(tension);
     if (cut) ++poseCut_;
-}
-
-bool Scene::latestCable(std::size_t index, std::vector<float>& out) {
-    std::lock_guard<std::mutex> lk(poseMutex_);
-    if (index >= latestCables_.size() || latestCables_[index].empty()) return false;
-    out = latestCables_[index];
-    return true;
 }
 
 std::string Scene::backendNote() {
@@ -1643,10 +1635,7 @@ void Scene::updateCameraRigs(const std::vector<BodyTransform>& poses,
                              const std::vector<CameraRig>& rigs,
                              std::uint64_t generation) {
     if (rigState_.size() < cameras_.size()) rigState_.resize(cameras_.size());
-    const double now =
-        std::chrono::duration<double>(
-            std::chrono::steady_clock::now().time_since_epoch())
-            .count();
+    const double now = wizengine::steadyNowSeconds();
     const bool simulating = editor_.mode() == ed::AppMode::Simulate;
     auto objectPose = [&](int index, const BodyTransform*& out) {
         if (index < 0 || std::size_t(index) >= boxes_.size() ||

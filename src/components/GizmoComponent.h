@@ -28,7 +28,7 @@
 // ハンドル番号とカーソル位置だけが atomic でスレッドをまたぐ。
 class GizmoComponent : public SceneComponent {
 public:
-    GizmoComponent();
+    explicit GizmoComponent(std::size_t cameraCount);
     ~GizmoComponent() override;
 
     bool onCommand(Scene& scene, std::size_t camIndex,
@@ -39,7 +39,6 @@ public:
 private:
     struct Cam;                          // 実装は .cpp（atomic を含むので）
     std::vector<std::unique_ptr<Cam>> cams_;
-    void ensure(Scene& scene);
 
     // 描画のたびに組み直す図形の列（色バッチごと）。太線と塗りつぶしの面が
     // 混ざる。メンバに持つのは、毎フレーム vector を確保し直さないため。

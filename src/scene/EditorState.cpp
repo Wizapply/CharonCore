@@ -6,6 +6,7 @@
 #include <fstream>
 #include <iterator>
 
+#include "core/Ascii.h"
 #include "core/AssetError.h"
 #include "core/Log.h"
 #include "core/SafeName.h"
@@ -1100,9 +1101,7 @@ std::vector<std::string> listMeshFiles() {
             }
         }
         if (!entry.is_regular_file(ec)) continue;
-        std::string ext = entry.path().extension().string();
-        std::transform(ext.begin(), ext.end(), ext.begin(),
-                       [](unsigned char c) { return char(std::tolower(c)); });
+        const std::string ext = wizengine::toLowerAscii(entry.path().extension().string());
         if (ext != ".glb" && ext != ".gltf") continue;
         std::string rel = std::filesystem::relative(entry.path(), root, ec).generic_string();
         if (ec || rel.empty() || !wizengine::editor::assetFileAllowed(rel)) continue;

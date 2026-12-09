@@ -465,6 +465,14 @@
   let driveIdleTicks = 0;
   let driveLast = null;            // 最後に送った値（アナログの差分判定用）
   function driveKey(e, down) {
+    // 離したキーは条件によらず下ろす（xr.js と同じ）。Ctrl を押したまま・入力欄に
+    // 移ってから・エディタへ切り替えてから離すと、下の関所で捨てられて
+    // 「押したまま」が残り、アクセルを送り続けた。
+    if (!down) {
+      const up = e.key === ' ' ? 'space' : String(e.key || '').toLowerCase();
+      if (driveKeys[up]) { driveKeys[up] = false; driveDirty = true; }
+      return;
+    }
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     if (focusInField()) return;
     if (!owner || !sceneData || sceneData.mode === 'editor') return;
@@ -1559,9 +1567,10 @@
     const shown = rows.slice(0, 200);
     // 形はオブジェクトごとに違う（エディタで箱も球も置けるので）。名前を
     // 付けた物はその名前、付けていない物は「形 + 番号」で表示する。
+    // 名前はシーンの XML から来る自由な文字列なので、HTML に混ぜる前に ndEsc を通す。
     const KIND = { box: 'Box', sphere: 'Sphere', model: 'Model', none: 'Prefab' };
     const labelOf = (o) =>
-      o.name ? o.name : ((KIND[o.shape] || 'Object') + ' ' + o.index);
+      ndEsc(o.name ? o.name : ((KIND[o.shape] || 'Object') + ' ' + o.index));
     let html = '';
     // Lights first: part of the scene like everything else. エディタモード中の
     // Editor Camera ページではクリックでエディタ選択（Inspector とギズモの
@@ -1575,7 +1584,7 @@
       const eSel = myEditorSel();
       for (const l of sceneData.lights) {
         const edSel = eSel.kind === 'light' && eSel.index === l.index;
-        const label = l.name ? l.name : ('Light ' + l.index);
+        const label = ndEsc(l.name ? l.name : ('Light ' + l.index));
         const unit = l.kind === 'sun' ? 'lx' : 'lm';
         html += '<div class="item' + (edSel ? ' edsel' : '') + '"' +
                 (canPick
@@ -1626,14 +1635,14 @@
         : '<span class="dot"></span>';
       // イベントアセットが付いている物には ⚡（何本付いているかを title に）。
       const ev = (o.events && o.events.length)
-        ? '<span class="ndFire" title="イベント: ' + o.events.join(', ') +
+        ? '<span class="ndFire" title="イベント: ' + ndEsc(o.events.join(', ')) +
           '">⚡' + o.events.length + '</span>' : '';
       // プレハブ付き（🧩）と車両（🚗）の目印。右クリックのメニュー用に
       // data-index も付ける（プレハブの編集の入口）。
       const tag = (o.vehicle ? '<span class="tag" title="車両">🚗</span>' : '') +
         (o.soft ? '<span class="tag" title="ソフトボディ">🫧</span>' : '') +
         (o.softcar ? '<span class="tag" title="ソフトボディ車">🚙</span>' : '') +
-        (o.prefab ? '<span class="tag" title="プレハブ: ' + o.prefab + '">🧩</span>' : '');
+        (o.prefab ? '<span class="tag" title="プレハブ: ' + ndEsc(o.prefab) + '">🧩</span>' : '');
       html += '<div class="item' + (isMine ? ' sel' : '') + '" data-index="' + o.index +
               '" data-pick="object">' + dot +
               '<span>' + labelOf(o) + (o.fixed ? ' ⚓' : '') + tag + '</span>' + ev +
@@ -1742,9 +1751,9 @@
       return;
     }
     const drawn = (o.shape === 'model'
-      ? ('Model (' + (o.mesh || '?') + ')')
+      ? ('Model (' + ndEsc(o.mesh || '?') + ')')
       : (o.shape === 'sphere' ? 'Sphere'
-         : (o.shape === 'none' ? 'Prefab (' + (o.prefab || 'no geom') + ')' : 'Box'))) +
+         : (o.shape === 'none' ? 'Prefab (' + ndEsc(o.prefab || 'no geom') + ')' : 'Box'))) +
       ((o.soft && o.soft.enabled) ? ' · soft ' + (o.softParticles || 0) + 'p' : '');
     const size = (o.shape === 'box' || o.shape === 'none')
       ? [o.size.x, o.size.y, o.size.z].map((v) => v.toFixed(2)).join(' × ')
@@ -1754,14 +1763,14 @@
     const pz = (o.pz !== undefined) ? o.pz : o.position.z;
     el.innerHTML =
       '<div><span class="k">object</span> #' + o.index +
-      (o.name ? ' — ' + o.name : '') + '</div>' +
+      (o.name ? ' — ' + ndEsc(o.name) : '') + '</div>' +
       '<div><span class="k">drawn as</span> ' + drawn + '</div>' +
       '<div><span class="k">position</span> ' +
       px.toFixed(2) + ', ' + py.toFixed(2) + ', ' + pz.toFixed(2) + '</div>' +
       '<div><span class="k">size</span> ' + size + '</div>' +
       '<div><span class="k">mass</span> ' + o.mass.toFixed(3) + ' kg' +
       (o.fixed ? ' (fixed)' : '') + '</div>' +
-      '<div><span class="k">collision</span> ' + o.collision + '</div>';
+      '<div><span class="k">collision</span> ' + ndEsc(o.collision) + '</div>';
   }
 
   // ---- Editor タブ ---------------------------------------------------------
@@ -2127,7 +2136,6 @@
     if (l) removeLightAt(l.index);
   }
 
-  function addCamera() { send('edit.camera.add'); }
   function applyCamEdit(patch) {
     const c = sceneData && sceneData.selectedCamera;
     if (!c) return;
@@ -3459,7 +3467,8 @@
     const tile = (attrs, title, ico, name, kind, cls) =>
       '<div class="asItem' + (cls ? ' ' + cls : '') + '" ' +
       attrs.replace(/\bonclick=/g, 'ondblclick=') + ' title="' +
-      ndEsc(title.replace(/(?<![右ル])クリック/g, 'ダブルクリック')) +
+      ndEsc(title.replace(/(.?)クリック/g, (m, pre) =>
+        (pre === '右' || pre === 'ル') ? m : pre + 'ダブルクリック')) +
       '"><span class="ico">' + ico + '</span><span class="name">' +
       name + '</span><span class="kind">' + kind + '</span></div>';
     const uiTiles = uiAssetTiles(tile, BADGE);  // 宣言した UI と共用 UI（ui.js）
@@ -3595,9 +3604,12 @@
                      '🧊' + BADGE, ndEsc(base), 'model');
     });
     global += renderTerrainTiles();  // ⛰ assets/terrains/*.terrain（terrain-files.js）
+    // シーンの一覧は assets/scenes のファイル名そのまま（手で置いたファイルは
+    // 正規化されていない）なので、JS の文字列へは埋めず data 属性から読む。
     for (const f of files) {
-      global += tile('ondblclick="assetLoad(\'' + f + '\')"', 'ダブルクリックで読込',
-                     '🗂&#xFE0E;', f, 'scene', f === sceneData.sceneFile ? 'sel' : '');
+      global += tile('data-scenefile="' + ndEsc(f) +
+                     '" ondblclick="assetLoad(this.dataset.scenefile)"', 'ダブルクリックで読込',
+                     '🗂&#xFE0E;', ndEsc(f), 'scene', f === sceneData.sceneFile ? 'sel' : '');
     }
 
     const sec = (cls, label, hint) =>
@@ -3908,7 +3920,7 @@
     // UI のノード（本文は ui.js の uiNodeBody）。
     onUiClick:      { icon: '🔘', label: 'ボタンが押されたら', trigger: true, target: 'canvas' },
     setUiProp:      { icon: '🖼', label: 'UI の性質を変える', trigger: false, target: 'canvas' },
-    // オーディオ（Unity の AudioSource.Play / Stop。鳴らすのはブラウザ = audio.js）。
+    // オーディオ（Unity の AudioSource.Play / Stop。音はサーバーが作って映像と同じ回線で送る）。
     playAudio:      { icon: '🔊', label: '音を鳴らす', trigger: false, target: 'object' },
     stopAudio:      { icon: '🔇', label: '音を止める', trigger: false, target: 'object' },
     // メッセージ（シミュレートの AI と event.send が名前で送る合図）。
@@ -4151,7 +4163,7 @@
         ' title="タイヤを質点ばねの変形メッシュで描き、径方向ばねをサスと直列に効かせる"' +
         ' onchange="applyVehicleSoft(' + i + ', this.checked)"></div>' +
         (a.soft
-          ? '<div class="edRow" title="径方向剛性 (N/m)。潰れ = 荷重 / 剛性（上限は半径の 45%）">' +
+          ? '<div class="edRow" title="径方向剛性 (N/m)。潰れ = 荷重 / 剛性（上限は半径の 25%）">' +
             '<span>軸 ' + i + ' タイヤ剛性 (N/m)</span>' +
             '<input class="num" type="number" step="10000" min="1000" value="' + stiff + '"' +
             ' onchange="applyVehicleTireStiffness(' + i + ', this.value)"></div>' +
@@ -4529,7 +4541,7 @@
   function ndRemoveWire(from, to) {
     send('edit.wire.remove', ndArgs({ from: from, to: to }));
   }
-  // ---- 計算式ノードの語彙（サーバーの vehicle/Formula.h と同じ並び）--------
+  // ---- 計算式ノードの語彙（サーバーの formula/Formula.h と同じ並び）--------
   // ins / outs はポートの表示名（順番がポート番号）。param は本文の入力欄。
   const FNODE_DEF = {
     in:        { label: '入力',   ins: [],                outs: ['値'],    group: '入出力', param: 'in' },
@@ -4563,7 +4575,7 @@
     lag:       { label: '一次遅れ', ins: ['x', 'tau'],    outs: ['y'],     group: '状態' },
     integrate: { label: '積分',   ins: ['x'],             outs: ['∫x dt'], group: '状態', param: 'range' },
     // 制御ブロック（Simulink の基本ブロック相当。係数は params = 空白区切り、
-    // 省略した値はサーバーの既定 = vehicle/Formula.h の「制御ブロック」）
+    // 省略した値はサーバーの既定 = formula/Formula.h の「制御ブロック」）
     time:       { label: '時刻 t',   ins: [],    outs: ['t'],   group: '制御ブロック' },
     gain:       { label: 'ゲイン k·x', ins: ['x'], outs: ['y'],  group: '制御ブロック',
                   param: 'list', plabel: 'k', ph: '1' },
@@ -5174,8 +5186,8 @@
     }
     document.getElementById('ndNodes').innerHTML = h ||
       '<div class="ndEmpty">' + (currentAsset()
-        ? 'このイベントにはノードがありません。上のパレットから追加してください。'
-        : 'イベントアセットがありません。「＋新規」で作るか、Assets パネルの ⚡ タイルから選んでください。') +
+        ? 'このイベントにはノードがありません。キャンバスを右クリックして追加してください。'
+        : 'イベントアセットがありません。Assets パネルの右クリックの「新しいイベント…」で作るか、⚡ タイルから選んでください。') +
       '</div>';
     ndFitCanvas(g.nodes);
     ndDrawWires();

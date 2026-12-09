@@ -535,7 +535,7 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
     // "ui" は前に書き出した文字列をそのまま足す。前提: j は camera などを持つ空でない object で、
     // "ui" をまだ持たない（書き出した末尾の '}' の前に ,"ui":… を差し込む）。
     assert(j.is_object() && !j.empty() && !j.contains("ui"));
-    std::string out = j.dump();
+    std::string out = wizengine::jsonDumpLenient(j);
     assert(!out.empty() && out.back() == '}');
     out.insert(out.size() - 1, ",\"ui\":" + uiEntry->text);
     return out;

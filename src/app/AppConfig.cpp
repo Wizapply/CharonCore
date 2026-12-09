@@ -11,6 +11,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "core/Ascii.h"
 #include "core/SceneLimits.h"
 
 namespace wizengine {
@@ -18,11 +19,6 @@ namespace wizengine {
 namespace {
 
 using nlohmann::json;
-
-std::string lower(std::string s) {
-    for (auto& c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
 
 std::string typeName(const json& v) {
     if (v.is_null()) return "null";
@@ -50,7 +46,7 @@ public:
         }
         std::string s = v->get<std::string>();
         if (allowed.size() > 0) {
-            const std::string l = lower(s);
+            const std::string l = toLowerAscii(s);
             bool ok = false;
             std::string list;
             for (const char* a : allowed) {

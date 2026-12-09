@@ -487,7 +487,7 @@ void Scene::resetCamerasToDefaults() {
 void Scene::rebuildGroundBody() {
     // 古い床は退場（disableBody = 当たり判定を切って地面の下へ。Multicore の
     // ボディ削除は危ないので、オブジェクトの作り直しと同じ流儀）。新しい床は
-    // 実行中の追加なので、衝突系への登録は addBox（registerBody →
+    // 実行中の追加なので、衝突系への登録は addBox（BodyRegistry::add →
     // bindCollision）が面倒を見る。
     if (groundPhysId_ != GameObject::kInvalidId) {
         physics_.disableBody(groundPhysId_);
@@ -610,14 +610,26 @@ void Scene::applyPendingEdits() {
     ed::AppMode target;
     if (editor_.takeModeRequest(target)) enterMode(target);
     if (!editor_.hasPending()) return;
-    for (const auto& op : editor_.drain()) applyEditorOp(op);
+    for (const auto& op : editor_.drain()) {
+        // Op の引数はブラウザから来た JSON をそのまま運んでいる（EditorComponent は値を
+        // 写すだけ）。型違いで nlohmann が投げたら、その Op だけ捨てて次へ進む。外へ
+        // 抜けると main の物理の受け皿が「物理の例外」に数え（残りの Op も捨てて
+        // エディタへ戻す）、3 回でこのスレッドは編集も読込も処理しなくなる。Chrono などの
+        // 例外は今までどおり外（main の受け皿）へ出す。
+        try {
+            applyEditorOp(op);
+        } catch (const nlohmann::json::exception& e) {
+            LOGW("editor", "edit op '%s' dropped: %s", op.kind.c_str(), e.what());
+            editor_.setStatus("編集を取り消しました（値の型が違います）: " + op.kind);
+        }
+    }
 }
 
 namespace {
 // AI のシーン生成が積んだ Op か（AutoGenComponent が args に "ai": true を付ける。
 // ブラウザの edit.xml は EditorComponent が {text} だけで組むので付かない）。
 bool isAiOp(const nlohmann::json& a) {
-    return a.is_object() && a.contains("ai") && a["ai"].is_boolean() && a["ai"].get<bool>();
+    return ed::jsonBool(a, "ai", false);
 }
 }  // namespace
 
@@ -1510,7 +1522,7 @@ void Scene::applyEditorOp(const EditorState::Op& op) {
         cameras_[slot]->setXr(false);
         cameras_[slot]->setPose(0.66 + 1.1 * double(slot), 0.30, 10.0);
         cameras_[slot]->setTarget(0.0, 1.0, 0.0);
-        const bool xrCam = a.contains("xr") && a["xr"].is_boolean() && a["xr"].get<bool>();
+        const bool xrCam = ed::jsonBool(a, "xr", false);
         if (xrCam) {
             // XR カメラ（一人称）: エディタカメラの注視点の真下の床に、エディタカメラと
             // 同じ向きで立てる（今見ている所を、同じ向きから歩いて見られる）。

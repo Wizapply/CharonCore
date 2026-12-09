@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstdio>
 
+#include "core/Clamp.h"
+
 namespace wizengine {
 namespace softcar {
 
@@ -12,7 +14,6 @@ namespace {
 constexpr double kMaxRate = 6000.0;
 constexpr double kMaxSpeed = 300.0;  // m/s（これを超えたノードの速度は丸める = 発散の安全弁）
 
-double clamp01(double v) { return v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v); }
 double approach(double cur, double target, double rate, double dt) {
     const double d = target - cur;
     const double m = rate * dt;

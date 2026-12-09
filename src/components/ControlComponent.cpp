@@ -10,6 +10,7 @@
 #include "components/VehicleComponent.h"
 #include "components/EffectsComponent.h"
 #include "core/Log.h"
+#include "core/MathConstants.h"
 #include "scene/Scene.h"
 
 namespace ctl = wizengine::control;
@@ -817,7 +818,7 @@ void ControlComponent::rebuildTransmissions(Scene& scene) {
         // 剛体のローカルへ直す。エンジン軸の初めの回転は剛体の今の回転。
         std::size_t bodyPhys = static_cast<std::size_t>(-1);
         double axisLocal[3] = {0.0, 0.0, 1.0};
-        double w0 = d.engine.idle * 3.14159265358979323846 / 30.0;
+        double w0 = d.engine.idle * wizengine::kPi / 30.0;
         if (d.input != at::InputMode::Torque) w0 = 0.0;
         if (d.input == at::InputMode::Body) {
             for (std::size_t i = 0; i < scene.objectCount(); ++i) {
@@ -998,7 +999,7 @@ std::string ControlComponent::samplesJson(std::uint64_t since, std::size_t maxRo
         e["rows"] = std::move(out[s]);
         j["series"].push_back(std::move(e));
     }
-    return j.dump();
+    return wizengine::jsonDumpLenient(j);
 }
 
 std::string ControlComponent::samplesCsv(const std::string& formula) const {

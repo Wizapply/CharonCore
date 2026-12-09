@@ -22,8 +22,11 @@
 #include "autogen/ImageEncode.h"
 #include "autogen/SceneDigest.h"
 #include "autogen/SceneLayout.h"
+#include "core/Ascii.h"
+#include "core/Json.h"
 #include "core/Log.h"
 #include "core/SafeName.h"
+#include "core/Utf8.h"
 #include "core/Xml.h"
 #include "document/SceneDocument.h"
 
@@ -104,7 +107,7 @@ void saveLibrary(const Library& lib) {
         }
         nlohmann::json j;
         j["models"] = lib.models;
-        f << j.dump(2);
+        f << jsonDumpLenient(j, 2);
     }
     fs::remove(lib.path, ec);
     fs::rename(tmp, lib.path, ec);
@@ -161,10 +164,6 @@ AssetInventory scanAssetInventory(const AiConfig& cfg) {
     const std::set<std::string> skipDirs = {"web",      "scenes",   "events",
                                             "formulas", "prefabs",  "terrains",
                                             "materials", cfg.generatedDir};
-    auto lower = [](std::string t) {
-        for (auto& c : t) c = char(std::tolower(static_cast<unsigned char>(c)));
-        return t;
-    };
     std::vector<std::string> models;
     std::size_t walked = 0;
     fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec);
@@ -181,7 +180,7 @@ AssetInventory scanAssetInventory(const AiConfig& cfg) {
         const std::string relText = rel.generic_string();
         // 空白・引用符入りの名前は属性の中で壊れやすいので載せない。
         if (relText.find_first_of(" \"<>&") != std::string::npos) continue;
-        const std::string ext = lower(rel.extension().string());
+        const std::string ext = toLowerAscii(rel.extension().string());
         if (ext == ".hdr") {
             inv.hdrs.push_back(relText);
         } else if ((ext == ".png" || ext == ".jpg" || ext == ".jpeg") &&
@@ -956,6 +955,17 @@ struct SceneGenerator::Shared {
         while (log.size() > 60) log.pop_front();
         ++seq;
     }
+    // ワーカーが例外で抜けたときの後始末: busy を下ろして「失敗」で終える。
+    void failWorker(const char* what) {
+        std::lock_guard<std::mutex> lk(m);
+        reviewing = false;
+        lastOk = false;
+        lastMessage = std::string("内部エラー: ") + what;
+        log.push_back(lastMessage);
+        ++seq;
+        busy = false;
+        stage = "failed";
+    }
 };
 
 SceneGenerator::SceneGenerator(AiConfig cfg)
@@ -996,8 +1006,10 @@ bool SceneGenerator::start(GenRequest req, ApplyFn apply, std::string& whyNot,
         st_->progress = 0.0;
         st_->log.clear();
         st_->log.push_back("開始: " + std::string(genModeName(req.mode)) + " - " +
-                           (req.prompt.size() > 120 ? req.prompt.substr(0, 120) + "..."
-                                                    : req.prompt));
+                           // 字の途中で切らない（切れた UTF-8 は /scene の JSON を作れなくする）。
+                           (req.prompt.size() > 120
+                                ? req.prompt.substr(0, utf8PrefixLength(req.prompt, 120)) + "..."
+                                : req.prompt));
         st_->mode = genModeName(req.mode);
         ++st_->seq;
     }
@@ -1006,8 +1018,8 @@ bool SceneGenerator::start(GenRequest req, ApplyFn apply, std::string& whyNot,
     // SceneGenerator が消えても、状態はスレッドが終わるまで生きている。
     std::shared_ptr<Shared> st = st_;
     AiConfig cfg = cfg_;
-    std::thread([st, cfg, req = std::move(req), apply = std::move(apply),
-                 snapshot = std::move(snapshot), done = std::move(done)]() {
+    auto worker = [st, cfg, req = std::move(req), apply = std::move(apply),
+                   snapshot = std::move(snapshot), done = std::move(done)]() {
         GenHooks hooks;
         hooks.cancel = &st->cancel;
         hooks.stage = [st](const std::string& s, double p) {
@@ -1158,6 +1170,20 @@ bool SceneGenerator::start(GenRequest req, ApplyFn apply, std::string& whyNot,
         st->progress = st->lastOk ? 1.0 : st->progress;
         if (st->alive) {
             LOGI("ai", "scene generation %s", st->lastOk ? "applied" : "ended without result");
+        }
+    };
+    // 切り離したスレッドで未捕捉の例外はプロセスごと落とす（std::terminate）。本体が
+    // 自分で受けていない所（適用・撮影・画像の符号化・ファイルへの記録・メモリ不足）で
+    // 投げても、その依頼だけを失敗にして続ける。
+    std::thread([st, worker = std::move(worker)]() {
+        try {
+            worker();
+        } catch (const std::exception& e) {
+            LOGE("ai", "scene generation worker threw: %s", e.what());
+            st->failWorker(e.what());
+        } catch (...) {
+            LOGE("ai", "scene generation worker threw an unknown exception");
+            st->failWorker("unknown exception");
         }
     }).detach();
     return true;

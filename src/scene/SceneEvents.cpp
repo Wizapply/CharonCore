@@ -4,7 +4,6 @@
 
 #include "scene/SharedAssetFile.h"
 
-#include <chrono>
 #include <filesystem>
 
 using namespace chrono;
@@ -779,10 +778,7 @@ void Scene::runGraphAction(const ed::NodeDesc& n, const GraphContext& ctx,
                 graphRt_.rigs.resize(cameras_.size());
             }
             CameraRig& rig = graphRt_.rigs[std::size_t(n.target)];
-            const double now =
-                std::chrono::duration<double>(
-                    std::chrono::steady_clock::now().time_since_epoch())
-                    .count();
+            const double now = wizengine::steadyNowSeconds();
             // 相手は other。書いていなければ文脈の物（触れた物・掴んだ物、
             // または付いている相手 = 車に付けたアセットならその車）。
             const int who = n.other >= 0 ? n.other
@@ -990,11 +986,6 @@ bool hasNumberedTargets(const ed::EventAssetDesc& a) {
     }
     return false;
 }
-// a.value(key) が true か（型違いは false）。
-bool argTrue(const nlohmann::json& a, const char* key) {
-    const auto it = a.find(key);
-    return it != a.end() && it->is_boolean() && it->get<bool>();
-}
 }  // namespace
 
 bool Scene::applySharedEventOp(const EditorState::Op& op) {
@@ -1025,7 +1016,7 @@ bool Scene::applySharedEventOp(const EditorState::Op& op) {
         }
         asset.file = EditorState::eventLibraryFile(name);
         // 同じ名前がライブラリにあれば、上書きの確認（overwrite）が付いたときだけ。
-        if (wizengine::sharedasset::libraryFileExists(asset.file) && !argTrue(a, "overwrite")) {
+        if (wizengine::sharedasset::libraryFileExists(asset.file) && !ed::jsonBool(a, "overwrite", false)) {
             editor_.setStatus("ライブラリに同じ名前のイベント " + name +
                               " があります（もう一度選ぶと上書きを確認します）");
             return true;

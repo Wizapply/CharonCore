@@ -237,9 +237,6 @@ public:
     std::string backendNote();
     // 直近のモーダル解析の結果（Hz、昇順。無ければ空）。poseMutex_ の下。
     std::vector<double> modalFrequencies();
-    // ケーブル（FEA）の節点位置のスナップショット（RENDER スレッド用。
-    // シミュレートしていないときは空 = 設計値の直線で描く）。
-    bool latestCable(std::size_t index, std::vector<float>& out);
 
     // ---- 地面（文書の <ground>）--------------------------------------------
     // 地面があるか（削除 = <ground enabled="false"> でないか）。PHYSICS
@@ -492,8 +489,6 @@ public:
     // 制御器の上書き（audio:<名前>.volume / .pitch）。NaN = 上書きしない（設計値）。
     // そのステップに書いた値だけを毎ステップ渡す。
     void setAudioOverride(int source, double volume, double pitch);
-    // 名前 → 文書の番号（無ければ -1）。
-    int audioSourceIndex(const std::string& name);
     // このフレームに描いた状態の音（RENDER スレッド。applyToRenderer とカメラを当てた
     // 後に、カメラ = ページごとに呼ぶ）: 耳（そのページのカメラか付け先）の姿勢、音源の
     // ワールド位置（描いた姿勢 = renderPoses_）・設計値と Play / Stop の回数。

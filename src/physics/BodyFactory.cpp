@@ -328,7 +328,7 @@ std::size_t BodyFactory::addFrame(double mass, const ChVector3d& pos,
     // 値はほぼ効かない）。
     double lo[3] = {1e9, 1e9, 1e9}, hi[3] = {-1e9, -1e9, -1e9};
     for (const ExtraShape& e : extras) {
-        const double hx = e.sphere ? e.size.x() * 0.5 : e.size.x() * 0.5;
+        const double hx = e.size.x() * 0.5;  // 球は直径、箱は辺 = どちらも半分
         const double hy = e.sphere ? e.size.x() * 0.5 : e.size.y() * 0.5;
         const double hz = e.sphere ? e.size.x() * 0.5 : e.size.z() * 0.5;
         const double c[3] = {e.pos.x(), e.pos.y(), e.pos.z()};

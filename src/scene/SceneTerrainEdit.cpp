@@ -20,12 +20,6 @@ const char* terrainPatchStatus(bool hasTerrain) {
     return hasTerrain ? "テレインを更新" : "テレインの設定を更新（無効のまま）";
 }
 
-// args の key が true か（型違い・無しは false = 投げない）。
-bool argIsTrue(const nlohmann::json& a, const char* key) {
-    const auto it = a.find(key);
-    return it != a.end() && it->is_boolean() && it->get<bool>();
-}
-
 // ファイルを増やす・消すのは設計の作業（名前の変更と違い、シミュレート中は受けない）。
 // シミュレート中ならステータス（「テレインの<what>はエディタモードでだけできます」）を
 // 出して true。deleteTerrain と applyTerrainFileOp の duplicate 分岐が使う。
@@ -258,11 +252,11 @@ void Scene::duplicateTerrain(const std::string& name) {
 bool Scene::applyTerrainFileOp(const nlohmann::json& a) {
     // 取り替える前の守り: 未保存の変更があり、捨てる確認が無ければ止める。
     const auto keepUnsaved = [this, &a]() {
-        if (!terrainDirty() || argIsTrue(a, "discard")) return false;
+        if (!terrainDirty() || ed::jsonBool(a, "discard", false)) return false;
         editor_.setStatus("保存していない変更があります（もう一度選ぶと確認します）");
         return true;
     };
-    if (argIsTrue(a, "refresh")) {
+    if (ed::jsonBool(a, "refresh", false)) {
         // ブラウザのタブに戻ったとき（focus）に来る。ステータスは変えない。
         refreshTerrainFiles();
         return true;
@@ -305,13 +299,14 @@ bool Scene::applyTerrainFileOp(const nlohmann::json& a) {
         if (!it->is_object()) {
             editor_.setStatus("取り込みの指定が正しくありません（import は {file, flip}）");
         } else if (!refuseWhileMissing(editor_, terrainMissing(), "取り込み")) {
-            importTerrainHeightmap(ed::jsonString(*it, "file", ""), argIsTrue(*it, "flip"));
+            importTerrainHeightmap(ed::jsonString(*it, "file", ""),
+                                   ed::jsonBool(*it, "flip", false));
         }
         return true;
     }
     if (a.contains("export")) {
         if (!refuseWhileMissing(editor_, terrainMissing(), "書き出し"))
-            exportTerrainHeightmap(ed::jsonString(a, "export", ""), argIsTrue(a, "overwrite"),
+            exportTerrainHeightmap(ed::jsonString(a, "export", ""), ed::jsonBool(a, "overwrite", false),
                                    ed::jsonString(a, "terrain", ""));
         return true;
     }
@@ -404,7 +399,7 @@ void Scene::applyTerrainOp(const EditorState::Op& op) {
             return;
         }
         // 形の変更の知らせ（再サンプル・切った点）は塗りの結果の文の後ろに残す。
-        const std::string notes = reshapeTerrain(patched(), argIsTrue(a, "keepShape"));
+        const std::string notes = reshapeTerrain(patched(), ed::jsonBool(a, "keepShape", false));
         autoPaintTerrain(*it, notes);
         return;
     }
@@ -421,6 +416,6 @@ void Scene::applyTerrainOp(const EditorState::Op& op) {
     const ed::TerrainDesc next = patched();
     // 高さの変更で形を保つか（Inspector の「形を保つ」。height と同じ 1 通で届く）。
     // ステータスは reshapeTerrain が出す（切った点の知らせを後ろに足すため）。
-    reshapeTerrain(next, argIsTrue(a, "keepShape"),
+    reshapeTerrain(next, ed::jsonBool(a, "keepShape", false),
                    terrainPatchStatus(hasTerrain_));
 }

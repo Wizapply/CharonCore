@@ -3,6 +3,8 @@
 #include <string>
 #include <vector>
 
+#include "core/MathConstants.h"
+
 // 遊星歯車式オートマチックトランスミッション（AT）の設計値。
 //
 // Chrono も Filament も知らない純粋な値型で、シーン文書の <control> の
@@ -25,6 +27,10 @@
 // jr913eDesc() は JATCO JR913E（FR 用 9 速、ギア比 5.425 … 0.597 / R 4.799）。
 namespace wizengine {
 namespace transmission {
+
+// rad/s → rpm の倍率（rpm = rad/s × kRpm）。TCU（AtControl）・信号（AtSignals）・
+// シャフト網の係（components/AtDriveline）が共用する唯一の定義。
+inline constexpr double kRpm = 60.0 / (2.0 * kPi);
 
 // エンジン側の与え方。
 //   Torque … エンジン軸（クランク + フライホイール + コンバータのカバー）を AT の
