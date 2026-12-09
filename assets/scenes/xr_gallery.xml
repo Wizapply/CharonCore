@@ -1,0 +1,548 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- OpenXR（HMD）向けのフォトリアルなシーン: 夕方の中庭のギャラリー。
+
+     起動: build フォルダで  .\Release\CharonCore.exe xr xr_gallery
+     （HMD が無い・OpenXR が使えないときは Window モードで同じカメラを窓に出す。
+      ブラウザなら Camera 1 のページで W / S / A / D で歩ける。）
+
+     立つ場所 = XR カメラ cam1（足元 0 0 1.4、-Z を向く）。正面に素材見本のテーブル、
+     その奥の左右に 2 つの展示、突き当たりの壁の前に回転台のホイール:
+       * 素材見本のテーブル（手の届く所）… 金・銅・銀・アルミ・鉄の球と、車の塗装（クリア
+         コート）・陶器・ゴム・木・アクリルの立方体。**握りボタンで掴める**（既定のイベント
+         アセット pickup = マウスの掴みと同じ配線）。投げると転がって床で止まる。
+       * 左奥: V6 エンジン（VR30DDTT 相当）のカットモデル（v6_engine.xml の実寸の部品。
+         中庭の中央を向く右バンクが切ってあり、ピストン・バルブ・カムが見える。動かない）
+       * 右奥: 遊星歯車（planetary_gear.xml と同じ組み方）。太陽歯車を 6 rpm で回し続ける
+       * 突き当たり: 回転台に載ったホイール（double_wishbone の実寸のタイヤとホイール）
+     トリガーを引くと放物線が出て、床の上ならテレポートできる（床の外 = 中庭の外は不可）。
+
+     「写真らしさ」の作り方（docs/photorealism.md の 3 つ）:
+       * 光 … 低い太陽（高度 約 30°、暖色、実単位 lux）+ 空の環境マップ（ocean_sky.hdr を
+              背景にも出す = 映り込みと背景が一致する）。影は長く、壁と展示に斜めに落ちる。
+       * 材質 … 金属は実在の金属の反射色（リニア）、塗装はクリアコート、床は磨いたコンクリート。
+       * フィルム … 晴天の露出（f/16・1/125・ISO100 = サニー 16）と ACES のトーンマップ。
+     XR の目では TAA・SSR・被写界深度・ビネットは切られる（Renderer の applyXrEyeSettings）
+     ので、効くのは影・MSAA・SSAO・ブルーム・露出・色作り。目は 2 枚 × HMD のリフレッシュで
+     描くので、影は PCSS ではなく軽い DPCF、MSAA は 4x（XR ではギザギザが一番目立つ）にした。 -->
+<wizengine model="xr_gallery" version="4">
+  <option gravity="0 -9.81 0" rate="120" substeps="2" iterations="60"/>
+
+  <visual>
+    <quality shadowMap="2048" cascades="3" shadow="pcf" contactShadows="false" msaa="4"
+             taa="false" fxaa="false"/>
+    <postprocess enabled="true" ssao="true" ssaoIntensity="1.1" bloom="0.05" ssr="false"
+                 dof="0" dofBlur="1" vignette="0"/>
+    <exposure aperture="16" shutter="125" sensitivity="100"/>
+    <grading tonemap="aces" contrast="1.08" saturation="1.06" temperature="0.04" tint="0"/>
+  </visual>
+
+  <asset>
+    <mesh name="v6_crankshaft" file="models/v6/crankshaft.glb" scale="1"/>
+    <mesh name="v6_conrod" file="models/v6/conrod.glb" scale="1"/>
+    <mesh name="v6_piston_R" file="models/v6/piston_R.glb" scale="1"/>
+    <mesh name="v6_piston_L" file="models/v6/piston_L.glb" scale="1"/>
+    <mesh name="v6_valve_in" file="models/v6/valve_in.glb" scale="1"/>
+    <mesh name="v6_valve_ex" file="models/v6/valve_ex.glb" scale="1"/>
+    <mesh name="v6_camRi" file="models/v6/camRi.glb" scale="1"/>
+    <mesh name="v6_camRe" file="models/v6/camRe.glb" scale="1"/>
+    <mesh name="v6_camLi" file="models/v6/camLi.glb" scale="1"/>
+    <mesh name="v6_camLe" file="models/v6/camLe.glb" scale="1"/>
+    <mesh name="v6_block" file="models/v6/block.glb" scale="1"/>
+    <mesh name="v6_head_R" file="models/v6/head_R.glb" scale="1"/>
+    <mesh name="v6_head_L" file="models/v6/head_L.glb" scale="1"/>
+    <mesh name="v6_intake" file="models/v6/intake.glb" scale="1"/>
+    <mesh name="v6_exhaust" file="models/v6/exhaust.glb" scale="1"/>
+    <mesh name="v6_timing" file="models/v6/timing.glb" scale="1"/>
+    <mesh name="v6_stand" file="models/v6/stand.glb" scale="1"/>
+    <prefab name="crankshaft">
+      <part name="crankshaft" type="mesh" mesh="v6_crankshaft" size="1 1 1"/>
+    </prefab>
+    <prefab name="conrod">
+      <part name="conrod" type="mesh" mesh="v6_conrod" size="1 1 1"/>
+    </prefab>
+    <prefab name="piston_R">
+      <part name="piston_R" type="mesh" mesh="v6_piston_R" size="1 1 1"/>
+    </prefab>
+    <prefab name="piston_L">
+      <part name="piston_L" type="mesh" mesh="v6_piston_L" size="1 1 1"/>
+    </prefab>
+    <prefab name="valve_in">
+      <part name="valve_in" type="mesh" mesh="v6_valve_in" size="1 1 1"/>
+    </prefab>
+    <prefab name="valve_ex">
+      <part name="valve_ex" type="mesh" mesh="v6_valve_ex" size="1 1 1"/>
+    </prefab>
+    <prefab name="camRi">
+      <part name="camRi" type="mesh" mesh="v6_camRi" size="1 1 1"/>
+    </prefab>
+    <prefab name="camRe">
+      <part name="camRe" type="mesh" mesh="v6_camRe" size="1 1 1"/>
+    </prefab>
+    <prefab name="camLi">
+      <part name="camLi" type="mesh" mesh="v6_camLi" size="1 1 1"/>
+    </prefab>
+    <prefab name="camLe">
+      <part name="camLe" type="mesh" mesh="v6_camLe" size="1 1 1"/>
+    </prefab>
+    <prefab name="engine_block">
+      <part name="block" type="mesh" mesh="v6_block" size="1 1 1"/>
+      <part name="head_R" type="mesh" mesh="v6_head_R" size="1 1 1"/>
+      <part name="head_L" type="mesh" mesh="v6_head_L" size="1 1 1"/>
+      <part name="intake" type="mesh" mesh="v6_intake" size="1 1 1"/>
+      <part name="exhaust" type="mesh" mesh="v6_exhaust" size="1 1 1"/>
+      <part name="timing" type="mesh" mesh="v6_timing" size="1 1 1"/>
+      <part name="stand" type="mesh" mesh="v6_stand" size="1 1 1"/>
+    </prefab>
+    <mesh name="pg_sun" file="models/planetary/sun.glb" scale="1"/>
+    <mesh name="pg_planet" file="models/planetary/planet.glb" scale="1"/>
+    <mesh name="pg_ring" file="models/planetary/ring.glb" scale="1"/>
+    <mesh name="pg_carrier" file="models/planetary/carrier.glb" scale="1"/>
+    <prefab name="sun_gear">
+      <part name="gear" type="mesh" mesh="pg_sun" size="1 1 1"/>
+      <part name="mark" type="box" pos="0.023 0 0.0145" size="0.012 0.005 0.004" rgba="0.95 0.25 0.2 1"/>
+    </prefab>
+    <prefab name="planet_gear">
+      <part name="gear" type="mesh" mesh="pg_planet" size="1 1 1"/>
+      <part name="mark" type="box" pos="0.032 0 0.0145" size="0.012 0.005 0.004" rgba="0.95 0.25 0.2 1"/>
+    </prefab>
+    <prefab name="ring_gear">
+      <part name="gear" type="mesh" mesh="pg_ring" size="1 1 1"/>
+      <part name="mark" type="box" pos="0.19125 0 0" size="0.01 0.02 0.025" rgba="0.95 0.25 0.2 1"/>
+    </prefab>
+    <prefab name="carrier_frame">
+      <part name="frame" type="mesh" mesh="pg_carrier" size="1 1 1"/>
+      <part name="mark" type="box" pos="0.05 0 -0.025" size="0.03 0.008 0.004" rgba="0.95 0.25 0.2 1"/>
+    </prefab>
+    <prefab name="gear_stand">
+      <part name="base" type="box" pos="0 0.02 0" size="0.46 0.04 0.62" rgba="0.25 0.27 0.3 1" metallic="1" roughness="0.35"/>
+      <part name="post_front" type="box" pos="0 0.235 0.235" size="0.06 0.39 0.03" rgba="0.25 0.27 0.3 1" metallic="1" roughness="0.35"/>
+      <part name="bearing_front" type="cylinder" pos="0 0.45 0.235" euler="0 -90 0" size="0.034 0.07 0.07" rgba="0.25 0.27 0.3 1" metallic="1" roughness="0.35"/>
+      <part name="post_back" type="box" pos="0 0.235 -0.25" size="0.06 0.39 0.03" rgba="0.25 0.27 0.3 1" metallic="1" roughness="0.35"/>
+      <part name="bearing_back" type="cylinder" pos="0 0.45 -0.25" euler="0 -90 0" size="0.034 0.07 0.07" rgba="0.25 0.27 0.3 1" metallic="1" roughness="0.35"/>
+    </prefab>
+    <mesh name="dw_wheel" file="models/double_wishbone/wheel.glb" scale="1"/>
+    <!-- テーブルの小物（Meshy で作ったモデル。scale = 頼んだ大きさ ÷ モデルの大きさ）。 -->
+    <mesh name="teapot" file="models/xr_gallery/teapot.glb" scale="0.135"/>
+    <!-- 床の展示。Meshy の書き出しに PBR マップが無かったので、材質の値（金属度・粗さ）だけ
+         ファイルの中で直してある（大理石 0 / 0.35、ブロンズ 0.4 / 0.4）。 -->
+    <mesh name="marble_bust" file="models/xr_gallery/marble_bust.glb" scale="0.631"/>
+    <mesh name="bronze_dancer" file="models/xr_gallery/bronze_dancer.glb" scale="0.525"/>
+    <!-- 両隅の鉢植えのオリーブ（高さ 1.8 m。テクスチャは 4K から 2K に縮めてある）。 -->
+    <mesh name="olive_tree" file="models/xr_gallery/olive_tree.glb" scale="0.946"/>
+    <!-- 木箱（一辺 0.5 m）。 -->
+    <mesh name="crate" file="models/xr_gallery/crate.glb" scale="0.583"/>
+    <mesh name="walnut_table" file="models/xr_gallery/walnut_table.glb" scale="0.7495"/>
+    <!-- オークのベンチ（座面の高さ 0.48 m・長さ 1.18 m。テクスチャは 4K から 2K に縮めてある）。 -->
+    <mesh name="oak_bench" file="models/xr_gallery/oak_bench.glb" scale="0.62"/>
+
+    <!-- ウォールナットのテーブル（Meshy のモデル。1.43 × 0.79 m、天板の上面 = 床から 0.775 m）。
+         原点 = 床の中心。当たり判定は天板の板の内側の箱で、上面は見た目より 1 mm 下
+         （面が重なるとちらつくため）。 -->
+    <prefab name="walnut_table">
+      <part name="table" type="mesh" mesh="walnut_table" pos="0 0.3875 0" size="1 1 1"/>
+      <part name="top_collider" type="box" pos="0 0.759 0" size="1.40 0.03 0.76" rgba="0.2 0.12 0.07 1"
+            collide="true"/>
+    </prefab>
+
+    <!-- 回転台に載せるホイール（タイヤとホイール + 回る円盤）。ホイールの軸は X。 -->
+    <prefab name="wheel_show">
+      <part name="wheel" type="mesh" mesh="dw_wheel" size="1 1 1"/>
+      <part name="disc" type="cylinder" pos="0 -0.345 0" euler="0 0 90" size="0.03 0.9 0.9"
+            rgba="0.06 0.06 0.065 1" roughness="0.2" metallic="0" clearcoat="1"
+            clearcoatRoughness="0.05"/>
+    </prefab>
+    <prefab name="turntable_base">
+      <part name="base" type="cylinder" pos="0 0.15 0" euler="0 0 90" size="0.3 1.0 1.0"
+            rgba="0.50 0.49 0.47 1" roughness="0.85"/>
+      <part name="ring" type="cylinder" pos="0 0.302 0" euler="0 0 90" size="0.004 0.96 0.96"
+            rgba="0.95 0.64 0.54 1" roughness="0.3" metallic="1"/>
+    </prefab>
+
+    <!-- オークのベンチ（壁の前の左右）。原点 = 床の中心。当たり判定は座面の板の内側に収まる箱だけ。 -->
+    <prefab name="oak_bench">
+      <part name="bench" type="mesh" mesh="oak_bench" pos="0 0.239 0" size="1 1 1"/>
+      <part name="seat_collider" type="box" pos="0 0.43 0" size="1.14 0.08 0.38" rgba="0.3 0.2 0.12 1"
+            collide="true"/>
+    </prefab>
+
+    <!-- 鉢植えのオリーブ（壁の前の左右。Meshy のモデル）。原点 = 鉢の底の中心。当たり判定は鉢の
+         内側に収まる箱だけ（部品は見えなくできないので、外に出ると黒い箱が見える）。 -->
+    <prefab name="olive_tree">
+      <part name="tree" type="mesh" mesh="olive_tree" pos="0 0.896 0" size="1 1 1"/>
+      <part name="pot_collider" type="box" pos="0.03 0.2 0" size="0.27 0.4 0.27" rgba="0.2 0.15 0.1 1"
+            collide="true"/>
+    </prefab>
+
+    <!-- 壁の作品: 真鍮の額と 3 枚の色面の絵（つや消しのアクリル絵の具）。
+         自己発光（emissive）は露出に連動する（Filament の emissive.w = 1）ので、晴天の露出
+         （EV 15）では上限の 100 でも見えない = 昼のシーンでは光る物は作らない。 -->
+    <prefab name="wall_art">
+      <part name="frame_l" type="box" pos="-2.3 0 0" size="1.5 1.0 0.05"
+            rgba="0.55 0.40 0.18 1" roughness="0.3" metallic="1"/>
+      <part name="panel_l" type="box" pos="-2.3 0 0.02" size="1.36 0.86 0.02"
+            rgba="1.0 0.52 0.16 1" roughness="0.85"/>
+      <part name="frame_c" type="box" pos="0 0 0" size="1.5 1.0 0.05"
+            rgba="0.55 0.40 0.18 1" roughness="0.3" metallic="1"/>
+      <part name="panel_c" type="box" pos="0 0 0.02" size="1.36 0.86 0.02"
+            rgba="0.12 0.55 0.62 1" roughness="0.85"/>
+      <part name="frame_r" type="box" pos="2.3 0 0" size="1.5 1.0 0.05"
+            rgba="0.55 0.40 0.18 1" roughness="0.3" metallic="1"/>
+      <part name="panel_r" type="box" pos="2.3 0 0.02" size="1.36 0.86 0.02"
+            rgba="0.85 0.22 0.30 1" roughness="0.85"/>
+    </prefab>
+
+    <!-- 握りボタン / マウスで掴んだ物を引き寄せる既定のスクリプト（XR の手もこれを使う）。 -->
+    <event name="pickup">
+      <node id="1" type="onGrab" pos="40 40" target="-1"/>
+      <node id="2" type="grabPull" pos="300 40" target="-1" value="1"/>
+      <wire from="1" to="2"/>
+    </event>
+    <event name="camera_control" file="events/camera_control.xml"/>
+  </asset>
+
+  <worldbody>
+    <!-- 空 = 環境光と背景（ocean_sky.hdr: 晴れた空のグラデーションと地平線のかすみ。
+         下半分は遠い海の色なので、見える地面を広く取って地平線の下を隠す）。 -->
+    <environment hdr="env/ocean_sky.hdr" intensity="20000" skybox="true"/>
+    <!-- 研いだコンクリートの大判タイル（1 m 角。samples/xr_gallery/floor_texture.py）。
+         物理の床は ±15 m = テレポートできる範囲。見える地面は 150 m 先まで。 -->
+    <ground size="15" visual="150" texture="textures/stone_tiles.png" tile="4"
+            rgba="0.86 0.80 0.71 1" roughness="0.62" metallic="0"/>
+
+    <!-- 夕方の太陽: 高度 約 30°、右うしろ（+X +Z）から左奥へ。光は暖色、強さは実単位
+         （lux）。中庭の壁の内側と展示を斜めに照らし、長い影を左奥へ落とす。 -->
+    <light name="sun" type="sun" pos="0 8 0" euler="60 40 0" diffuse="1 0.82 0.64 1"
+           intensity="110000" castshadow="true"/>
+
+    <!-- cam0 = エディタ / ブラウザの見下ろし。cam1 = HMD の XR カメラ（xr モードは最初の
+         有効な XR カメラを使う）。足元 (0, 0, 1.4)、yaw 180 = -Z（展示の方）を向く。 -->
+    <camera name="cam0" target="0 0.9 -2.4" azimuth="28" elevation="16" radius="9"/>
+    <camera name="cam1" type="xr" pos="0 0 1.4" yaw="180"/>
+
+    <!-- ===== 中庭の壁（しっくい塗り + 石の笠木）。屋根は無い = 空と太陽がそのまま入る ===== -->
+    <body name="wall_back" pos="0 1.6 -6.65" fixed="true">
+      <geom type="box" size="6.3 1.6 0.15" mass="5000" rgba="0.80 0.76 0.70 1"
+            roughness="0.92"/>
+    </body>
+    <body name="wall_back_cap" pos="0 3.24 -6.65" fixed="true">
+      <geom type="box" size="6.36 0.04 0.2" mass="200" rgba="0.40 0.38 0.35 1"
+            roughness="0.6"/>
+    </body>
+    <body name="wall_left" pos="-6.45 1.6 -3.0" fixed="true">
+      <geom type="box" size="0.15 1.6 3.8" mass="5000" rgba="0.80 0.76 0.70 1"
+            roughness="0.92"/>
+    </body>
+    <body name="wall_left_cap" pos="-6.45 3.24 -3.0" fixed="true">
+      <geom type="box" size="0.2 0.04 3.86" mass="200" rgba="0.40 0.38 0.35 1"
+            roughness="0.6"/>
+    </body>
+    <!-- 壁の下の幅木（床との境に影の線ができる）。 -->
+    <body name="wall_back_base" pos="0 0.06 -6.47" fixed="true">
+      <geom type="box" size="6.3 0.06 0.03" mass="50" rgba="0.30 0.29 0.27 1"
+            roughness="0.5"/>
+    </body>
+    <!-- 壁の作品（色面の絵 3 枚）。 -->
+    <body name="wall_art" pos="0 1.8 -6.47" fixed="true">
+      <prefab name="wall_art"/>
+    </body>
+
+    <!-- コンクリートのベンチと植木。 -->
+    <body name="bench_l" pos="-2.6 0 -5.75" fixed="true">
+      <prefab name="oak_bench"/>
+    </body>
+    <body name="bench_r" pos="2.6 0 -5.75" fixed="true">
+      <prefab name="oak_bench"/>
+    </body>
+    <body name="olive_l" pos="-5.4 0 -5.8" euler="0 0 0" fixed="true">
+      <prefab name="olive_tree"/>
+    </body>
+    <body name="olive_r" pos="5.4 0 -5.8" euler="0 140 0" fixed="true">
+      <prefab name="olive_tree"/>
+    </body>
+
+    <!-- 鏡面の球のオブジェ（空と中庭を映す = 環境マップと背景が一致しているのが分かる）。 -->
+    <body name="mirror_plinth" pos="-4.4 0.25 -0.4" fixed="true">
+      <geom type="box" size="0.5 0.25 0.5" mass="600" rgba="0.50 0.49 0.47 1"
+            roughness="0.85"/>
+    </body>
+    <body name="mirror_ball" pos="-4.4 0.95 -0.4" fixed="true">
+      <geom type="sphere" size="0.45" mass="300" rgba="0.97 0.96 0.94 1"
+            roughness="0.02" metallic="1"/>
+    </body>
+
+    <!-- ===== 左の壁沿いの彫刻 =====
+         胸像（高さ 0.6 m）は顔が目の高さに来る背の高い台座に、ブロンズ（0.5 m）は奥の低い台座に。
+         どちらも固定で、正面（モデルの +Z）を XR カメラの立ち位置へ向けてある。太陽は +X+Z から
+         当たるので、左側に置くと立ち位置から見る面に日が当たる（右側では逆光で黒く沈んだ）。 -->
+    <body name="bust_plinth" pos="-5.3 0.55 -2.2" fixed="true">
+      <geom type="box" size="0.26 0.55 0.26" mass="500" rgba="0.80 0.78 0.74 1"
+            roughness="0.55"/>
+    </body>
+    <body name="marble_bust" pos="-5.3 1.4 -2.2" euler="0 56 0" fixed="true">
+      <geom type="mesh" mesh="marble_bust" size="0.3" mass="60"/>
+    </body>
+    <body name="dancer_plinth" pos="-5.3 0.45 -3.9" fixed="true">
+      <geom type="box" size="0.24 0.45 0.24" mass="400" rgba="0.12 0.12 0.13 1"
+            roughness="0.4"/>
+    </body>
+    <body name="bronze_dancer" pos="-5.3 1.15 -3.9" euler="0 45 0" fixed="true">
+      <geom type="mesh" mesh="bronze_dancer" size="0.25" mass="30"/>
+    </body>
+
+    <!-- ===== 右手の木箱（2 個並べて 1 個を上に積む）=====
+         掴んで動かせる（12 kg）。当たり判定はモデルの凸包（ほぼ箱）。 -->
+    <body name="crate_a" pos="4.0 0.253 -0.5" euler="0 15 0">
+      <geom type="mesh" mesh="crate" size="0.3" mass="12"/>
+    </body>
+    <body name="crate_b" pos="4.62 0.253 -0.25" euler="0 -8 0">
+      <geom type="mesh" mesh="crate" size="0.3" mass="12"/>
+    </body>
+    <body name="crate_c" pos="4.05 0.756 -0.5" euler="0 34 0">
+      <geom type="mesh" mesh="crate" size="0.3" mass="12"/>
+    </body>
+
+    <!-- ===== 素材見本のテーブル（足元から 1 歩先。天板の上面 = 床から 0.775 m）=====
+         テーブルの物は全部掴める（握りボタン / マウス）。球は転がり抵抗 rolling で
+         天板の上で止まる。 -->
+    <body name="table" pos="0 0 0.25" fixed="true">
+      <prefab name="walnut_table"/>
+    </body>
+    <!-- 金属（metallic 1 = 色は反射の色。値は実在の金属のリニアな反射率）。左から粗さが増える。 -->
+    <body name="ball_silver" pos="-0.5 0.826 0.0">
+      <geom type="sphere" size="0.05" mass="0.6" rgba="0.972 0.960 0.915 1" roughness="0.04"
+            metallic="1" rolling="0.01"/>
+    </body>
+    <body name="ball_gold" pos="-0.25 0.826 0.0">
+      <geom type="sphere" size="0.05" mass="0.6" rgba="1.0 0.766 0.336 1" roughness="0.18"
+            metallic="1" rolling="0.01"/>
+    </body>
+    <body name="ball_copper" pos="0 0.826 0.0">
+      <geom type="sphere" size="0.05" mass="0.6" rgba="0.955 0.637 0.538 1" roughness="0.32"
+            metallic="1" rolling="0.01"/>
+    </body>
+    <body name="ball_aluminium" pos="0.25 0.826 0.0">
+      <geom type="sphere" size="0.05" mass="0.6" rgba="0.913 0.922 0.924 1" roughness="0.5"
+            metallic="1" rolling="0.01"/>
+    </body>
+    <body name="ball_iron" pos="0.5 0.826 0.0">
+      <geom type="sphere" size="0.05" mass="0.6" rgba="0.56 0.57 0.58 1" roughness="0.68"
+            metallic="1" rolling="0.01"/>
+    </body>
+    <!-- 誘電体。塗装は色の付いた下地 + 透明な上塗り（クリアコート）でハイライトが 2 段。 -->
+    <body name="cube_carpaint" pos="-0.5 0.816 0.25" euler="0 15 0">
+      <geom type="box" size="0.04 0.04 0.04" mass="0.4" rgba="0.55 0.03 0.06 1"
+            roughness="0.35" metallic="0.1" clearcoat="1" clearcoatRoughness="0.03"/>
+    </body>
+    <body name="cube_ceramic" pos="-0.25 0.816 0.25" euler="0 -8 0">
+      <geom type="box" size="0.04 0.04 0.04" mass="0.4" rgba="0.88 0.88 0.85 1"
+            roughness="0.12"/>
+    </body>
+    <body name="cube_rubber" pos="0 0.816 0.25" euler="0 22 0">
+      <geom type="box" size="0.04 0.04 0.04" mass="0.3" rgba="0.03 0.03 0.03 1"
+            roughness="0.95"/>
+    </body>
+    <body name="block_wood" pos="0.25 0.806 0.25" euler="0 -20 0">
+      <geom type="box" size="0.07 0.03 0.035" mass="0.2" rgba="0.45 0.28 0.14 1"
+            roughness="0.45" reflectance="0.6"/>
+    </body>
+    <body name="cube_acrylic" pos="0.5 0.816 0.25" euler="0 10 0">
+      <geom type="box" size="0.04 0.04 0.04" mass="0.3" rgba="0.05 0.45 0.75 1"
+            roughness="0.06" clearcoat="1" clearcoatRoughness="0.02"/>
+    </body>
+    <body name="ball_orange" pos="0.45 0.851 0.48">
+      <geom type="sphere" size="0.075" mass="0.4" rgba="0.90 0.32 0.06 1" roughness="0.55"
+            rolling="0.01"/>
+    </body>
+    <!-- 磁器のティーポット（高さ 0.16 m。当たり判定はモデルの凸包）。 -->
+    <body name="teapot" pos="-0.45 0.86 0.48" euler="0 70 0">
+      <geom type="mesh" mesh="teapot" size="0.09" mass="0.8"/>
+    </body>
+    <!-- 床に転がっているボール（投げて遊ぶ用）。 -->
+    <body name="ball_floor" pos="1.3 0.12 0.9">
+      <geom type="sphere" size="0.12" mass="0.6" rgba="0.06 0.22 0.55 1" roughness="0.3"
+            clearcoat="0.6" clearcoatRoughness="0.1" rolling="0.01"/>
+    </body>
+
+    <!-- ===== 展示 1: V6 エンジン（VR30DDTT 相当）のカットモデル =====
+         v6_engine.xml の部品をクランク角 0° の姿勢のまま写し、全部固定にした（動かない展示）。
+         右バンク（+X 側 = 中庭の中央を向く側）の外側半分が切ってあり、断面は赤。
+         位置は v6_engine.xml の座標 + (-2.5 0 -2.7)。 -->
+    <body name="v6_block" pos="-2.5 0.55 -2.7" fixed="true">
+      <prefab name="engine_block"/>
+    </body>
+    <body name="v6_crank" pos="-2.5 0.55 -2.7" fixed="true">
+      <prefab name="crankshaft"/>
+    </body>
+    <body name="v6_camRi" pos="-2.3669 0.8814 -2.7125" fixed="true">
+      <prefab name="camRi"/>
+    </body>
+    <body name="v6_camRe" pos="-2.2795 0.8309 -2.7125" fixed="true">
+      <prefab name="camRe"/>
+    </body>
+    <body name="v6_camLi" pos="-2.6331 0.8814 -2.6875" fixed="true">
+      <prefab name="camLi"/>
+    </body>
+    <body name="v6_camLe" pos="-2.7205 0.8309 -2.6875" fixed="true">
+      <prefab name="camLe"/>
+    </body>
+    <body name="v6_valve_in1" pos="-2.395 0.7689 -2.8205" euler="0 0 -14" fixed="true">
+      <prefab name="valve_in"/>
+    </body>
+    <body name="v6_valve_ex1" pos="-2.363 0.7504 -2.8205" euler="0 0 -46" fixed="true">
+      <prefab name="valve_ex"/>
+    </body>
+    <body name="v6_valve_in2" pos="-2.605 0.7689 -2.7955" euler="0 0 14" fixed="true">
+      <prefab name="valve_in"/>
+    </body>
+    <body name="v6_valve_ex2" pos="-2.637 0.7504 -2.7955" euler="0 0 46" fixed="true">
+      <prefab name="valve_ex"/>
+    </body>
+    <body name="v6_valve_in3" pos="-2.395 0.7689 -2.7125" euler="0 0 -14" fixed="true">
+      <prefab name="valve_in"/>
+    </body>
+    <body name="v6_valve_ex3" pos="-2.363 0.7504 -2.7125" euler="0 0 -46" fixed="true">
+      <prefab name="valve_ex"/>
+    </body>
+    <body name="v6_valve_in4" pos="-2.605 0.7689 -2.6875" euler="0 0 14" fixed="true">
+      <prefab name="valve_in"/>
+    </body>
+    <body name="v6_valve_ex4" pos="-2.637 0.7504 -2.6875" euler="0 0 46" fixed="true">
+      <prefab name="valve_ex"/>
+    </body>
+    <body name="v6_valve_in5" pos="-2.395 0.7689 -2.6045" euler="0 0 -14" fixed="true">
+      <prefab name="valve_in"/>
+    </body>
+    <body name="v6_valve_ex5" pos="-2.363 0.7504 -2.6045" euler="0 0 -46" fixed="true">
+      <prefab name="valve_ex"/>
+    </body>
+    <body name="v6_valve_in6" pos="-2.605 0.7689 -2.5795" euler="0 0 14" fixed="true">
+      <prefab name="valve_in"/>
+    </body>
+    <body name="v6_valve_ex6" pos="-2.637 0.7504 -2.5795" euler="0 0 46" fixed="true">
+      <prefab name="valve_ex"/>
+    </body>
+    <body name="v6_rod1" pos="-2.4425 0.6496 -2.8205" euler="0 0 -30" fixed="true">
+      <prefab name="conrod"/>
+    </body>
+    <body name="v6_piston1" pos="-2.4065 0.7119 -2.8205" euler="0 0 -30" fixed="true">
+      <prefab name="piston_R"/>
+    </body>
+    <body name="v6_rod2" pos="-2.5079 0.6009 -2.7955" euler="0 0 44.9873" fixed="true">
+      <prefab name="conrod"/>
+    </body>
+    <body name="v6_piston2" pos="-2.5588 0.6518 -2.7955" euler="0 0 30" fixed="true">
+      <prefab name="piston_L"/>
+    </body>
+    <body name="v6_rod3" pos="-2.4921 0.6009 -2.7125" euler="0 0 -44.9873" fixed="true">
+      <prefab name="conrod"/>
+    </body>
+    <body name="v6_piston3" pos="-2.4412 0.6518 -2.7125" euler="0 0 -30" fixed="true">
+      <prefab name="piston_R"/>
+    </body>
+    <body name="v6_rod4" pos="-2.5575 0.6496 -2.6875" euler="0 0 30" fixed="true">
+      <prefab name="conrod"/>
+    </body>
+    <body name="v6_piston4" pos="-2.5935 0.7119 -2.6875" euler="0 0 30" fixed="true">
+      <prefab name="piston_L"/>
+    </body>
+    <body name="v6_rod5" pos="-2.4598 0.5823 -2.6045" euler="0 0 -15.0127" fixed="true">
+      <prefab name="conrod"/>
+    </body>
+    <body name="v6_piston5" pos="-2.4412 0.6518 -2.6045" euler="0 0 -30" fixed="true">
+      <prefab name="piston_R"/>
+    </body>
+    <body name="v6_rod6" pos="-2.5402 0.5823 -2.5795" euler="0 0 15.0127" fixed="true">
+      <prefab name="conrod"/>
+    </body>
+    <body name="v6_piston6" pos="-2.5588 0.6518 -2.5795" euler="0 0 30" fixed="true">
+      <prefab name="piston_L"/>
+    </body>
+
+    <!-- ===== 展示 2: 遊星歯車（動く展示）=====
+         planetary_gear.xml と同じ組み方（歯数 16 / 22 × 4 / 60）を台座の上に載せた。太陽歯車を
+         速度モータで 6 rpm（36 deg/s）で回し、内歯車は 0 = 固定 → キャリヤが 1 / 4.75 で回る。
+         位置は planetary_gear.xml の座標 + (2.5 0.62 -2.7)。 -->
+    <body name="pg_plinth" pos="2.5 0.31 -2.7" fixed="true">
+      <geom type="box" size="0.36 0.31 0.42" mass="400" rgba="0.50 0.49 0.47 1"
+            roughness="0.85"/>
+    </body>
+    <body name="pg_stand" pos="2.5 0.62 -2.7" fixed="true" mass="10">
+      <prefab name="gear_stand"/>
+    </body>
+    <body name="pg_sun" pos="2.5 1.07 -2.7" mass="1">
+      <prefab name="sun_gear"/>
+    </body>
+    <body name="pg_planet1" pos="2.595 1.07 -2.7" euler="0 0 0" mass="0.4">
+      <prefab name="planet_gear"/>
+    </body>
+    <body name="pg_planet2" pos="2.5 1.165 -2.7" euler="0 0 90" mass="0.4">
+      <prefab name="planet_gear"/>
+    </body>
+    <body name="pg_planet3" pos="2.405 1.07 -2.7" euler="0 0 180" mass="0.4">
+      <prefab name="planet_gear"/>
+    </body>
+    <body name="pg_planet4" pos="2.5 0.975 -2.7" euler="0 0 270" mass="0.4">
+      <prefab name="planet_gear"/>
+    </body>
+    <body name="pg_carrier" pos="2.5 1.07 -2.7" mass="1.5">
+      <prefab name="carrier_frame"/>
+    </body>
+    <body name="pg_ring" pos="2.5 1.07 -2.7" mass="2">
+      <prefab name="ring_gear"/>
+    </body>
+
+    <!-- ===== 展示 3: 回転台のホイール（double_wishbone の実寸のタイヤとホイール、直径 0.66 m）=====
+         ホイールの物体を Y 軸の hinge（速度モータ 18 deg/s = 20 秒で 1 周）でワールドに留める。
+         円盤はホイールと一緒に回り、台座は動かない。 -->
+    <body name="turntable" pos="0 0 -4.3" fixed="true">
+      <prefab name="turntable_base"/>
+    </body>
+    <body name="show_wheel" pos="0 0.645 -4.3" euler="0 30 0" mass="22">
+      <prefab name="wheel_show"/>
+    </body>
+  </worldbody>
+
+  <equality>
+    <joint name="pg_sun_axle" type="hinge" body1="pg_sun" body2="world" anchor="2.5 1.07 -2.7" axis="0 0 1"
+           motor="speed" target="36"/>
+    <joint name="pg_ring_axle" type="hinge" body1="pg_ring" body2="world" anchor="2.5 1.07 -2.7" axis="0 0 1"
+           motor="speed" target="0"/>
+    <joint name="pg_carrier_axle" type="hinge" body1="pg_carrier" body2="world" anchor="2.5 1.07 -2.7"
+           axis="0 0 1"/>
+    <joint name="pg_planet1_pin" type="hinge" body1="pg_planet1" body2="pg_carrier"
+           anchor="2.595 1.07 -2.7" axis="0 0 1"/>
+    <joint name="pg_planet2_pin" type="hinge" body1="pg_planet2" body2="pg_carrier"
+           anchor="2.5 1.165 -2.7" axis="0 0 1"/>
+    <joint name="pg_planet3_pin" type="hinge" body1="pg_planet3" body2="pg_carrier"
+           anchor="2.405 1.07 -2.7" axis="0 0 1"/>
+    <joint name="pg_planet4_pin" type="hinge" body1="pg_planet4" body2="pg_carrier"
+           anchor="2.5 0.975 -2.7" axis="0 0 1"/>
+    <joint name="pg_sun_planet1" type="gear" body1="pg_sun" body2="pg_planet1" anchor="2.5 1.07 -2.7"
+           axis="0 0 1" ratio="0.72727" anchor2="2.595 1.07 -2.7" axis2="0 0 1"/>
+    <joint name="pg_planet1_ring" type="gear" body1="pg_planet1" body2="pg_ring"
+           anchor="2.595 1.07 -2.7" axis="0 0 1" ratio="0.36667" epicyclic="true"
+           anchor2="2.5 1.07 -2.7" axis2="0 0 1"/>
+    <joint name="pg_sun_planet2" type="gear" body1="pg_sun" body2="pg_planet2" anchor="2.5 1.07 -2.7"
+           axis="0 0 1" ratio="0.72727" anchor2="2.5 1.165 -2.7" axis2="0 0 1"/>
+    <joint name="pg_planet2_ring" type="gear" body1="pg_planet2" body2="pg_ring"
+           anchor="2.5 1.165 -2.7" axis="0 0 1" ratio="0.36667" epicyclic="true"
+           anchor2="2.5 1.07 -2.7" axis2="0 0 1"/>
+    <joint name="pg_sun_planet3" type="gear" body1="pg_sun" body2="pg_planet3" anchor="2.5 1.07 -2.7"
+           axis="0 0 1" ratio="0.72727" anchor2="2.405 1.07 -2.7" axis2="0 0 1"/>
+    <joint name="pg_planet3_ring" type="gear" body1="pg_planet3" body2="pg_ring"
+           anchor="2.405 1.07 -2.7" axis="0 0 1" ratio="0.36667" epicyclic="true"
+           anchor2="2.5 1.07 -2.7" axis2="0 0 1"/>
+    <joint name="pg_sun_planet4" type="gear" body1="pg_sun" body2="pg_planet4" anchor="2.5 1.07 -2.7"
+           axis="0 0 1" ratio="0.72727" anchor2="2.5 0.975 -2.7" axis2="0 0 1"/>
+    <joint name="pg_planet4_ring" type="gear" body1="pg_planet4" body2="pg_ring"
+           anchor="2.5 0.975 -2.7" axis="0 0 1" ratio="0.36667" epicyclic="true"
+           anchor2="2.5 1.07 -2.7" axis2="0 0 1"/>
+    <joint name="turntable_axle" type="hinge" body1="show_wheel" body2="world" anchor="0 0.645 -4.3"
+           axis="0 1 0" motor="speed" target="18"/>
+  </equality>
+
+  <events>
+    <event name="pickup"/>
+    <event name="camera_control"/>
+  </events>
+</wizengine>

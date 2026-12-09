@@ -417,6 +417,17 @@ OpenXR の HMD（`server.mode="xr"`、下の「OpenXR モード」の項）が�
     HMD が激しくちらついた（Quest 3 の実機）。ミラーの窓を描いたループは最後に
     `finishXrFrame`（flushAndWait）= 次の xrWaitFrame / xrBeginFrame とキューの提出を
     重ねない（OpenXR の Vulkan はキューの排他をアプリに求める）。セッションが走っていない（HMD を外した等）間は従来の間合い。
+  * **見本は `assets/scenes/xr_gallery.xml`**（`CharonCore xr xr_gallery`）: 夕方の中庭の
+    ギャラリー。XR カメラ cam1 の正面に掴める素材見本のテーブル、奥に V6 のカットモデル（固定）・
+    回り続ける遊星歯車・回転台のホイール。床のテクスチャは `samples/xr_gallery/floor_texture.py`。
+    晴天の露出（EV 15）では自己発光（emissive、上限 100）が見えないので光る物は置いていない。
+    Meshy で作ったモデル（ティーポット・大理石の胸像・ブロンズの彫刻・鉢植えのオリーブ・木箱・オークのベンチ・
+    ウォールナットのテーブル）は
+    `assets/models/xr_gallery/`。Meshy は数千〜数万三角形にリメッシュしてから書き出す（そのままだと
+    100 万三角形を超える）。PBR マップ無しで書き出された物（金属度 0・粗さ 1）は、glb の材質の
+    値だけを直して置いた。4K のテクスチャ（オリーブ・ベンチ）は 2K に縮めて詰め直した。固定の展示は geom の無い
+    ボディ + メッシュ部品のプレハブ（原点 = 床）にし、当たり判定はモデルの内側に隠れる collide の箱。太陽は +X+Z から当たるので、XR カメラの立ち位置から見る展示は左側
+    （-X）に置く（右側は見る面が逆光で黒く沈む）。
   * CMake: `WIZ_WITH_OPENXR`（`third_parties/openxr` = Khronos の OpenXR-SDK
     release-1.1.65 のサブモジュールと filament-bluevk があれば ON）。ローダーは一緒に
     ビルドして静的リンク（Windows は /MD）、`WIZ_HAVE_OPENXR`。OFF のビルドは
@@ -3161,6 +3172,7 @@ samples/         見本シーンの素材を作るもの（エンジンのビル
                  double_wishbone/ = ダブルウィッシュボーンの見本シーン（XML）と部品の .glb を作る Python
                  ocean/ = 海の見本の空の環境マップ（assets/env/ocean_sky.hdr）を作る Python
                  audio/ = オーディオの見本クリップ（assets/audio/*.wav）を作る Python
+                 xr_gallery/ = XR の見本（xr_gallery.xml）の床のテクスチャを作る Python
                  meshgen/ = 手元の Text to 3D（LLM が cad.py の API で CSG のスクリプトを書き、
                  ここで回して .glb にする。動く物は部品ごとの .glb + ジョイントのシーン文書。
                  Meshy の代わりの第 1 段。README.md）
