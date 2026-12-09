@@ -46,6 +46,10 @@ void* Session::eyeSwapChainToken(int) const { return nullptr; }
 Session::Frame Session::beginFrame(EyeView*, bool&) { return Frame::Quit; }
 void Session::endFrame(bool) {}
 ControllerInput Session::controllers() const { return {}; }
+void Session::hands(HandPose out[2]) const {
+    out[0] = HandPose{};
+    out[1] = HandPose{};
+}
 void Session::releaseEyes() {}
 void Session::shutdown() {}
 
@@ -152,12 +156,21 @@ struct Session::Impl {
     XrAction moveAction = XR_NULL_HANDLE;   // 左スティック = 歩く
     XrAction turnAction = XR_NULL_HANDLE;   // 右スティック X = 回る、Y = 上下（fly）
     XrAction runAction = XR_NULL_HANDLE;    // 左スティックの押し込み = 走る
+    // 手（左右の subaction で 1 つずつ）。
+    XrAction grabAction = XR_NULL_HANDLE;      // 握りボタン = 掴む
+    XrAction teleportAction = XR_NULL_HANDLE;  // トリガー = テレポート
+    XrAction gripPoseAction = XR_NULL_HANDLE;  // 握りの姿勢
+    XrAction aimPoseAction = XR_NULL_HANDLE;   // 指す向き
+    std::array<XrSpace, 2> gripSpaces{XR_NULL_HANDLE, XR_NULL_HANDLE};
+    std::array<XrSpace, 2> aimSpaces{XR_NULL_HANDLE, XR_NULL_HANDLE};
     XrPath leftHand = XR_NULL_PATH, rightHand = XR_NULL_PATH;
     ControllerInput input;
+    std::array<HandPose, 2> handPoses;
 
     bool createSwapchains(std::string& error);
     bool createActions();
     void syncActions();
+    void locateHands(XrTime time);
     void pollEvents();
     void destroySwapchains();
     void endSessionHandles();
@@ -630,48 +643,109 @@ bool Session::Impl::createActions() {
         !make(runAction, "run", "Run", XR_ACTION_TYPE_BOOLEAN_INPUT)) {
         return false;
     }
+    // 手の操作は左右の subaction を持つ（同じ操作を手ごとに読む）。作れなくても
+    // 歩く操作は残す（掴み・テレポートが無いだけ）。
+    const XrPath hands[2] = {leftHand, rightHand};
+    auto makeHand = [&](XrAction& a, const char* name, const char* label, XrActionType type) {
+        XrActionCreateInfo ai{XR_TYPE_ACTION_CREATE_INFO};
+        std::snprintf(ai.actionName, XR_MAX_ACTION_NAME_SIZE, "%s", name);
+        std::snprintf(ai.localizedActionName, XR_MAX_LOCALIZED_ACTION_NAME_SIZE, "%s", label);
+        ai.actionType = type;
+        ai.countSubactionPaths = 2;
+        ai.subactionPaths = hands;
+        if (XR_SUCCEEDED(xrCreateAction(actionSet, &ai, &a))) return true;
+        a = XR_NULL_HANDLE;
+        return false;
+    };
+    makeHand(grabAction, "grab", "Grab", XR_ACTION_TYPE_BOOLEAN_INPUT);
+    makeHand(teleportAction, "teleport", "Teleport", XR_ACTION_TYPE_BOOLEAN_INPUT);
+    makeHand(gripPoseAction, "grip_pose", "Hand pose", XR_ACTION_TYPE_POSE_INPUT);
+    makeHand(aimPoseAction, "aim_pose", "Pointer pose", XR_ACTION_TYPE_POSE_INPUT);
 
     // 対応するコントローラごとの割り当ての提案（その機種に無い道は断られるだけ）。
+    // 掴む = 握りボタン（squeeze。値の入力は真偽の操作に繋ぐとランタイムがしきい値で
+    // 押した / 離したに直す）、テレポート = トリガー。
     struct Profile {
         const char* profile;
-        const char* move;
-        const char* turn;
-        const char* run;
+        const char* stick;     // 歩く・回る（左 / 右の thumbstick か trackpad）
+        const char* run;       // 左の押し込み
+        const char* squeeze;   // 握りボタン
+        const char* trigger;   // トリガー
     };
     const Profile profiles[] = {
-        {"/interaction_profiles/oculus/touch_controller", "/user/hand/left/input/thumbstick",
-         "/user/hand/right/input/thumbstick", "/user/hand/left/input/thumbstick/click"},
-        {"/interaction_profiles/valve/index_controller", "/user/hand/left/input/thumbstick",
-         "/user/hand/right/input/thumbstick", "/user/hand/left/input/thumbstick/click"},
-        {"/interaction_profiles/microsoft/motion_controller", "/user/hand/left/input/thumbstick",
-         "/user/hand/right/input/thumbstick", "/user/hand/left/input/thumbstick/click"},
-        {"/interaction_profiles/htc/vive_controller", "/user/hand/left/input/trackpad",
-         "/user/hand/right/input/trackpad", "/user/hand/left/input/trackpad/click"},
+        {"/interaction_profiles/oculus/touch_controller", "thumbstick", "thumbstick/click",
+         "squeeze/value", "trigger/value"},
+        {"/interaction_profiles/valve/index_controller", "thumbstick", "thumbstick/click",
+         "squeeze/value", "trigger/value"},
+        {"/interaction_profiles/microsoft/motion_controller", "thumbstick", "thumbstick/click",
+         "squeeze/click", "trigger/value"},
+        {"/interaction_profiles/htc/vive_controller", "trackpad", "trackpad/click",
+         "squeeze/click", "trigger/click"},
+    };
+    auto path = [&](const std::string& text) {
+        XrPath out = XR_NULL_PATH;
+        xrStringToPath(instance, text.c_str(), &out);
+        return out;
     };
     int accepted = 0;
     for (const Profile& p : profiles) {
-        XrPath profilePath = XR_NULL_PATH, mv = XR_NULL_PATH, tn = XR_NULL_PATH, rn = XR_NULL_PATH;
-        xrStringToPath(instance, p.profile, &profilePath);
-        xrStringToPath(instance, p.move, &mv);
-        xrStringToPath(instance, p.turn, &tn);
-        xrStringToPath(instance, p.run, &rn);
-        const XrActionSuggestedBinding b[] = {{moveAction, mv}, {turnAction, tn}, {runAction, rn}};
+        const std::string L = "/user/hand/left/input/";
+        const std::string R = "/user/hand/right/input/";
+        std::vector<XrActionSuggestedBinding> b = {
+            {moveAction, path(L + p.stick)},
+            {turnAction, path(R + p.stick)},
+            {runAction, path(L + p.run)},
+        };
+        for (const std::string& side : {L, R}) {
+            if (grabAction != XR_NULL_HANDLE) b.push_back({grabAction, path(side + p.squeeze)});
+            if (teleportAction != XR_NULL_HANDLE) {
+                b.push_back({teleportAction, path(side + p.trigger)});
+            }
+            if (gripPoseAction != XR_NULL_HANDLE) {
+                b.push_back({gripPoseAction, path(side + "grip/pose")});
+            }
+            if (aimPoseAction != XR_NULL_HANDLE) b.push_back({aimPoseAction, path(side + "aim/pose")});
+        }
         XrInteractionProfileSuggestedBinding sb{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
-        sb.interactionProfile = profilePath;
-        sb.suggestedBindings = b;
-        sb.countSuggestedBindings = 3;
-        if (XR_SUCCEEDED(xrSuggestInteractionProfileBindings(instance, &sb))) ++accepted;
+        sb.interactionProfile = path(p.profile);
+        sb.suggestedBindings = b.data();
+        sb.countSuggestedBindings = uint32_t(b.size());
+        const XrResult r = xrSuggestInteractionProfileBindings(instance, &sb);
+        if (XR_SUCCEEDED(r)) {
+            ++accepted;
+        } else {
+            LOGW("xr", "bindings for %s were refused: %s", p.profile,
+                 xrResultText(instance, r).c_str());
+        }
     }
     XrSessionActionSetsAttachInfo ai{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
     ai.countActionSets = 1;
     ai.actionSets = &actionSet;
     if (XR_FAILED(xrAttachSessionActionSets(session, &ai))) return false;
-    LOGI("xr", "controller bindings suggested for %d profiles", accepted);
+    // 手の姿勢の空間（左右 × 握り / 指す向き）。
+    for (int h = 0; h < 2; ++h) {
+        auto makeSpace = [&](XrAction a, XrSpace& out) {
+            if (a == XR_NULL_HANDLE) return;
+            XrActionSpaceCreateInfo ci{XR_TYPE_ACTION_SPACE_CREATE_INFO};
+            ci.action = a;
+            ci.subactionPath = hands[h];
+            ci.poseInActionSpace.orientation.w = 1.0f;
+            if (XR_FAILED(xrCreateActionSpace(session, &ci, &out))) out = XR_NULL_HANDLE;
+        };
+        makeSpace(gripPoseAction, gripSpaces[std::size_t(h)]);
+        makeSpace(aimPoseAction, aimSpaces[std::size_t(h)]);
+    }
+    LOGI("xr", "controller bindings suggested for %d profiles (hands: %s)", accepted,
+         gripSpaces[0] != XR_NULL_HANDLE ? "grab + teleport" : "not available");
     return accepted > 0;
 }
 
 void Session::Impl::syncActions() {
     input = {};
+    for (auto& hp : handPoses) {
+        hp.grab = false;
+        hp.teleport = false;
+    }
     if (actionSet == XR_NULL_HANDLE || !running) return;
     XrActiveActionSet active{actionSet, XR_NULL_PATH};
     XrActionsSyncInfo si{XR_TYPE_ACTIONS_SYNC_INFO};
@@ -708,6 +782,77 @@ void Session::Impl::syncActions() {
     // つながっている間ずっと true なので使わない = 窓のキーの入力を 0 で潰さない）。
     input.active = input.moveX != 0.0 || input.moveZ != 0.0 || input.turn != 0.0 ||
                    input.moveY != 0.0 || input.run;
+
+    // 手のボタン（左右の subaction ごと）。
+    const XrPath hands[2] = {leftHand, rightHand};
+    auto button = [&](XrAction a, XrPath hand) {
+        if (a == XR_NULL_HANDLE) return false;
+        XrActionStateGetInfo bi{XR_TYPE_ACTION_STATE_GET_INFO};
+        bi.action = a;
+        bi.subactionPath = hand;
+        XrActionStateBoolean st{XR_TYPE_ACTION_STATE_BOOLEAN};
+        if (XR_FAILED(xrGetActionStateBoolean(session, &bi, &st))) return false;
+        return st.isActive && st.currentState;
+    };
+    for (int h = 0; h < 2; ++h) {
+        HandPose& hp = handPoses[std::size_t(h)];
+        hp.grab = button(grabAction, hands[h]);
+        hp.teleport = button(teleportAction, hands[h]);
+    }
+}
+
+void Session::Impl::locateHands(XrTime time) {
+    for (int h = 0; h < 2; ++h) {
+        HandPose& hp = handPoses[std::size_t(h)];
+        hp.tracked = false;
+        hp.aimTracked = false;
+        hp.hasVelocity = false;
+        if (!running || time == 0) continue;
+        const XrSpace grip = gripSpaces[std::size_t(h)];
+        if (grip != XR_NULL_HANDLE) {
+            XrSpaceVelocity vel{XR_TYPE_SPACE_VELOCITY};
+            XrSpaceLocation loc{XR_TYPE_SPACE_LOCATION};
+            loc.next = &vel;
+            if (XR_SUCCEEDED(xrLocateSpace(grip, space, time, &loc)) &&
+                (loc.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) &&
+                (loc.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT)) {
+                hp.tracked = true;
+                hp.gripPos[0] = loc.pose.position.x;
+                hp.gripPos[1] = loc.pose.position.y;
+                hp.gripPos[2] = loc.pose.position.z;
+                hp.gripRot[0] = loc.pose.orientation.x;
+                hp.gripRot[1] = loc.pose.orientation.y;
+                hp.gripRot[2] = loc.pose.orientation.z;
+                hp.gripRot[3] = loc.pose.orientation.w;
+                if ((vel.velocityFlags & XR_SPACE_VELOCITY_LINEAR_VALID_BIT) &&
+                    (vel.velocityFlags & XR_SPACE_VELOCITY_ANGULAR_VALID_BIT)) {
+                    hp.hasVelocity = true;
+                    hp.vel[0] = vel.linearVelocity.x;
+                    hp.vel[1] = vel.linearVelocity.y;
+                    hp.vel[2] = vel.linearVelocity.z;
+                    hp.angVel[0] = vel.angularVelocity.x;
+                    hp.angVel[1] = vel.angularVelocity.y;
+                    hp.angVel[2] = vel.angularVelocity.z;
+                }
+            }
+        }
+        const XrSpace aim = aimSpaces[std::size_t(h)];
+        if (aim != XR_NULL_HANDLE) {
+            XrSpaceLocation loc{XR_TYPE_SPACE_LOCATION};
+            if (XR_SUCCEEDED(xrLocateSpace(aim, space, time, &loc)) &&
+                (loc.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) &&
+                (loc.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT)) {
+                hp.aimTracked = true;
+                hp.aimPos[0] = loc.pose.position.x;
+                hp.aimPos[1] = loc.pose.position.y;
+                hp.aimPos[2] = loc.pose.position.z;
+                hp.aimRot[0] = loc.pose.orientation.x;
+                hp.aimRot[1] = loc.pose.orientation.y;
+                hp.aimRot[2] = loc.pose.orientation.z;
+                hp.aimRot[3] = loc.pose.orientation.w;
+            }
+        }
+    }
 }
 
 void Session::Impl::pollEvents() {
@@ -773,6 +918,7 @@ Session::Frame Session::beginFrame(EyeView out[2], bool& floorLevel) {
     s.frameBegun = true;
     s.displayTime = fs.predictedDisplayTime;
     s.syncActions();
+    s.locateHands(fs.predictedDisplayTime);  // 目と同じ表示時刻の手
     if (!fs.shouldRender) return Frame::Skip;
 
     XrViewLocateInfo li{XR_TYPE_VIEW_LOCATE_INFO};
@@ -839,6 +985,11 @@ void Session::endFrame(bool rendered) {
 
 ControllerInput Session::controllers() const { return impl_->input; }
 
+void Session::hands(HandPose out[2]) const {
+    out[0] = impl_->handPoses[0];
+    out[1] = impl_->handPoses[1];
+}
+
 void Session::releaseEyes() {
     Impl& s = *impl_;
     s.destroySwapchains();
@@ -853,6 +1004,12 @@ void Session::Impl::endSessionHandles() {
     if (running) {
         xrEndSession(session);
         running = false;
+    }
+    for (auto* list : {&gripSpaces, &aimSpaces}) {
+        for (XrSpace& sp : *list) {
+            if (sp != XR_NULL_HANDLE) xrDestroySpace(sp);
+            sp = XR_NULL_HANDLE;
+        }
     }
     if (space != XR_NULL_HANDLE) {
         xrDestroySpace(space);

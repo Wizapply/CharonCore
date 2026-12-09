@@ -190,13 +190,21 @@ void Renderer::configureLineBatches(
     std::size_t maxSegments) {
     if (maxSegments == 0) return;
     lineBatchCapacity_ = maxSegments;
+    // エディタ専用レイヤへ。これでバッチはシーンに入っていても、
+    // setViewEditorLayerVisible で選んだビューにしか映らない。
+    for (const auto& c : colors) addLineBatch(c, maxSegments, kLayerEditorOnly);
+}
 
+std::size_t Renderer::addLineBatch(const filament::math::float3& c,
+                                   std::size_t maxSegments, uint8_t layer) {
+    if (maxSegments == 0) maxSegments = 1;
     // 三角形の並びは固定（線分あたり 8 頂点 / 12 インデックス）。毎フレーム
     // 書き換えるのは頂点座標だけで、ジオメトリの構成には触らない。
     const std::size_t vertexCount = maxSegments * kTubeVertices;
     const std::size_t indexCount = maxSegments * kTubeIndices;
-    for (const auto& c : colors) {
+    {
         LineBatch batch;
+        batch.capacity = maxSegments;
         batch.vb = VertexBuffer::Builder()
                        .vertexCount(uint32_t(vertexCount))
                        .bufferCount(1)
@@ -252,13 +260,12 @@ void Renderer::configureLineBatches(
             .receiveShadows(false)
             .build(*engine_, batch.entity);
 
-        // エディタ専用レイヤへ。これでバッチはシーンに入っていても、
-        // setViewEditorLayerVisible で選んだビューにしか映らない。
         auto& rm = engine_->getRenderableManager();
-        rm.setLayerMask(rm.getInstance(batch.entity), 0xFF, kLayerEditorOnly);
+        rm.setLayerMask(rm.getInstance(batch.entity), 0xFF, layer);
 
         lineBatches_.push_back(std::move(batch));
     }
+    return lineBatches_.size() - 1;
 }
 
 void Renderer::setLineBatch(std::size_t index,
@@ -282,9 +289,10 @@ void Renderer::setLineBatch(std::size_t index,
 
     // 余りは面積 0 の三角形で埋める。プリミティブ数を変えずに見た目だけ
     // 消せるので、ジオメトリを組み直す必要がない。
-    const std::size_t vertexCount = lineBatchCapacity_ * kTubeVertices;
+    const std::size_t capacity = batch.capacity;
+    const std::size_t vertexCount = capacity * kTubeVertices;
     auto* verts = new float3[vertexCount];
-    const std::size_t used = std::min(shapes.size(), lineBatchCapacity_);
+    const std::size_t used = std::min(shapes.size(), capacity);
     for (std::size_t s = 0; s < used; ++s) {
         const BatchShape& shape = shapes[s];
         float3* out = verts + s * kTubeVertices;
@@ -301,7 +309,7 @@ void Renderer::setLineBatch(std::size_t index,
         for (std::size_t i = 4; i < kTubeVertices; ++i) out[i] = shape.a;
     }
     const float3 pad = used > 0 ? shapes[used - 1].a : float3{0.0f};
-    for (std::size_t s = used; s < lineBatchCapacity_; ++s) {
+    for (std::size_t s = used; s < capacity; ++s) {
         for (std::size_t i = 0; i < kTubeVertices; ++i) {
             verts[s * kTubeVertices + i] = pad;
         }

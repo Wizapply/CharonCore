@@ -402,6 +402,12 @@ public:
     // 太さは図形ごとに持つ。ビューが複数あってカメラからの距離が違うので、
     // 1 個の値だとどれか 1 台にしか合わせられないため。空にすると非表示。
     void setLineBatch(std::size_t index, const std::vector<BatchShape>& shapes);
+    // 太線バッチを 1 つ足して番号を返す（色 1 つ・最大 maxSegments 本・レイヤ layer）。
+    // configureLineBatches はこれをエディタ専用レイヤで色の数だけ呼ぶ。XR の手の印と
+    // レイ（Scene::updateXrHands）はシーンのレイヤ（kLayerScene = HMD の目にも映る）で
+    // 足す。RENDER スレッド。
+    std::size_t addLineBatch(const filament::math::float3& color, std::size_t maxSegments,
+                             uint8_t layer);
 
     // ---- 細線セット（グリッド用の軽量パス）-------------------------------
     // 1 ピクセルの LINES をひとつのレンダラブルに詰める。太線バッチは 1 本を
@@ -929,6 +935,7 @@ private:
         filament::IndexBuffer* ib = nullptr;
         filament::MaterialInstance* mi = nullptr;
         std::vector<BatchShape> current;  // 直近に送った内容
+        std::size_t capacity = 0;         // 線分の席の数
         bool inScene = false;
     };
     std::vector<LineBatch> lineBatches_;

@@ -207,6 +207,24 @@ void CameraObject::xrSetHead(double headYawRad, double headPitchRad) {
     xrUpdateViewLocked(xrLastParent_);
 }
 
+bool CameraObject::xrTeleport(const wizengine::xr::Vec3& feetWorld,
+                              const wizengine::xr::Vec3& headWorld) {
+    if (!std::isfinite(feetWorld.x) || !std::isfinite(feetWorld.y) || !std::isfinite(feetWorld.z) ||
+        !std::isfinite(headWorld.x) || !std::isfinite(headWorld.z)) {
+        return false;
+    }
+    std::lock_guard<std::mutex> lk(xrMutex_);
+    if (xrLastParent_.valid) return false;
+    // 物に載っていなければ足元はワールドの座標。頭と足元の水平のずれを保って動かす。
+    const double offX = headWorld.x - xrState_.pos.x;
+    const double offZ = headWorld.z - xrState_.pos.z;
+    xrState_.pos = wizengine::xr::Vec3{feetWorld.x - offX, feetWorld.y, feetWorld.z - offZ};
+    xrState_.stepSmooth = 0.0;
+    xrState_.fallSpeed = 0.0;
+    xrUpdateViewLocked(xrLastParent_);
+    return true;
+}
+
 CameraObject::XrStage CameraObject::xrStage(bool floorLevel) const {
     std::lock_guard<std::mutex> lk(xrMutex_);
     XrStage st;

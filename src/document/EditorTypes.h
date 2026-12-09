@@ -910,7 +910,7 @@ enum class NodeKind {
     OnCollision,  // 対象オブジェクトが何かに「新しく」触れた（接触の立ち上がり）
     OnSimStart,   // シミュレート開始の最初のステップ
     OnTimer,      // seconds ごとに繰り返し
-    OnGrab,       // マウスで掴んでいる間、毎ステップ（掴んだ物が文脈に乗る）
+    OnGrab,       // マウス / XR の手で掴んでいる間、毎ステップ（掴んだ物が文脈に乗る）
     OnJointBreak, // ジョイント（target、-1 = どれでも）が破断した（breakForce）
     // シミュレート中の毎ステップ（= 物理のフレーム）。カメラを追わせる・
     // 毎フレーム力を掛ける、など「ずっと効かせたい」アクションの起点。
@@ -919,7 +919,7 @@ enum class NodeKind {
     SetColor,        // オブジェクトの色を color へ（実行時のみ）
     ApplyImpulse,    // オブジェクトに速度変化 vec (m/s) を与える
     SetFixed,        // value != 0 で固定、0 で解除（実行時のみ）
-    GrabPull,        // 掴んでいる物をカーソルへ引き寄せる（value = 強さ倍率）
+    GrabPull,        // 掴んでいる物をカーソル / 手へ引き寄せる（value = 強さ倍率）
     SetLightColor,   // ライトの色を color へ（実行時のみ）
     SetLightIntensity,  // ライトの強さを value へ（実行時のみ）
     // ---- カメラ（target = カメラ番号）。どれも「そのステップのカメラへの

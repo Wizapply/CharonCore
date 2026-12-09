@@ -19,6 +19,7 @@
 #include "scene/SceneSystemConfig.h"
 #include "scene/BoxController.h"
 #include "scene/CameraObject.h"
+#include "xr/XrHand.h"           // updateXrHands の手
 #include "scene/EditorState.h"
 #include "document/EditorTypes.h"
 #include "scene/GameObject.h"
@@ -128,8 +129,28 @@ public:
         std::size_t physId = 0;
         double objX = 0.0, objY = 0.0, objZ = 0.0;  // 物のいまの位置
         double tgtX = 0.0, tgtY = 0.0, tgtZ = 0.0;  // カーソルが指す点
+        // XR の手で掴んでいる（Scene::updateXrHands）: 手が求める向きと、手の速度・
+        // 角速度（ワールド）。grabPull はこれで位置に加えて向きも手に合わせる。
+        bool hand = false;
+        double qw = 1.0, qx = 0.0, qy = 0.0, qz = 0.0;
+        double hvx = 0.0, hvy = 0.0, hvz = 0.0;
+        double hwx = 0.0, hwy = 0.0, hwz = 0.0;
     };
     bool pointerGrab(std::size_t cameraIndex, PointerGrab& out);
+
+    // ---- XR の手（OpenXR の HMD のコントローラ。SceneXrHands.cpp）----------------
+    // RENDER スレッド: 左右の手（ワールド）を渡す。applyToRenderer の後・目を描く前に
+    // 毎フレーム（main の xr モード）。ここで
+    //   * 握りボタンを押した瞬間に、手の近く（無ければ指す向きのレイの先 10 m まで）の
+    //     動く物を掴む（離すまで、掴んだときの手との位置関係を保つ目標を出す）。
+    //     動かすのは PHYSICS のイベントアセット（OnGrab → grabPull = 既定の pickup）で、
+    //     マウスの掴みと同じ配線 = スクリプトを外せば手で掴んでも動かない。
+    //   * トリガーを引いている間は放物線で着地点を狙い、離したらそこへ跳ぶ（テレポート。
+    //     地面とテレインの上だけ・急な斜面は不可。頭の真下が着地点に来るように足元を置く）。
+    //   * 手の印・レイ・放物線を描く（シーンのレイヤ = HMD の目にも映る）。
+    // camera = HMD で見ている XR カメラ、headWorld = 頭（目の中点）のワールドの位置。
+    void updateXrHands(std::size_t camera, const wizengine::xr::HandInput hands[2],
+                       const wizengine::xr::Vec3& headWorld);
     // 引っぱり線（カメラごと）。物理スレッドが書き、描画スレッドが読む。
     // シーンの中の線として描くので、どのカメラから見ても同じフレームに乗る。
     void setGrabLine(std::size_t cameraIndex, bool on, double ax, double ay,
@@ -767,6 +788,11 @@ private:
         std::size_t camera = 0;              // OnGrab: 掴んでいるカメラ
         bool hasPoint = false;               // OnGrab: カーソルの指す点
         double px = 0.0, py = 0.0, pz = 0.0;
+        // OnGrab が XR の手から来た: 手が求める向き（四元数）と手の速度・角速度。
+        bool hand = false;
+        double qw = 1.0, qx = 0.0, qy = 0.0, qz = 0.0;
+        double hvx = 0.0, hvy = 0.0, hvz = 0.0;
+        double hwx = 0.0, hwy = 0.0, hwz = 0.0;
         // OnUiClick: 押されたボタン（Canvas の番号・要素の id。-1 = 無し）。SetUiProp の
         // target / element を書いていないときの相手。
         int uiCanvas = -1;
@@ -775,6 +801,9 @@ private:
     // 発火したトリガーから繋がった 1 個のアクションを実行する。
     void runGraphAction(const wizengine::editor::NodeDesc& node,
                         const GraphContext& ctx, double dt);
+    // grabPull の XR の手の版（位置 + 向き + 重力ぶん。SceneEvents.cpp）。
+    void pullToHand(const wizengine::editor::NodeDesc& node, const GraphContext& ctx,
+                    std::size_t obj, double mass, double dt);
     // オブジェクトを対象にするノードの実際の対象番号。番号を書いてあれば
     // それ、書いていなければトリガーが渡してきた物、それも無ければ付いて
     // いる相手（ワールド付けなら -1 = 対象なし）。
@@ -1672,4 +1701,40 @@ private:
     std::vector<std::unique_ptr<GrabLine>> grabLines_;
     // カメラ台数ぶんの掴み用の配列を用意する（最初の 1 回）。
     void ensureGrabState();
+
+    // ---- XR の手（SceneXrHands.cpp）---------------------------------------------
+    // RENDER 専用: 手ごとの掴みとボタンの前の状態。
+    struct XrHandHold {
+        bool held = false;
+        std::size_t index = 0;            // 掴んでいる物
+        std::uint64_t generation = 0;     // 掴んだときの世代（変わったら離す）
+        wizengine::xr::Vec3 relPos;       // 手のローカルでの物の位置
+        wizengine::vehicle::Quat relRot;  // 手のローカルでの物の向き
+        bool wasGrab = false;
+        bool wasTeleport = false;
+        bool aimValid = false;            // テレポートの狙いが着地できる
+        wizengine::xr::Vec3 aimHit;       // その着地点
+    };
+    std::array<XrHandHold, 2> xrHold_{};
+    std::vector<std::size_t> xrHandBatches_;  // RENDER 専用: 手の印の太線バッチの番号
+    // RENDER → PHYSICS: 手が掴んでいる物と目標（xrGrabMutex_ = 末端のロック）。
+    struct XrGrabTarget {
+        bool valid = false;
+        std::size_t camera = 0;
+        std::size_t index = 0;
+        double pos[3] = {0, 0, 0};
+        double rot[4] = {1, 0, 0, 0};  // w x y z
+        double vel[3] = {0, 0, 0};
+        double angVel[3] = {0, 0, 0};
+        double time = 0.0;             // 書いた時刻（古い目標は使わない）
+    };
+    std::mutex xrGrabMutex_;
+    std::array<XrGrabTarget, 2> xrGrabs_{};
+    // PHYSICS: 手の掴みを OnGrab の候補に足す（runEventGraph）。
+    void collectXrGrabs(std::vector<PointerGrab>& out);
+    // RENDER: テレポートの放物線（aim の始点と向き）。着地点・法線を返し、点の並びを
+    // points に入れる。地面とテレインだけに当てる（objects のロックの中で呼ぶ）。
+    bool xrTeleportArc(const wizengine::xr::Vec3& origin, const wizengine::xr::Vec3& dir,
+                       std::vector<wizengine::xr::Vec3>& points, wizengine::xr::Vec3& hit,
+                       wizengine::xr::Vec3& normal);
 };

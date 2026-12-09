@@ -378,6 +378,8 @@ void Scene::runEventGraph(double dt) {
             PointerGrab g;
             if (pointerGrab(c, g) && g.valid) grabs.push_back(g);
         }
+        // XR の手（OpenXR のコントローラ。Scene::updateXrHands が目標を書く）。
+        collectXrGrabs(grabs);
     }
 
     // ペア (a, b) がノードに合うか。対象は「番号を書いてあればそれ、無ければ
@@ -457,6 +459,17 @@ void Scene::runEventGraph(double dt) {
                         c.px = g.tgtX;
                         c.py = g.tgtY;
                         c.pz = g.tgtZ;
+                        c.hand = g.hand;
+                        c.qw = g.qw;
+                        c.qx = g.qx;
+                        c.qy = g.qy;
+                        c.qz = g.qz;
+                        c.hvx = g.hvx;
+                        c.hvy = g.hvy;
+                        c.hvz = g.hvz;
+                        c.hwx = g.hwx;
+                        c.hwy = g.hwy;
+                        c.hwz = g.hwz;
                         fires.push_back(c);
                     }
                     break;
@@ -664,6 +677,11 @@ void Scene::runGraphAction(const ed::NodeDesc& n, const GraphContext& ctx,
             if (physics_.bodyFixed(o.physId)) return;
             const double mass = physics_.bodyMass(o.physId);
             if (mass <= 0.0) return;
+
+            if (ctx.hand) {
+                pullToHand(n, ctx, std::size_t(obj), mass, dt);
+                return;
+            }
 
             // サーボ: F = m * (kp*e - kd*v)、加速度は上限で頭打ち。毎ステップ
             // 掛けるからこそ追従する（1 発の力積では摩擦ですぐ死ぬ）。ばね
@@ -1091,4 +1109,69 @@ bool Scene::applySharedEventOp(const EditorState::Op& op) {
         return true;
     }
     return false;
+}
+
+// ---- XR の手の掴み（grabPull の手の版。PHYSICS スレッド）---------------------------
+// マウスの引き寄せ（奥行きの平面の上でカーソルへ）と違い、手は 3 次元で速く動き、物を
+// 持ったまま回す。そこで
+//   * 位置: 硬めのサーボ F = m (kp e + kd (v_手 − v)) に重力ぶんを足す（持った物が
+//     手の下に垂れない）。速度の差で減衰させるので、振った手に遅れずに付いてくる =
+//     離せば手の速さで飛ぶ（投げられる）。
+//   * 向き: 手が求める向きとのずれ（軸 × 角）から角速度を直接書く（+ 手の角速度）。
+//     PhysicsWorld にトルクの口が無く、慣性も要らない。ソフトボディは粒子の集まりで
+//     角速度を書けないので位置だけ。
+// ノードの value（強さの倍率）は kp と角速度の利得に掛ける（kd は √倍 = 減衰比を保つ）。
+void Scene::pullToHand(const ed::NodeDesc& n, const GraphContext& ctx, std::size_t obj,
+                       double mass, double dt) {
+    constexpr double kStiffness = 300.0;    // 1/s²
+    constexpr double kDamping = 35.0;       // 1/s（kp 300 でほぼ臨界減衰）
+    constexpr double kMaxAccel = 250.0;     // m/s²（壁に押し付けても吹き飛ばさない上限）
+    constexpr double kRotGain = 18.0;       // 1/s（角のずれ → 角速度）
+    constexpr double kMaxAngular = 30.0;    // rad/s
+    const GameObject& o = boxes_[obj];
+    const double gain = n.value > 0.0 ? n.value : 1.0;
+    const BodyTransform tr = physics_.bodyTransform(o.physId);
+    const chrono::ChVector3d cv = physics_.bodyVelocity(o.physId);
+
+    // 向き（先に書く: applyForce は速度を足すので、後で速度を書くと力が消える）。
+    if (!o.lattice) {
+        const scenemath::Quat qo(tr.qw, tr.qx, tr.qy, tr.qz);
+        const scenemath::Quat qt(ctx.qw, ctx.qx, ctx.qy, ctx.qz);
+        scenemath::Quat e = qt.normalized() * qo.conjugate();
+        if (e.w() < 0.0) e.coeffs() *= -1.0;  // 短い方へ回る
+        const double s = std::sqrt(std::max(0.0, 1.0 - e.w() * e.w()));
+        scenemath::Vec3 w(ctx.hwx, ctx.hwy, ctx.hwz);
+        if (s > 1e-9) {
+            const double angle = 2.0 * std::atan2(s, e.w());
+            w += scenemath::Vec3(e.x(), e.y(), e.z()) / s * (angle * kRotGain * gain);
+        }
+        const double wl = w.norm();
+        if (wl > kMaxAngular) w *= kMaxAngular / wl;
+        if (std::isfinite(wl)) {
+            physics_.setBodyVelocity(o.physId, cv, chrono::ChVector3d(w.x(), w.y(), w.z()));
+        }
+    }
+
+    const scenemath::Vec3 pos(tr.px, tr.py, tr.pz);
+    const scenemath::Vec3 target(ctx.px, ctx.py, ctx.pz);
+    const scenemath::Vec3 vel(cv.x(), cv.y(), cv.z());
+    const scenemath::Vec3 handVel(ctx.hvx, ctx.hvy, ctx.hvz);
+    // 刻みが粗い（30 Hz など）と陽に掛けた硬いサーボは行き過ぎて振れるので、1 ステップで
+    // 速度の差を 9 割まで・位置のずれを 6 割までしか詰めない利得で頭打ちにする。
+    const double kp = std::min(kStiffness * gain, 0.6 / (dt * dt));
+    const double kd = std::min(kDamping * std::sqrt(gain), 0.9 / dt);
+    scenemath::Vec3 accel = kp * (target - pos) + kd * (handVel - vel);
+    const double a = accel.norm();
+    const double maxA = kMaxAccel * gain;
+    if (a > maxA) accel *= maxA / a;
+    // 重力ぶん（物ごとに重力を切ってあれば足さない）。
+    if (o.desc.gravity) {
+        const ed::SimSettings sim = editor_.sim();
+        accel -= scenemath::Vec3(sim.gravityX, sim.gravity, sim.gravityZ);
+    }
+    if (!std::isfinite(accel.x()) || !std::isfinite(accel.y()) || !std::isfinite(accel.z())) {
+        return;
+    }
+    const scenemath::Vec3 force = accel * mass;
+    physics_.applyForce(o.physId, chrono::ChVector3d(force.x(), force.y(), force.z()), dt);
 }

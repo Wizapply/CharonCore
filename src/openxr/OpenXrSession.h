@@ -44,6 +44,23 @@ struct ControllerInput {
     bool run = false;
 };
 
+// 手（コントローラ）1 本の姿勢とボタン（Phase 3 の掴みとテレポート）。姿勢は目と同じ
+// 参照空間（ステージ）。grip = 握った手の中心（-Z = 握った拳の前、OpenXR の grip pose）、
+// aim = 指す向き（-Z がレイ。OpenXR の aim pose）。
+struct HandPose {
+    bool tracked = false;     // 握りの姿勢が分かる（トラッキングしている）
+    double gripPos[3] = {0, 0, 0};
+    double gripRot[4] = {0, 0, 0, 1};  // 四元数 x y z w
+    bool aimTracked = false;
+    double aimPos[3] = {0, 0, 0};
+    double aimRot[4] = {0, 0, 0, 1};
+    bool hasVelocity = false;  // 握りの速度と角速度（空間の座標、m/s・rad/s）
+    double vel[3] = {0, 0, 0};
+    double angVel[3] = {0, 0, 0};
+    bool grab = false;      // 握りボタン（squeeze）= 掴む
+    bool teleport = false;  // トリガー = テレポートの狙い（離したら跳ぶ）
+};
+
 class Session {
 public:
     Session();
@@ -84,6 +101,8 @@ public:
 
     // コントローラ（beginFrame で同期した値）。
     ControllerInput controllers() const;
+    // 左右の手（0 = 左、1 = 右。beginFrame で HMD の表示時刻に合わせて測った値）。
+    void hands(HandPose out[2]) const;
 
     // 目のスワップチェーンと深度の画像を返し、セッションを閉じる。Renderer::releaseXrEyes（Filament の
     // SwapChain を壊して GPU を待つ）の後、Renderer（= Engine と Vulkan のデバイス）を

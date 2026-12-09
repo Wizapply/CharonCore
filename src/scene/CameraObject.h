@@ -131,6 +131,10 @@ public:
         wizengine::vehicle::Quat rot;
     };
     XrStage xrStage(bool floorLevel) const;
+    // テレポート（Phase 3）: 頭 headWorld の真下が feetWorld に来るようにリグの足元を
+    // 置き直す（ルームスケールで足元から離れて立っていても、着地点の上に頭が来る）。
+    // 物に載っている間は何もしない（false）。実行状態だけを変える = Reset で設計へ戻る。
+    bool xrTeleport(const wizengine::xr::Vec3& feetWorld, const wizengine::xr::Vec3& headWorld);
 
 private:
     void addElevation(double delta);

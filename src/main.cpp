@@ -57,6 +57,7 @@
 #include "autogen/HttpClient.h"
 #include "physics/PhysicsTuning.h"
 #include "openxr/OpenXrSession.h"
+#include "xr/XrHand.h"
 #include "xr/XrRig.h"
 #include "physics/PhysicsWorld.h"
 #include "render/Renderer.h"
@@ -1668,6 +1669,40 @@ int run(int argc, char** argv) {
             if (xrFrame == XrFrame::Render) {
                 // 空間（STAGE / LOCAL）のワールドでの置き場所 = リグの足元と向き（積分の後）。
                 const CameraObject::XrStage st = scene.camera(xrCam).xrStage(xrFloor);
+                // 手（コントローラ）: ステージの値をワールドへ直して Scene へ（掴む・テレポート・
+                // 手の印。印はこの後に描く目に映る）。
+                {
+                    using wizengine::xr::Vec3;
+                    using wizengine::vehicle::Quat;
+                    wizengine::openxr::HandPose hp[2];
+                    xrSession.hands(hp);
+                    wizengine::xr::HandInput hands[2];
+                    auto toWorld = [&st](const double p[3]) {
+                        return st.pos + st.rot.rotate(Vec3{p[0], p[1], p[2]});
+                    };
+                    auto rotWorld = [&st](const double q[4]) {  // x y z w
+                        return (st.rot * Quat{q[3], q[0], q[1], q[2]}).normalized();
+                    };
+                    for (int h = 0; h < 2; ++h) {
+                        wizengine::xr::HandInput& hi = hands[h];
+                        hi.tracked = hp[h].tracked;
+                        hi.gripPos = toWorld(hp[h].gripPos);
+                        hi.gripRot = rotWorld(hp[h].gripRot);
+                        hi.aimTracked = hp[h].aimTracked;
+                        hi.aimPos = toWorld(hp[h].aimPos);
+                        hi.aimRot = rotWorld(hp[h].aimRot);
+                        if (hp[h].hasVelocity) {
+                            hi.vel = st.rot.rotate(Vec3{hp[h].vel[0], hp[h].vel[1], hp[h].vel[2]});
+                            hi.angVel = st.rot.rotate(
+                                Vec3{hp[h].angVel[0], hp[h].angVel[1], hp[h].angVel[2]});
+                        }
+                        hi.grab = hp[h].grab;
+                        hi.teleport = hp[h].teleport;
+                    }
+                    // 頭 = 両目の中点。
+                    const Vec3 head = toWorld(xrViews[0].pos) * 0.5 + toWorld(xrViews[1].pos) * 0.5;
+                    scene.updateXrHands(xrCam, hands, head);
+                }
                 rendered = true;
                 for (int e = 0; e < 2; ++e) {
                     const wizengine::openxr::EyeView& v = xrViews[e];
@@ -1784,7 +1819,7 @@ int run(int argc, char** argv) {
         }
         const auto renderEnd = std::chrono::steady_clock::now();
 
-        renderMs += std::chrono::duration<double, std::milli>(renderEnd - renderStart).count();
+        renderMs +=std::chrono::duration<double, std::milli>(renderEnd - renderStart).count();
         loopMs += std::chrono::duration<double, std::milli>(renderEnd - loopStart).count();
         ++frames;
         const double statMs =

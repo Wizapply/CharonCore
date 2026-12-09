@@ -306,6 +306,19 @@ inline bool samePose(const BodyTransform& a, const BodyTransform& b) {
            a.qy == b.qy && a.qz == b.qz;
 }
 
+// ---- 選択・掴みの当たりの形 -------------------------------------------------------
+// オブジェクト 1 個の「当たりの形」を箱か球の並びにする（本体の形・ソフトボディ車の
+// 外形・プレハブの車体に固定の部品）。マウスのクリック（Scene::pickBoxAt）と XR の手
+// （Scene::updateXrHands）が同じ形に当てるための 1 か所（Scene.cpp）。
+struct PickVolume {
+    BodyTransform pose;
+    bool sphere = false;
+    scenemath::Vec3 half = scenemath::Vec3::Zero();  // 箱の半寸法
+    double radius = 0.0;                             // 球の半径
+};
+void pickVolumes(const ed::BodyDesc& d, const BodyTransform& t,
+                 const std::vector<ed::PrefabDesc>& prefabs, std::vector<PickVolume>& out);
+
 // ---- テレイン -----------------------------------------------------------------
 // 文書の値 → 高さ格子の生成パラメータ（src/terrain は文書の型を知らない）。
 // 旧形式の互換読込（SceneTerrainFile.cpp）とノイズ生成（SceneTerrain.cpp）が使う。

@@ -407,8 +407,8 @@ OpenXR の HMD（`server.mode="xr"`、下の「OpenXR モード」の項）が�
     自由に動く（`updateXrRigs` が world = null で `xrStep` = 物に載っているときと同じ経路。
     高さは設計の足元のまま、fly なら上下）。HMD は頭が実際に動くので、リグだけが段差を
     登る・壁で止まると体の感覚と食い違っておかしく見えた（実機）。カメラ 0 を自動で XR
-    カメラにしたときは足元を地面の高さへ下ろす。コントローラ（手）と物の当たり判定は
-    Phase 3 で別に持つ。ブラウザ・窓だけで見る XR カメラは地面とテレインには立つ
+    カメラにしたときは足元を地面の高さへ下ろす。手と物は下の「手（Phase 3）」の掴みで
+    扱う（体と物の当たり判定は無いまま）。ブラウザ・窓だけで見る XR カメラは地面とテレインには立つ
     （物とはどの XR カメラも当たらない。上の「積分は RENDER スレッド」の項）。
   * ループの間合い: HMD が走っている間は `xrWaitFrame` が待ち、ミラーの窓だけ
     `video.fps` に間引く。セッションが走っていない（HMD を外した等）間は従来の間合い。
@@ -421,9 +421,51 @@ OpenXR の HMD（`server.mode="xr"`、下の「OpenXR モード」の項）が�
     `XR_ERROR_FORM_FACTOR_UNAVAILABLE` → Window モードで走るところまで。**HMD での実機
     確認は未**（Vulkan のインスタンス / デバイスの作成、目の描画、sRGB、空間の向き、
     コントローラのバインディング）。
-- **未（次の段）**: Phase 3 = コントローラでの掴み・テレポート・UI のレイ、Phase 4 =
-  全天球（360°）の配信。しゃがみ、XR カメラのギズモの
-  アイコンの区別、HMD の手の表示も未。
+- **手（Phase 3。OpenXR モードの HMD だけ。`scene/SceneXrHands.cpp` + `xr/XrHand.h`）**:
+  コントローラの**握りボタン（squeeze）で掴み**、**トリガーでテレポート**する。
+  * **OpenXR の入力**（`OpenXrSession`）: アクションセット `locomotion` に、左右の subaction を
+    持つ `grab`（squeeze。Touch / Index は squeeze/value = ランタイムのしきい値、WMR / Vive は
+    squeeze/click）・`teleport`（trigger）・`grip_pose` / `aim_pose`（手の姿勢と指す向き）を
+    足した。姿勢は目と同じ表示時刻に `xrLocateSpace`（握りは速度と角速度も）で測る
+    （`Session::hands` → `HandPose`、空間の座標）。main がリグの置き場所（`xrStage`）で
+    ワールドへ直し（`xr::HandInput`）、目を描く前に `Scene::updateXrHands` へ渡す。
+  * **掴み = 既定のイベントアセット pickup（OnGrab → grabPull）の XR 版**: マウスの掴みと同じ
+    配線で、**エンジンには「手で掴んだら動く」を焼き込んでいない**（pickup を外せば手で
+    掴んでも動かない）。RENDER（`updateXrHands`）が、握りボタンを押した瞬間に**手の近く**
+    （握りの中心から物の表面まで 6 cm 以内、中に入っていれば中心の近い物）、無ければ
+    **指す向きのレイの先（10 m まで）**の物を選ぶ（当たりの形は `scene_detail::pickVolumes`
+    = マウスのクリック `pickBoxAt` と同じ 1 か所。姿勢は latestPoses_、掴める物 = 生きている・
+    設計で固定でない・ソフトボディ車でない）。掴んだときの手との位置関係（手のローカルの
+    位置と向き）を覚え、離すまで「手 × その関係」の目標を `xrGrabs_`（`xrGrabMutex_` =
+    末端のロック、0.5 s より古い目標は捨てる）へ書く。PHYSICS の `runEventGraph` が
+    `collectXrGrabs` で OnGrab の候補に足し、文脈（`GraphContext::hand`）に目標の向きと手の
+    速度・角速度を載せる。**grabPull は手から来た掴みを `Scene::pullToHand` で動かす**:
+    位置は硬めのサーボ F = m (kp e + kd (v_手 − v))（kp 300・kd 35、刻みが粗いときは 1 ステップで
+    詰める量で頭打ち、加速度の上限 250 m/s²）に**重力ぶんを足す**（持った物が垂れない。
+    `<geom gravity="false">` の物は足さない）、向きはずれ（軸 × 角）× 18/s + 手の角速度を
+    角速度として直接書く（上限 30 rad/s。ソフトボディは位置だけ）。速度の差で減衰させるので
+    手に遅れず付いてきて、**離せば手の速さで飛ぶ（投げられる）**。ノードの value（強さの倍率）は
+    kp と角速度の利得に掛かる（kd は √倍）。掴んだ物は BoxController の選択で光る。もう片方の手で
+    同じ物を掴むと持ち替え。離すのは握りボタンを離した・手を見失った・世代が変わった
+    （Reset 等）・物が消えた・エディタに戻ったとき。手の掴みでは引っぱり線を引かない（手のレイで
+    見せる）。
+  * **テレポート**: トリガーを引いている間、指す向きから放物線（初速 7 m/s・0.04 s 刻み）を
+    出して**地面の面（置き場所の広さの中）とテレインだけ**に当て（物には当てない）、法線が
+    40° 以内の面なら緑・それ以外は赤で描く。離した瞬間に緑ならそこへ跳ぶ
+    （`CameraObject::xrTeleport`: 頭の真下が着地点に来るように足元を置く = ルームスケールで
+    足元から離れて立っていても着地点の上に頭が来る。実行状態だけ = Reset で設計へ戻る。
+    物に載っているカメラはしない）。
+  * **手の印**（シーンのレイヤの太線バッチ = HMD の目にもミラーの窓にも映る。
+    `Renderer::addLineBatch` を足した = 太線バッチをレイヤ指定で 1 つずつ作れる。
+    ギズモの `configureLineBatches` もこれを通る）: 手 = 握りの前後の柄（灰、手の近くに掴める物が
+    あれば水色、掴んでいる間は黄）、レイ = 何も指していない 1.5 m（暗い青）・掴める物まで
+    （水色）・離れた物を掴んでいる間は手から物まで（黄）、テレポートの放物線と着地点の輪。
+  * **確認**: Windows で Release ビルドが通るところまで。**HMD での実機確認は未**（握り /
+    トリガーのバインディング、手の向き = grip / aim の -Z、掴み心地の利得、投げ、テレポート）。
+- **未（次の段）**: UI のレイ（いまの UI はブラウザ / 窓の画面の重ね描きで HMD に映らない）、
+  Phase 4 = 全天球（360°）の配信。しゃがみ、XR カメラのギズモのアイコンの区別、手のモデル
+  （いまは線の印）、手と物の当たり（押す・叩く）、両手で持つ、掴んだ物をスティックで
+  近づける / 遠ざける も未。
 
 ## ローカルアセットとグローバルアセット（アセットパネル）
 
@@ -3073,7 +3115,8 @@ src/
   streaming/     HttpServer, WebRtcStreamer（映像 + Opus の音声）, VideoStreamer（GStreamer）,
                  X11Window（Linux の Window モードの窓をモニターへ動かす・全画面にする）,
                  AudioDecode（WAV 以外の音のファイルを GStreamer で復号）
-  xr/           XR カメラ（一人称のリグ）の設計値と移動の計算（XrTypes / XrRig。純粋）
+  xr/           XR カメラ（一人称のリグ）の設計値と移動の計算（XrTypes / XrRig。純粋）と
+                 手の値型（XrHand）
   openxr/        OpenXR モードの係（OpenXrSession: ランタイム・HMD・セッション・目の
                  スワップチェーン・コントローラと、Filament の Vulkan の platform の差し替え）
   audio/         オーディオの純粋な計算（AudioFrame・AudioClip = PCM と WAV・別スレッドの
@@ -3081,7 +3124,7 @@ src/
                  Chrono も Filament も GStreamer も知らない）
   document/      EditorTypes, SceneDocument, SceneXml, AudioTypes（シーン文書。エンジン非依存）
   scene/         Scene（Scene.cpp / SceneEdit.cpp / SceneEvents.cpp /
-                 SceneSerialize.cpp / SceneFluid.cpp / SceneAudio.cpp / SceneXr.cpp + 私的ヘッダ
+                 SceneSerialize.cpp / SceneFluid.cpp / SceneAudio.cpp / SceneXr.cpp / SceneXrHands.cpp + 私的ヘッダ
                  SceneInternal.h）, SceneConfig,
                  EditorState, GameObject, CameraObject, BoxController,
                  SceneComponent, PrefabDefaults, PrefabFrame, SceneMath,
@@ -3559,7 +3602,8 @@ tune=zerolatency ! rtph264pay ! udpsink host=127.0.0.1 port=5000` に置き換�
   同じ WebRTC の回線で同期して送る。上の「オーディオ」の章）。
 - 済（ビルドまで・操作の実機確認待ち）: XR カメラ（一人称のリグ。歩く・飛ぶ・見回す・
   段差・壁・物に載る。ブラウザ / 窓の操作）と OpenXR モード（HMD に目ごとに描く・頭の
-  向き・コントローラで歩く。HMD の実機確認待ち）。上の「XR カメラ」の章。
+  向き・コントローラで歩く・握りボタンで掴む（pickup の XR 版）・トリガーでテレポート。
+  HMD の実機確認待ち）。上の「XR カメラ」の章。
 - 済（Linux で実行を確認・Windows 実機待ち）: ソフトボディ車（BeamNG 風のノード＆ビームの車。衝突でへこみ・
   ちぎれ・車輪が外れる。上の「ソフトボディ車」の章）。
 - 済: ステップ3（姿勢反映）〜6（UDP配信）。
