@@ -3124,8 +3124,8 @@ CameraRotate / CameraPan / CameraZoom**（入力の量でカメラを動かす�
   読み、他の字を書いたら警告して詰めた名前で読む）。target は持たない。ノードエディタの
   欄は保存済みシーンの選択（/scene の `files`）。シミュレート中に発火すると
   `requestSceneSwitch` で頼むだけで、**そのステップのイベントを全部終えてから**
-  （`stepPhysics` の終わり = `switchSceneNow`）読み込む = イベントの実行中に一覧を作り
-  直さない。同じステップで何度来ても最後の 1 つ。読み込んだら**開始の手順をやり直す**
+  （`stepPhysics` の終わり = `startSceneSwitch` → `switchSceneTo`）読み込む = イベントの実行中に
+  一覧を作り直さない。同じステップで何度来ても最後の 1 つ。読み込んだら**開始の手順をやり直す**
   （`enterMode` の中身を `beginSimulationRun` / `endSimulationRun` に分けた。設計の姿勢・
   ジョイント・ケーブル・流体粒子・モーダル。`resetGraphRuntime` も通るので OnSimStart は
   新しいシーンでもう一度発火し、世代（runGeneration）が進んで制御器・音・車・XR のリグも
@@ -3148,10 +3148,37 @@ CameraRotate / CameraPan / CameraZoom**（入力の量でカメラを動かす�
   （OnMessage → LoadScene）で切り替えられる。掴んでいる最中に切り替わっても、読み込みが
   選択を外すので切り替え先の物を掴んだままにはならない（掴み直す）。Multicore のシーンでは、
   前のシーンの退避したボディを開始の手順が系ごと作り直して捨てる（上の「削除しても番号は
-  詰めない」の項）。**見本は `assets/scenes/switch_title.xml`**: タイトル →「スタート」
+  詰めない」の項）。
+  **フェード（暗転）**: ノードの「フェード」（文書は `fade="true"`。既定は無し = その場で
+  切り替える = 古い文書はそのまま）・秒数（`fadetime`、既定 0.5 s = `kSceneFadeSeconds`、
+  0.05〜10）・色（`fadergba`、リニア値、既定は黒）。NodeDesc では value（0 / 1）・seconds・
+  color。fadetime / fadergba は既定値なら書かない（フェードを切っても値は残す = もう一度
+  入れると戻る）。loadScene に `seconds` / `rgba` を書いたら警告して無視、fade の綴り違いは
+  警告してフェード無しで読む。時刻は**シミュレーション時刻**（`simClock_`）: 暗くなる
+  （fadetime）→ 0.1 s 保つ → 切り替える → 0.1 s 保つ → 明ける（fadetime）。切り替えるのは
+  **描画が補間に使う前のフレーム（`framePrev_`）も真っ暗になってから**（`advanceSceneFade`）=
+  古いシーンの絵が暗転の中に混ざらない。暗くなっている間も古いシーンは走り続ける。一時停止
+  すると暗転も止まり、時間の速さ（スロー）でゆっくりになる。暗くなっている途中に来た切り
+  替えは無視（先の 1 つが勝つ）、明けている途中に来たフェード付きの切り替えは今の暗さから
+  暗くし直し、フェード無しの切り替えはその場で切り替える（明けるのは続く）。止める・Reset・
+  利用者の読込・📄 XML の適用・全消しは暗転ごと取り消す（`cancelSceneTransition`、すぐ
+  明るくなる）。ファイルは頼んだ時点で読む（読めない名前・テレインの未保存で断るときは
+  暗くならない）。**暗さはフレームに載せて描画へ渡す**: 物理スレッドの `snapshot` が
+  `sceneFadeLevel(simClock_)` を `latestFade_` に書き、`endPhysicsPass` が `PoseFrame::fade` へ、
+  `buildRenderFrame` が姿勢と同じ α で補間した `renderFade_` を作り（色は暗い方のフレームの
+  色）、`applyToRenderer` が `Renderer::setScreenFade` へ渡す。**描画**は
+  `src/render/RendererFade.cpp` + `assets/materials/fade.mat`（unlit・transparent）: 各カメラの
+  ビュー（映像・Window の窓）と OpenXR の目の最後に（UI のビューより後 = UI も覆う）、ビュー
+  いっぱいの板 1 枚だけの専用シーンを、`BlendMode::TRANSLUCENT`・後処理なしの小さなビュー
+  （`ViewSlot::fadeView`、初めて暗くなったときに作る）で重ねる。色は sRGB へ直して濃さを
+  掛けた乗算済みの値（濃さ 1/512 未満は描かない）。AI の見直しのスクリーンショットには
+  重ねない。**音も一緒に消える**: 耳の音量 × (1 − 暗さ)（`buildAudioFrame`。ミキサーが音量を
+  ブロックの中で直線に動かすのでプチプチ鳴らない）= 真っ暗の間は無音。
+  **見本は `assets/scenes/switch_title.xml`**: タイトル →「スタート」
   ボタン（onUiClick）→ `switch_stage1`（坂を転がるボールがゴールに当たる = onCollision）→
   `switch_stage2`（ボールを掴んで運ぶ。赤い床に触れたら scene 空のやり直し、ゴールに
-  触れたらタイトルへ）。ステージには「やり直す」「タイトルへ」のボタンもあり、制御盤と
+  触れたらタイトルへ）。スタート・次のステージ・タイトルへは黒く暗転、赤い床のやり直しは
+  赤く 0.3 秒で暗転（`fadetime` / `fadergba` の例）、「やり直す」ボタンはフェード無し。ステージには「やり直す」「タイトルへ」のボタンもあり、制御盤と
   シミュレートの AI 向けにメッセージ start / next / retry / title も受ける。流れは各シーンの
   ワールドに付けた 1 本のアセット（title_flow / stage1_flow / stage2_flow）。どのシーンも
   `<option>` を書く（書かない文書は今の設定のまま読むので、切り替える前のシーンの重力や
@@ -3162,6 +3189,12 @@ CameraRotate / CameraPan / CameraZoom**（入力の量でカメラを動かす�
   やり直し・メッセージ・停止 / Reset の戻り先（Windows 実機の web モード。どのシーンも
   警告 0 件）、Multicore のやり直しを 5 回続けてもボディ数と物理の時間が増えないこと
   （softbody.xml にメッセージのやり直しを足した一時シーン）。XR モード（HMD）は未確認。
+  フェードは Windows 実機の web モードで、映像の明るさを時系列で測って確認: 暗くなる・
+  保つ・切り替える・明けるの時間、赤い暗転の色（sRGB で 179 / 25 / 17）、フェード無しは暗く
+  ならない、一時停止で暗転も止まる、暗転中の停止 / Reset ですぐ戻る、明ける途中の再要求と
+  暗くなる途中の無視、ノードエディタの欄と XML の往復・警告、届いた音（WebRTC の音声の
+  RMS）が暗転に合わせて −34 dB → 無音 → 戻る。Window / XR モードのフェードは未確認
+  （描く経路は同じ `renderFrame` / `renderXrEye`）。
 - **ノードの見出し行の ✕ はドラッグの始まりにしない**（nodesEl の
   pointerdown で `.ndDel` を先に弾く）。ポインタをキャプチャすると続く click が
   キャプチャ先へ送られ、✕ の onclick が呼ばれなかった。
@@ -3762,8 +3795,8 @@ tune=zerolatency ! rtph264pay ! udpsink host=127.0.0.1 port=5000` に置き換�
   付けられる。マウスで掴んだ物を動かすのも既定アセット `pickup` の仕事、シミュレート中の
   カメラのマウス操作も既定アセット `camera_control`（ドラッグ・ホイールのトリガーと、入力の
   量でカメラを動かすアクション）の仕事で、エンジンには焼き込んでいない（エディタモードの
-  カメラ操作は組み込み）。シーンの切り替え（LoadScene。止める・Reset で元のシーンへ
-  戻る）もアクションの 1 つ。上の「イベントアセット」の章を参照）。
+  カメラ操作は組み込み）。シーンの切り替え（LoadScene。暗転のフェードの有無・秒数・色を
+  選べる。止める・Reset で元のシーンへ戻る）もアクションの 1 つ。上の「イベントアセット」の章を参照）。
 - 済: フォトリアル描画（シーン文書の `<visual>` = 影 PCSS / MSAA / TAA /
   AO / ブルーム / スクリーン空間反射 / 被写界深度 / ビネット・物理カメラの
   露出・トーンマップと色調整、`<geom>` / `<part>` の PBR 材質、

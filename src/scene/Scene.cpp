@@ -707,8 +707,10 @@ void Scene::stepPhysics(double dt) {
     simClock_ += dt;
     snapshot(false);  // 物理の連続した動き（描画が補間でつないでよい）
     // イベントが頼んだシーンの切り替え（LoadScene）。イベントの実行を終えてから
-    // 一覧を作り直す。読み込んだシーンで走らせ直す（SceneSwitch.cpp）。
-    if (sceneSwitchPending_) switchSceneNow();
+    // 一覧を作り直す。読み込んだシーンで走らせ直す（フェードがあれば暗くし始めて、
+    // 暗くなりきったステップで切り替える。SceneSwitch.cpp）。
+    if (sceneSwitchPending_) startSceneSwitch();
+    advanceSceneFade();
 }
 
 void Scene::endPhysicsPass() {
@@ -729,6 +731,7 @@ void Scene::endPhysicsPass() {
         frameCur_.soft = latestSoft_;
         frameCur_.cables = latestCables_;
         frameCur_.fluid = latestFluid_;
+        frameCur_.fade = latestFade_;
         frameCur_.simTime = simClock_;
         frameCur_.wallTime = wall;
         frameCur_.timeScale = timeScale_.load();
@@ -775,6 +778,8 @@ void Scene::stepEditor(double dt) {
 // Put everything back where it was placed. Called from the browser (Reset) and
 // whenever the simulation is stopped.
 void Scene::reset() {
+    // 切り替えのフェードの途中なら、暗転ごと捨てる（Reset はその場で最初から）。
+    cancelSceneTransition();
     // イベントの実行状態と、アクションが加えた上書き（色・ライト・固定）も
     // やり直しにする - Reset は「シミュレートを最初から」の意味なので。
     resetGraphRuntime();
@@ -955,6 +960,8 @@ void Scene::enterMode(ed::AppMode target) {
     // 筆のストロークはエディタだけのもの。途中で切り替えたら、そこまでを
     // 1 段として積み、当たり判定を張り直してから移る。
     endTerrainStroke();
+    // 切り替えのフェードの途中なら捨てる（止めたら暗転なしで戻る・始めたらまっさら）。
+    cancelSceneTransition();
     // どちら向きの遷移でもイベントの実行状態は捨てる: 開始はまっさらから
     // （タイマー・発火カウントのリセット）、停止は実行時の上書き（色・
     // ライト・固定）を設計値へ戻すため。
@@ -1208,6 +1215,7 @@ void Scene::buildRenderFrame() {
         renderSoft_ = latestSoft_;
         renderCables_ = latestCables_;
         renderFluid_ = latestFluid_;
+        renderFade_ = latestFade_;
         renderAlpha_ = -1.0;
         renderSimTime_ = frameCur_.valid ? frameCur_.simTime : 0.0;
         return;
@@ -1232,6 +1240,12 @@ void Scene::buildRenderFrame() {
     lerpPoints(framePrev_.soft, frameCur_.soft, alpha, renderSoft_);
     lerpPoints(framePrev_.cables, frameCur_.cables, alpha, renderCables_);
     lerpPoints(framePrev_.fluid, frameCur_.fluid, alpha, renderFluid_);
+    // フェードの暗さも同じ α で。色は濃い方のフレームの色（フェードの始まりと終わりは片方が
+    // 暗さ 0 = 色の無いフレームなので、そちらの色を混ぜない）。
+    const ScreenFade& fa = framePrev_.fade;
+    const ScreenFade& fb = frameCur_.fade;
+    renderFade_ = fb.level >= fa.level ? fb : fa;
+    renderFade_.level = float(fa.level + (fb.level - fa.level) * alpha);
 }
 
 void Scene::snapshot(bool cut) {
@@ -1270,10 +1284,17 @@ void Scene::snapshot(bool cut) {
         fluidCut.resize(1);
         physics_.fluidParticlePositions(fluidCut[0]);
     }
+    // シーンの切り替えのフェード（このステップの暗さ。SceneSwitch.cpp）。
+    ScreenFade fade;
+    fade.r = sceneFade_.r;
+    fade.g = sceneFade_.g;
+    fade.b = sceneFade_.b;
+    fade.level = float(sceneFadeLevel(simClock_));
     std::lock_guard<std::mutex> lk(poseMutex_);
     latestPoses_.swap(poses);
     latestSoft_.swap(soft);
     latestCables_.swap(cables);
+    latestFade_ = fade;
     // 流体粒子は数万個あり、物理は 1 kHz 近くで回るので、毎ステップは写さない
     // （endPhysicsPass がパスの終わりにだけ写す）。実体が無くなったら空にする
     // = 描画は文書の配置に戻る。
@@ -1810,6 +1831,9 @@ void Scene::applyToRenderer() {
     // もケーブルもカメラ追従も、全部この 1 組を見る = 部品ごとに別の物理
     // ステップの姿勢を描いてずれることが無い。
     buildRenderFrame();
+    // シーンの切り替えのフェード（全ビューの一番上に 1 色を重ねる。値が変わらなければ
+    // Renderer は何もしない）。
+    renderer_.setScreenFade(renderFade_.r, renderFade_.g, renderFade_.b, renderFade_.level);
     syncRenderables();
     syncLights();
     syncGround();

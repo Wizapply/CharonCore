@@ -13,20 +13,20 @@
     </event>
     <!-- このステージの行き先をまとめたもの（シーン全体に付ける）。番号はボディの並び順
          （0 = ramp・1 = ball・2 = goal）と Canvas の並び順（0 = hud）。
-         * ボール（1）がゴール（2）に触れた・メッセージ next → ステージ 2
+         * ボール（1）がゴール（2）に触れた・メッセージ next → ステージ 2（黒く暗転）
          * 「やり直す」ボタン・メッセージ retry → scene を書かない loadScene = このシーンを
-           読み直して最初から
-         * 「タイトルへ」ボタン・メッセージ title → タイトル -->
+           読み直して最初から（フェード無し = その場で）
+         * 「タイトルへ」ボタン・メッセージ title → タイトル（黒く暗転） -->
     <event name="stage1_flow">
       <node id="1" type="onCollision" pos="40 40" target="2" other="1"/>
       <node id="2" type="onMessage" pos="40 190" message="next"/>
-      <node id="3" type="loadScene" pos="300 130" scene="switch_stage2"/>
+      <node id="3" type="loadScene" pos="300 130" scene="switch_stage2" fade="true"/>
       <node id="4" type="onUiClick" pos="40 290" target="0" element="retry"/>
       <node id="5" type="onMessage" pos="40 393" message="retry"/>
       <node id="6" type="loadScene" pos="300 345"/>
       <node id="7" type="onUiClick" pos="40 490" target="0" element="title"/>
       <node id="8" type="onMessage" pos="40 593" message="title"/>
-      <node id="9" type="loadScene" pos="300 545" scene="switch_title"/>
+      <node id="9" type="loadScene" pos="300 545" scene="switch_title" fade="true"/>
       <wire from="1" to="3"/>
       <wire from="2" to="3"/>
       <wire from="4" to="6"/>
@@ -58,7 +58,7 @@
       <text id="2" parent="1" name="heading" pos="28 16" size="704 72" text="ステージ 1"
             fontSize="56" outline="0.08" outlineColor="0.05 0.08 0.2 1" color="1 0.92 0.6 1"/>
       <text id="3" parent="1" name="body" pos="28 96" size="704 140" wrap="true"
-            text="ボールが坂を転がって緑のゴールに当たると、ステージ 2 へ切り替わります。「やり直す」は今のシーンを最初から読み直します。"
+            text="ボールが坂を転がって緑のゴールに当たると、暗転してステージ 2 へ切り替わります。「やり直す」はフェード無しで今のシーンを最初から読み直します。"
             fontSize="28"/>
       <button id="4" name="retry" anchor="0.5 1 0.5 1" pivot="1 1" pos="-12 -48" size="260 76"
               text="やり直す" fontSize="32" align="center" color="0.32 0.36 0.44 1"

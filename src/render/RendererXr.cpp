@@ -106,6 +106,8 @@ bool Renderer::renderXrEye(std::size_t eye, const double worldFromEye[16],
     // 返さないまま残る）。
     renderer_->beginFrame(slot.swapChain);
     renderer_->render(slot.view);
+    // シーンの切り替えの暗転（HMD でも暗くしてから切り替える。濃さ 0 なら何もしない）。
+    renderFadeOver(slot);
     renderer_->endFrame();
     return true;
 }
@@ -123,6 +125,7 @@ void Renderer::releaseXrEyes() {
         engine_->destroyCameraComponent(slot.cameraEntity);
         engine_->destroy(slot.cameraEntity);
         EntityManager::get().destroy(slot.cameraEntity);
+        destroyFadeView(slot);  // 暗転を重ねたビュー（作っていれば）
         engine_->destroy(slot.view);
         if (slot.swapChain) engine_->destroy(slot.swapChain);
     }

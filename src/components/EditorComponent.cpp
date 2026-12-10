@@ -605,6 +605,12 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
             if (!msg.contains("seconds")) args["seconds"] = ed::kBehindSmooth;
             if (!msg.contains("value")) args["value"] = 0.0;
         }
+        // シーンの切り替えのフェードは「使わない・既定の秒数・黒」から（XML の読み込みと同じ）。
+        // seconds と color の NodeDesc の既定はタイマー・色のノード向け。
+        if (kind == ed::NodeKind::LoadScene) {
+            if (!msg.contains("seconds")) args["seconds"] = ed::kSceneFadeSeconds;
+            if (!msg.contains("value")) args["value"] = 0.0;
+        }
         if (kind == ed::NodeKind::CameraOrbit && !msg.contains("vec")) {
             args["vec"] = {{"x", ed::kOrbitDistance},
                            {"y", ed::kOrbitElevation},

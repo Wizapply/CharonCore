@@ -7,6 +7,11 @@
      ステージには「やり直す」（scene を書かない loadScene = 今のシーンを読み直して最初から）と
      「タイトルへ」のボタンもある。流れはシーン全体に付けたイベントアセット title_flow /
      stage1_flow / stage2_flow（⚡ タイルをダブルクリックするとノードエディタで見られる）。
+     切り替えのフェード（ノードの「フェード」= fade="true"、秒数 fadetime、色 fadergba）:
+       * スタート・次のステージ・タイトルへ … 黒く暗転して切り替える（0.5 秒で暗くなり、
+         新しいシーンで 0.5 秒かけて明ける）
+       * ステージ 2 の赤い床 … 赤く暗転してやり直す（色と秒数を変えた例）
+       * 「やり直す」ボタン … フェード無し（その場で切り替える）
      確かめる点:
        * シミュレートを始めて「スタート」を押すと、ステージ 1 → 2 → タイトルと切り替わるか。
          切り替わるたびに新しいシーンを最初から走らせる（OnSimStart もそのシーンでもう一度
@@ -14,7 +19,8 @@
        * シミュレートを止める（エディタに戻る）か Reset すると、シミュレートを始めたときの
          シーンへ戻るか（保存していない編集もそのまま戻る）
        * 制御盤（🎛）の「メッセージ」の段のボタン（start / next / retry / title）でも切り替わるか
-         （OnMessage → loadScene。シミュレートの AI もメッセージで切り替えられる） -->
+         （OnMessage → loadScene。シミュレートの AI もメッセージで切り替えられる）
+       * 暗転の途中に止める / Reset すると、暗転ごと消えてすぐ戻るか -->
 <wizengine model="switch_title" version="4">
   <!-- 切り替え先のシーンにも同じ <option> を書く（書かない文書は今の設定のまま読むため、
        切り替える前のシーンの重力やレートを引き継いでしまう）。 -->
@@ -28,11 +34,11 @@
       <wire from="1" to="2"/>
     </event>
     <!-- 「スタート」ボタン（Canvas 0 = title のボタン start）か、メッセージ start で
-         ステージ 1 へ切り替える。 -->
+         ステージ 1 へ切り替える（黒く暗転 = fade、秒数と色は既定の 0.5 秒・黒）。 -->
     <event name="title_flow">
       <node id="1" type="onUiClick" pos="40 40" target="0" element="start"/>
       <node id="2" type="onMessage" pos="40 143" message="start"/>
-      <node id="3" type="loadScene" pos="300 100" scene="switch_stage1"/>
+      <node id="3" type="loadScene" pos="300 100" scene="switch_stage1" fade="true"/>
       <wire from="1" to="3"/>
       <wire from="2" to="3"/>
     </event>
@@ -63,7 +69,7 @@
       <text id="2" parent="1" name="heading" pos="28 20" size="764 80" text="シーンの切り替え"
             fontSize="64" outline="0.08" outlineColor="0.05 0.08 0.2 1" color="1 0.92 0.6 1"/>
       <text id="3" parent="1" name="body" pos="28 110" size="764 170" wrap="true"
-            text="シミュレートを始めて「スタート」を押すと、ステージ 1 → ステージ 2 → タイトルの順にシーンが切り替わります。シミュレートを止めるか Reset すると、始めたときのシーンへ戻ります。"
+            text="シミュレートを始めて「スタート」を押すと、暗転しながらステージ 1 → ステージ 2 → タイトルの順にシーンが切り替わります。シミュレートを止めるか Reset すると、始めたときのシーンへ戻ります。"
             fontSize="28"/>
       <button id="4" name="start" anchor="0.5 1 0.5 1" pivot="0.5 1" pos="0 -48" size="320 84"
               text="スタート" fontSize="36" align="center" color="0.18 0.42 0.85 1"

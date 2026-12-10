@@ -801,11 +801,18 @@ void Scene::runGraphAction(const ed::NodeDesc& n, const GraphContext& ctx,
             }
             return;
         }
-        case ed::NodeKind::LoadScene:
+        case ed::NodeKind::LoadScene: {
             // 頼むだけ。読み込みはこのステップのイベントを全部終えてから（stepPhysics の
-            // 終わり = switchSceneNow）。同じステップに何度来ても最後の 1 つ。
-            requestSceneSwitch(n.element);
+            // 終わり = startSceneSwitch）。同じステップに何度来ても最後の 1 つ。
+            SceneFadeSpec fade;
+            fade.on = n.value != 0.0;
+            fade.seconds = n.seconds;
+            fade.r = n.color.r;
+            fade.g = n.color.g;
+            fade.b = n.color.b;
+            requestSceneSwitch(n.element, fade);
             return;
+        }
         default:
             runUiAction(n, ctx);  // UI のアクション（SceneUiEvents.cpp）
             return;  // トリガーに in は無い（EditorState が張らせない）

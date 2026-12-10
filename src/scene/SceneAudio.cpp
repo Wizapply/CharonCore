@@ -187,7 +187,10 @@ void Scene::buildAudioFrame(std::size_t cameraIndex, wizengine::audio::AudioFram
         }
         L.attached = -1;
     }
-    L.volume = listener.volume;
+    // シーンの切り替えのフェード: 画面が暗くなるのと同じだけ音も絞る（このフレームに描いた
+    // 暗さ。ミキサーは全体の音量をブロックの中で直線に動かすので、ぷつっと切れない）。
+    const double fade = std::min(1.0, std::max(0.0, double(renderFade_.level)));
+    L.volume = listener.volume * (1.0 - fade);
     L.doppler = listener.doppler;
     L.soundSpeed = listener.soundSpeed;
 

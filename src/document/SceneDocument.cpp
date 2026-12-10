@@ -1315,8 +1315,18 @@ xml::Element nodeElement(const NodeDesc& n) {
     if (nodeIsAudio(n.kind) && !n.element.empty()) e.set("source", n.element);
     // メッセージのトリガー: 受ける名前（空 = どの名前でも）。
     if (nodeIsMessage(n.kind) && !n.element.empty()) e.set("message", n.element);
-    // シーンの切り替え: 切り替え先の名前（空 = 今のシーンを読み直す）。
-    if (nodeIsScene(n.kind) && !n.element.empty()) e.set("scene", n.element);
+    // シーンの切り替え: 切り替え先の名前（空 = 今のシーンを読み直す）とフェード。フェードの
+    // 欄は既定値（使わない・kSceneFadeSeconds・黒）なら書かない = フェードの無い切り替えは
+    // 従来の文書のまま。秒数と色は使わないときも既定値でなければ書く（チェックを外して
+    // 保存しても、付け直したときに前の秒数と色が戻る）。
+    if (nodeIsScene(n.kind)) {
+        if (!n.element.empty()) e.set("scene", n.element);
+        if (n.value != 0.0) e.setBool("fade", true);
+        if (n.seconds != kSceneFadeSeconds) e.setNumber("fadetime", n.seconds);
+        if (n.color.r != 0.0f || n.color.g != 0.0f || n.color.b != 0.0f) {
+            setColor(e, "fadergba", n.color);
+        }
+    }
     // マウスの入力のトリガー: ボタンと修飾キー（空 = 問わない = 書かない）。
     if (nodeIsInput(n.kind)) {
         if (!n.element.empty()) e.set("button", n.element);
@@ -1379,6 +1389,21 @@ NodeDesc nodeFromXml(const xml::Element& e, Warn& warn) {
                  sanitizeSafeName(name) + "\"");
         }
         n.element = name;
+        // フェード（書いていない = 使わない・既定の秒数・黒）。seconds と rgba は他の種類の
+        // 欄なので、この種類の名前（fadetime / fadergba）だけを見る。
+        bool fadeOn = false;
+        if (e.has("fade") && !xml::parseBool(e.attr("fade"), fadeOn)) {
+            // fade="0.5" のように秒数を書いた打ち間違いを黙って「使わない」にしない。
+            warn("<node type=\"loadScene\"> fade=\"" + e.attr("fade") +
+                 "\" is not true / false (the time is fadetime) - reading as no fade");
+        }
+        n.value = fadeOn ? 1.0 : 0.0;
+        n.seconds = e.number("fadetime", kSceneFadeSeconds);
+        n.color = getColor(e, "fadergba", Color3{0.0f, 0.0f, 0.0f});
+        if (e.has("seconds") || e.has("rgba")) {
+            warn("<node type=\"loadScene\"> uses fadetime / fadergba for the fade - ignoring "
+                 "seconds / rgba");
+        }
     } else if (nodeIsInput(n.kind)) {
         n.element = e.attr("button");
         n.text = e.attr("keys");

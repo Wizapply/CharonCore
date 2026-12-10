@@ -693,10 +693,30 @@ private:
     // ---- イベントでのシーンの切り替え（LoadScene。SceneSwitch.cpp）-------------
     // Unity の SceneManager.LoadScene + Play モード: シミュレート中に読み込んだシーンで
     // 走らせ直し、止めた（エディタへ戻った）・Reset したら切り替える前のシーンへ戻る。
-    // 頼む（runGraphAction）。そのステップの終わりに stepPhysics が switchSceneNow で行う
-    // （イベントの実行中に一覧を作り直さない）。空 = 今のシーンを読み直す。
-    void requestSceneSwitch(const std::string& name);
-    void switchSceneNow();
+    // フェード（暗転）の指定。on = 使う、seconds = 暗くなるまでの秒数（明けるのも同じ）、
+    // 色はリニア。
+    struct SceneFadeSpec {
+        bool on = false;
+        double seconds = 0.5;
+        float r = 0.0f, g = 0.0f, b = 0.0f;
+    };
+    // 頼む（runGraphAction）。そのステップの終わりに stepPhysics が startSceneSwitch で
+    // 受ける（イベントの実行中に一覧を作り直さない）。空 = 今のシーンを読み直す。
+    void requestSceneSwitch(const std::string& name, const SceneFadeSpec& fade);
+    // 頼まれた切り替えを受ける: 読めることを確かめ、フェードが無ければその場で切り替え、
+    // あれば暗くし始める（切り替えは advanceSceneFade）。
+    void startSceneSwitch();
+    // フェードを 1 ステップ進める（stepPhysics の終わり、毎ステップ）: 暗くなりきって
+    // 画面が塗りつぶされたら切り替え、明けきったら終える。
+    void advanceSceneFade();
+    // 読み込んだ文書で走らせ直す（戻り先を写す → 読む → 始め直す）。断ったら false。
+    bool switchSceneTo(const std::string& name, const wizengine::editor::SceneDocument& doc,
+                       std::size_t warnCount);
+    // 頼まれた切り替えとフェードを捨てる（停止・Reset・利用者の読込 / 全消し）。暗さは
+    // その場で 0 に戻る（次の snapshot が公開する）。
+    void cancelSceneTransition();
+    // シミュレーション時刻 t のフェードの暗さ（0 = 無し .. 1 = 塗りつぶし）。PHYSICS。
+    double sceneFadeLevel(double t) const;
     // 切り替える前のシーンへ戻す（停止と Reset）。戻ったら true。モードは変えない
     // （シミュレート中なら読込がジョイントを張る = 呼び手が始め直す / 外す）。
     bool restoreSwitchedScene();
@@ -1497,10 +1517,28 @@ private:
     // 空にする。PHYSICS。
     wizengine::LibraryBaseline libBaseline_;
     // ---- イベントでのシーンの切り替え（PHYSICS スレッド専用）---------------------
-    // 頼まれた切り替え先（runGraphAction が書き、stepPhysics の終わりに switchSceneNow が
+    // 頼まれた切り替え先（runGraphAction が書き、stepPhysics の終わりに startSceneSwitch が
     // 取り出す）。has = 頼まれている（名前が空 = 今のシーンを読み直す）。
     bool sceneSwitchPending_ = false;
     std::string sceneSwitchName_;
+    SceneFadeSpec sceneSwitchFade_;
+    // フェード付きの切り替えの進み具合（SceneSwitch.cpp の冒頭の時間割）。
+    //   Out: 暗くなっている（start = 暗さ 0 の時刻。明けている途中から始めたら、その暗さの
+    //        ぶん前へずらす）。暗くなりきって暗転の間を置き、描画の 2 フレームも暗くなり
+    //        きったら、読み込み済みの doc へ切り替えて In へ。
+    //   In:  明けている（start = 明け始める時刻 = 切り替えた時刻 + 暗転の間）。明けきったら None。
+    struct SceneTransition {
+        enum class Phase { None, Out, In };
+        Phase phase = Phase::None;
+        double start = 0.0;
+        double seconds = 0.5;  // 片道の秒数
+        float r = 0.0f, g = 0.0f, b = 0.0f;
+        // Out の間の切り替え先（暗くし始める前に読んで確かめた文書）。
+        std::string name;
+        std::unique_ptr<wizengine::editor::SceneDocument> doc;
+        std::size_t warnCount = 0;
+    };
+    SceneTransition sceneFade_;
     // 最初に切り替える直前のシーン（戻り先）。シミュレートの開始・止めた後・利用者が
     // 読込 / 全消し / XML の適用をしたら捨てる。document() の写し（番号を詰めた文書。
     // 共通イベント・グローバルの計算式 / プレハブ / 共用 UI は中身ごと入っている）と、
@@ -1529,6 +1567,15 @@ private:
     std::vector<std::vector<float>> latestSoft_;
     // RENDER スレッド専用の作業領域（毎フレームの再確保を避ける）。
     std::vector<float> softVerts_, softNormals_;
+    // 画面のフェード（シーンの切り替えの暗転）。色はリニア、level = 濃さ 0..1。物理が
+    // snapshot のたびにそのステップの暗さを latestFade_ へ書き（poseMutex_ の下）、姿勢と
+    // 同じフレームに載せて描画が同じ α で補間する = 暗さが描いた姿勢と揃い、切り替えの
+    // 瞬間（つながっていない更新）は最新の値 = 塗りつぶしのまま。
+    struct ScreenFade {
+        float r = 0.0f, g = 0.0f, b = 0.0f;
+        float level = 0.0f;
+    };
+    ScreenFade latestFade_;  // poseMutex_
 
     // ---- 描画の補間（物理 30 Hz と描画 60 fps の間を埋める）----------------
     // 物理は描画とは別の時計の固定ステップなので、最新の姿勢をそのまま描くと
@@ -1540,6 +1587,7 @@ private:
         std::vector<std::vector<float>> soft;    // latestSoft_ と同じ並び
         std::vector<std::vector<float>> cables;  // latestCables_ と同じ並び
         std::vector<std::vector<float>> fluid;   // latestFluid_ と同じ並び
+        ScreenFade fade;                         // latestFade_ と同じ
         double simTime = 0.0;   // このフレームのシミュレーション時刻 (s)
         double wallTime = 0.0;  // 公開した実時間（steady_clock の秒）
         double timeScale = 1.0; // 公開したときの時間の速さ（補間の進み方）
@@ -1557,6 +1605,7 @@ private:
     std::vector<std::vector<float>> renderSoft_;
     std::vector<std::vector<float>> renderCables_;
     std::vector<std::vector<float>> renderFluid_;
+    ScreenFade renderFade_;  // このフレームに描く暗さ（音も同じ値で絞る = buildAudioFrame）
     double renderAlpha_ = -1.0;
     double renderSimTime_ = 0.0;
 

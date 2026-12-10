@@ -1,0 +1,26 @@
+// 画面のフェード（シーンの切り替えの暗転）の板。Renderer::setScreenFade が各ビューの
+// 一番上に重ねる、ビューいっぱいの 1 色の四角（RendererFade.cpp）。
+//
+// 色は C++ が「sRGB へ直して不透明度を掛けた（乗算済み）値」で入れる: 板を描くビューは
+// UI のビューと同じく後処理（トーンマップと sRGB への符号化）を切ってあるので、ここが
+// 書いた値がそのまま映像の画素になる（ui.mat の srgbOut と同じ理由）。
+// blending : transparent は乗算済みのアルファを前提にする。深さは使わない（一番上に重ねる
+// だけ）、板は表裏どちらでも出す。
+material {
+    name : fade,
+    shadingModel : unlit,
+    blending : transparent,
+    depthWrite : false,
+    depthCulling : false,
+    culling : none,
+    parameters : [
+        { type : float4, name : color }
+    ]
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = materialParams.color;
+    }
+}

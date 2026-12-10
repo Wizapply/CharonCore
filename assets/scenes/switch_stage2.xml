@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- シーンの切り替えの見本（3/3: ステージ 2）。台の上のボールをマウスで掴み（左ドラッグ =
-     pickup）、赤い床を越えて緑のゴールへ運ぶ。ボールが赤い床に触れたらこのシーンをやり直し
-     （scene を書かない loadScene）、ゴールに触れたらタイトル（switch_title）へ戻る。
+     pickup）、赤い床を越えて緑のゴールへ運ぶ。ボールが赤い床に触れたら赤く暗転してこの
+     シーンをやり直し（scene を書かない loadScene に fadergba と fadetime を書いた例）、
+     ゴールに触れたら黒く暗転してタイトル（switch_title）へ戻る。
      全体の説明は switch_title.xml の先頭。掴んでいる最中に切り替わっても、読み込みで選択が
      外れるので、切り替え先の物を掴んだままにはならない（掴み直す）。 -->
 <wizengine model="switch_stage2" version="4">
@@ -15,24 +16,28 @@
     <!-- このステージの行き先（シーン全体に付ける）。番号はボディの並び順（0 = start・
          1 = ball・2 = lava・3 = goal）と Canvas の並び順（0 = hud）。
          * ボール（1）がゴール（3）に触れた・メッセージ next / title・「タイトルへ」ボタン
-           → タイトル
-         * ボール（1）が赤い床（2）に触れた・メッセージ retry・「やり直す」ボタン
-           → scene を書かない loadScene = このシーンを読み直して最初から -->
+           → タイトル（黒く暗転）
+         * ボール（1）が赤い床（2）に触れた → scene を書かない loadScene = このシーンを
+           読み直して最初から（赤く 0.3 秒で暗転）
+         * メッセージ retry・「やり直す」ボタン → 同じく読み直す（フェード無し = その場で）。
+           赤い床と同じノードにつなぐと同じフェードになるので、ノードを分けてある -->
     <event name="stage2_flow">
       <node id="1" type="onCollision" pos="40 40" target="3" other="1"/>
       <node id="2" type="onMessage" pos="40 185" message="next"/>
       <node id="3" type="onUiClick" pos="40 258" target="0" element="title"/>
       <node id="4" type="onMessage" pos="40 357" message="title"/>
-      <node id="5" type="loadScene" pos="300 222" scene="switch_title"/>
+      <node id="5" type="loadScene" pos="300 222" scene="switch_title" fade="true"/>
       <node id="6" type="onCollision" pos="40 460" target="2" other="1"/>
       <node id="7" type="onUiClick" pos="40 605" target="0" element="retry"/>
       <node id="8" type="onMessage" pos="40 704" message="retry"/>
-      <node id="9" type="loadScene" pos="300 606"/>
+      <node id="9" type="loadScene" pos="300 640"/>
+      <node id="10" type="loadScene" pos="300 460" fade="true" fadetime="0.3"
+            fadergba="0.45 0.01 0.005 1"/>
       <wire from="1" to="5"/>
       <wire from="2" to="5"/>
       <wire from="3" to="5"/>
       <wire from="4" to="5"/>
-      <wire from="6" to="9"/>
+      <wire from="6" to="10"/>
       <wire from="7" to="9"/>
       <wire from="8" to="9"/>
     </event>
@@ -63,7 +68,7 @@
       <text id="2" parent="1" name="heading" pos="28 16" size="704 72" text="ステージ 2"
             fontSize="56" outline="0.08" outlineColor="0.05 0.08 0.2 1" color="1 0.92 0.6 1"/>
       <text id="3" parent="1" name="body" pos="28 96" size="704 180" wrap="true"
-            text="ボールをマウスで掴んで（左ドラッグ）、緑のゴールへ運んでください。赤い床に触れるとやり直し、ゴールに触れるとタイトルへ戻ります。"
+            text="ボールをマウスで掴んで（左ドラッグ）、緑のゴールへ運んでください。赤い床に触れると赤く暗転してやり直し、ゴールに触れるとタイトルへ戻ります。"
             fontSize="28"/>
       <button id="4" name="retry" anchor="0.5 1 0.5 1" pivot="1 1" pos="-12 -48" size="260 76"
               text="やり直す" fontSize="32" align="center" color="0.32 0.36 0.44 1"

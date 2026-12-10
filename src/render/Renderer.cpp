@@ -128,6 +128,7 @@ Renderer::Renderer(int width, int height, const std::string& materialPath,
     loadOverlayMaterial();
     loadParticleMaterial();
     loadUiMaterial();  // UI の Canvas（RendererUiMeshes.cpp）
+    loadFadeMaterial();  // 画面のフェード（RendererFade.cpp）
 
     // Direct lights are no longer created here: the scene owns them as
     // editable light descriptors (Scene::LightItem, saved in the scene
@@ -379,6 +380,7 @@ Renderer::~Renderer() {
     destroyUi();
     destroySnapshot();  // スクリーンショット用のビュー（作っていれば）
     releaseXrEyes();    // OpenXR の目（main が先に返していなければ）
+    destroyFade();      // 画面のフェード（ビューごとの重ね・板・材質）。ビューより先に
     for (auto& slot : views_) {
         engine_->destroyCameraComponent(slot.cameraEntity);
         engine_->destroy(slot.cameraEntity);
@@ -454,6 +456,8 @@ void Renderer::renderFrame(
     // 中身が空のビューは描かない。
     const bool hasUi = slot.uiView && slot.uiScene->getRenderableCount() > 0;
     if (hasUi) renderer_->render(slot.uiView);
+    // 画面のフェード（シーンの切り替えの暗転）を一番上に。濃さ 0 なら何もしない。
+    renderFadeOver(slot);
 
     // Start a readback into whichever buffer is free. If both are still with
     // the GPU we skip the capture for this frame rather than blocking - the

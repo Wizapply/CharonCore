@@ -5061,6 +5061,20 @@
                  '(今のシーン) = 今のシーンを読み直して最初から。' +
                  'シミュレートを止める・Reset すると、切り替える前のシーンへ戻ります" ' +
                  'onchange="ndPatch(' + n.id + ',{element:this.value})">' + o + '</select>');
+      // フェード（暗転）: 使うか・暗くなるまでの秒数（明けるのも同じ）・塗る色。使わない間は
+      // 秒数と色を隠す（値はサーバーが覚えている = 付け直すと前の値に戻る）。
+      const fadeOn = !!n.value;
+      h += ndRow('フェード', '<label class="ndChk" title="画面を暗くしてから切り替え、新しいシーンで' +
+                 '明ける（使わない = その場で切り替える）"><input type="checkbox"' +
+                 (fadeOn ? ' checked' : '') + ' onchange="ndPatch(' + n.id +
+                 ',{value:this.checked?1:0})">使う</label>');
+      if (fadeOn) {
+        h += ndRow('秒数 s', '<input class="num" type="number" step="0.1" min="0.05" max="10" ' +
+                   'value="' + n.seconds + '" title="暗くなるまでの秒数（明けるのも同じ）" ' +
+                   'onchange="ndPatch(' + n.id + ',{seconds:parseFloat(this.value)||0.5})">');
+        h += ndRow('色', '<input class="col" type="color" value="' + n.color +
+                   '" title="画面を塗る色" onchange="ndPatch(' + n.id + ',{color:this.value})">');
+      }
     }
     if (n.kind === 'onMessage') {
       // 受ける名前（空 = どの名前でも）。シミュレート中は ▶ でここから送って試せる。

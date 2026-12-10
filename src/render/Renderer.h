@@ -663,6 +663,13 @@ public:
     // Canvas の基準の高さ（設計上の画素。CanvasDesc::height）。
     void setUiCanvasDesignHeight(std::size_t id, float designHeight);
 
+    // ---- 画面のフェード（RendererFade.cpp。RENDER スレッド）-------------------
+    // 全ビュー（カメラのビュー = 映像・窓と、OpenXR の目）の一番上に 1 色を重ねる
+    // （シーンの切り替えの暗転）。r g b はリニアの色、a は濃さ（0 = 出さない、1 = 塗り
+    // つぶし）。UI（overlay の Canvas）より手前。スクリーンショットのビュー（AI の見直し）には
+    // 出さない。前と同じ値なら何もしない。最初に濃さ > 0 を受けたときに板を作る。
+    void setScreenFade(float r, float g, float b, float a);
+
     // ---- OpenXR の目（RendererXr.cpp。RENDER スレッド）----------------------
     // 目 1 つぶんのビュー。nativeSwapChain は openxr::Session::eyeSwapChainToken（platform が
     // OpenXR のスワップチェーンとして扱う印）。カメラのビュー（views_）とは別の番号。
@@ -769,6 +776,9 @@ private:
         filament::View* uiView = nullptr;
         filament::Camera* uiCamera = nullptr;
         utils::Entity uiCameraEntity;
+        // 画面のフェードを重ねるビュー（RendererFade.cpp。最初に重ねるときに作る。
+        // シーン・カメラ・板は全ビューで共有）。null = まだ無い。
+        filament::View* fadeView = nullptr;
     };
     std::vector<ViewSlot> views_;
     // スクリーンショット用の専用ビュー（最初の captureSnapshot で作る。captures は
@@ -777,6 +787,27 @@ private:
     void destroySnapshot();
     // OpenXR の目（views_ に入れない = カメラのページの番号をずらさない）。
     std::vector<ViewSlot> xrEyes_;
+
+    // ---- 画面のフェード（RendererFade.cpp）------------------------------------
+    // 板 1 枚（ビューいっぱいの四角）だけの専用のシーンを、各ビューの最後に重ねる
+    // （UI のビューと同じく後処理なし・半透明で重ねる・直交投影）。投影は縦横比に依らない
+    // （-1..1 の四角を -1..1 の直交投影で映す）ので、カメラも全ビューで 1 つ。
+    // シーン・カメラ・板は最初に濃さ > 0 を受けたときに作る（使わないシーンでは何も作らない）。
+    void loadFadeMaterial();
+    // そのビューの絵の上に重ねる（beginFrame と endFrame の間、そのビューの最後に呼ぶ。
+    // 濃さが 0 なら何もしない）。
+    void renderFadeOver(ViewSlot& slot);
+    void destroyFadeView(ViewSlot& slot);
+    void destroyFade();
+    filament::Material* fadeMaterial_ = nullptr;  // 起動時に読む（欠けていれば起動で止まる）
+    filament::MaterialInstance* fadeMi_ = nullptr;
+    filament::Scene* fadeScene_ = nullptr;
+    filament::Camera* fadeCamera_ = nullptr;
+    utils::Entity fadeCameraEntity_;
+    utils::Entity fadeEntity_;
+    filament::VertexBuffer* fadeVb_ = nullptr;
+    filament::IndexBuffer* fadeIb_ = nullptr;
+    float fadeColor_[4] = {0.0f, 0.0f, 0.0f, 0.0f};  // 最後に受けた r g b a（リニア）
 
     // ---- UI（RendererUiViews.cpp / RendererUiMeshes.cpp）----------------------
     // テクスチャ 1 枚と、それを使う材質インスタンス（画像用と字用。テクスチャを

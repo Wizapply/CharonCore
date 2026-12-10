@@ -973,8 +973,11 @@ enum class NodeKind {
     // ---- シーン（Unity の SceneManager.LoadScene）。element = 切り替え先のシーンの名前
     // （assets/scenes/<名前>.xml。空 = 今のシーンを読み直して最初から）。シミュレート中に
     // 発火したら、そのステップの終わりに読み込んでシミュレートを新しいシーンで始め直す
-    // （Scene::switchSceneNow）。シミュレートを止める（エディタへ戻る）と、切り替える前の
+    // （Scene::switchSceneTo）。シミュレートを止める（エディタへ戻る）と、切り替える前の
     // シーンへ戻る = Unity の Play モードと同じ。XML では scene 属性。
+    // フェード（暗転）: value = 使うか（0 / 1、既定 0 = その場で切り替える）、seconds =
+    // 暗くなるまでの秒数（明けるのも同じ、既定 kSceneFadeSeconds）、color = 塗る色（リニア、
+    // 既定 = 黒）。XML では fade / fadetime / fadergba（SceneSwitch.cpp の冒頭）。
     LoadScene,
 };
 
@@ -1039,6 +1042,9 @@ constexpr double kCameraHoldSeconds = 0.25;
 constexpr double kBehindSmooth = 0.3;   // s
 constexpr double kOrbitDistance = 8.0;  // m
 constexpr double kOrbitElevation = 15.0;  // 度
+// シーンの切り替え（LoadScene）のフェードの秒数の既定値（暗くなるまで。明けるのも同じ）。
+// 同じくブラウザの追加と XML の読み込みがこの値から始まる。
+constexpr double kSceneFadeSeconds = 0.5;
 
 inline const char* nodeKindName(NodeKind k) {
     switch (k) {
@@ -3059,8 +3065,14 @@ inline NodeDesc clampNode(NodeDesc n) {
     }
     // 回り込みの遅れは 0（遅れなし）を許す。タイマーの下限は発火の暴走止め
     // なので、ここには当てはまらない。
-    n.seconds = n.kind == NodeKind::CameraBehind ? cl(n.seconds, 0.0, 5.0, d.seconds)
-                                                 : cl(n.seconds, 0.05, 3600.0, d.seconds);
+    if (n.kind == NodeKind::CameraBehind) {
+        n.seconds = cl(n.seconds, 0.0, 5.0, d.seconds);
+    } else if (n.kind == NodeKind::LoadScene) {
+        // フェードの秒数（暗くなるまで）。長すぎる暗転は止まったように見えるので 10 秒まで。
+        n.seconds = cl(n.seconds, 0.05, 10.0, kSceneFadeSeconds);
+    } else {
+        n.seconds = cl(n.seconds, 0.05, 3600.0, d.seconds);
+    }
     if (n.kind == NodeKind::CameraOrbit) {
         // 有限でない値は 0（指定なし）。vec の既定 (0, 5, 0) は ApplyImpulse のため。
         n.vec.x = cl(n.vec.x, 0.0, 60.0, 0.0);  // 距離（0 = マウス操作のまま）
@@ -3096,8 +3108,9 @@ inline NodeDesc clampNode(NodeDesc n) {
         n.vec = Vec3d{0.0, 0.0, 0.0};
     }
     // value の意味は種類ごと: SetFixed は 0/1、GrabPull は強さの倍率
-    // （0 以下 = 既定の 1 倍）、SetLightIntensity はルーメン。
-    if (n.kind == NodeKind::SetFixed || n.kind == NodeKind::SetVelocity) {
+    // （0 以下 = 既定の 1 倍）、SetLightIntensity はルーメン、LoadScene はフェードの有無。
+    if (n.kind == NodeKind::SetFixed || n.kind == NodeKind::SetVelocity ||
+        n.kind == NodeKind::LoadScene) {
         // 有限でない値（NaN と ±∞）は既定値の 0（オフ）。
         const bool isOn = std::isfinite(n.value) && n.value != 0.0;
         n.value = isOn ? 1.0 : 0.0;

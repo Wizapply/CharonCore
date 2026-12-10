@@ -1700,7 +1700,9 @@ void Scene::applyEditorOp(const EditorState::Op& op) {
 
     if (op.kind == "clear") {
         // 全消しした = イベントで切り替える前のシーンへはもう戻らない（読込と同じ）。
+        // 頼まれていた切り替えとフェードの暗転も捨てる。
         switchReturn_.reset();
+        cancelSceneTransition();
         removeAllCables();
         physics_.removeAllJoints();
         editor_.setJoints({});

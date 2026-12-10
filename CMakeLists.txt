@@ -407,6 +407,7 @@ set(WIZ_RENDER_SOURCES
     src/render/RendererUiMeshes.cpp
     src/render/RendererUiTextures.cpp
     src/render/RendererUiViews.cpp
+    src/render/RendererFade.cpp
     src/render/RendererSnapshot.cpp
     src/render/RendererXr.cpp)
 set(WIZ_STREAMING_SOURCES

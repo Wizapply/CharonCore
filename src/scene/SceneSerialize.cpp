@@ -737,8 +737,12 @@ void Scene::loadDocument(const ed::SceneDocument& doc, bool keepSameTerrain) {
     // 共通イベント・共用 UI は足すだけ）。
     loadCaveat_.clear();
     // 利用者が別の中身を読んだ（読込・XML の適用）= イベントで切り替える前のシーンへは
-    // もう戻らない。切り替え / 戻しそのもの（SceneSwitch.cpp）は戻り先を保つ。
-    if (!sceneSwitching_) switchReturn_.reset();
+    // もう戻らない。頼まれていた切り替えとフェードの暗転も捨てる。切り替え / 戻しそのもの
+    // （SceneSwitch.cpp）は戻り先とフェードを保つ。
+    if (!sceneSwitching_) {
+        switchReturn_.reset();
+        cancelSceneTransition();
+    }
     // いま在るものを全部畳んでから作り直す。番号は 0 から振り直されるので、
     // 掴んでいる選択も落とす。
     removeAllCables();
