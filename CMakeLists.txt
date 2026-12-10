@@ -411,7 +411,8 @@ set(WIZ_RENDER_SOURCES
     src/render/RendererUiViews.cpp
     src/render/RendererFade.cpp
     src/render/RendererSnapshot.cpp
-    src/render/RendererXr.cpp)
+    src/render/RendererXr.cpp
+    src/render/SplatRenderer.cpp)
 set(WIZ_STREAMING_SOURCES
     src/streaming/HttpServer.cpp
     src/streaming/VideoStreamer.cpp
@@ -512,6 +513,10 @@ set(WIZ_FLUID_SOURCES
     src/fluid/FluidSeed.cpp
     src/fluid/FluidSurface.cpp
     src/fluid/WaterForces.cpp)
+# ガウシアンスプラッティング（3DGS の .ply の読み込み・並べ替え・球面調和。純粋な計算）。
+set(WIZ_SPLAT_SOURCES
+    src/splat/SplatCloud.cpp
+    src/splat/SplatSort.cpp)
 set(WIZ_TERRAIN_SOURCES
     src/terrain/HeightField.cpp
     src/terrain/HeightFieldOps.cpp
@@ -562,6 +567,7 @@ add_executable(CharonCore
     ${WIZ_VEHICLE_SOURCES}
     ${WIZ_SOFTCAR_SOURCES}
     ${WIZ_FLUID_SOURCES}
+    ${WIZ_SPLAT_SOURCES}
     ${WIZ_XR_SOURCES}
     ${WIZ_OPENXR_SOURCES}
     ${WIZ_TRANSMISSION_SOURCES}

@@ -14,6 +14,7 @@
 #include "core/FileBytes.h"
 #include "core/Log.h"
 #include "core/SafeName.h"
+#include "splat/SplatCloud.h"
 
 namespace wizengine {
 namespace assetupload {
@@ -119,6 +120,18 @@ bool classify(const std::string& filename, const std::string& body, Plan& out,
     } else if (ext == ".gltf") {
         if (!gltfSelfContained(body, error)) return false;
         set("model", "models");
+    } else if (ext == ".ply") {
+        // ガウシアンスプラッティング（3DGS）の PLY だけ。ただの点群・メッシュの PLY は
+        // 読めないので、置く前に見出しで断る。
+        std::string reason;
+        if (!splat::looksLikeSplatPly(reinterpret_cast<const std::uint8_t*>(body.data()),
+                                      body.size(), reason)) {
+            LOGW("upload", "'%s': %s", base.c_str(), reason.c_str());
+            error = base + " はガウシアンスプラッティング（3DGS）の PLY ではありません"
+                           "（ただの点群・メッシュの PLY は取り込めません）";
+            return false;
+        }
+        set("model", "models");
     } else if (ext == ".png") {
         if (!startsWith(body, "\x89PNG")) {
             error = base + " は PNG の形式ではありません";
@@ -172,7 +185,7 @@ bool classify(const std::string& filename, const std::string& body, Plan& out,
         }
     } else {
         error = "この種類のファイルは取り込めません: " + base +
-                "（.glb .gltf .png .jpg .hdr .wav .ogg .mp3 .ttf .otf .urdf .osim .adm .csv .xml）";
+                "（.glb .gltf .ply .png .jpg .hdr .wav .ogg .mp3 .ttf .otf .urdf .osim .adm .csv .xml）";
         return false;
     }
     out = std::move(p);

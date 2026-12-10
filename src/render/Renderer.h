@@ -48,6 +48,7 @@ class Platform;
 namespace wizengine {
 
 class GltfLoader;
+class SplatRenderer;
 
 // ライトを作る・更新するのに要る値を、レンダラの語彙でまとめたもの。
 // Filament のエンジンの型（LightManager など）は Renderer*.cpp の外に出さない
@@ -330,7 +331,10 @@ public:
     // 当てる。動かす・回すのにメッシュを作り直さない。RENDER スレッド。
     void setTerrainTransform(const filament::math::mat4f& transform);
 
-    // ---- glTF モデル（シーン文書の <asset><mesh/> に対応）----------------
+    // ---- モデル（シーン文書の <asset><mesh/> に対応）----------------------
+    // glTF（.glb / .gltf = GltfLoader）と、ガウシアンスプラッティングの .ply
+    // （SplatRenderer）。どちらかは拡張子で決まり、返す番号（モデル・実体）は同じ口で
+    // 扱える（スプラットの番号には印のビットが立つ）。
     // loadModel が原型（同じパスは 1 回だけ読む）、addModelInstance が実体。
     // 実体の番号は組み込み形状（addShape）とは別の空間で、姿勢は
     // setModelInstanceTransform で入れる。gltfio は実体を 1 個だけ壊せない
@@ -529,6 +533,9 @@ public:
     // 板の Canvas（UiCanvasPlacement::Plate）を、出さないビューを描く間だけここへ
     // 移す（applyUiVisibility）。
     static constexpr uint8_t kLayerUiHidden = 0x04;
+    // ガウシアンスプラッティングの合成の四角のレイヤ（SplatRenderer が、スプラットを
+    // 重ね終えたビューを描く間だけそのビューに見せる。普段はどのビューも見せない）。
+    static constexpr uint8_t kLayerSplatComposite = 0x08;
     // このビューでエディタ専用レイヤ（＝線分バッチ）を見せるか。addView は
     // どのビューも「見せない」で作るので、エディタカメラのビューだけ
     // 明示的に true にする（main.cpp）。RENDER スレッド。
@@ -581,6 +588,11 @@ public:
     // Blocks until every in-flight readback has completed. Only needed at
     // shutdown, so no buffer is freed while the GPU still owns it.
     void finishPendingReadbacks();
+    // 出してある読み戻しの後始末（Filament の読み戻しスレッド）が済むまで待つ。入れ物は
+    // そのまま = 届いた絵は次の renderFrame が配る。描画スレッドが長く止まった直後に、次の
+    // フレームを描く前に呼ぶ（main.cpp の間合い。Filament 1.74 の Vulkan の readPixels は
+    // 後始末と次の readPixels を排他しないので、重なると AMD のドライバで落ちる）。
+    void settleReadbacks();
 
     // ---- スクリーンショット（RendererSnapshot.cpp）-----------------------------
     // eye から target を見た絵を width × height で 1 枚撮って rgba（上の行から、
@@ -1080,6 +1092,15 @@ private:
     RenderSettings settings_;
     filament::ColorGrading* colorGrading_ = nullptr;
     std::unique_ptr<GltfLoader> gltf_;
+    // ガウシアンスプラッティング（最初の .ply を読むときに作る）。モデルと実体の番号は
+    // glTF と同じ口で受け渡すので、スプラットの番号には kSplatIdBit を立てて見分ける。
+    std::unique_ptr<SplatRenderer> splat_;
+    static constexpr std::size_t kSplatIdBit = std::size_t(1) << (sizeof(std::size_t) * 8 - 2);
+    static bool isSplatId(std::size_t id) {
+        return id != kInvalidModel && (id & kSplatIdBit) != 0;
+    }
+    // OpenXR の両目で分け合う並べ替えの視点（左目を描いたときの目の位置）。
+    filament::math::double3 xrSplatEye_{0.0, 0.0, 0.0};
     filament::Texture* groundTexture_ = nullptr;
 
     utils::Entity groundEntity_;

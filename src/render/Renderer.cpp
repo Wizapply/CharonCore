@@ -6,6 +6,7 @@
 #include "render/RendererInternal.h"
 
 #include "render/GltfLoader.h"
+#include "render/SplatRenderer.h"
 
 #include <cmath>
 
@@ -148,33 +149,59 @@ Renderer::Renderer(int width, int height, const std::string& materialPath,
 }
 
 std::size_t Renderer::loadModel(const std::string& path) {
+    // .ply はガウシアンスプラッティング（SplatRenderer）、それ以外は glTF。
+    if (SplatRenderer::handles(path)) {
+        if (!splat_) {
+            splat_ = std::make_unique<SplatRenderer>(*engine_, *scene_, kLayerSplatComposite);
+            splat_->setRenderSettings(settings_);
+        }
+        return kSplatIdBit | splat_->loadModel(path);  // throws AssetError on failure
+    }
     // Created on first use: an engine that never loads a model pays nothing.
     if (!gltf_) gltf_ = std::make_unique<GltfLoader>(*engine_, *scene_);
     return gltf_->loadModel(path);  // throws AssetError on failure
 }
 
 float Renderer::modelSize(std::size_t modelId) const {
+    if (isSplatId(modelId)) return splat_ ? splat_->modelSize(modelId & ~kSplatIdBit) : 0.0f;
     return gltf_ ? gltf_->modelSize(modelId) : 0.0f;
 }
 
 std::size_t Renderer::addModelInstance(std::size_t modelId) {
+    if (isSplatId(modelId)) {
+        if (!splat_) return kInvalidModel;
+        const std::size_t id = splat_->createInstance(modelId & ~kSplatIdBit);
+        return id == SplatRenderer::kInvalid ? kInvalidModel : (kSplatIdBit | id);
+    }
     if (!gltf_) return kInvalidModel;
     const std::size_t id = gltf_->createInstance(modelId);
     return id == GltfLoader::kInvalid ? kInvalidModel : id;
 }
 
 void Renderer::releaseModelInstance(std::size_t instanceId) {
+    if (isSplatId(instanceId)) {
+        if (splat_) splat_->releaseInstance(instanceId & ~kSplatIdBit);
+        return;
+    }
     if (gltf_) gltf_->releaseInstance(instanceId);
 }
 
 void Renderer::setModelInstanceTransform(
     std::size_t index, const filament::math::mat4f& transform) {
+    if (isSplatId(index)) {
+        if (splat_) splat_->setInstanceTransform(index & ~kSplatIdBit, transform);
+        return;
+    }
     if (gltf_) gltf_->setInstanceTransform(index, transform);
 }
 
 void Renderer::setModelInstanceTint(std::size_t index,
                                     const filament::math::float3& color,
                                     float amount) {
+    if (isSplatId(index)) {
+        if (splat_) splat_->setInstanceTint(index & ~kSplatIdBit, color, amount);
+        return;
+    }
     if (gltf_) gltf_->setInstanceTint(index, color, amount);
 }
 
@@ -302,6 +329,8 @@ Renderer::~Renderer() {
         EntityManager::get().destroy(e);
     }
     gltf_.reset();  // models must go before the engine
+    // スプラット（描画先・ビュー・合成の四角・ワーカースレッド）。主のシーンとビューより先に。
+    splat_.reset();
     if (skybox_) {
         scene_->setSkybox(nullptr);
         engine_->destroy(skybox_);
@@ -450,9 +479,16 @@ void Renderer::renderFrame(
              slot.height);
     }
 
+    // ガウシアンスプラッティング: このビューの描く順・色・深度のテクスチャを材質へ入れる。
+    // Filament は材質のパラメータを beginFrame で GPU へ送るので、その前に済ませる
+    // （SplatRenderer.h）。
+    const bool splats = splat_ && splat_->prepareView(*slot.view, slot.view, false);
     if (!renderer_->beginFrame(slot.swapChain)) return;
     applyUiVisibility(viewIndex);  // 板の姿勢と可視はビューごと（描く直前に当てる）
+    // 深度の前パスとスプラットを別の描画先へ描いておき、主のビューの中の四角で合成する。
+    if (splats) splat_->beforeView(*renderer_, *slot.view);
     renderer_->render(slot.view);
+    if (splats) splat_->afterView(*slot.view);
     // UI を同じ描画先へ重ねる（半透明のビュー = 主の絵の上に乗る。読み戻しに入る）。
     // 中身が空のビューは描かない。
     const bool hasUi = slot.uiView && slot.uiScene->getRenderableCount() > 0;
@@ -493,6 +529,13 @@ void Renderer::renderFrame(
     // No flushAndWait() here: that call was the stall. The frame is delivered
     // on a later call, once the copy has landed.
     renderer_->endFrame();
+}
+
+void Renderer::settleReadbacks() {
+    if (!engine_) return;
+    // flushAndWait はドライバの finish まで待つ = 読み戻しスレッドの仕事（コマンド
+    // バッファの解放まで）も片付く。完了の旗はコールバックが立てる。
+    engine_->flushAndWait();
 }
 
 void Renderer::finishPendingReadbacks() {

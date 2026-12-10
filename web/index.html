@@ -282,6 +282,17 @@
             <span>固定（土台）</span>
             <input id="edFixed" type="checkbox" onchange="applyFixed()">
           </div>
+          <!-- メッシュ（glTF / ガウシアンスプラッティング）の当たり判定の形。
+               XML では <geom type="mesh" collision="mesh|trimesh|sphere|none">。 -->
+          <div class="edRow" id="edRowCollision" hidden>
+            <span title="凸包 = モデル（スプラットは中心の点）を包む凸の形 / 三角メッシュ = 凹形状（固定の物向き。スプラットには無い） / なし = 見た目だけ（物理では形の無いフレーム。動かすなら固定に）">当たり判定</span>
+            <select id="edCollision" onchange="applyCollision()">
+              <option value="model">凸包</option>
+              <option value="trimesh">三角メッシュ</option>
+              <option value="sphere">球</option>
+              <option value="none">なし（見た目だけ）</option>
+            </select>
+          </div>
           <!-- 物性・衝突レイヤ・重力・初速（Chrono のボディごとの設定。
                XML では <geom friction restitution rolling cohesion layer
                nocollide gravity velocity angvel/>）。空欄 = シーン設定に従う。 -->
@@ -2248,11 +2259,11 @@
                 title="シーンを XML で見る・編集して適用する"
                 >📄 XML</button>
         <button onclick="pickAssetFiles()"
-                title="このパソコンのファイルを assets/ にアップロードする（パネルへのドラッグ &amp; ドロップでも可）。&#10;モデル .glb .gltf → 置く / テクスチャ .png .jpg / 環境光 .hdr / 音 .wav .ogg .mp3 / フォント .ttf .otf&#10;シーン・イベント・計算式・プレハブ・UI の .xml → 一覧へ / URDF .urdf・OpenSim .osim・ADAMS .adm → 今のシーンに足す"
+                title="このパソコンのファイルを assets/ にアップロードする（パネルへのドラッグ &amp; ドロップでも可）。&#10;モデル .glb .gltf・ガウシアンスプラッティング .ply → 置く / テクスチャ .png .jpg / 環境光 .hdr / 音 .wav .ogg .mp3 / フォント .ttf .otf&#10;シーン・イベント・計算式・プレハブ・UI の .xml → 一覧へ / URDF .urdf・OpenSim .osim・ADAMS .adm → 今のシーンに足す"
                 >📥 アセットを取込</button>
         <!-- 「アセットを取込」が開くファイル選択（見えない。複数可）。 -->
         <input type="file" id="assetUpload" multiple hidden
-               accept=".glb,.gltf,.png,.jpg,.jpeg,.hdr,.wav,.ogg,.mp3,.flac,.m4a,.aac,.opus,.webm,.ttf,.otf,.urdf,.osim,.adm,.csv,.tsv,.xml"
+               accept=".glb,.gltf,.ply,.png,.jpg,.jpeg,.hdr,.wav,.ogg,.mp3,.flac,.m4a,.aac,.opus,.webm,.ttf,.otf,.urdf,.osim,.adm,.csv,.tsv,.xml"
                onchange="uploadAssetFiles(this.files); this.value = ''">
       </span>
       <!-- サーバーのステータス（保存・名前の変更などの結果）。pollScene が出す。 -->

@@ -37,6 +37,14 @@ Files the scene loads at runtime, copied next to the executable by the build.
   要る。散布のモデルは読めなかったパスを起動し直すまで読み直さないので、
   **モデルを置いてからパスを入れる**。
 
+- `*.ply` — ガウシアンスプラッティング（3D Gaussian Splatting）。glTF と同じく
+  `<asset><mesh name file scale/>` で宣言する（拡張子が .ply ならスプラットとして読む。
+  INRIA 形式の標準の PLY と SuperSplat / PlayCanvas の圧縮 PLY。ただの点群・メッシュの
+  PLY は読めない）。学習に使う COLMAP の座標は Y が下なので、置くときは
+  `euler="180 0 0"` で起こすことが多い。`models/splat/*.ply` は式から作った合成の
+  見本（`samples/splat/gen_splats.py`）。実物のスキャンは数百 MB になるので
+  コミットしない（`models/` の下は `.gitignore` の対象外 = `git add` に混ぜない）。
+
 ## Layout
 
 - `scenes/*.xml` — シーン文書（MuJoCo 風の XML）。エディタの 💾 保存が書き、

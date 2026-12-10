@@ -11,6 +11,7 @@
 //     目の焦点・視野と合わず酔いの元になる。
 //   * 投影は OpenXR の視野（左右上下の角度。非対称）から組む。
 #include "render/RendererInternal.h"
+#include "render/SplatRenderer.h"
 
 #include <cmath>
 
@@ -102,6 +103,14 @@ bool Renderer::renderXrEye(std::size_t eye, const double worldFromEye[16],
     // 使う（setXrUiView）= ミラーの窓を描かないフレームでも、目に出す板と姿勢が決まる。
     if (xrUiView_ >= 0) applyUiVisibility(std::size_t(xrUiView_));
 
+    // スプラット: 並べ替えと色は両目で 1 回ぶんを分け合う（鍵 = 目の一覧、視点 = 左目の
+    // 位置。目ごとに別の視点で頼むと、並べ替えが左右の間を行き来し続ける）。深度の
+    // 前パスと重ね描きは目ごと。材質のパラメータは beginFrame（飛ばせの合図のときは
+    // 最初の render）で GPU へ送られるので、その前に入れる。
+    if (eye == 0) xrSplatEye_ = slot.camera->getPosition();
+    const bool splats =
+        splat_ && splat_->prepareView(*slot.view, &xrEyes_, false, &xrSplatEye_);
+
     // beginFrame の false（「GPU が遅れているのでこのフレームは飛ばせ」の合図）は無視して
     // 必ず描く。間合いは xrWaitFrame が取っている。飛ばす判断に使う柵（2 つ前の endFrame）は
     // Renderer 全体で 1 組なので、ミラーの窓（読み戻し付き）を描いた直後の目は「遅れている」と
@@ -110,7 +119,9 @@ bool Renderer::renderXrEye(std::size_t eye, const double worldFromEye[16],
     // チェーンの acquire = xrAcquireSwapchainImage は beginFrame の中で済んでいて、飛ばすと
     // 返さないまま残る）。
     renderer_->beginFrame(slot.swapChain);
+    if (splats) splat_->beforeView(*renderer_, *slot.view);
     renderer_->render(slot.view);
+    if (splats) splat_->afterView(*slot.view);
     // シーンの切り替えの暗転（HMD でも暗くしてから切り替える。濃さ 0 なら何もしない）。
     renderFadeOver(slot);
     renderer_->endFrame();
@@ -127,6 +138,7 @@ void Renderer::finishXrFrame() {
 void Renderer::releaseXrEyes() {
     if (!engine_ || xrEyes_.empty()) return;
     for (auto& slot : xrEyes_) {
+        if (splat_) splat_->releaseView(*slot.view, &xrEyes_);
         engine_->destroyCameraComponent(slot.cameraEntity);
         engine_->destroy(slot.cameraEntity);
         EntityManager::get().destroy(slot.cameraEntity);

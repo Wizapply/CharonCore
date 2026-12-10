@@ -267,7 +267,8 @@ PhysicsWorld.step(dt)
   Unity のシーンビュー左上相当）に重ねて出す: `#hit`(z=1) より上の z=2 に
   置いてクリックを受け、エディタモード×Editor Camera のページでだけ
   `renderEditor()` が表示する。**Inspector は「選択しているオブジェクトの
-  内容」だけ**: Transform・質量・固定・色に加え、**付いているイベント
+  内容」だけ**: Transform・質量・固定・色（メッシュ = glTF / スプラットには「当たり判定」=
+  凸包 / 三角メッシュ / 球 / なし）に加え、**付いているイベント
   アセットの一覧**（付ける / 外す。シーン全体ぶんは World タブの World 節）と、ジョイント節も
   選択時のみ表示し、一覧は選択が関わるものに絞る（どのジョイントにも地面でない体が
   必ずあるので、どれかを選べば必ず一覧に届く）。ギズモの数値設定（スナップ・
@@ -525,7 +526,8 @@ OpenXR の HMD（`server.mode="xr"`、下の「OpenXR モード」の項）が�
   （`<asset><mesh>`）・イベント / 計算式 / プレハブのうち file の無いもの。
 - **🌐 グローバル** … 全シーン共通の物。中身が assets/ のファイル:
   イベント（`assets/events/`）・計算式（`assets/formulas/`）・プレハブ（`assets/prefabs/`）・
-  モデル（assets/ 以下の .glb / .gltf。web / scenes / events / formulas / prefabs /
+  モデル（assets/ 以下の .glb / .gltf と、ガウシアンスプラッティングの .ply = 💠 のタイル。
+  web / scenes / events / formulas / prefabs /
   terrains / materials は見ない、2000 件まで）・テレイン・シーン。**このシーンで使って
   いる物は濃く（🌐 の印）、まだ使っていない物は薄く**（ダブルクリック = このシーンで使う =
   `edit.lib.import`。モデルはこのシーンに宣言して置く = `edit.mesh.add` を送り終えて
@@ -536,7 +538,8 @@ OpenXR の HMD（`server.mode="xr"`、下の「OpenXR モード」の項）が�
 複数可）と**パネルへのドラッグ & ドロップ**で、このパソコンのファイルをサーバーの assets/ の
 下へ置く（app.js の `uploadAssetFiles`。本文 = ファイルの中身そのもの、名前は
 `?name=`、1 ファイルずつ順に送る）。置き場は `assetupload::classify` が唯一の定義:
-.glb .gltf → `models/`、.png .jpg → `textures/`、.hdr → `env/`、音 → `audio/`、
+.glb .gltf と 3DGS の .ply（見出しを見て、ただの点群・メッシュの PLY は断る）→ `models/`、
+.png .jpg → `textures/`、.hdr → `env/`、音 → `audio/`、
 .ttf .otf → `fonts/`、.urdf .osim .adm（ルートが `<robot>` の .xml も .urdf にして）→
 `robots/`、.xml はルート要素で `<wizengine>` → `scenes/`・`<event>` → `events/`・
 `<formula>` → `formulas/`・`<prefab>` → `prefabs/`・`<ui>` → `ui/`。中身の印も見る
@@ -800,6 +803,167 @@ Scene（Chrono / Filament の実体） <-> SceneDocument <-> XML テキスト
   描かれるので、`<geom>` の材質属性は**組み込みメッシュ（箱・球・円柱・
   ソフトボディ）とプレハブの部品にだけ**効く（モデル側の材質はファイルの
   ぶんが使われる）。
+
+## ガウシアンスプラッティング（3DGS の .ply。`src/splat/` + `render/SplatRenderer` + `splat.mat` / `splat_composite.mat`）
+
+写真から学習した **3D Gaussian Splatting** の `.ply` を、glTF と同じ口でシーンに置く。
+**文書の面は増やしていない**: `<asset><mesh name file="….ply" scale>` を**拡張子で見分け**
+（`splat::isSplatFileName`）、`<geom type="mesh" mesh="名前">` とプレハブのメッシュ部品が
+そのまま使える。見本は `assets/scenes/splat.xml`（合成のデータ = `samples/splat/gen_splats.py`
+が作る `assets/models/splat/*.ply`）。
+
+```
+<asset><mesh file="x.ply">  ->  Renderer::loadModel（.ply なら SplatRenderer、他は GltfLoader）
+splat/SplatCloud … PLY を読む（標準 / 圧縮）   splat/SplatSort … 並べ替えと球面調和の色（純粋）
+render/SplatRenderer（RENDER スレッド + ワーカー 1 本）
+  モデル = 中心・大きさ・向きのテクスチャ / 実体 = 四角 1024 枚 × インスタンス
+  各ビューの直前: ①深度の前パス → ②スプラットを表示値のまま重ねる → ③主のビューの四角で合成
+```
+
+- **読める PLY**（`splat/SplatCloud.{h,cpp}`、Chrono も Filament も知らない）: INRIA の参照実装の
+  書式（`x y z`・`f_dc_0..2`・`f_rest_*` = チャンネルごとに K 個（K = 3 / 8 / 15 = 球面調和 1〜3 次、
+  無ければ 0 次）・`opacity`（sigmoid 前）・`scale_0..2`（log）・`rot_0..3`（w x y z）。
+  binary_little_endian / big_endian / ascii、列の型と順は見出しどおり、知らない列と他の要素は
+  読み飛ばす）と、**SuperSplat / PlayCanvas の圧縮 PLY**（`element chunk` + `packed_position` /
+  `packed_rotation` / `packed_scale` / `packed_color`、任意の `element sh`）。読んだ値は使う形に
+  直して持つ（大きさは exp 済み・不透明度は sigmoid 済み・向きは正規化した x y z w・高次の係数は
+  1/4096 刻みの int16）。有限でない値・不透明度 1/255 未満のスプラットは捨て、外れ値を除いた
+  範囲（1%〜99% = `coreMin / coreMax`）を大きさと並べ替えのしきいに使う。上限 1600 万個
+  （`kMaxSplats`）。**3DGS でない PLY（ただの点群・メッシュ）は理由付きで断る**（`scale_0` などが
+  無い）= 取込とアセットパネルの一覧は見出しだけ見る `looksLikeSplatPly` で先に弾く。
+- **番号は glTF と同じ口**（`Renderer::loadModel / addModelInstance / setModelInstanceTransform /
+  setModelInstanceTint / releaseModelInstance / modelSize`）: スプラットのモデル・実体の番号には
+  `Renderer::kSplatIdBit`（上から 2 番目のビット）を立てて返し、各関数がそれで振り分ける
+  （`kInvalidModel` = 全ビット 1 は先に見る）。だから Scene・PrefabComponent は無変更。
+  `SplatRenderer` は最初の .ply を読むときに作る（使わないシーンは何も払わない）。
+- **重ねるのは表示値（ガンマ空間）のまま**（フォトリアルの肝）: 3DGS は sRGB の写真に対して、
+  符号化した値のまま奥から手前へアルファ合成して学習している。リニアに直してから重ねると
+  半透明の縁が明るくにじみ、参照ビューアと違う絵になる。そこでスプラットだけを別の描画先
+  （RGBA16F、後処理なし）へ表示値のまま重ね、**重ね終わった絵を主のビューへ合成するときに
+  主のビューのトーンマップを逆に解いた値へ直す**。主のビュー 1 つにつき 3 段
+  （`renderFrame` / `renderXrEye` / `captureSnapshot` が、`beginFrame` の**前**に
+  `SplatRenderer::prepareView`、後・主の `render` の前に `beforeView` = 前の 2 段を描く、
+  主の `render` の後に `afterView`）:
+  1. **深度の前パス**: 主のシーンを同じカメラで、深度のテクスチャ（DEPTH32F・SAMPLEABLE）付きの
+     描画先へ（後処理・影・画面空間の屈折を切る。可視レイヤは主のビューと同じ）。
+  2. **スプラット**: スプラットだけのシーン（`splatScene`）を同じカメラで別の描画先へ。材質
+     `splat.mat`（unlit・`blending : transparent` = 乗算済みアルファ・深度を書かない / 見ない・
+     `instanced`）が 1 の深度を `texelFetch(ivec2(gl_FragCoord.xy))` で引き、**不透明な物の後ろの
+     画素を捨てる**（逆 Z）。消去の色は Renderer の ClearOptions（このプロジェクトは灰青）が
+     「そのフレームで初めて描く描画先」に使われるので、この 1 回だけ (0,0,0,0) に差し替えて戻す。
+  3. **合成**: 主のシーンに置いたビューいっぱいの四角（`splat_composite.mat`、`vertexDomain :
+     device`、`priority(0)` = 半透明の物の最初、レイヤ `Renderer::kLayerSplatComposite` = 0x08 を
+     そのビューを描く間だけ見せる）が 2 の絵を引き、色 = rgb ÷ 覆った割合 を**逆トーンマップの
+     3D の表**でシーンのリニア値へ直して、乗算済みで重ねる。= ブルーム・ビネット・色調整・
+     FXAA はメッシュとスプラットに同じように掛かり、粒子・水・UI の板はその上に描かれる。
+     後処理を切ったビュー（`<postprocess enabled="false">`）は表示値のまま書く。
+- **材質のパラメータは `beginFrame` の前に入れる**（`prepareView`）: Filament は材質
+  インスタンスのパラメータ（ユニフォームもテクスチャも）を `beginFrame` の中の
+  `engine.prepare()` で GPU へ送るので、その後に `setParameter` した値は**次のフレームまで
+  効かない**（描くときに古い値のまま束ねられる。初版はここで入れていて、Filament が
+  "Descriptor set … was set between begin/endRenderPass" と警告した）。実体の材質
+  インスタンスは全ビューで 1 つを使い回し、ビューごとの値（描く順・色・深度のテクスチャ・
+  手前の切り捨て距離）を `prepareView` で差し替えるので、1 フレーム遅れるとビューが 2 つ
+  以上のとき隣のビューの値で描くことになる。**主のビューごとに beginFrame〜endFrame が
+  1 組**、が前提（いまの 3 つの経路はそう）。
+- **スプラット 1 個の式は参照実装（diff-gaussian-rasterization）と同じ**（`splat.mat` の頂点
+  シェーダ）: Σ = R S Sᵀ Rᵀ を視点の座標へ（モデルの回転・拡縮 = `<mesh scale>` と物の姿勢も
+  ここに入る）、透視投影のヤコビアンで画面の 2×2 へ、+0.3 px²（ローパス）、固有分解した 2 軸で
+  四角を張る（広さは alpha が 1/255 を切る所まで・最大 3σ）。alpha = min(0.99, 不透明度 ×
+  exp(−½ dᵀΣ⁻¹d))、1/255 未満は捨てる。視点のすぐ手前（near の 2 倍・最低 2 cm）と画面の外は
+  描かない。頂点は「四角 1024 枚のメッシュ」を `instances(ceil(N / 1024))` で描き、席 =
+  インスタンス番号 × 1024 + 四角の番号 → 描く順のテクスチャ → スプラットの番号、と引く。
+- **データは全部テクスチャ**（NEAREST、番号 → (番号 % 幅, 番号 / 幅)、幅 2048 か 4096）: 中心
+  RGBA32F・大きさ + 不透明度 RGBA16F・向き RGBA16F（モデルごと、実体で共有）と、**視点ごと**の
+  描く順 R32F・色 RGBA8（`rgb × (1 + 3a)` = 1 を超える色も 4 まで持てる）。GPU へ送った後は
+  CPU 側の大きさ・向き・不透明度を捨てる（位置と色の係数だけ残す）。
+- **並べ替えと視点依存の色はワーカースレッド**（`splat/SplatSort`）: 視点（モデルの座標 =
+  inverse(物の姿勢) × カメラ位置）からの距離で奥 → 手前（11 / 11 / 10 ビットの基数ソート。
+  距離なので視線の向きに依らない = 見回すだけでは並べ直さない）と、球面調和の色
+  （`0.5 + Σ 基底(d) × 係数`、d = スプラット − 視点。20 万個以上は最大 4 スレッド）。どちらも
+  視点の位置だけで決まるので、**視点が「外れ値を除いた範囲の半径の 0.4%」動いたときだけ**頼み、
+  できた結果を描画スレッドが次のフレームで送る（待たない = 並びは数フレーム遅れて追う。
+  まだ 1 回も結果の無い実体は描かない）。状態は（実体, 鍵）ごとで、鍵はふつうそのビュー、
+  **OpenXR の両目は 1 つ**（視点 = 左目。目ごとに頼むと並べ替えが左右を行き来し続ける）、
+  AI のスクリーンショットは結果を待つ。球面調和 0 次の点群の色は視点に依らないので
+  モデルごとに 1 枚。
+- **逆トーンマップの表**（`SplatRenderer.cpp` の `buildInverseLut`、32³・RGBA16F）: Filament の
+  色作りは「Rec.2020 へ → トーンマッパー → sRGB の原色へ」なので、G(v) = M_out · TM(M_in · v)
+  を表示値の格子ごとに数値で逆に解く（表示値の誤差を小さくする減衰つきのガウス・ニュートン法。
+  出発点 = 無彩色の曲線の逆。それで届かない色 = その曲線に出せない色は、同じ明るさの灰色から
+  彩度を上げていって届く限界の色から探し直す = 白へ飛ばず色相を保つ。層ごとに最大 8 スレッド、
+  0.2 秒以内）。表に入れるのは v の 1/2.2 乗。`<grading tonemap>` が変わったら作り直す
+  （`Renderer::setRenderSettings` → `SplatRenderer::setRenderSettings`、合わせるのは次の
+  `ensureLut`）。**作り直しは別スレッド**: 最初の 1 回だけその場で作り、切り替えでは別スレッドで
+  作ってできたら送る（それまでの 0.2 秒は前の表のまま = スプラットの色が少しずれる）。一度
+  作った表は覚えておく（6 種類）。その場で作っていた版は描画スレッドが 0.2 秒止まり、直後の
+  フレームが間を空けずに続いて、Filament の読み戻しの競合（下の「既知の詰まりどころ」の 10）で
+  プロセスごと落ちた（カメラ 2 台を開いて agx へ切り替えたときに 2 回）。**linear は表を
+  引かず**、合成の材質が sRGB の式で直す（厳密）。コントラスト・彩度・色温度は逆にしない
+  （= 画面全体の色作りとしてスプラットにも掛かる）。**v の上限は 4**（`kSceneMax`）: 白は
+  曲線によって無限に明るい光になり（pbrneutral は 255 に 16、253 に 4 が要る）、ブルームが
+  1 を超えた分を拾って白い面のまわりが強く光る（16 のとき白の隣の灰色が 6 段明るくなった）。
+  4 で止めるので白は pbrneutral 253・filmic 252・acesLegacy 244・aces 240・agx 237 になる。
+  **aces / acesLegacy / filmic / agx は鮮やかな色を出せない曲線**で、その色は「いちばん近い色」に
+  なる（表示値の誤差の平均: pbrneutral 0.5・filmic 3・aces 6・agx 24 / 255。くすんだ色
+  = 彩度 0.5 以下なら 0.1〜0.3、agx だけ 4）= **スプラット中心のシーンは `tonemap="linear"` か
+  `"pbrneutral"`**（見本もそうしてある）。
+- **当たり判定**: `collision` を書かない `<geom type="mesh">` は glTF と同じく凸包で、入力は
+  はっきり見える（不透明度 0.5 以上・外れ値を除いた範囲の）スプラットの中心
+  （`MeshCollision::loadCollisionPoints` → `splat::loadSplatCollisionPoints`）。三角メッシュ
+  （`collision="trimesh"`）はスプラットに無いので凸包へ倒す（警告）。**`collision="none"` を
+  メッシュ形状に書けるようにした**（glTF にも効く）= 見た目だけの物（スキャンした部屋・背景）:
+  物理では形の無いフレーム（`addFrame`）で、水・空気の力（FluidComponent）も受けない。
+  `clampBody` は箱 / 球に書かれた none を見た目の形へ戻す（読み込みは警告）。動かさないなら
+  `fixed="true"` も書く（書かないと落ちていく）。
+- **座標**: 学習に使う COLMAP の座標は Y が下なので、たいていの .ply は `euler="180 0 0"` で
+  起こす（重力の向きまでは揃っていないことが多い = 残りはギズモで合わせる）。同梱の合成データは
+  Y 上で作ってある。
+- **ブラウザ**: アセットパネルは .ply を 💠 のタイルで出し（`EditorState` の `listMeshFiles` は
+  見出しが 3DGS の .ply だけ拾う）、ダブルクリックで**固定・当たり判定なし・X 180°** で置く
+  （`app.js` の `splatPlacement`。`edit.add` に `collision` と `rotation {x,y,z}` のキーを足した）。
+  「📥 アセットを取込」とドロップも .ply を受けて `models/` へ置く（`AssetUpload::classify`。
+  上限は他と同じ 256 MB = それより大きいファイルは assets/ に直接置く）。Inspector のメッシュ
+  （glTF / スプラット）に「当たり判定」（凸包 / 三角メッシュ / 球 / なし = `edit.set {collision}`）。
+- **既知の限界**: 半透明の物（パーティクル・水面・流体・板の UI）は**奥にあってもスプラットの
+  手前に重なる**（合成が半透明の最初なので）。画面空間の屈折（水・流体）越しにスプラットは
+  見えない。SSAO・SSR・影はスプラットに掛からず、スプラットは影を落とさない・ライトで
+  照らされない（写真の光のまま）。被写界深度はスプラットを奥の物の深さでぼかす（スプラットの
+  シーンでは dof を切る）。別々のスプラットの物どうしが重なると前後は物の単位（実体の並び順）。
+  深度の前パスのぶん、スプラットのあるビューは不透明な物を 1 回余分に描く。読み込みは
+  RENDER スレッドで同期（数百 MB のファイルは数秒止まる）。AI のシーン構築は .ply を知らない
+  （資産の一覧に出さない）。4DGS・2DGS・.splat / .spz / .ksplat / .sog は読まない。
+  **エディタのグリッド・ギズモ・ジョイント線はスプラット越しに透けて見える**（線の材質
+  `line.mat` が半透明の扱いなので合成の後に描かれる。スキャンした部屋を床に合わせるときは
+  グリッドが見えて都合がよい。気になれば ⚙ でグリッドを切る）。
+  **Filament にガウシアンスプラッティングの機能・ツールは無い**（1.74 の配布物の bin と
+  ヘッダで確認。gltfio も `KHR_gaussian_splatting` を読まない）= 全部このエンジンの実装。
+- **確認**: 読み込み・並べ替え・球面調和の色は単体テスト（スクラッチ。標準 / ASCII /
+  ビッグエンディアン / 圧縮の PLY を生成元の配列と照合、点群の PLY と切れたファイルを断る、
+  並べ替えが順列で奥 → 手前、色が Python の参照と 3e-4 で一致）。逆トーンマップの表は
+  Filament のトーンマッパーをリンクした単体テスト（上の誤差の数字）。**Windows 実機の
+  web モードで見本 `splat.xml`**: 警告 0 件で読める、球と色見本が出る、柱（メッシュ）の後ろで
+  隠れる、背景が消去色のまま、Camera 0 と Camera 1 を同時に開いて両方正しく出る、Filament の
+  警告なし。映像（H.264）から読んだ色見本の色（pbrneutral・ブルーム 0.05・ビネット 0.2）:
+  橙 (199,80,39) / 青 (40,159,220) / 緑 (28,200,61) / 黄 (236,198,20) / 灰 130 / 黒 0 =
+  元の値 (200,80,40) / (40,160,220) / (30,200,60) / (240,200,20) / 128 / 0 と数段以内、
+  黒の上の不透明度 0.5 の白 = 121（表示値のまま重ねると 128、リニアで重ねると 188）。
+  凸包の剛体として読める（`hull points 273 (from 16000 splats)`）。**白の上限 4 の実機の絵**
+  （同じ見本・Camera 1）: 白 248・白の隣の灰 130・離れた側 128（上限 16 のときは 253 / 136 /
+  130）・半透明の白 118。**トーンマップを切り替えた色**（元の値は上と同じ）: linear = 橙
+  (199,80,39) 青 (40,159,221) 緑 (30,200,61) 黄 (239,200,20) 白 249、filmic = 緑 (35,198,61)
+  黄 (240,200,20) 白 251、aces = 青 (37,159,218) 緑 (32,190,60) 黄 (230,184,42) 白 (246,240,232)、
+  agx = 橙 (193,77,52) 青 (70,139,207) 緑 (81,161,58) 黄 (205,161,94) 白 237（= 上の「出せない
+  曲線」のとおり）。灰 128 と半透明 118 はどの曲線でも同じ。**ブラウザ**: 💠 のタイル（ローカル
+  2 個 + グローバルの `orb_compressed`）、グローバルのタイルのダブルクリックで宣言して置かれる
+  （`euler="180 0 0" fixed="true" collision="none"`、圧縮 PLY が本体で読める = `16000 splats,
+  SH degree 3, compressed`）、Inspector の「当たり判定」を凸包に替えると `/scene.xml` から
+  `collision="none"` が消える、`/scene.xml` の往復。**シミュレート**: 球を掴んで引くと転がり
+  （模様が回る）、メッシュの箱と球の後ろで隠れる、カメラを回す・寄せるに並べ替えが付いてくる
+  （60 fps のまま）。トーンマップの切り替え 30 回（カメラ 2 台・agx 5 回）で落ちない。
+  **未確認**: 実物の学習済みの .ply（合成データだけ）・本物の SuperSplat が書いた圧縮 PLY
+  （書き手も読み手も自作）・取込（アップロード）・OpenXR の目・AI のスクリーンショット・
+  Window モード・数百万個の速さ。
 
 ## 車両（`src/vehicle/` + `src/components/VehicleComponent.{h,cpp}`）
 
@@ -3624,10 +3788,13 @@ src/
                  JointsManual, Cables, ContactMaterials, ContactReport, SoftBodies, Sleeping,
                  GravityOverride, VelocityDamping, StaticPairs, TerrainContact, ModalAnalysis,
                  Diagnostics。入れ物は PhysicsParts.h、Chrono の版の差は ChronoCompat.h）,
-                 MeshCollision（glTF 凸包）, ModelImport（URDF 等の取込）, PhysicsTuning,
+                 MeshCollision（glTF / スプラットの凸包）, ModelImport（URDF 等の取込）, PhysicsTuning,
                  ShaftNetworks（1D シャフト網 = AT の駆動系）, FluidParticles（Multicore の流体粒子）,
                  ClothSim（布 1 枚を Chrono の FEA のシェルで解く。主の系とは別の系）
-  render/        Renderer（Filament）, GltfLoader, EnvironmentLoader, ImageLoader
+  render/        Renderer（Filament）, GltfLoader, EnvironmentLoader, ImageLoader,
+                 SplatRenderer（ガウシアンスプラッティングの描画 = 深度の前パス・重ね描き・合成）
+  splat/         ガウシアンスプラッティングの純粋な計算（3DGS の .ply の読み込み = SplatCloud、
+                 並べ替えと球面調和の色 = SplatSort。Chrono も Filament も知らない）
   streaming/     HttpServer, WebRtcStreamer（映像 + Opus の音声）, VideoStreamer（GStreamer）,
                  X11Window（Linux の Window モードの窓をモニターへ動かす・全画面にする）,
                  AudioDecode（WAV 以外の音のファイルを GStreamer で復号）,
@@ -3695,6 +3862,7 @@ samples/         見本シーンの素材を作るもの（エンジンのビル
                  ocean/ = 海の見本の空の環境マップ（assets/env/ocean_sky.hdr）を作る Python
                  audio/ = オーディオの見本クリップ（assets/audio/*.wav）を作る Python
                  xr_gallery/ = XR の見本（xr_gallery.xml）の床のテクスチャを作る Python
+                 splat/ = ガウシアンスプラッティングの見本の合成データ（assets/models/splat/*.ply）を作る Python
                  meshgen/ = 手元の Text to 3D（LLM が cad.py の API で CSG のスクリプトを書き、
                  ここで回して .glb にする。動く物は部品ごとの .glb + ジョイントのシーン文書。
                  Meshy の代わりの第 1 段。README.md）
@@ -4093,6 +4261,25 @@ tune=zerolatency ! rtph264pay ! udpsink host=127.0.0.1 port=5000` に置き換�
    登録しない（登録は初期化時の `BindAll` の 1 回だけ）。実行中に足したボディは
    `GetCollisionSystem()->BindItem(body)` を自分で呼ぶ
    （`PhysicsWorld::bindCollision`）。形は見えるのに床を抜ける、が症状。
+10. **Filament 1.74 の Vulkan の readPixels は後始末を排他しない（AMD のドライバで落ちる）** —
+   `VulkanReadPixels::run`（ドライバのスレッド）は読み戻しごとに専用のコマンドプールから
+   コマンドバッファを取り、終わったら**読み戻し用の別スレッド**が `vkFreeCommandBuffers` で返す。
+   プールを守るロックが無い（Vulkan はプールの排他をアプリに求める）ので、返す瞬間と次の
+   読み戻しの `run` が重なると `amdvlk64.dll` の中のアクセス違反（アドレス 0x10 への書き込み）で
+   プロセスごと落ちる。ふだんは 1 フレームの読み戻しが次のフレームまでの空き時間に片付くので
+   重ならないが、**描画スレッドが 1 フレーム以上止まった直後**はループが間を空けずに次の
+   フレームを描く（main.cpp の間合いは遅れたら待たない）ので重なりやすい。カメラ 2 台を開いて
+   0.2 秒止めた直後に 2 回落ちた（スタック: `TaskHandler::loop` → `vkFreeCommandBuffers`）。
+   対策は 2 つ: ①描画スレッドを長く止めない（重い計算は別スレッドへ）②**1 フレーム以上
+   遅れた直後は、次のフレームを描く前に読み戻しの後始末を待つ**（main.cpp の間合いの所で
+   `Renderer::settleReadbacks` = `flushAndWait`。ドライバの finish が読み戻しスレッドの仕事まで
+   待つ。入れ物は空けない = 届いた絵は次の `renderFrame` が配る）。遅れが 1 フレーム未満の
+   フレーム（描画が 30〜60 fps で少しずつ遅れるシーン）と、同じ周の別のカメラの読み戻し
+   どうしは待たない（毎フレーム待つと以前の「readPixels の直後の flushAndWait」の遅さに戻る）=
+   そこで重なる可能性は残る。②を入れた後、カメラ 2 台でトーンマップ切替 44 回 + シーンの
+   読み直し 11 回を回して落ちず 60 fps のまま（回数は少ない）。Filament の版を上げたら
+   `VulkanReadPixels.cpp` を見直す。落ちた場所を知るには、起動中のプロセスにデバッガとして
+   付いてスタックを書き出す（Windows のイベントログには残らなかった）。
 
 ## 実装済み / 未実装
 
@@ -4148,6 +4335,9 @@ tune=zerolatency ! rtph264pay ! udpsink host=127.0.0.1 port=5000` に置き換�
   段差・壁・物に載る。ブラウザ / 窓の操作）と OpenXR モード（HMD に目ごとに描く・頭の
   向き・コントローラで歩く・握りボタンで掴む（pickup の XR 版）・トリガーでテレポート。
   HMD の実機確認待ち）。上の「XR カメラ」の章。
+- 済（Windows 実機で見本の描画を確認・実物のデータは未）: ガウシアンスプラッティング（3DGS の
+  .ply を glTF と同じ `<mesh file>` で置く。球面調和の視点依存色・メッシュとの前後関係・
+  表示値のままの合成。上の「ガウシアンスプラッティング」の章）。
 - 済（Windows 実機で確認）: 布（`<cloth>` = カーテン・旗。Chrono の FEA のシェルを布ごとの別の系で
   ワーカースレッドに解かせる見た目だけの物。上の「布」の章）。
 - 済（Linux で実行を確認・Windows 実機待ち）: ソフトボディ車（BeamNG 風のノード＆ビームの車。衝突でへこみ・

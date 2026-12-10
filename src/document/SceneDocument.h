@@ -53,6 +53,8 @@
 //     </visual>
 //     <asset>
 //       <mesh name="apple" file="apple2.glb" scale="1"/>
+//       <mesh name="room" file="models/room.ply" scale="1"/>
+//                                    ... 拡張子 .ply = ガウシアンスプラッティング（3DGS）
 //       <event name="pickup"> <node .../> <wire from to/> </event>
 //       <event name="follow_car" file="events/follow_car.xml"/>
 //                                    ... 共通イベント（イベントライブラリ）。中身は
@@ -100,7 +102,7 @@
 //                                        ... XR カメラ（一人称のリグ = 足元と向き。
 //                                        頭は HMD / マウス。xr/XrTypes.h が属性の一覧）
 //       <body name pos euler fixed>
-//         <geom type size mass rgba collision="trimesh"
+//         <geom type size mass rgba collision="trimesh"   ... mesh は "none" も可
 //               friction restitution rolling cohesion   ... ボディごとの接触物性
 //               young poisson                          ... SMC のヤング率・ポアソン比
 //               layer nocollide="1 3" gravity="false"  ... 衝突レイヤ・重力オフ
@@ -211,6 +213,9 @@
 //   * <geom type="mesh" mesh="apple"> は <asset> の <mesh> を名前で参照する。
 //     file は assets/ からの相対パス（".." と絶対パスは弾く）。見た目の
 //     大きさは <mesh scale>、当たり判定の大きさは geom の size / collision。
+//     file が .ply ならガウシアンスプラッティング（3DGS）として読む（書き方は同じ）。
+//     collision="none" はメッシュ形状だけに書ける = 見た目だけの物（物理では形の無い
+//     フレーム。スキャンした部屋・背景向き。動かさないなら fixed="true" も書く）。
 //   * <visual> は MuJoCo と同じ「見え方の設定」の置き場だが、中身は
 //     Filament の語彙（後処理・露出・トーンマップ）。節を書かない文書は
 //     既定値 = これまでの見た目で開く。材質は <geom> / <part> の属性

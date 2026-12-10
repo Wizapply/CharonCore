@@ -2052,7 +2052,14 @@ int run(int argc, char** argv) {
         // so we never spin trying to catch up on a large stall.
         next += frameStep;
         const auto now = std::chrono::steady_clock::now();
-        if (next < now) next = now;
+        if (next < now) {
+            // 1 フレーム以上遅れた（読み込み・重い計算で描画スレッドが止まった）直後は、
+            // 間を空けずに次のフレームを描くことになる。その前に、出してある読み戻しの
+            // 後始末を待つ（Renderer::settleReadbacks の注記。ふだんは次のフレームまでの
+            // 空き時間に片付くので待たない）。
+            if (now - next >= frameStep) renderer.settleReadbacks();
+            next = std::chrono::steady_clock::now();
+        }
         std::this_thread::sleep_until(next);
     }
 

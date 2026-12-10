@@ -56,11 +56,11 @@ Internal codename "WizEngine". (Docs below are in Japanese.)
 
 | 領域 | 内容 |
 |---|---|
-| エディタ | ブラウザ上で箱・球・glTF モデル・ライト・カメラを置き、Unity 風のギズモで移動 / 回転 / 拡縮。物理を止めた「エディタ」と走らせる「シミュレート」を切り替え、止めれば配置は元に戻る |
+| エディタ | ブラウザ上で箱・球・glTF モデル・ガウシアンスプラッティング（3DGS の .ply）・ライト・カメラを置き、Unity 風のギズモで移動 / 回転 / 拡縮。物理を止めた「エディタ」と走らせる「シミュレート」を切り替え、止めれば配置は元に戻る |
 | 物理 | Project Chrono。14 種のジョイント（可動範囲・モータ・ばね・破断付き）、ボディごとの材質・衝突レイヤ・初速、FEA ケーブル、ソフトボディ（質点ばね）、レイキャスト式の車両、URDF / OpenSim / ADAMS の取込 |
 | バックエンド | Chrono Core と Multicore（OpenMP 並列）をシーンの中身で自動選択 |
 | イベント | Node-RED 風のノードエディタで「衝突したら色を変える」などを設計。名前付きアセットとしてオブジェクトに付け回せる |
-| 描画 | Filament（Vulkan / OpenGL、ヘッドレス）。PBR 材質、PCSS 影、SSAO、SSR、ブルーム、被写界深度、物理カメラの露出、ACES トーンマップ、HDR 環境マップ（起動時に GPU でプリフィルタ） |
+| 描画 | Filament（Vulkan / OpenGL、ヘッドレス）。PBR 材質、PCSS 影、SSAO、SSR、ブルーム、被写界深度、物理カメラの露出、ACES トーンマップ、HDR 環境マップ（起動時に GPU でプリフィルタ）。ガウシアンスプラッティング（3DGS の .ply。球面調和の視点依存色・メッシュとの前後関係つき） |
 | 配信 | GStreamer + WebRTC。H.264（GPU エンコード対応）/ H.265 / AV1 / VP9。カメラごとに独立したページと視聴セッション |
 | 保存形式 | MuJoCo（MJCF）風の XML 1 ファイル。テキストエディタで読め、ブラウザからも直接編集できる |
 
@@ -86,7 +86,8 @@ src/
   main.cpp        起動・引数・2 スレッドのループ
   core/           ログ・版・アセットエラー・CPU 固定
   physics/        PhysicsWorld（Chrono ラッパ）、glTF 凸包、モデル取込
-  render/         Renderer（Filament）、glTF・HDR・画像の読み込み
+  render/         Renderer（Filament）、glTF・HDR・画像の読み込み、ガウシアンスプラッティングの描画
+  splat/          ガウシアンスプラッティング（3DGS の .ply の読み込み・並べ替え・球面調和。純粋な計算）
   streaming/      HTTP サーバ、WebRTC、GStreamer
   document/       シーン文書の型と XML の読み書き（エンジン非依存）
   scene/          Scene（実体管理）、EditorState、SceneConfig.h（既定値）
@@ -448,6 +449,32 @@ MSAA・AO・ブルーム・反射・ビネット・被写界深度・露出・�
 
 配信の解像度・FPS・ビットレートは World タブの Stream 節でカメラごとに
 変えられます。
+
+### ガウシアンスプラッティング（3DGS の .ply）
+
+写真から学習した 3D Gaussian Splatting の `.ply`（INRIA 形式の標準の PLY と、SuperSplat /
+PlayCanvas の圧縮 PLY）を、glTF と同じ書き方でシーンに置けます。
+
+```xml
+<asset>
+  <mesh name="room" file="models/room.ply" scale="1"/>
+</asset>
+<worldbody>
+  <!-- 見た目だけ（スキャンした部屋・背景）。euler 180 0 0 = COLMAP の Y 下を起こす -->
+  <body name="room" pos="0 1.2 0" euler="180 0 0" fixed="true">
+    <geom type="mesh" mesh="room" size="2" mass="1" collision="none"/>
+  </body>
+</worldbody>
+```
+
+- ブラウザからは Assets パネルの「📥 アセットを取込」か、`assets/models/` に置いた .ply の
+  💠 タイルをダブルクリック（固定・当たり判定なし・X 180° で置きます。向きと当たり判定は
+  Inspector で変えられます）。256 MB を超えるファイルは `assets/` に直接置いてください。
+- `collision` を書かなければスプラットの中心の凸包が当たり判定になり、掴んで動かせる
+  剛体になります。
+- スプラットは学習と同じ表示値（ガンマ空間）で重ねてからメッシュの絵に合成するので、
+  色をそのまま出したいシーンは `<grading tonemap="linear">` か `pbrneutral` が向きます。
+- 見本は `assets/scenes/splat.xml`（合成のデータ。`samples/splat/gen_splats.py` が作ります）。
 
 ## 設定の場所
 

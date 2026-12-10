@@ -1,0 +1,160 @@
+// ガウシアンスプラッティング（3DGS）のスプラット 1 個 = 画面を向いた四角 1 枚。
+// Renderer の SplatRenderer（src/render/SplatRenderer.cpp）が、スプラット専用のビュー
+// （後処理なし・RGBA16F の描画先）へ**奥から手前の順**に描く。
+//
+// 頂点の中身は「どの四角のどの角か」だけ（POSITION = 角 x y（±1）・四角の番号 z）。
+// スプラットのデータは全部テクスチャから引く:
+//   order   … 描く順（R32F。席 → スプラットの番号。視点ごとに CPU が並べ替えて送る）
+//   colors  … その視点から見た色（RGBA8。球面調和を CPU で評価した表示値 = ガンマ空間。
+//             a は 1 を超える色のための倍率 = rgb × (1 + 3a)）
+//   centers … 中心（RGBA32F。モデルの座標）
+//   scales  … 3 軸の大きさ（RGBA16F。w = 不透明度）
+//   quats   … 向き（RGBA16F。x y z w）
+// 席の番号 = インスタンスの番号 × 1 インスタンスの四角の数 + 四角の番号（Filament の
+// インスタンスは 32767 個までなので、1 インスタンスに四角をまとめて入れる）。
+//
+// 式は 3DGS の参照実装（diff-gaussian-rasterization）と同じ:
+//   3D の共分散 Σ = R S Sᵀ Rᵀ を視点の座標へ回し、透視投影のヤコビアン J で画面の
+//   2×2 の共分散 J Σ Jᵀ にして、対角に 0.3 px² を足す（低域通過）。四角はその
+//   固有ベクトルに沿って張り、画素では alpha = min(0.99, 不透明度 × exp(-½ dᵀ Σ⁻¹ d))、
+//   1/255 未満は捨てる。
+//
+// 色は**表示値（ガンマ空間）のまま**乗算済みアルファで重ねる（学習がその空間で
+// 重ねているので、リニアに直してから重ねると縁が明るくにじむ）。リニアへ直すのは
+// 重ね終わった絵を主のビューへ合成するとき（splat_composite.mat）。
+//
+// 奥行き: 描画先に深度は無い。主のシーンの不透明な物の深度（sceneDepth = 深度だけを
+// 描いたビューの結果）を画素ごとに引いて、物の後ろのスプラットを捨てる（逆 Z =
+// 値が大きいほど手前）。
+material {
+    name : splat,
+    shadingModel : unlit,
+    blending : transparent,
+    depthWrite : false,
+    depthCulling : false,
+    culling : none,
+    instanced : true,
+    parameters : [
+        { type : sampler2d, name : centers, precision : high },
+        { type : sampler2d, name : scales, precision : high },
+        { type : sampler2d, name : quats, precision : high },
+        { type : sampler2d, name : colors },
+        { type : sampler2d, name : order, precision : high },
+        // 深度のテクスチャ（補間しない = filterable : false。texelFetch で引く）。
+        { type : sampler2d, name : sceneDepth, precision : high, filterable : false },
+        // x = スプラットの数, y = データのテクスチャの幅, z = 1 インスタンスの四角の数,
+        // w = これより手前（視点からの距離 m）のスプラットは描かない
+        { type : float4, name : info },
+        // rgb = ハイライトの色, a = 混ぜる割合
+        { type : float4, name : tint },
+        // x = 深度で隠すか（1 / 0）, y = 全体の不透明度の倍率
+        { type : float4, name : options }
+    ],
+    variables : [ splatUv, splatColor ]
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        vec4 corner = getPosition();
+        // 描かないときの置き場（視点の後ろの 1 点 = 面積 0 で、切り落とされる）。
+        material.worldPosition = getWorldFromViewMatrix() * vec4(0.0, 0.0, 1.0, 1.0);
+        material.splatUv = vec4(0.0);
+        material.splatColor = vec4(0.0);
+
+        int count = int(materialParams.info.x);
+        int width = int(materialParams.info.y);
+        int slot = getInstanceIndex() * int(materialParams.info.z) + int(corner.z + 0.5);
+        if (slot >= count) return;
+
+        int id = int(texelFetch(materialParams_order, ivec2(slot % width, slot / width), 0).r + 0.5);
+        ivec2 tc = ivec2(id % width, id / width);
+        vec3 center = texelFetch(materialParams_centers, tc, 0).xyz;
+
+        mat4 worldFromModel = getWorldFromModelMatrix();
+        mat4 viewFromWorld = getViewFromWorldMatrix();
+        vec4 vc = viewFromWorld * (worldFromModel * vec4(center, 1.0));
+        float tz = -vc.z;  // 視点からの奥行き（前が正）
+        if (tz <= materialParams.info.w) return;
+
+        vec4 sc = texelFetch(materialParams_scales, tc, 0);
+        float opacity = sc.w * materialParams.options.y;
+        if (opacity < 1.0 / 255.0) return;
+        vec4 q = texelFetch(materialParams_quats, tc, 0);
+
+        // 向き（四元数 x y z w）→ 回転行列。列ごとに大きさを掛けて M = R S。
+        float xx = q.x * q.x, yy = q.y * q.y, zz = q.z * q.z;
+        float xy = q.x * q.y, xz = q.x * q.z, yz = q.y * q.z;
+        float wx = q.w * q.x, wy = q.w * q.y, wz = q.w * q.z;
+        mat3 rs = mat3(
+            vec3(1.0 - 2.0 * (yy + zz), 2.0 * (xy + wz), 2.0 * (xz - wy)) * sc.x,
+            vec3(2.0 * (xy - wz), 1.0 - 2.0 * (xx + zz), 2.0 * (yz + wx)) * sc.y,
+            vec3(2.0 * (xz + wy), 2.0 * (yz - wx), 1.0 - 2.0 * (xx + yy)) * sc.z);
+        // 視点の座標での M（Σ_view = M Mᵀ）。モデルの拡縮・回転もここに入る。
+        mat3 m = mat3(viewFromWorld) * mat3(worldFromModel) * rs;
+
+        // 透視投影のヤコビアン（画素の単位。x 右・y 上）。
+        vec4 res = getResolution();
+        mat4 proj = getClipFromViewMatrix();
+        float fx = proj[0][0] * res.x * 0.5;
+        float fy = proj[1][1] * res.y * 0.5;
+        // 画面の外へ大きく外れた中心は、参照実装と同じく視野の 1.3 倍で頭打ちにして
+        // ヤコビアンを出す（端で形が暴れない）。
+        float limx = 1.3 / proj[0][0];
+        float limy = 1.3 / proj[1][1];
+        float txz = clamp(vc.x / tz, -limx, limx);
+        float tyz = clamp(vc.y / tz, -limy, limy);
+        vec3 j0 = vec3(fx / tz, 0.0, fx * txz / tz);
+        vec3 j1 = vec3(0.0, fy / tz, fy * tyz / tz);
+        vec3 a0 = j0 * m;  // 行ベクトル × 行列
+        vec3 a1 = j1 * m;
+        float ca = dot(a0, a0) + 0.3;
+        float cb = dot(a0, a1);
+        float cc = dot(a1, a1) + 0.3;
+
+        // 固有値と固有ベクトル（長い軸 v1・短い軸 v2）。
+        float mid = 0.5 * (ca + cc);
+        float rad = length(vec2(0.5 * (ca - cc), cb));
+        float l1 = mid + rad;
+        float l2 = max(mid - rad, 0.1);
+        vec2 d1 = vec2(cb, l1 - ca);
+        float dl = length(d1);
+        vec2 v1 = dl > 1e-6 ? d1 / dl : vec2(1.0, 0.0);
+        vec2 v2 = vec2(v1.y, -v1.x);
+
+        // 四角の半分の広さ（σ の何倍か）: alpha が 1/255 を切る所まで、最大 3σ。
+        float extent = min(sqrt(2.0 * log(255.0 * opacity)), 3.0);
+        float r1 = extent * sqrt(l1);
+        float r2 = extent * sqrt(l2);
+
+        // 画面の外に丸ごと出ているものは描かない。
+        vec4 clip = proj * vc;
+        vec2 ndc = clip.xy / clip.w;
+        vec2 reach = vec2(r1 * 2.0 * res.z, r1 * 2.0 * res.w);
+        if (any(greaterThan(abs(ndc) - reach, vec2(1.0)))) return;
+
+        vec2 offset = corner.x * r1 * v1 + corner.y * r2 * v2;  // 画素
+        vec3 vp = vc.xyz + vec3(offset.x * tz / fx, offset.y * tz / fy, 0.0);
+        material.worldPosition = getWorldFromViewMatrix() * vec4(vp, 1.0);
+        material.splatUv = vec4(corner.xy * extent, 0.0, 0.0);
+
+        vec4 col = texelFetch(materialParams_colors, tc, 0);
+        vec3 rgb = col.rgb * (1.0 + 3.0 * col.a);
+        rgb = mix(rgb, materialParams.tint.rgb, materialParams.tint.a);
+        material.splatColor = vec4(rgb, opacity);
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec2 d = variable_splatUv.xy;
+        float alpha = min(0.99, variable_splatColor.a * exp(-0.5 * dot(d, d)));
+        if (alpha < 1.0 / 255.0) discard;
+        if (materialParams.options.x > 0.5) {
+            // 主のシーンの不透明な物の後ろは描かない（逆 Z: 大きいほど手前）。
+            float sceneZ = texelFetch(materialParams_sceneDepth, ivec2(gl_FragCoord.xy), 0).r;
+            if (gl_FragCoord.z < sceneZ) discard;
+        }
+        material.baseColor = vec4(variable_splatColor.rgb * alpha, alpha);
+    }
+}

@@ -704,6 +704,13 @@ BodyDesc bodyFromXml(const xml::Element& e,
         b.mass = g->number("mass", b.mass);
         b.color = getColor(*g, "rgba", b.color);
         getSurfaceAttrs(*g, b, label, warn);
+        // 当たり判定なしはメッシュ形状にだけ書ける（箱 / 球は形そのものが当たり）。
+        if (b.collision == ShapeKind::None && b.shape != ShapeKind::Model) {
+            warn("<body name=\"" + label +
+                 "\">: collision=\"none\" needs geom type=\"mesh\" - using "
+                 "the visual shape");
+            b.collision = b.shape;
+        }
         // 三角メッシュの当たり判定はメッシュ形状にだけ付く。
         if (b.collision == ShapeKind::Trimesh && b.shape != ShapeKind::Model) {
             warn("<body name=\"" + label +

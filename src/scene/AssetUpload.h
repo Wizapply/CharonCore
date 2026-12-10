@@ -10,6 +10,8 @@
 //
 // 置き場は拡張子（.xml は中のルート要素）で決まる（`classify` が唯一の定義）:
 //   .glb .gltf                    -> models/      モデル（🌐 グローバルのタイル）
+//   .ply                          -> models/      ガウシアンスプラッティング（3DGS の PLY だけ。
+//                                                 見出しを見て、ただの点群・メッシュは断る）
 //   .png .jpg .jpeg               -> textures/    地面・UI のテクスチャ
 //   .hdr                          -> env/         環境光
 //   .wav .ogg .mp3 .flac .m4a .aac .opus .webm -> audio/  音

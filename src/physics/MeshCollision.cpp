@@ -56,7 +56,9 @@
 #include <cgltf.h>
 
 #include "core/AssetError.h"
+#include "core/FileBytes.h"
 #include "core/Log.h"
+#include "splat/SplatCloud.h"
 
 using chrono::ChTriangleMeshConnected;
 using chrono::ChVector3d;
@@ -201,6 +203,26 @@ std::vector<ChVector3d> decimatePoints(std::vector<ChVector3d> pts, std::size_t 
 std::vector<ChVector3d> loadCollisionPoints(const std::string& name,
                                             double scale,
                                             std::size_t maxPoints) {
+    // ガウシアンスプラッティングの .ply は三角形を持たない。はっきり見える
+    // （不透明度 0.5 以上の）スプラットの中心を点として凸包の入力にする。
+    if (splat::isSplatFileName(name)) {
+        std::vector<float> xyz;
+        std::string reason;
+        if (!splat::loadSplatCollisionPoints(utf8Path(assetPath(name)), 0.5f, xyz, reason)) {
+            LOGW("collision", "'%s': %s", name.c_str(), reason.c_str());
+            return {};
+        }
+        std::vector<ChVector3d> pts;
+        pts.reserve(xyz.size() / 3);
+        for (std::size_t i = 0; i + 2 < xyz.size(); i += 3) {
+            pts.push_back(ChVector3d(xyz[i], xyz[i + 1], xyz[i + 2]) * scale);
+        }
+        const std::size_t original = pts.size();
+        pts = decimatePoints(std::move(pts), maxPoints);
+        LOGI("collision", "%s: hull points %zu (from %zu splats)", name.c_str(), pts.size(),
+             original);
+        return pts;
+    }
     ChTriangleMeshConnected mesh;
     if (!loadCollisionMesh(name, scale, mesh)) return {};
     std::vector<ChVector3d> pts = mesh.GetCoordsVertices();
@@ -217,6 +239,14 @@ std::vector<ChVector3d> loadCollisionPoints(const std::string& name,
 
 CollisionTriangles loadCollisionTriangles(const std::string& name, double scale) {
     CollisionTriangles out;
+    // スプラットに三角形は無い（呼び手は凸包へ倒す）。
+    if (splat::isSplatFileName(name)) {
+        LOGW("collision",
+             "'%s' is a Gaussian splat file and has no triangles - collision=\"trimesh\" "
+             "falls back to the convex hull",
+             name.c_str());
+        return out;
+    }
     ChTriangleMeshConnected mesh;
     if (!loadCollisionMesh(name, scale, mesh)) return out;
     out.vertices = mesh.GetCoordsVertices();

@@ -1952,12 +1952,23 @@
   // アセットパネルの mesh タイル（配列番号 → いまの一覧から名前を引く）。
   function addMeshAsset(i) {
     const m = ((sceneData && sceneData.meshes) || [])[i];
-    if (m) addObject('model', m.name);
+    if (m) addObject('model', m.name, false, splatPlacement(m.file));
+  }
+  // ガウシアンスプラッティング（.ply）か。サーバーは拡張子で見分ける
+  // （splat::isSplatFileName）。
+  function isSplatFile(file) { return /\.ply$/i.test(file || ''); }
+  // スプラットを置くときの既定: 固定・当たり判定なし（スキャンした物 / 部屋は見た目
+  // だけで置くのが普通。剛体にしたければ Inspector の「当たり判定」で凸包に）。
+  // 回転 X 180° = 学習に使う COLMAP の座標（Y が下）を Y 上へ起こす。エンジン用に
+  // Y 上で作った .ply は置いた後に回転 X を 0 に戻す。
+  function splatPlacement(file) {
+    return isSplatFile(file)
+      ? { fixed: true, collision: 'none', rotation: { x: 180, y: 0, z: 0 } } : null;
   }
   // 大きさ・色は送らない = サーバーの既定（edit.add: 0.5 m、BodyDesc の色）で
   // 置き、置いた後に Inspector で決める。
-  function addObject(shape, mesh, soft) {
-    const msg = { shape: shape, mass: 1.0 };
+  function addObject(shape, mesh, soft, extra) {
+    const msg = Object.assign({ shape: shape, mass: 1.0 }, extra || {});
     // glTF モデルの配置（アセットパネルの mesh タイル）。size は当たり判定の
     // 大きさで、見た目の大きさは文書の <mesh scale> が決める。
     if (mesh) msg.mesh = mesh;
@@ -1999,6 +2010,10 @@
       : { x: sx, y: sx, z: sx } });
   }
   function applyMass() { applyEdit({ mass: num('edMass', 1) }); }
+  // メッシュ（glTF / スプラット）の当たり判定の形。none = 見た目だけ。
+  function applyCollision() {
+    applyEdit({ collision: document.getElementById('edCollision').value });
+  }
   function applyFixed() {
     applyEdit({ fixed: document.getElementById('edFixed').checked });
   }
@@ -3228,6 +3243,10 @@
       setField('edSZ', round2(sel.size.z));
       setField('edMass', round2(sel.mass));
       setField('edFixed', sel.fixed);
+      // 当たり判定の形はメッシュ（glTF / スプラット）だけが選べる。
+      const meshShape = sel.shape === 'model';
+      document.getElementById('edRowCollision').hidden = !meshShape;
+      if (meshShape) setField('edCollision', sel.collision || 'model');
       setField('edColor', sel.color);
       // 物性・レイヤ・重力・初速。負 = シーン設定なので空欄で見せる。
       ensureNoCollideBoxes();
@@ -3541,8 +3560,11 @@
     let local = '';
     // シーンが宣言しているメッシュ（<asset><mesh/>）。クリックで配置。
     meshes.forEach((m, i) => {
+      const splat = isSplatFile(m.file);
       local += tile('onclick="addMeshAsset(' + i + ')"',
-                    'クリックでカメラ正面に配置（' + m.file + '）', '🧊', ndEsc(m.name), 'mesh');
+                    'クリックでカメラ正面に配置（' + m.file + '）' +
+                    (splat ? '\nガウシアンスプラッティング: 固定・当たり判定なしで置きます' : ''),
+                    splat ? '💠' : '🧊', ndEsc(m.name), 'mesh');
     });
     // イベントアセット（ノードで組むスクリプト）。クリックでノードエディタ、
     // 右クリックで付ける・グローバルにする・削除。
@@ -3599,15 +3621,18 @@
     for (const p of prefabs) if (p.file) global += prefabTile(p);
     for (const n of libPrefabs) if (!usedPrefabs.has(n)) global += libTile('data-plib', n, '🧩', 'prefab', 'prefab');
     global += uiTiles.global;
-    // assets/ のモデル（.glb / .gltf）でこのシーンがまだ宣言していないもの。
+    // assets/ のモデル（.glb / .gltf と、ガウシアンスプラッティングの .ply）で
+    // このシーンがまだ宣言していないもの。
     // クリックでこのシーンに宣言して置く（以後はローカルのメッシュに並ぶ）。
     const declared = new Set(meshes.map((m) => m.file));
     libMeshes.forEach((f, i) => {
       if (declared.has(f)) return;
-      const base = f.split('/').pop().replace(/\.(glb|gltf)$/i, '');
+      const base = f.split('/').pop().replace(/\.(glb|gltf|ply)$/i, '');
+      const splat = isSplatFile(f);
       global += tile('data-mlib="' + ndEsc(f) + '" onclick="placeLibraryMesh(this.dataset.mlib)"',
-                     'assets/' + f + '\nクリック: このシーンに宣言してカメラ正面に配置',
-                     '🧊' + BADGE, ndEsc(base), 'model');
+                     'assets/' + f + '\nクリック: このシーンに宣言してカメラ正面に配置' +
+                     (splat ? '\nガウシアンスプラッティング: 固定・当たり判定なしで置きます' : ''),
+                     (splat ? '💠' : '🧊') + BADGE, ndEsc(base), 'model');
     });
     global += renderTerrainTiles();  // ⛰ assets/terrains/*.terrain（terrain-files.js）
     // シーンの一覧は assets/scenes のファイル名そのまま（手で置いたファイルは
@@ -4343,20 +4368,22 @@
     }
     send('edit.lib.delete', { kind: kind, name: name });
   }
-  // グローバルのメッシュ（assets/ の .glb）を置く: このシーンに宣言してから
+  // グローバルのメッシュ（assets/ の .glb / .gltf / .ply）を置く: このシーンに宣言してから
   // （同じファイルの宣言があればそれを使う）、その名前で配置する。名前の決め方は
   // サーバーの Scene::addMeshDeclaration と同じ（ファイル名、重なれば _2, _3 …）。
   function placeLibraryMesh(file) {
     const meshes = (sceneData && sceneData.meshes) || [];
     const have = meshes.find((m) => m.file === file);
-    if (have) { addObject('model', have.name); return; }
-    let base = file.split('/').pop().replace(/\.(glb|gltf)$/i, '').replace(/[^A-Za-z0-9_-]/g, '');
+    const place = splatPlacement(file);
+    if (have) { addObject('model', have.name, false, place); return; }
+    let base = file.split('/').pop().replace(/\.(glb|gltf|ply)$/i, '').replace(/[^A-Za-z0-9_-]/g, '');
     if (!base) base = 'mesh';
     let name = base;
     for (let n = 2; meshes.some((m) => m.name === name); ++n) name = base + '_' + n;
     // 宣言が先に届くよう、送り終えてから置く（fetch は並行に飛ぶので、続けて
     // 送るとサーバーに逆順で着くことがある = 宣言の無い名前で置かれて球になる）。
-    send('edit.mesh.add', { file: file, name: name }).then(() => addObject('model', name));
+    send('edit.mesh.add', { file: file, name: name })
+      .then(() => addObject('model', name, false, place));
   }
   // 計算式・プレハブのタイルの右クリックに足す「グローバル / ローカル」の項目。
   function libraryMenuItems(kind, name, file) {

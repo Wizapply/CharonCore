@@ -17,6 +17,8 @@
 //   RendererTextures.cpp  : テクスチャ読込（地面とテレインと UI で共用）
 //   RendererUiViews.cpp   : UI（overlay）を重ねるビュー（遅延生成・直交投影・破棄）
 //   RendererUiMeshes.cpp  : UI のテクスチャ・材質インスタンス・Canvas のレンダラブル
+//   SplatRenderer.cpp     : ガウシアンスプラッティング（別クラス。Renderer が持ち、各ビューの
+//                           前後で呼ぶ。Filament の型を外へ出さないのでここを含める）
 
 #include "render/Renderer.h"
 #include "render/ImageScale.h"

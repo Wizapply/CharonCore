@@ -2983,7 +2983,13 @@ inline BodyDesc clampBody(BodyDesc b) {
         b.softcar = wizengine::softcar::clampSoftCar(b.softcar);
     }
     if (b.shape == ShapeKind::None) b.collision = ShapeKind::None;
-    if (b.collision == ShapeKind::None && b.shape != ShapeKind::None) b.collision = b.shape;
+    // 当たり判定なし（collision="none"）は**メッシュの見た目にだけ**許す = 見た目だけの物
+    // （スキャンした部屋のガウシアンスプラッティング・飾りのモデル）。物理では形の無い
+    // フレームになる。箱 / 球は形そのものが当たりなので見た目に合わせる。ソフトボディも不可。
+    const bool visualOnly = b.shape == ShapeKind::Model && !b.hasSoft;
+    if (b.collision == ShapeKind::None && b.shape != ShapeKind::None && !visualOnly) {
+        b.collision = b.shape;
+    }
     return b;
 }
 

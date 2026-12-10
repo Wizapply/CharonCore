@@ -11,6 +11,7 @@
 //     ビューも描かない）。描画設定はカメラのビューと同じ（applyViewSettings）だが、
 //     TAA は前のフレームを使う仕組みなので 1 枚きりでは切る。
 #include "render/RendererInternal.h"
+#include "render/SplatRenderer.h"
 
 #include <cmath>
 
@@ -58,6 +59,10 @@ bool Renderer::captureSnapshot(const double3& eye, const double3& target, int wi
     slot.nearPlane = nearPlane;
     applyProjection(slot);
 
+    // スプラット: 1 枚きりの絵なので、この視点の並べ替えができるまで待つ（材質の
+    // パラメータは beginFrame で GPU へ送られるので、その前に入れる）。
+    const bool splats = splat_ && splat_->prepareView(*slot.view, slot.view, true);
+
     // beginFrame はフレームを飛ばすべきとき false を返す（GPU が遅れている）。
     // 溜まった仕事を流してからもう一度だけ試す。
     bool began = renderer_->beginFrame(slot.swapChain);
@@ -69,7 +74,9 @@ bool Renderer::captureSnapshot(const double3& eye, const double3& target, int wi
         LOGW("render", "snapshot: the renderer skipped the frame");
         return false;
     }
+    if (splats) splat_->beforeView(*renderer_, *slot.view);
     renderer_->render(slot.view);
+    if (splats) splat_->afterView(*slot.view);
 
     // 入れ物と完了の旗はコールバックと共有する（renderFrame と同じ考え）。万一
     // flushAndWait の後も完了が来ていなくても、遅れて来た書き込みが解放済みの
@@ -111,6 +118,7 @@ bool Renderer::captureSnapshot(const double3& eye, const double3& target, int wi
 void Renderer::destroySnapshot() {
     ViewSlot& slot = snapshot_;
     if (slot.view) {
+        if (splat_) splat_->releaseView(*slot.view, slot.view);
         engine_->destroyCameraComponent(slot.cameraEntity);
         engine_->destroy(slot.cameraEntity);
         EntityManager::get().destroy(slot.cameraEntity);

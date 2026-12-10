@@ -251,6 +251,15 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
         d.mass = msg.value("mass", 1.0);
         d.fixed = msg.value("fixed", false);
         d.color = ed::colorFromHex(msg.value("color", ""), d.color);
+        // 当たり判定の形と置く向き（ガウシアンスプラッティングのタイルが使う: 見た目だけ
+        // = collision "none"、COLMAP の Y 下を起こす回転）。メッシュ以外に書いた none は
+        // clampBody が見た目の形へ戻す。
+        d.collision = ed::shapeFromName(ed::jsonString(msg, "collision", ""), d.collision);
+        if (msg.contains("rotation") && msg["rotation"].is_object()) {
+            const auto& r = msg["rotation"];
+            d.rotation = {ed::jsonNumber(r, "x", 0.0), ed::jsonNumber(r, "y", 0.0),
+                          ed::jsonNumber(r, "z", 0.0)};
+        }
         // ソフトボディ（アセットパネルの 🫧 タイル）。`soft: true` か
         // `soft: {enabled, res, ...}`。中身は bodyFromJson と同じ読み方。
         if (msg.contains("soft")) {

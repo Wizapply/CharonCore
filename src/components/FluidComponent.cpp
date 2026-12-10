@@ -96,6 +96,8 @@ void FluidComponent::onPhysicsStep(Scene& scene, double dt) {
         if (!o.alive || o.physId == GameObject::kInvalidId) continue;
         const ed::BodyDesc& d = o.desc;
         if (d.fixed || physics.bodyFixed(o.physId)) continue;
+        // 当たり判定の無い物（見た目だけのメッシュ / スプラット）は水にも空気にも触れない。
+        if (d.collision == ed::ShapeKind::None) continue;
 
         fl::BodyState b;
         if (d.shape == ed::ShapeKind::Box) {

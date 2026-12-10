@@ -8,10 +8,12 @@
 
 #include "core/Ascii.h"
 #include "core/AssetError.h"
+#include "core/FileBytes.h"
 #include "core/Log.h"
 #include "core/SafeName.h"
 #include "scene/SharedAssetFile.h"
 #include "scene/UiFiles.h"
+#include "splat/SplatCloud.h"
 
 // 保存名に使ってよい文字だけ残す。".." や "/" を弾くのが目的（保存先は
 // assets/scenes に固定したい）。
@@ -1115,8 +1117,10 @@ constexpr const char* kFormulaLibraryDir = "formulas";
 constexpr const char* kPrefabLibraryDir = "prefabs";
 constexpr const char* kLibraryXmlExt = ".xml";
 
-// assets/ 以下の .glb / .gltf（assets/ 相対、/ 区切り）。実行時のファイル置き場
-// （web など）は見ない。多すぎる環境で一覧が膨れないよう 2000 件で打ち切る。
+// assets/ 以下の .glb / .gltf と、ガウシアンスプラッティングの .ply（assets/ 相対、
+// / 区切り）。.ply は見出しを見て 3DGS のものだけ（ただの点群・メッシュの PLY は
+// 置いても読めないので出さない）。実行時のファイル置き場（web など）は見ない。
+// 多すぎる環境で一覧が膨れないよう 2000 件で打ち切る。
 std::vector<std::string> listMeshFiles() {
     std::vector<std::string> found;
     std::error_code ec;
@@ -1140,7 +1144,16 @@ std::vector<std::string> listMeshFiles() {
         }
         if (!entry.is_regular_file(ec)) continue;
         const std::string ext = wizengine::toLowerAscii(entry.path().extension().string());
-        if (ext != ".glb" && ext != ".gltf") continue;
+        if (ext == ".ply") {
+            std::vector<std::uint8_t> head;
+            std::string reason;
+            if (!wizengine::readFileHead(entry.path(), 8192, head, reason) ||
+                !wizengine::splat::looksLikeSplatPly(head.data(), head.size(), reason)) {
+                continue;
+            }
+        } else if (ext != ".glb" && ext != ".gltf") {
+            continue;
+        }
         std::string rel = std::filesystem::relative(entry.path(), root, ec).generic_string();
         if (ec || rel.empty() || !wizengine::editor::assetFileAllowed(rel)) continue;
         found.push_back(rel);

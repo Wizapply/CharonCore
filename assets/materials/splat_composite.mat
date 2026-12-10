@@ -1,0 +1,56 @@
+// ガウシアンスプラッティングの合成。スプラット専用のビューで重ね終わった絵（accum =
+// 表示値（ガンマ空間）の乗算済みの色 + 覆った割合）を、主のビューいっぱいの四角として
+// 半透明の物のいちばん最初に重ねる（SplatRenderer.cpp）。
+//
+// 主のビューはこの後トーンマップと sRGB への符号化を掛けるので、表示値をそのまま
+// 書くと二重に掛かる。そこで「この後の処理を通すと元の表示値になるシーンの値」を
+// 逆引きの表（inverse = 3D の LUT。C++ が今のトーンマッパーを数値で逆に解いて作る。
+// 引く座標は表示値、入っているのはシーンの値の 1/2.2 乗）で引いて書く = スプラットは
+// 露出にもトーンマップにも左右されず、撮られたとおりの色で出る。後処理を切ったビュー
+// （display = 1）は書いた値がそのまま画素なので表示値のまま書く。
+//
+// 頂点は画面の座標そのもの（vertexDomain : device。-1..1 の四角）。深さは見ない・
+// 書かない（物の後ろのスプラットは accum を作る段で捨ててある）。
+material {
+    name : splat_composite,
+    shadingModel : unlit,
+    blending : transparent,
+    vertexDomain : device,
+    depthWrite : false,
+    depthCulling : false,
+    culling : none,
+    parameters : [
+        { type : sampler2d, name : accum },
+        { type : sampler3d, name : inverse },
+        // x = 表の 1 辺の格子の数, y = 表示値のまま書くか（1 / 0）,
+        // z = accum の上下を反転して引くか（1 / 0）,
+        // w = トーンマップがリニアか（1 = 表を引かずに sRGB の式で直す）
+        { type : float4, name : info }
+    ]
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        // 描画先のテクスチャはバックエンドで上下が違う（Vulkan / Metal は上が 0）。
+        // その差は Filament の uvToRenderTargetUV が吸収する。
+        vec2 uv = uvToRenderTargetUV(getNormalizedViewportCoord().xy);
+        if (materialParams.info.z > 0.5) uv.y = 1.0 - uv.y;
+        vec4 g = textureLod(materialParams_accum, uv, 0.0);
+        float a = clamp(g.a, 0.0, 1.0);
+        if (a < 1.0 / 1024.0) discard;
+        vec3 c = clamp(g.rgb / a, 0.0, 1.0);  // 表示値（ガンマ空間）
+        vec3 v = c;
+        if (materialParams.info.y < 0.5) {
+            if (materialParams.info.w > 0.5) {
+                // リニアのトーンマップ: この後は sRGB の符号化だけなので、その逆の式で直す。
+                v = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+            } else {
+                float n = materialParams.info.x;
+                vec3 w = textureLod(materialParams_inverse, c * ((n - 1.0) / n) + 0.5 / n, 0.0).rgb;
+                v = pow(max(w, vec3(0.0)), vec3(2.2));
+            }
+        }
+        material.baseColor = vec4(v * a, a);
+    }
+}

@@ -1,5 +1,6 @@
 // Renderer の描画設定（影・後処理・露出・色作り）。
 #include "render/RendererInternal.h"
+#include "render/SplatRenderer.h"
 
 using namespace filament;
 using namespace filament::math;
@@ -29,6 +30,8 @@ void Renderer::setRenderSettings(const RenderSettings& settings) {
     for (auto& slot : xrEyes_) applyXrEyeSettings(slot);
     // 板の UI の sRGB への直しは後処理の有無に従う（RendererUiMeshes.cpp）。
     if (before.postProcess != settings_.postProcess) refreshUiPlateSrgbOut();
+    // スプラットの合成はトーンマップを逆に解いた表を使う（変わったら作り直す）。
+    if (splat_) splat_->setRenderSettings(settings_);
     applyShadowSettings();
 }
 
