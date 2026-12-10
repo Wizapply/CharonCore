@@ -492,6 +492,15 @@ std::size_t Joints::add(const JointSpec& spec) {
                         "joint, or this joint type / Chrono version has no limit API) "
                         "- ignored");
     }
+    if (spec.linCompliance >= 0.0 || spec.rotCompliance >= 0.0 || spec.complianceDamping >= 0.0) {
+        // 拘束の柔らかさは外部の物理プラグイン向けの値。Chrono の拘束は固いまま（1 度だけ知らせる）。
+        static bool warned = false;
+        if (!warned) {
+            warned = true;
+            LOGW("physics", "joint: compliance= / compliancedamping= are not supported by this "
+                            "backend - the joint stays rigid");
+        }
+    }
     if (link) system_.sys()->AddLink(link);
     if (rec.extra) system_.sys()->AddLink(rec.extra);
     rec.link = link;

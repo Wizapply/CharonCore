@@ -907,6 +907,11 @@ xml::Element jointElement(const JointDesc& j,
         if (j.rotDamping != 0.0) e.setNumber("rotdamping", j.rotDamping);
     }
     if (j.breakForce != 0.0) e.setNumber("breakforce", j.breakForce);
+    if (j.linCompliance >= 0.0 || j.rotCompliance >= 0.0) {
+        const double c[2] = {j.linCompliance, j.rotCompliance};
+        e.setNumbers("compliance", c, 2);  // 片方だけ負（= 既定）もそのまま書く
+    }
+    if (j.complianceDamping >= 0.0) e.setNumber("compliancedamping", j.complianceDamping);
     if (j.kind == JointKind::Gear) {
         e.setNumber("ratio", j.ratio);
         if (j.epicyclic) e.setBool("epicyclic", true);
@@ -995,6 +1000,20 @@ JointDesc jointFromXml(const xml::Element& e,
              "not hold anything");
     }
     j.breakForce = e.number("breakforce", j.breakForce);
+    // 拘束の柔らかさ: compliance="並進 回転"（m/N と rad/(N·m)）。1 つだけなら両方に同じ値。
+    if (e.has("compliance")) {
+        double c[2] = {-1.0, -1.0};
+        const std::size_t got = e.numbers("compliance", c, 2);
+        if (got == 1) c[1] = c[0];
+        if (got == 0) {
+            warn(label + " compliance=\"" + e.attr("compliance") +
+                 "\" needs one or two numbers (linear angular) - ignored");
+        } else {
+            j.linCompliance = c[0];
+            j.rotCompliance = c[1];
+        }
+    }
+    j.complianceDamping = e.number("compliancedamping", j.complianceDamping);
     j.ratio = e.number("ratio", j.ratio);
     j.epicyclic = e.boolean("epicyclic", j.epicyclic);
     if (j.epicyclic && j.kind != JointKind::Gear) {

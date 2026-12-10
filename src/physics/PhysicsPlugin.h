@@ -26,7 +26,8 @@
 //   kInvalidJoint を返す = Charon はそのジョイントを張らずに続ける）。
 //   約束を広げたら kApiVersion を上げる。
 //
-// 版の履歴: 1 = 剛体と接触、2 = ジョイント（addJoint など）とボディごとの重力。
+// 版の履歴: 1 = 剛体と接触、2 = ジョイント（addJoint など）とボディごとの重力、
+//           3 = ジョイントの柔らかさ（JointDesc の linCompliance など）。
 
 #include <cstddef>
 
@@ -40,7 +41,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 2;
+constexpr int kApiVersion = 3;
 
 struct Vec3 {
     double x = 0, y = 0, z = 0;
@@ -129,6 +130,12 @@ struct JointDesc {
     Vec3 anchor2;
     Vec3 axis2{0.0, 0.0, 1.0};
     double rotStiffness = 0.0, rotDamping = 0.0;
+    // 拘束の柔らかさ（v3）。ジョイントが止めている向き（並進・回転）を、どれだけ力で
+    // 譲るか。linCompliance は並進 (m/N)、rotCompliance は回転 (rad/(N·m))、
+    // complianceDamping はその柔らかさの減衰の時定数 (s)。負 = エンジンの既定のまま、
+    // 0 = エンジンが許すかぎり固く。持たないエンジンは log で知らせて無視してよい。
+    double linCompliance = -1.0, rotCompliance = -1.0;
+    double complianceDamping = -1.0;
 };
 
 class World {

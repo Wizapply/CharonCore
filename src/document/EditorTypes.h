@@ -594,6 +594,12 @@ struct JointDesc {
     // stiffness / damping（N/m, N·s/m）を 3 軸に同じ値で使う。
     double rotStiffness = 0.0;
     double rotDamping = 0.0;
+    // 拘束の柔らかさ（文書では compliance="並進 回転" と compliancedamping）。
+    // 止めている並進 (m/N)・回転 (rad/(N·m)) の譲りやすさと、その減衰の時定数 (s)。
+    // 負 = バックエンドの既定のまま（書かない）。0 = できるだけ固く。
+    double linCompliance = -1.0;
+    double rotCompliance = -1.0;
+    double complianceDamping = -1.0;
 };
 
 // ジョイントの値を常識的な範囲へ。リミットは lo <= hi に並べ替える。有限でない値
@@ -612,6 +618,14 @@ inline JointDesc clampJoint(JointDesc j) {
     j.breakForce = cl(j.breakForce, 0.0, 1.0e9, d.breakForce);
     j.rotStiffness = cl(j.rotStiffness, 0.0, 1.0e9, d.rotStiffness);
     j.rotDamping = cl(j.rotDamping, 0.0, 1.0e9, d.rotDamping);
+    // 柔らかさは負なら「既定」にそろえる（-1）。上限は 1（1 N で 1 m / 1 rad）。
+    auto soft = [&](double v, double def) {
+        v = cl(v, -1.0, 1.0, def);
+        return v < 0.0 ? -1.0 : v;
+    };
+    j.linCompliance = soft(j.linCompliance, d.linCompliance);
+    j.rotCompliance = soft(j.rotCompliance, d.rotCompliance);
+    j.complianceDamping = soft(j.complianceDamping, d.complianceDamping);
     if (j.ratio == 0.0) j.ratio = d.ratio;
     j.ratio = cl(j.ratio, -1000.0, 1000.0, d.ratio);
     j.pitch = cl(j.pitch, -10.0, 10.0, d.pitch);
@@ -1888,6 +1902,9 @@ inline nlohmann::json toJson(const JointDesc& jt) {
     j["axis2"] = toJson(jt.axis2);
     j["rotStiffness"] = jt.rotStiffness;
     j["rotDamping"] = jt.rotDamping;
+    j["linCompliance"] = jt.linCompliance;
+    j["rotCompliance"] = jt.rotCompliance;
+    j["complianceDamping"] = jt.complianceDamping;
     return j;
 }
 
@@ -1920,6 +1937,9 @@ inline JointDesc jointFromJson(const nlohmann::json& j, const JointDesc& base) {
     jt.axis2 = vec3FromJson(j.value("axis2", nlohmann::json()), jt.axis2);
     jt.rotStiffness = jsonNumber(j, "rotStiffness", jt.rotStiffness);
     jt.rotDamping = jsonNumber(j, "rotDamping", jt.rotDamping);
+    jt.linCompliance = jsonNumber(j, "linCompliance", jt.linCompliance);
+    jt.rotCompliance = jsonNumber(j, "rotCompliance", jt.rotCompliance);
+    jt.complianceDamping = jsonNumber(j, "complianceDamping", jt.complianceDamping);
     return clampJoint(jt);
 }
 

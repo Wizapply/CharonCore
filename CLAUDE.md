@@ -1824,7 +1824,8 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
   形の無いフレーム + 追加形状）・重力（ボディごとのオン / オフも）・共通の接触材質・転がり抵抗・
   減衰・置き直し・固定・力・速度・接触の報告と、**ジョイント**（v2。`JointDesc` は `JointSpec` と
   同じ意味 = ワールドの anchor / axis、b から見た a が axis まわりに右ねじで正、0 = 張った姿勢、
-  モータ・範囲・ばね・破断・反力。種類ごとにプラグインが受けるか決め、受けない種類は
+  モータ・範囲・ばね・破断・反力。v3 で拘束の柔らかさ `linCompliance / rotCompliance / complianceDamping`
+  を足した（負 = エンジンの既定）。種類ごとにプラグインが受けるか決め、受けない種類は
   kInvalidJoint = そのジョイントだけ張らない）。ソフトボディ・ケーブル・テレイン・流体・
   シャフト網・モーダルは作らずに断る（三角メッシュの当たり判定は凸包で代用）。読めない・作れないときは LOGW を出して
   Core で走る。**商用エンジンの実装はこのリポジトリに入れない**（利用規約で API の公開が
@@ -2153,6 +2154,9 @@ geom の無いボディなので慣性は `addFrame` の既定（m / 24）で、
   が `GetReaction2()` の力の大きさを見て `RemoveLink`。外れた番号は
   `takeBrokenJoints()` → Scene が文書の番号に直して `onJointBreak`
   トリガーへ。線も消える）。
+- **拘束の柔らかさ**（`<joint compliance="並進 回転" compliancedamping="時定数">`。m/N・rad/(N·m)・s、
+  1 つだけなら両方に同じ値、書かない = 既定）。止めている向きを力に比例して譲らせる。外部の物理プラグインへ
+  そのまま渡す。Chrono の拘束は固いまま（1 度だけ LOGW）。
 - **反力の計測**（`jointReaction`。ばねはばね力）。Scene が毎ステップ
   `jointStats_`（poseMutex_ の下）へ写し、`/scene` の joints[] に `force /
   torque / broken`、UI の一覧に出る。モータの出力トルクもこれ。

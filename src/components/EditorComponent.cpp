@@ -356,7 +356,8 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
         // jointFromJson が「無いキーは今の値」なので部分指定がそのまま通る）。
         for (const char* key : {"limited", "limitLo", "limitHi", "motor", "motorTarget",
                                 "stiffness", "damping", "breakForce", "ratio", "epicyclic", "pitch",
-                                "anchor2", "axis2", "rotStiffness", "rotDamping"}) {
+                                "anchor2", "axis2", "rotStiffness", "rotDamping", "linCompliance",
+                                "rotCompliance", "complianceDamping"}) {
             if (msg.contains(key)) args[key] = msg[key];
         }
         // アンカーと軸: 指定があればそれ、無ければ物理スレッド側で
@@ -406,7 +407,8 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
         for (const char* key : {"name", "kind", "a", "b", "anchor", "axis", "distance",
                                 "limited", "limitLo", "limitHi", "motor", "motorTarget",
                                 "stiffness", "damping", "breakForce", "ratio", "epicyclic", "pitch",
-                                "anchor2", "axis2", "rotStiffness", "rotDamping"}) {
+                                "anchor2", "axis2", "rotStiffness", "rotDamping", "linCompliance",
+                                "rotCompliance", "complianceDamping"}) {
             if (msg.contains(key)) args[key] = msg[key];
         }
         EditorState::Op op;
