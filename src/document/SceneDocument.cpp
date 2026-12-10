@@ -899,6 +899,7 @@ xml::Element jointElement(const JointDesc& j,
     if (j.motor != MotorMode::None) {
         e.set("motor", motorTypeName(j.motor));
         e.setNumber("target", j.motorTarget);
+        if (j.motorMaxForce >= 0.0) e.setNumber("maxforce", j.motorMaxForce);
     }
     if (j.stiffness != 0.0) e.setNumber("stiffness", j.stiffness);
     if (j.damping != 0.0) e.setNumber("damping", j.damping);
@@ -991,6 +992,12 @@ JointDesc jointFromXml(const xml::Element& e,
         // 物理の側で警告して範囲を捨てる。外部の物理プラグインは両方を掛けられる）。
     }
     j.motorTarget = e.number("target", j.motorTarget);
+    // モータの力の上限（回転は N·m、直動は N）。負 = 上限なし。
+    j.motorMaxForce = e.number("maxforce", j.motorMaxForce);
+    if (e.has("maxforce") && j.motor != MotorMode::Speed && j.motor != MotorMode::Position) {
+        warn(label + " maxforce= only applies to motor=\"speed\" / \"position\" - ignored");
+        j.motorMaxForce = -1.0;
+    }
     j.stiffness = e.number("stiffness", j.stiffness);
     j.damping = e.number("damping", j.damping);
     j.rotStiffness = e.number("rotstiffness", j.rotStiffness);

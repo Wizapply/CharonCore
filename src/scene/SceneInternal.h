@@ -161,6 +161,7 @@ inline JointSpec toJointSpec(const ed::JointDesc& j) {
     s.axis2 = chrono::ChVector3d(j.axis2.x, j.axis2.y, j.axis2.z);
     s.rotStiffness = j.rotStiffness;
     s.rotDamping = j.rotDamping;
+    s.motorMaxForce = j.motorMaxForce;
     s.linCompliance = j.linCompliance;
     s.rotCompliance = j.rotCompliance;
     s.complianceDamping = j.complianceDamping;
