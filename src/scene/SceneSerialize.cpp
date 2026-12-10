@@ -1026,6 +1026,11 @@ void Scene::loadDocument(const ed::SceneDocument& doc, bool keepSameTerrain) {
     // シミュレート中ならジョイントとケーブルも張り直す。
     syncBackend();
     if (editor_.mode() == ed::AppMode::Simulate) {
+        // シミュレート中に読んだ（Window モードの起動）ときも、開始・Reset と同じく
+        // 文書の初速を与える。作ったばかりのボディは設計の姿勢にあるので、置き直しは
+        // 姿勢を変えず、初速だけが効く（これが無いと起動直後は初速が 0 のまま
+        // 始まり、Reset した後だけ効いていた）。
+        restoreAuthoredPoses();
         buildJoints();
         buildCables();
     }
