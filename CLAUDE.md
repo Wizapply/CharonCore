@@ -3025,8 +3025,8 @@ collide 部品の外接箱、当たり判定は collide 部品だけ）が実体
   なり、映像ヘッダーに「◀ 戻る」（`edit.prefab.close`、Esc でも）。
   シミュレートに入る・持ち主が消える・プレハブが消えると自動で抜ける。
 - **当たり判定 `collide`**（文書は `<part collide="true"/>`、Inspector の部品
-  の「当たり判定」チェック。箱 / 球で socket が空の部品だけ - `clampPart` が
-  他を false に落とし、読み込みは警告する）。`Scene::collisionShapes` が
+  の「当たり判定」チェック。箱 / 球 / 円柱で socket が空の部品だけ -
+  `clampPart` が他を false に落とし、読み込みは警告する）。`Scene::collisionShapes` が
   `PhysicsWorld::ExtraShape` に直す。**固定の持ち主なら部品ごとに別の固定
   ボディ**（`addBox / addSphere` を普通に呼ぶ = 「固定の箱を並べた階段」と
   同じ物理で、Core / Multicore とも実績のある経路。番号は
@@ -3047,7 +3047,13 @@ collide 部品の外接箱、当たり判定は collide 部品だけ）が実体
   すべて EditorComponent → Op → 物理スレッド（イベントと同じ配管）。
   アセットパネルの **🧩 タイル**は右クリックで「選択オブジェクトに付ける /
   付けて編集 / 削除」。
-- **未**: 円柱 / メッシュ / ソケット付き部品の当たり判定、ビュー上のドラッグ
+- **円柱の部品も当たる**（`ChCollisionShapeCylinder`。軸は部品のローカル X =
+  `size.x` が長さ・`size.y` が直径で、Chrono の形は Z 軸が軸なので
+  `attachExtraShapes` が「Z を X へ」の回転を重ねる。ヘッダの無い Chrono は
+  見た目だけに落として警告）。**円柱だけのボディ**は geom を書かない
+  `<body mass>` に円柱 1 個のプレハブを付ける（`addFrame` + 複合形状。
+  Core の慣性は collide 部品の外接箱ぶんで、本物の円柱より大きい）。
+- **未**: メッシュ / ソケット付き部品の当たり判定、ビュー上のドラッグ
   以外の複数選択、部品の複製。
 
 ## ギズモ（`src/components/GizmoComponent.{h,cpp}`）
