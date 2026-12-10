@@ -1979,7 +1979,9 @@ geom の無いボディなので慣性は `addFrame` の既定（m / 24）で、
   `ChLinkLock::LimitRz()` / `LimitZ()`）。**モータ `motor="speed|position|
   force" target=".."`**（hinge / slide のみ。`ChLinkMotorRotationSpeed /
   Angle / Torque`、`ChLinkMotorLinearSpeed / Position / Force`。拘束ごと
-  置き換わるので range と併用不可 = 読み込みが警告して range を落とす。
+  置き換わるので Chrono では range と併用できない = 文書には両方残し、物理の側
+  （`Joints::add`）が警告して範囲を捨てる。外部の物理プラグインには両方渡す
+  （`JointDesc::limited` とモータが同時に立つ。掛けられるプラグインは両方掛ける）。
   目標値は `ChFunctionConst` で持ち、`setJointMotorTarget` が実行中に
   書き換える = イベントの `setMotor`）。**ばね `stiffness damping`**
   （spring 種類は 2 点間、hinge は `ChLinkRSDA` を拘束に添える、slide は

@@ -193,7 +193,8 @@ std::size_t Joints::add(const JointSpec& spec) {
                 m->Initialize(a, b, ChFrame<>(anchor, frameRot));
                 m->SetMotorFunction(fn);
                 link = m;
-                wantLimit = false;  // モータに可動範囲は付かない
+                // モータは拘束ごと置き換わるので可動範囲は付かない。wantLimit は残し、
+                // 下で「範囲を捨てた」と警告する（文書はモータと range の併用を許す）。
             } else {
                 auto l = chrono_types::make_shared<ChLinkLockRevolute>();
                 initLink(l.get(), a, b, anchor, frameRot, 0);
@@ -284,7 +285,7 @@ std::size_t Joints::add(const JointSpec& spec) {
                 m->Initialize(a, b, ChFrame<>(anchor, xRot));
                 m->SetMotorFunction(fn);
                 link = m;
-                wantLimit = false;
+                // ちょうつがいのモータと同じく範囲は付かない（下で警告する）。
             } else {
                 auto l = chrono_types::make_shared<ChLinkLockPrismatic>();
                 initLink(l.get(), a, b, anchor, frameRot, 0);
@@ -487,8 +488,9 @@ std::size_t Joints::add(const JointSpec& spec) {
         return kInvalidJoint;
     }
     if (wantLimit && !limitDone) {
-        LOGW("physics", "joint: limits could not be applied (this joint type or "
-                        "Chrono version has no limit API) - ignored");
+        LOGW("physics", "joint: limits could not be applied (a motor replaces the "
+                        "joint, or this joint type / Chrono version has no limit API) "
+                        "- ignored");
     }
     if (link) system_.sys()->AddLink(link);
     if (rec.extra) system_.sys()->AddLink(rec.extra);
