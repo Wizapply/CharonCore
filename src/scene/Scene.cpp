@@ -702,6 +702,7 @@ void Scene::stepPhysics(double dt) {
         }
     }
     updateJointStats();
+    updateContactStats(true);
     // イベントグラフは step の後: 衝突トリガーはこのステップが作った接触を
     // 見る（前に置くと 1 ステップ古い接触に反応する）。
     runEventGraph(dt);
@@ -759,6 +760,60 @@ void Scene::updateJointStats() {
 std::vector<Scene::JointStat> Scene::jointStats() {
     std::lock_guard<std::mutex> lk(poseMutex_);
     return jointStats_;
+}
+
+void Scene::updateContactStats(bool collect) {
+    std::vector<ContactStat> stats;
+    if (collect) {
+        // physId -> オブジェクト番号。ボディは他にも居る（地面・静的メッシュ・
+        // 作り直しで退場した旧ボディ）ので、生きている物だけを引く
+        // （SceneEvents の衝突トリガーと同じ寄せ方）。
+        std::map<std::size_t, int> byPhys;
+        for (std::size_t i = 0; i < boxes_.size(); ++i) {
+            if (boxes_[i].alive && boxes_[i].physId != GameObject::kInvalidId) {
+                byPhys[boxes_[i].physId] = int(i);
+            }
+        }
+        auto isGround = [this](std::size_t id) {
+            return id == groundPhysId_ || isTerrainBody(id);
+        };
+        for (const ContactInfo& c : physics_.activeContacts()) {
+            if (stats.size() >= kMaxContactStats) break;
+            int a = 0, b = 0;
+            const auto ia = byPhys.find(c.a);
+            const auto ib = byPhys.find(c.b);
+            if (ia != byPhys.end()) a = ia->second;
+            else if (isGround(c.a)) a = -1;
+            else continue;  // 退場済みボディや静的メッシュは出さない
+            if (ib != byPhys.end()) b = ib->second;
+            else if (isGround(c.b)) b = -1;
+            else continue;
+            if (a == -1 && b == -1) continue;  // 床とテレイン（どちらも固定）
+            ContactStat s;
+            s.a = a;
+            s.b = b;
+            s.force = c.force;
+            s.normalForce = c.normalForce;
+            s.nx = c.nx;
+            s.ny = c.ny;
+            s.nz = c.nz;
+            s.depth = c.depth;
+            if (s.a > s.b) {  // 番号順に揃え、法線は a -> b のまま保つ
+                std::swap(s.a, s.b);
+                s.nx = -s.nx;
+                s.ny = -s.ny;
+                s.nz = -s.nz;
+            }
+            stats.push_back(s);
+        }
+    }
+    std::lock_guard<std::mutex> lk(poseMutex_);
+    contactStats_.swap(stats);
+}
+
+std::vector<Scene::ContactStat> Scene::contactStats() {
+    std::lock_guard<std::mutex> lk(poseMutex_);
+    return contactStats_;
 }
 
 // エディタモードの 1 パス。積分しない代わりに、掴んでいる物の置き直しと
@@ -962,6 +1017,7 @@ void Scene::endSimulationRun() {
     physics_.removeAllJoints();
     jointPhysIds_.clear();
     updateJointStats();  // 計測値も空に（破断表示を消す）
+    updateContactStats(false);
     // 流体粒子は系に残る（外せない）が、もう写さない = 描画は文書の配置に戻る。
     // 次の開始で系ごと作り直す。
     fluidLive_ = false;
@@ -1508,6 +1564,7 @@ void Scene::rebuildPhysicsWorld(PhysicsBackend backend, ContactMethod contact) {
         physics_.wakeAll();
     } else {
         updateJointStats();
+        updateContactStats(false);  // 作り直しで番号が変わるので古い接触は捨てる
     }
     snapshot();
 }

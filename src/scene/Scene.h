@@ -212,6 +212,21 @@ public:
         bool broken = false;  // breakForce を超えて外れた
     };
     std::vector<JointStat> jointStats();
+
+    // 直前のステップが作った接触 1 点ぶん（物理スレッドが stepPhysics で書き、
+    // HTTP スレッド（/scene）が読む。poseMutex_ の下）。番号はオブジェクト番号
+    // （地面とテレインは -1）で、イベントの衝突トリガーと同じ寄せ方をする。
+    // 用途は検証と外からの計測で、エンジン内部はこの値を使わない。
+    struct ContactStat {
+        int a = -1, b = -1;        // オブジェクト番号（a < b。地面・テレインは -1）
+        double force = 0.0;        // 接触力の大きさ (N)
+        double normalForce = 0.0;  // その法線成分 (N)
+        double nx = 0.0, ny = 0.0, nz = 0.0;  // 法線（a から b へ向く）
+        double depth = 0.0;        // めり込み (m、正 = 重なり)
+    };
+    // 1 ステップぶんに出す接触点の上限（粒や土で何万点も出るため）。
+    static constexpr std::size_t kMaxContactStats = 1024;
+    std::vector<ContactStat> contactStats();
     // 文書のジョイント番号 → 物理のジョイント番号（シミュレートしていない・
     // 作れなかったものは PhysicsWorld::kInvalidJoint）。PHYSICS スレッド専用
     // （制御器のアクチュエータが setJointMotorTarget に使う）。
@@ -796,6 +811,9 @@ private:
     void buildJoints();
     // 直前のステップの反力・破断を jointStats_ へ（stepPhysics から）。
     void updateJointStats();
+    // 直前のステップの接触を contactStats_ へ（stepPhysics から）。collect が
+    // false なら空にするだけ（止めたとき。古い接触を残さない）。
+    void updateContactStats(bool collect);
     // ジョイントを 1 本消したあとの後始末: それを指すノードを消し、後ろの
     // 番号を指すノードを 1 つ前へずらす（ジョイントは番号で参照するため）。
     void pruneJointNodes(int removedIndex);
@@ -1378,6 +1396,7 @@ private:
     // イベントの setMotor と計測（updateJointStats）が引く。物理スレッド専用。
     std::vector<std::size_t> jointPhysIds_;
     std::vector<JointStat> jointStats_;  // poseMutex_ の下
+    std::vector<ContactStat> contactStats_;  // poseMutex_ の下
     // 文書のケーブル番号 → PhysicsWorld のケーブル番号（buildCables が作る）。
     std::vector<std::size_t> cablePhysIds_;
     // ケーブルの節点位置（3 個で 1 節点、ケーブル番号ごと）。snapshot() が

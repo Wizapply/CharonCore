@@ -311,6 +311,21 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
             j["joints"].push_back(e);
         }
     }
+    // 直前のステップが作った接触（外からの計測・検証用）。番号はオブジェクト
+    // 番号で、地面とテレインは -1。接触が無いステップでは空の配列。
+    j["contacts"] = nlohmann::json::array();
+    for (const ContactStat& c : contactStats()) {
+        nlohmann::json e;
+        e["a"] = c.a;
+        e["b"] = c.b;
+        e["force"] = c.force;
+        e["normalForce"] = c.normalForce;
+        e["nx"] = c.nx;
+        e["ny"] = c.ny;
+        e["nz"] = c.nz;
+        e["depth"] = c.depth;
+        j["contacts"].push_back(std::move(e));
+    }
     // ケーブル（FEA）。張力はシミュレート中だけ（端の拘束の反力）。
     j["cables"] = nlohmann::json::array();
     {
