@@ -1509,6 +1509,7 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
 |---|---|
 | `server` | `mode`（web / window / stream / rtsp / xr）・`httpPort`・`streamHost` / `streamPort`・`rtspUrl` |
 | `window` | `fullscreen`（Window モードの窓を全画面で始める。exe 引数 `--fullscreen` / `--windowed` で上書き）・`allCameras`（有効なカメラごとに窓を出す）・`monitors`（カメラ N の窓を出すモニターの番号） |
+| `audio` | `enabled`・`volume`（0〜2）・`muted`・`sink`（Window / OpenXR モードで、このマシンの音声デバイスへ出す音。web モードでは使わない） |
 | `video` | `width` / `height`（偶数）・`fps`・`codec`（h264 / h265 / av1 / vp9）・`encoder`・`bitrate`・`gpuConvert` |
 | `cpu` | `physicsCores` / `renderCores`（"0-11" 形式）・`physicsThreads` |
 | `log` | `level`（debug / info / warn / error。環境変数 `WIZENGINE_LOG` が優先） |
@@ -1551,7 +1552,7 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
   Alt+F = 全画面、Ctrl を離したらカメラのドラッグは終わる。修飾キーは navigation イベントの
   modifier state（GStreamer 1.22 以降、`NavEvent::ctrl / alt`）とキーの押し離しの両方で見る。
   **窓にはボタンが無いので、ブラウザのボタンに当たるものはキーにも置く**: ← → ↑ ↓ =
-  camera（stepOrbit）、P = pause、R = reset、- / + = 速さ、F11 = 全画面の切替。キー名は
+  camera（stepOrbit）、P = pause、R = reset、- / + = 速さ、M = 音のミュート、F11 = 全画面の切替。キー名は
   シンクで違う（d3d11 / d3d12 は GetKeyNameText の小文字 = "f11" "num +" "ctrl"。JIS 配列の
   + は ";"、US の = の位置は "^" と出る）ので別名をまとめて受ける。
   **窓はカメラごと**（main の `windows` = `CameraWindow`: カメラ番号・ビュー・VideoStreamer・
@@ -2244,7 +2245,8 @@ rgba2 intensity light lightrange max>`（`ed::EmitterDesc`、`EditorState::emitt
 Unity の **AudioSource / AudioListener** に相当する音の口。**音はサーバーで作り、映像と
 同じ WebRTC の回線で Opus の音声トラックとして送る**（映像と同期させるため。以前は
 ブラウザの Web Audio で鳴らしていたが、音は映像のエンコードと伝送を待たずに鳴るので、
-絵と揃える手段が無かった）。見本は `assets/scenes/audio.xml`（2D の BGM・回る腕の先の 3D の
+絵と揃える手段が無かった）。**Window / OpenXR モードは同じミキサーの音をこのマシンの
+音声デバイスへ出す**（下の「Window / OpenXR モードの音」の項）。見本は `assets/scenes/audio.xml`（2D の BGM・回る腕の先の 3D の
 エンジン音 = 左右の振れとドップラー・箱の衝突音・タイマーのベル）と
 `assets/scenes/v6_engine.xml` の点火音（気筒ごとに燃焼のたびに一発。制御器の
 `audio:<名前>.trigger`、上の「制御器」の章の V6 の項）、クリップは
@@ -2260,6 +2262,9 @@ Unity の **AudioSource / AudioListener** に相当する音の口。**音はサ
        -> WebRtcStreamer::pushAudio（PTS = いま + 映像の読み戻しの遅れ）
        -> appsrc ! audioconvert ! opusenc ! rtpopuspay ! webrtcbin（映像と同じ回線）
   -> ブラウザ: 映像と同じ MediaStream で受け、映像の要素（#video）が鳴らす（RTCP で同期）
+Window / OpenXR モード: ミキサーは 1 つ（耳 = 操作した窓のカメラ / HMD の頭）
+       -> streaming::AudioPlayer::push（PTS の付け方は pushAudio と同じ）
+       -> appsrc ! queue ! audioconvert ! audioresample ! volume ! autoaudiosink
 ```
 
 - **AudioSource**（`<worldbody>` の `<audiosource name body pos clip volume pitch loop
@@ -2393,10 +2398,47 @@ Unity の **AudioSource / AudioListener** に相当する音の口。**音はサ
   約 78 ms（測り方の遅れは補正なしの真値 −66 ms から約 94 ms と見積もれるので、補正ありの
   真値は約 −16 ms = 音が少し早い。人が気づく範囲 −45〜+125 ms の内）。エンジン側
   （SceneAudio / main / Renderer）は Chrono 9.0.0・Filament 1.74 のヘッダで構文検査まで。
+- **Window / OpenXR モードの音**（`src/streaming/AudioPlayer.{h,cpp}` + main.cpp）: 2D / 3D の
+  混ぜ合わせは web モードと同じミキサー（`AudioMixer` は出力先を知らない）で、出口だけが
+  このマシンの音声デバイス。
+  * **出口**: `AudioPlayer` = `appsrc（48 kHz ステレオ S16LE）! queue ! audioconvert !
+    audioresample ! volume ! <sink>`。sink は config.json の `audio.sink`（GStreamer の sink の
+    記述、既定 `autoaudiosink` = OS の既定のデバイス。HMD の音は Quest Link / SteamVR などが
+    OS の既定のデバイスを HMD に切り替えるので、そのまま HMD から出る）。PTS は
+    `WebRtcStreamer::pushAudio` と同じ付け方（時計の今 + 映像の遅れから始めて標本の数で進め、
+    40 ms ずれたら付け直す）で、sink は時計に合わせて出す = デバイスの時計のずれは sink が
+    吸収する。音声のスレッドの寝坊ぶんとして appsrc の遅れを 40 ms 申告する（`kPushSlack`。
+    これより遅れて着いた標本は sink が捨てる）。デバイスが無い・開けない・途中で消えたら
+    音を捨てて、別の sink（既定の autoaudiosink のときだけ。Windows は `directsoundsink`、
+    他は pulsesink / alsasink）を試し、一巡したら 3 秒おきに作り直す（映像と物理は止めない）。
+    デバイスを開けたかは作った後にバスのエラーで分かるので、1 秒エラー無しで流れたら
+    「出せている」と見なして LOGI、警告は sink ごとに 1 回。**実機で、既定のスピーカー
+    （Realtek SoundWire）が WASAPI で一時的に開けない状態（`AUDCLNT_E_ENDPOINT_CREATE_FAILED`。
+    wasapi2sink も loopback の録音も失敗し、directsoundsink は開けた）を踏んだ**のが切り替えの
+    理由（数分後には WASAPI でまた開けた）。
+  * **耳は 1 つ = ミキサーも 1 つ**（`AudioOutput(1, …)` のスロット 0。スピーカーが 1 組なので）。
+    Window モードの耳は**最後に操作した（キーかボタンを押した）窓のカメラ**（main の
+    `audioEar`、最初はいちばん先の窓。耳の窓を閉じたら開いている最初の窓）。耳を替えても
+    同じミキサーに別の耳の状態を渡すだけなので、鳴っている音（BGM のループなど）は続く。
+    OpenXR モードの耳は HMD のカメラで、**位置と向きは本当の頭**（`Scene::buildAudioFrame` が
+    `Scene::viewBasis` = UI の板と同じ基底を使う。`setHmdHead` の頭が 0.5 s より古ければ
+    カメラの基底）= 頭を回すと左右が入れ替わる。`<audiolistener body>` を書いたシーンは
+    どのモードでもその物が耳。
+  * **映像との同期**: 窓は耳の窓の `Renderer::readbackLatency`（描いてから窓へ押し込むまで）を
+    `setVideoLatency` へ、HMD が走っている間は 0（描いた絵がすぐ目に出る）。
+  * **設定**: config.json の `audio`（`enabled`・`volume` 0〜2・`muted`・`sink`）。窓の **M キー =
+    ミュートの切り替え**（ブラウザの 🔊 に当たる）。
+  * **確認**（Windows 実機・Window モード・`audio.xml`）: sink をファイル（`audioconvert ! wavenc !
+    filesink`）にして 13 秒録り、2D の BGM・3D のエンジン音の左右の振れ（腕の 1 周 = 3 秒
+    周期）・着地音・4 秒ごとのベルが入っていること。既定のデバイス（autoaudiosink）へ出して
+    WASAPI のループバックで録り、同じ模様が鳴っていて 21 秒間に無音の 10 ms が 0 個
+    （途切れなし）、スピーカーから実際に聞こえること。**未確認**: M キー、複数の窓での耳の切り替え、デバイスが消えたときの
+    作り直しと別の sink への切り替え（切り替えを足した後は WASAPI が開けたので通っていない）、OpenXR モード（HMD から鳴るか・頭の向きと左右）。
 - **未**: AudioMixer のエフェクト（リバーブゾーン・ローパス・グループ）、指向性（cone）と
-  spread、HRTF（いまは等パワーのパン = Unity の既定のスペーシャライザ無しと同じ）、Unity の
-  custom rolloff カーブ、声の総数の上限と優先度、window / stream / rtsp モードの音声
-  （VideoStreamer は映像だけ）、録音、クリップの読み直し（ファイルを差し替えたら再起動）、
+  spread、HRTF（いまは等パワーのパン = Unity の既定のスペーシャライザ無しと同じ。HMD でも
+  上下・前後の定位は出ない）、Unity の
+  custom rolloff カーブ、声の総数の上限と優先度、stream / rtsp モードの音声
+  （VideoStreamer は映像だけ）、窓ごとの音（耳は 1 つ）、音声デバイスの一覧と選択の UI、録音、クリップの読み直し（ファイルを差し替えたら再起動）、
   物理の衝突から自動で鳴らす（いまはイベントの onCollision → playAudio で組む）。
 
 ## 流体（`<water>` + `<fluid>`。`src/fluid/` + `components/FluidComponent` + `physics/FluidParticles`）
@@ -3365,7 +3407,8 @@ src/
   render/        Renderer（Filament）, GltfLoader, EnvironmentLoader, ImageLoader
   streaming/     HttpServer, WebRtcStreamer（映像 + Opus の音声）, VideoStreamer（GStreamer）,
                  X11Window（Linux の Window モードの窓をモニターへ動かす・全画面にする）,
-                 AudioDecode（WAV 以外の音のファイルを GStreamer で復号）
+                 AudioDecode（WAV 以外の音のファイルを GStreamer で復号）,
+                 AudioPlayer（Window / OpenXR モードの音をこのマシンの音声デバイスへ出す）
   xr/           XR カメラ（一人称のリグ）の設計値と移動の計算（XrTypes / XrRig。純粋）と
                  手の値型（XrHand）
   openxr/        OpenXR モードの係（OpenXrSession: ランタイム・HMD・セッション・目の

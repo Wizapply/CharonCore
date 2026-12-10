@@ -51,6 +51,17 @@ struct AppConfig {
         std::vector<int> monitors;
     } window;
 
+    // Window / OpenXR モードの音（このマシンの音声デバイスへ出す。streaming/AudioPlayer）。
+    // web モードの音はブラウザへ送るので、ここの値は使わない。
+    struct Audio {
+        bool enabled = true;                  // false = 音を出さない（ミキサーも回さない）
+        double volume = 1.0;                  // 全体の音量（0〜2）
+        bool muted = false;                   // ミュートで始める（窓の M キーで切り替え）
+        // GStreamer の sink の記述。autoaudiosink = OS の既定のデバイス。デバイスを選ぶなら
+        // 例: "wasapi2sink device=\"...\""（gst-device-monitor-1.0 Audio/Sink で一覧）。
+        std::string sink = "autoaudiosink";
+    } audio;
+
     struct Video {
         // 描画解像度。ブラウザは拡大して表示するので、描画・エンコード・配信を
         // 軽く保つならここを下げる（1080p は 720p の約 2.2 倍の画素）。

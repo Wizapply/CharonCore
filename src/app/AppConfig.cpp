@@ -245,6 +245,12 @@ bool parseAppConfig(const std::string& text, AppConfig& cfg,
     r.boolean("window.allCameras", cfg.window.allCameras);
     r.intList("window.monitors", cfg.window.monitors, 0, 16, 0);
 
+    // ---- audio（Window / OpenXR モードのローカルの音）----
+    r.boolean("audio.enabled", cfg.audio.enabled);
+    r.number("audio.volume", cfg.audio.volume, 0.0, 2.0);
+    r.boolean("audio.muted", cfg.audio.muted);
+    r.str("audio.sink", cfg.audio.sink);
+
     // ---- video ----
     auto& vd = cfg.video;
     r.integer("video.width", vd.width, 16, 7680);

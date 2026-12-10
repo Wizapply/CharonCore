@@ -178,8 +178,10 @@ void Scene::buildAudioFrame(std::size_t cameraIndex, wizengine::audio::AudioFram
         L.attached = listener.body;
     } else {
         // そのページのカメラ（イベントのカメラ注文を当てた後 = このフレームに描いた視点）。
+        // OpenXR の HMD で見ているカメラは、リグの目ではなく本当の頭（位置と向き。
+        // viewBasis = UI の板を置くのと同じ基底。HMD が無ければカメラの基底）。
         const std::size_t cam = cameraIndex < cameras_.size() ? cameraIndex : 0;
-        const scenemath::Basis b = scenemath::cameraBasis(*cameras_[cam]);
+        const scenemath::Basis b = viewBasis(cam);
         L.pos = toV(b.eye);
         if (b.valid) {
             L.fwd = toV(b.forward);

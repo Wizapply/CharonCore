@@ -416,6 +416,7 @@ set(WIZ_STREAMING_SOURCES
     src/streaming/X11Window.cpp
     src/streaming/WebRtcStreamer.cpp
     src/streaming/AudioDecode.cpp
+    src/streaming/AudioPlayer.cpp
     src/audio/AudioClip.cpp
     src/audio/AudioMixer.cpp
     src/audio/AudioOutput.cpp)

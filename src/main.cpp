@@ -40,6 +40,7 @@
 #include "components/EditorComponent.h"
 #include "audio/AudioClip.h"
 #include "audio/AudioOutput.h"
+#include "streaming/AudioPlayer.h"
 #include "document/AudioTypes.h"
 #include "document/EditorTypes.h"
 #include "core/PortScan.h"
@@ -570,8 +571,14 @@ int run(int argc, char** argv) {
     // （listener のルートがこれを指しているため）。
     std::unique_ptr<HttpServer> controlHttp;
     std::unique_ptr<HttpListener> listener;  // the one port they all share
-    // オーディオ（サーバーで作って映像と同じ WebRTC の回線で送る）。クリップの読み込み
-    // （別スレッド）と、カメラごとのミキサーを回す音声のスレッド。web モードだけ。
+    // Window / OpenXR モードの音の出口（このマシンの音声デバイス）。耳は 1 つ = ミキサーも
+    // 1 つ（audioOut のスロット 0）で、耳にするカメラ audioEar は最後に操作した窓のカメラ
+    // （窓のスレッドが書く。XR モードは HMD のカメラ）。audioOut より前に宣言 = 後に壊れる。
+    std::unique_ptr<wizengine::streaming::AudioPlayer> audioPlayer;
+    std::atomic<std::size_t> audioEar{0};
+    // オーディオ: クリップの読み込み（別スレッド）と、ミキサーを回す音声のスレッド。
+    // web モードはカメラ（ページ）ごとのミキサーで、映像と同じ WebRTC の回線で送る。
+    // Window / OpenXR モードは上の audioPlayer へ。
     // endpoints より後に宣言 = 先に壊れる（sink が WebRtcStreamer を指しているため）。
     std::unique_ptr<wizengine::audio::AudioClipCache> audioClips;
     std::unique_ptr<wizengine::audio::AudioOutput> audioOut;
@@ -955,6 +962,29 @@ int run(int argc, char** argv) {
         std::string camList;
         for (const auto& w : windows) camList += " " + std::to_string(w.cam);
         LOGI("video", "%zu window(s): camera%s", windows.size(), camList.c_str());
+
+        // 音: このマシンの音声デバイスへ（config.json の audio）。スピーカーは 1 つなので
+        // ミキサーも 1 つで、耳 = 最後に操作した窓のカメラ（最初はいちばん先の窓。XR モードは
+        // HMD のカメラ = 頭）。耳を替えても鳴っている音は続く（同じミキサーに別の耳を渡す）。
+        if (cfg.audio.enabled && !windows.empty()) {
+            wizengine::streaming::AudioPlayer::Options ao;
+            ao.sink = cfg.audio.sink;
+            ao.volume = cfg.audio.volume;
+            audioPlayer = std::make_unique<wizengine::streaming::AudioPlayer>(ao);
+            audioPlayer->setMuted(cfg.audio.muted);
+            audioEar.store(windows.front().cam);
+            audioClips = std::make_unique<wizengine::audio::AudioClipCache>(wizengine::kAssetRoot);
+            audioClips->setFallbackDecoder(wizengine::streaming::decodeAudioFileGst);
+            audioOut = std::make_unique<wizengine::audio::AudioOutput>(1, *audioClips);
+            wizengine::streaming::AudioPlayer* player = audioPlayer.get();
+            audioOut->setSink(0, [player](const int16_t* pcm, std::size_t frames,
+                                          double latency) {
+                player->push(pcm, frames, latency);
+            });
+            audioOut->start();
+        } else if (!cfg.audio.enabled) {
+            LOGI("audio", "local audio output: off (config audio.enabled = false)");
+        }
     } else {
         streamer = std::make_unique<VideoStreamer>(
             outputMode, kWidth, kHeight, kFps,
@@ -1033,10 +1063,15 @@ int run(int argc, char** argv) {
         const double videoW = double(kWidth), videoH = double(kHeight);
         for (auto& cw : windows) {
         const auto win = cw.input;
-        cw.streamer->setNavigationHandler([&scene, &tuning, win, videoW,
+        wizengine::streaming::AudioPlayer* const player = audioPlayer.get();
+        cw.streamer->setNavigationHandler([&scene, &tuning, &audioEar, player, win, videoW,
                                            videoH](const NavEvent& e) {
             // この窓のカメラ（XR モードのミラーはシーンの切り替えで変わることがある）。
             const std::size_t cam = win->camera.load();
+            // 音の耳 = 最後に操作した（キーかボタンを押した）窓のカメラ。
+            if (e.type == NavEvent::Type::KeyPress || e.type == NavEvent::Type::MousePress) {
+                audioEar.store(cam);
+            }
             auto post = [&scene, cam](nlohmann::json msg) {
                 scene.postCommand(cam, std::move(msg));
             };
@@ -1185,6 +1220,12 @@ int run(int argc, char** argv) {
                     post({{"cmd", "pause"}});
                 } else if (is({"r"})) {
                     post({{"cmd", "reset"}});
+                } else if (is({"m"})) {
+                    // M = 音のミュート（ブラウザの映像ヘッダーの 🔊 に当たる）。
+                    if (player) {
+                        LOGI("audio", "local audio output: %s",
+                             player->toggleMuted() ? "muted" : "unmuted");
+                    }
                 } else if (is({"-", "minus", "subtract", "num -", "kp_subtract"}) ||
                            is({"+", "=", "plus", "equal", "add", "num +", "kp_add", ";", "^"})) {
                     static const double kScales[] = {1, 0.5, 0.25, 0.1, 0.05, 0.02, 0.01};
@@ -1683,6 +1724,17 @@ int run(int argc, char** argv) {
                 }
                 ++open;
             }
+            // 耳にしていた窓を閉じたら、開いている最初の窓のカメラを耳にする。
+            if (audioOut && !xrOn) {
+                const std::size_t ear = audioEar.load();
+                bool earOpen = false;
+                for (const auto& w : windows) earOpen = earOpen || (w.streamer && w.cam == ear);
+                for (const auto& w : windows) {
+                    if (earOpen || !w.streamer) continue;
+                    audioEar.store(w.cam);
+                    earOpen = true;
+                }
+            }
             if (open == 0) {
                 LOGI("app", "all video windows closed - shutting down");
                 g_run = 0;
@@ -1777,6 +1829,18 @@ int run(int argc, char** argv) {
 
         // Copy the latest physics poses to the renderables.
         scene.applyToRenderer();
+
+        // Window / OpenXR モードの音: このフレームに描く状態（耳 = 操作した窓のカメラ、XR は
+        // HMD のカメラ = 頭の位置と向き）をミキサーへ。HMD は描いた絵がすぐ目に出るので
+        // 映像の遅れは 0、窓は読み戻しの遅れ（下の renderFrame の中で渡す）。
+        const std::size_t localEar = xrOn ? xrCam : audioEar.load();
+        if (audioOut && !windows.empty()) {
+            wizengine::audio::AudioFrame af;
+            scene.buildAudioFrame(localEar, af);
+            af.paused = tuning.paused.load();
+            audioOut->submit(0, std::move(af));
+            if (xrPaced) audioOut->setVideoLatency(0, 0.0);
+        }
 
         // ---- OpenXR: 目を描いて HMD へ ---------------------------------------------
         if (xrPaced) {
@@ -1879,7 +1943,13 @@ int run(int argc, char** argv) {
                 if (!w.streamer) continue;
                 // onFrame はこの呼び出しの中で（前に描いた絵を）呼ばれるだけで、残らない。
                 VideoStreamer* vs = w.streamer.get();
-                renderer.renderFrame(w.view, [vs](const uint8_t* data, size_t size) {
+                // 耳の窓の「描いてから押し込むまでの遅れ」= 音をずらす量（HMD が走っている
+                // 間は HMD に合わせるので渡さない）。
+                const bool earWindow = audioOut && !xrPaced && w.cam == localEar;
+                const std::size_t view = w.view;
+                renderer.renderFrame(w.view, [&, vs, earWindow, view](const uint8_t* data,
+                                                                      size_t size) {
+                    if (earWindow) audioOut->setVideoLatency(0, renderer.readbackLatency(view));
                     vs->pushFrame(data, size);
                 });
             }
@@ -1975,7 +2045,8 @@ int run(int argc, char** argv) {
     aiComp->shutdown();
     // Readbacks are asynchronous, so let the in-flight ones land before the
     // encoders and their buffers go away.
-    if (audioOut) audioOut->stop();  // sink（WebRtcStreamer）へ書くスレッドを先に止める
+    // sink（WebRtcStreamer / AudioPlayer）へ書くスレッドを先に止める
+    if (audioOut) audioOut->stop();
     renderer.finishPendingReadbacks();
     // OpenXR: Filament の目（スワップチェーン）→ OpenXR のスワップチェーンとセッション →
     // （main を抜けて）Renderer = Vulkan のデバイス → OpenXR のインスタンス、の順で返す。
