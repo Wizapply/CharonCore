@@ -4,6 +4,7 @@
 // 文書との変換は SceneSerialize.cpp。共通の下準備は SceneInternal.h。
 #include "scene/SceneInternal.h"
 #include "scene/PrefabDefaults.h"
+#include "physics/PluginWorld.h"
 #include "components/UiInputComponent.h"
 #include "components/UiRenderComponent.h"
 
@@ -701,6 +702,7 @@ void Scene::stepPhysics(double dt) {
         }
     }
     updateJointStats();
+    updateContactStats(true);
     // イベントグラフは step の後: 衝突トリガーはこのステップが作った接触を
     // 見る（前に置くと 1 ステップ古い接触に反応する）。
     runEventGraph(dt);
@@ -760,6 +762,60 @@ std::vector<Scene::JointStat> Scene::jointStats() {
     return jointStats_;
 }
 
+void Scene::updateContactStats(bool collect) {
+    std::vector<ContactStat> stats;
+    if (collect) {
+        // physId -> オブジェクト番号。ボディは他にも居る（地面・静的メッシュ・
+        // 作り直しで退場した旧ボディ）ので、生きている物だけを引く
+        // （SceneEvents の衝突トリガーと同じ寄せ方）。
+        std::map<std::size_t, int> byPhys;
+        for (std::size_t i = 0; i < boxes_.size(); ++i) {
+            if (boxes_[i].alive && boxes_[i].physId != GameObject::kInvalidId) {
+                byPhys[boxes_[i].physId] = int(i);
+            }
+        }
+        auto isGround = [this](std::size_t id) {
+            return id == groundPhysId_ || isTerrainBody(id);
+        };
+        for (const ContactInfo& c : physics_.activeContacts()) {
+            if (stats.size() >= kMaxContactStats) break;
+            int a = 0, b = 0;
+            const auto ia = byPhys.find(c.a);
+            const auto ib = byPhys.find(c.b);
+            if (ia != byPhys.end()) a = ia->second;
+            else if (isGround(c.a)) a = -1;
+            else continue;  // 退場済みボディや静的メッシュは出さない
+            if (ib != byPhys.end()) b = ib->second;
+            else if (isGround(c.b)) b = -1;
+            else continue;
+            if (a == -1 && b == -1) continue;  // 床とテレイン（どちらも固定）
+            ContactStat s;
+            s.a = a;
+            s.b = b;
+            s.force = c.force;
+            s.normalForce = c.normalForce;
+            s.nx = c.nx;
+            s.ny = c.ny;
+            s.nz = c.nz;
+            s.depth = c.depth;
+            if (s.a > s.b) {  // 番号順に揃え、法線は a -> b のまま保つ
+                std::swap(s.a, s.b);
+                s.nx = -s.nx;
+                s.ny = -s.ny;
+                s.nz = -s.nz;
+            }
+            stats.push_back(s);
+        }
+    }
+    std::lock_guard<std::mutex> lk(poseMutex_);
+    contactStats_.swap(stats);
+}
+
+std::vector<Scene::ContactStat> Scene::contactStats() {
+    std::lock_guard<std::mutex> lk(poseMutex_);
+    return contactStats_;
+}
+
 // エディタモードの 1 パス。積分しない代わりに、掴んでいる物の置き直しと
 // 姿勢スナップショットの更新だけを行う。物理スレッドから呼ぶこと。
 void Scene::stepEditor(double dt) {
@@ -778,6 +834,9 @@ void Scene::stepEditor(double dt) {
 // Put everything back where it was placed. Called from the browser (Reset) and
 // whenever the simulation is stopped.
 void Scene::reset() {
+    // /scene の poseTime は「置き直してから何秒」で返す（/stats の simTime と同じ
+    // 数え方。simClock_ 自体はフェードの予定に使うので戻さない）。
+    poseTimeBase_ = simClock_;
     // 切り替えのフェードの途中なら、暗転ごと捨てる（Reset はその場で最初から）。
     cancelSceneTransition();
     // イベントの実行状態と、アクションが加えた上書き（色・ライト・固定）も
@@ -796,7 +855,21 @@ void Scene::reset() {
     // 流体粒子も最初の並びへ（設計が変わっていれば系ごと作り直す = 下の置き直し・
     // wakeAll・snapshot もそこで済んでいる）。
     if (resetFluid()) return;
+    // シミュレート中はジョイントとケーブルも開始と同じく張り直す: 置き直しただけでは、
+    // イベントが書き換えたモータの目標値・切れたジョイント・速度モータが積分している
+    // 角度が前の走行のまま残り、置き直した姿勢と食い違って暴れた（Chrono の Core で
+    // mechanisms.xml の腕が Reset の直後に飛んだ）。
+    const bool simulating = editor_.mode() == ed::AppMode::Simulate;
+    if (simulating) {
+        removeAllCables();
+        physics_.removeAllJoints();
+        jointPhysIds_.clear();
+    }
     restoreAuthoredPoses();
+    if (simulating) {
+        buildJoints();
+        buildCables();
+    }
     physics_.wakeAll();  // last: it also rebuilds the solver layout
     snapshot();
 }
@@ -947,6 +1020,7 @@ void Scene::endSimulationRun() {
     physics_.removeAllJoints();
     jointPhysIds_.clear();
     updateJointStats();  // 計測値も空に（破断表示を消す）
+    updateContactStats(false);
     // 流体粒子は系に残る（外せない）が、もう写さない = 描画は文書の配置に戻る。
     // 次の開始で系ごと作り直す。
     fluidLive_ = false;
@@ -1292,6 +1366,7 @@ void Scene::snapshot(bool cut) {
     fade.level = float(sceneFadeLevel(simClock_));
     std::lock_guard<std::mutex> lk(poseMutex_);
     latestPoses_.swap(poses);
+    latestPoseTime_ = simClock_ - poseTimeBase_;
     latestSoft_.swap(soft);
     latestCables_.swap(cables);
     latestFade_ = fade;
@@ -1334,6 +1409,13 @@ PhysicsBackend Scene::requiredBackend(ContactMethod& contact, std::string& reaso
     const ed::SimSettings s = editor_.sim();
     contact = s.contact == "smc" ? ContactMethod::SMC : ContactMethod::NSC;
     reason.clear();
+
+    // 0. 外部物理プラグイン: 頼まれていて使えるなら、文書の中身によらずプラグイン。持たない
+    //    機能（ジョイントなど）は作られずに残る（PhysicsWorld が断る）。
+    if (sys_.backend == PhysicsBackend::Plugin && wizengine::physics::physicsPluginAvailable()) {
+        reason = "physics.backend = plugin";
+        return PhysicsBackend::Plugin;
+    }
 
     // 1. Core を要する機能
     std::vector<std::string> why;
@@ -1413,7 +1495,8 @@ PhysicsBackend Scene::requiredBackend(ContactMethod& contact, std::string& reaso
 
     // 3. 既定
     PhysicsBackend want = sys_.backend;
-    if (want == PhysicsBackend::Multicore && !multicoreAvailable()) {
+    if ((want == PhysicsBackend::Multicore && !multicoreAvailable()) ||
+        want == PhysicsBackend::Plugin) {
         want = PhysicsBackend::Core;  // ビルドに無い（PhysicsWorld も Core に落とす）
     }
     return want;
@@ -1427,7 +1510,7 @@ bool Scene::syncBackend() {
     std::string note = std::string(physics_.backendName()) + " / " + physics_.contactName();
     if (!same) {
         LOGI("scene", "switching physics: %s/%s -> %s/%s%s%s", physics_.backendName(),
-             physics_.contactName(), want == PhysicsBackend::Multicore ? "multicore" : "core",
+             physics_.contactName(), backendLabel(want),
              contact == ContactMethod::SMC ? "smc" : "nsc", reason.empty() ? "" : " because: ",
              reason.c_str());
         rebuildPhysicsWorld(want, contact);
@@ -1485,6 +1568,7 @@ void Scene::rebuildPhysicsWorld(PhysicsBackend backend, ContactMethod contact) {
         physics_.wakeAll();
     } else {
         updateJointStats();
+        updateContactStats(false);  // 作り直しで番号が変わるので古い接触は捨てる
     }
     snapshot();
 }

@@ -299,11 +299,14 @@ bool parseAppConfig(const std::string& text, AppConfig& cfg,
     r.boolean("scene.idleWhenUnwatched", sc.idleWhenUnwatched);
 
     // ---- physics ----
-    std::string backend = sc.backend == PhysicsBackend::Multicore ? "multicore" : "core";
-    r.str("physics.backend", backend, {"core", "multicore"});
-    sc.backend = backend == "multicore" ? PhysicsBackend::Multicore : PhysicsBackend::Core;
+    std::string backend = backendLabel(sc.backend);
+    r.str("physics.backend", backend, {"core", "multicore", "plugin"});
+    sc.backend = backend == "multicore" ? PhysicsBackend::Multicore
+                 : backend == "plugin"  ? PhysicsBackend::Plugin
+                                        : PhysicsBackend::Core;
     r.boolean("physics.multicoreForSoftBodies", sc.multicoreForSoftBodies);
     r.integer("physics.multicoreMinBodies", sc.multicoreMinBodies, 0, 1000000);
+    r.str("physics.plugin", sc.physicsPlugin);
     r.boolean("physics.terrainForcesCore", sc.terrainForcesCore);
 
     // ---- ai ----

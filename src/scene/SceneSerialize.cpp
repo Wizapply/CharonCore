@@ -233,6 +233,9 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
     {
         std::lock_guard<std::mutex> pl(poseMutex_);
         poses = latestPoses_;
+        // この姿勢のシミュレーション時刻。/stats の simTime を別に読むと 1 往復
+        // ぶんずれるので、外から測るときはこちらを使う。
+        j["poseTime"] = latestPoseTime_;
     }
 
     // ---- エディタの状態 --------------------------------------------------
@@ -310,6 +313,21 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
             }
             j["joints"].push_back(e);
         }
+    }
+    // 直前のステップが作った接触（外からの計測・検証用）。番号はオブジェクト
+    // 番号で、地面とテレインは -1。接触が無いステップでは空の配列。
+    j["contacts"] = nlohmann::json::array();
+    for (const ContactStat& c : contactStats()) {
+        nlohmann::json e;
+        e["a"] = c.a;
+        e["b"] = c.b;
+        e["force"] = c.force;
+        e["normalForce"] = c.normalForce;
+        e["nx"] = c.nx;
+        e["ny"] = c.ny;
+        e["nz"] = c.nz;
+        e["depth"] = c.depth;
+        j["contacts"].push_back(std::move(e));
     }
     // ケーブル（FEA）。張力はシミュレート中だけ（端の拘束の反力）。
     j["cables"] = nlohmann::json::array();
@@ -502,6 +520,14 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
         e["x"] = poses[i].px;
         e["y"] = poses[i].py;
         e["z"] = poses[i].pz;
+        // 向き（単位四元数）。回っていない物のほうが多いので、恒等（1,0,0,0）の
+        // ときは送らない（名前・イベントと同じ扱い。読む側は無ければ恒等とみなす）。
+        if (poses[i].qw != 1.0 || poses[i].qx != 0.0 || poses[i].qy != 0.0 || poses[i].qz != 0.0) {
+            e["qw"] = poses[i].qw;
+            e["qx"] = poses[i].qx;
+            e["qy"] = poses[i].qy;
+            e["qz"] = poses[i].qz;
+        }
         e["heldBy"] = heldBy[i];
         e["shape"] = ed::shapeName(boxes_[i].desc.shape);
         if (boxes_[i].desc.fixed) e["fixed"] = true;

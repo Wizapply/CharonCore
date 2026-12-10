@@ -4,6 +4,8 @@
 #include "physics/ChronoCompat.h"  // physicsFeatures の WIZ_HAVE_*
 #include "physics/ContactReport.h"
 #include "physics/ModalAnalysis.h"
+#include "physics/PluginWorld.h"
+#include "core/Log.h"
 
 PhysicsFeatures physicsFeatures() {
     PhysicsFeatures f;
@@ -33,13 +35,22 @@ PhysicsFeatures physicsFeatures() {
     return f;
 }
 
-PhysicsWorld::PhysicsWorld(PhysicsBackend backend, ContactMethod contact)
-    : p_(std::make_unique<Parts>(backend, contact)) {
+PhysicsWorld::PhysicsWorld(PhysicsBackend backend, ContactMethod contact) {
+    p_ = std::make_unique<Parts>(attachPlugin(backend), contact);
     p_->createSystem();
 }
 
 // Parts が完全型のここで定義する。壊れる順は PhysicsParts.h（Parts の宣言の逆順）。
 PhysicsWorld::~PhysicsWorld() = default;
+
+PhysicsBackend PhysicsWorld::attachPlugin(PhysicsBackend backend) {
+    plugin_.reset();
+    if (backend != PhysicsBackend::Plugin) return backend;
+    std::string why;
+    plugin_ = wizengine::physics::PluginWorld::create(why);
+    if (!plugin_) LOGW("physics", "physics plugin unavailable: %s - using core", why.c_str());
+    return PhysicsBackend::Core;
+}
 
 void PhysicsWorld::wakeAll() {
     p_->sleeping.wakeAll();
@@ -49,6 +60,7 @@ void PhysicsWorld::wakeAll() {
 }
 
 void PhysicsWorld::step(double dt) {
+    if (plugin_) return plugin_->step(dt);
     // ソフトボディのばね: 積分の前に粒子の速度へ織り込む（接触ソルバは
     // この速度を見て解く）。
     p_->soft.solveSprings(dt);
@@ -79,30 +91,46 @@ std::size_t PhysicsWorld::addJoint(JointType type, std::size_t bodyA,
     return addJoint(spec);
 }
 
-std::size_t PhysicsWorld::addJoint(const JointSpec& spec) { return p_->joints.add(spec); }
+std::size_t PhysicsWorld::addJoint(const JointSpec& spec) {
+    if (plugin_) return plugin_->addJoint(spec);
+    return p_->joints.add(spec);
+}
 
 void PhysicsWorld::removeAllJoints() {
     p_->diag.restart();  // 次のシミュレート開始で診断行を出し直す
+    if (plugin_) { plugin_->removeAllJoints(); return; }
     p_->joints.removeAll();
 }
 
-std::size_t PhysicsWorld::jointCount() const { return p_->joints.count(); }
+std::size_t PhysicsWorld::jointCount() const {
+    return plugin_ ? plugin_->jointCount() : p_->joints.count();
+}
 
 bool PhysicsWorld::setJointMotorTarget(std::size_t joint, double target) {
+    if (plugin_) return plugin_->setJointMotorTarget(joint, target);
     return p_->joints.setMotorTarget(joint, target);
 }
 
 bool PhysicsWorld::jointReaction(std::size_t joint, double& force, double& torque) const {
+    if (plugin_) return plugin_->jointReaction(joint, force, torque);
     return p_->joints.reaction(joint, force, torque);
 }
 
-bool PhysicsWorld::jointBroken(std::size_t joint) const { return p_->joints.broken(joint); }
+bool PhysicsWorld::jointBroken(std::size_t joint) const {
+    return plugin_ ? plugin_->jointBroken(joint) : p_->joints.broken(joint);
+}
 
-std::vector<std::size_t> PhysicsWorld::takeBrokenJoints() { return p_->joints.takeBroken(); }
+std::vector<std::size_t> PhysicsWorld::takeBrokenJoints() {
+    if (plugin_) return plugin_->takeBrokenJoints();
+    return p_->joints.takeBroken();
+}
 
 // ---- ケーブル（本体は Cables）-----------------------------------------------
 
-std::size_t PhysicsWorld::addCable(const CableSpec& spec) { return p_->cables.add(spec); }
+std::size_t PhysicsWorld::addCable(const CableSpec& spec) {
+    if (plugin_) return kInvalidId;
+    return p_->cables.add(spec);
+}
 
 void PhysicsWorld::removeAllCables() { p_->cables.removeAll(); }
 
@@ -117,6 +145,7 @@ double PhysicsWorld::cableTension(std::size_t cable) const { return p_->cables.t
 // ---- 流体粒子（本体は FluidParticles）--------------------------------------------
 
 bool PhysicsWorld::addFluid(const FluidSpec& spec, std::string& why) {
+    if (plugin_) { why = "fluid particles are not supported on the physics plugin"; return false; }
     return p_->fluid.add(spec, why);
 }
 
@@ -135,6 +164,7 @@ bool PhysicsWorld::resetFluid() { return p_->fluid.resetToInitial(); }
 // ---- 1D のシャフト網（本体は ShaftNetworks）-------------------------------------
 
 std::size_t PhysicsWorld::addShaftNetwork(const wizengine::physics::ShaftNetworkSpec& spec) {
+    if (plugin_) return kInvalidId;
     return p_->shafts.add(spec);
 }
 
@@ -160,6 +190,7 @@ void PhysicsWorld::readShaftNetwork(std::size_t net,
 // ---- モーダル解析（本体は ModalAnalysis）------------------------------------
 
 bool PhysicsWorld::modalFrequencies(int count, std::vector<double>& hz, std::string& why) {
+    if (plugin_) { why = "modal analysis is not supported on the physics plugin"; return false; }
     return wizengine::physics::modalFrequencies(p_->system, count, hz, why);
 }
 
@@ -174,13 +205,18 @@ std::size_t PhysicsWorld::sleepingCount() const { return p_->sleeping.count(); }
 
 // ---- ソフトボディ（本体は SoftBodies）-----------------------------------------
 
-bool PhysicsWorld::isSoftBody(std::size_t id) const { return p_->soft.isRoot(id); }
+bool PhysicsWorld::isSoftBody(std::size_t id) const {
+    if (plugin_) return false;
+    return p_->soft.isRoot(id);
+}
 
 std::size_t PhysicsWorld::softParticleCount(std::size_t id) const {
+    if (plugin_) return 0;
     return p_->soft.particleCount(id);
 }
 
 void PhysicsWorld::softParticlePositions(std::size_t id, std::vector<float>& out) const {
+    if (plugin_) { out.clear(); return; }
     p_->soft.particlePositions(id, out);
 }
 
@@ -191,14 +227,17 @@ void PhysicsWorld::setSmcDefaults(double young, double poisson) {
 }
 
 bool PhysicsWorld::setBodySurface(std::size_t id, const BodyOptions& options) {
+    if (plugin_) return true;  // PoC: 全ボディ共通の材質
     return p_->materials.setBodySurface(id, options);
 }
 
 void PhysicsWorld::setSurfaceMaterial(float friction, float restitution) {
+    if (plugin_) plugin_->setSurfaceMaterial(friction, restitution);
     p_->materials.setSurfaceMaterial(friction, restitution);
 }
 
 void PhysicsWorld::setRollingFriction(float rolling, float spinning) {
+    if (plugin_) plugin_->setRollingFriction(rolling, spinning);
     p_->materials.setRollingFriction(rolling, spinning);
 }
 
@@ -206,6 +245,7 @@ void PhysicsWorld::setRollingFriction(float rolling, float spinning) {
 
 std::size_t PhysicsWorld::setTerrain(std::shared_ptr<const wizengine::terrain::HeightField> field,
                                      const BodyOptions& terrainOptions) {
+    if (plugin_) return kInvalidId;  // プラグインはテレインを持たない（約束 v1）
     if (!field) {
         clearTerrain();
         return kInvalidId;
@@ -228,7 +268,10 @@ bool PhysicsWorld::hasTerrain() const { return p_->terrain.hasTerrain(); }
 
 std::size_t PhysicsWorld::terrainBodyId() const { return p_->terrain.bodyId(); }
 
-bool PhysicsWorld::hasTerrainProxy(std::size_t id) const { return p_->terrain.hasProxy(id); }
+bool PhysicsWorld::hasTerrainProxy(std::size_t id) const {
+    if (plugin_) return false;
+    return p_->terrain.hasProxy(id);
+}
 
 PhysicsWorld::TerrainContactShape PhysicsWorld::terrainContactShape(std::size_t id) const {
     return p_->terrain.contactShape(id);
@@ -237,17 +280,21 @@ PhysicsWorld::TerrainContactShape PhysicsWorld::terrainContactShape(std::size_t 
 // ---- 重力オフ・減衰・接触の報告 ----------------------------------------------
 
 void PhysicsWorld::setBodyGravity(std::size_t id, bool enabled) {
+    if (plugin_) { plugin_->setBodyGravity(id, enabled); return; }
     p_->gravity.setEnabled(id, enabled);
 }
 
 void PhysicsWorld::setDamping(double linearPerSecond, double angularPerSecond) {
+    if (plugin_) plugin_->setDamping(linearPerSecond, angularPerSecond);
     p_->damping.set(linearPerSecond, angularPerSecond);
 }
 
 std::vector<ContactInfo> PhysicsWorld::activeContacts() const {
+    if (plugin_) return plugin_->activeContacts();
     return wizengine::physics::activeContacts(p_->system, p_->bodies);
 }
 
 std::vector<std::pair<std::size_t, std::size_t>> PhysicsWorld::activeContactPairs() const {
+    if (plugin_) return plugin_->activeContactPairs();
     return wizengine::physics::activeContactPairs(p_->system, p_->bodies);
 }

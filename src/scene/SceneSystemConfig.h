@@ -47,6 +47,9 @@ struct SceneSystemConfig {
     // 直接法・HHT・モーダル・テレイン）があれば Core、ソフトボディか多数の
     // 剛体があれば Multicore（ビルドにあれば）、どちらでもなければこれ。
     PhysicsBackend backend = PhysicsBackend::Core;
+    // backend = Plugin のときの外部物理プラグイン（physics/PhysicsPlugin.h）の場所。
+    // 相対パスは実行ファイルのフォルダから。
+    std::string physicsPlugin;
     // ソフトボディが 1 個でもあれば Multicore へ（1 個で最大 512 粒子 = 剛体）。
     bool multicoreForSoftBodies = true;
     // 剛体（プレハブの collide 部品も 1 個と数える）がこの数以上で Multicore。

@@ -1721,10 +1721,14 @@ PartDesc partFromXml(const xml::Element& e, const std::vector<MeshAssetDesc>& me
         }
     }
     p.collide = e.boolean("collide", p.collide);
+    // 当たり判定は車体に固定の箱 / 球 / 円柱だけ（clampPart と同じ条件。
+    // 円柱の当たり形状は Chrono・外部プラグインの両方にあるので、箱と球と
+    // 同じく読み込みで通す。メッシュ部品とソケット付きの部品は未対応）。
     if (p.collide && (!p.socket.empty() ||
-                      (p.kind != PartKind::Box && p.kind != PartKind::Sphere))) {
-        warn(label + ": <part collide=\"true\"> only works for box / sphere parts fixed "
-                     "to the body - ignored");
+                      (p.kind != PartKind::Box && p.kind != PartKind::Sphere &&
+                       p.kind != PartKind::Cylinder))) {
+        warn(label + ": <part collide=\"true\"> only works for box / sphere / cylinder "
+                     "parts fixed to the body - ignored");
         p.collide = false;
     }
     p.visible = e.boolean("visible", p.visible);

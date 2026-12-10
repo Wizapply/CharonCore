@@ -94,6 +94,9 @@ PhysicsWorld.step(dt)
   まとめて作り直す**。スライダーを動かすたびに剛体を捨てないための遅延。
 - **ジョイントはシミュレート開始のたびに作り直す**（`Scene::buildJoints`）。
   エディタで物を動かしたあとも、拘束が今の位置に合った状態で張られる。
+  **シミュレート中の Reset もジョイントとケーブルを張り直す**（`Scene::reset`。以前は
+  物を置き直すだけで、イベントが書き換えたモータの目標値・切れたジョイント・速度モータの
+  積分した角度が残り、Core で mechanisms.xml の腕が Reset の直後に飛んだ）。
   停止時は `removeAllJoints()`。種類は `PhysicsWorld::JointType` の 14 種（ブッシュは B 群の章）
   （下の「Chrono の拘束・物性」の章）。基本 5 種は Chrono の
   `ChLinkLockLock` / `...Revolute` / `...Spherical` / `...Prismatic` /
@@ -1554,7 +1557,7 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
 | `cpu` | `physicsCores` / `renderCores`（"0-11" 形式）・`physicsThreads` |
 | `log` | `level`（debug / info / warn / error。環境変数 `WIZENGINE_LOG` が優先） |
 | `scene` | `startupScene`・`startMode`・`maxCameras`・`editorCamera`・`idleWhenUnwatched` |
-| `physics` | `backend`・`multicoreForSoftBodies`・`multicoreMinBodies`・`terrainForcesCore` |
+| `physics` | `backend`（core / multicore / plugin）・`plugin`（外部物理プラグインの DLL / .so）・`multicoreForSoftBodies`・`multicoreMinBodies`・`terrainForcesCore` |
 | `ai` | `llm`（url / model / apiKey / temperature / timeoutSec / repairs / maxSceneKB）・`meshy`（url / apiKey / refine / artStyle / aiModel / targetPolycount / pollSec / timeoutSec / maxDownloadMB）・`vision`（rounds / width / detail / quality）・`history`・`maxMeshes`・`caFile`・`generatedDir` |
 
 - **優先順位は「既定値 < config.json < exe 引数」**。既定値の定義はコードに
@@ -1648,6 +1651,20 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
   Alt+Enter（シンク自身）と F11（navigation のキー → 窓ごとの `WindowInput::fullscreenToggle`
   → 描画ループがその窓の `toggleFullscreen`）。
   全画面のプロパティが無いシンクでは F11 は何もしない（LOGW）。
+- **外部物理プラグイン**（`physics.backend = "plugin"` + `physics.plugin`）: 剛体と接触の計算を
+  別の物理エンジンの DLL / .so に任せる（描画・エディタ・イベントは Charon のまま）。約束は
+  `src/physics/PhysicsPlugin.h` が唯一の定義（POD 型と素の配列だけの C++ インターフェース +
+  `extern "C"` の `wiz_physics_plugin_create`、`kApiVersion` が合わなければプラグインが断る）、
+  読み込みと Chrono の型との詰め替えは `physics/PluginWorld.{h,cpp}`。PhysicsWorld はボディの
+  操作をここへ中継し、下の Chrono の系は Core で空のまま。約束が持つのは剛体（箱・球・凸包・
+  形の無いフレーム + 追加形状）・重力（ボディごとのオン / オフも）・共通の接触材質・転がり抵抗・
+  減衰・置き直し・固定・力・速度・接触の報告と、**ジョイント**（v2。`JointDesc` は `JointSpec` と
+  同じ意味 = ワールドの anchor / axis、b から見た a が axis まわりに右ねじで正、0 = 張った姿勢、
+  モータ・範囲・ばね・破断・反力。種類ごとにプラグインが受けるか決め、受けない種類は
+  kInvalidJoint = そのジョイントだけ張らない）。ソフトボディ・ケーブル・テレイン・流体・
+  シャフト網・モーダルは作らずに断る（三角メッシュの当たり判定は凸包で代用）。読めない・作れないときは LOGW を出して
+  Core で走る。**商用エンジンの実装はこのリポジトリに入れない**（利用規約で API の公開が
+  禁じられているものがある。プラグインは別の非公開リポジトリで作る）。
 - **SceneConfig.h との分担**: 「どのマシンで・どう動かすか」で変わる値が
   config.json、物理の手触り（摩擦・減衰・反復回数・スリープ）やライトの初期
   構成・掴みのばねといった**エンジンの既定値**は従来どおり `SceneConfig.h`
@@ -3205,8 +3222,8 @@ collide 部品の外接箱、当たり判定は collide 部品だけ）が実体
   重ねる当たり判定だけの箱（部屋の壁・床）。collide とクリックの当たり（`pickBoxAt`）は
   今までどおりで、そのオブジェクトのプレハブ編集中だけは見せる（選んで動かせるように）。
 - **当たり判定 `collide`**（文書は `<part collide="true"/>`、Inspector の部品
-  の「当たり判定」チェック。箱 / 球で socket が空の部品だけ - `clampPart` が
-  他を false に落とし、読み込みは警告する）。`Scene::collisionShapes` が
+  の「当たり判定」チェック。箱 / 球 / 円柱で socket が空の部品だけ -
+  `clampPart` が他を false に落とし、読み込みは警告する）。`Scene::collisionShapes` が
   `PhysicsWorld::ExtraShape` に直す。**固定の持ち主なら部品ごとに別の固定
   ボディ**（`addBox / addSphere` を普通に呼ぶ = 「固定の箱を並べた階段」と
   同じ物理で、Core / Multicore とも実績のある経路。番号は
@@ -3227,7 +3244,13 @@ collide 部品の外接箱、当たり判定は collide 部品だけ）が実体
   すべて EditorComponent → Op → 物理スレッド（イベントと同じ配管）。
   アセットパネルの **🧩 タイル**は右クリックで「選択オブジェクトに付ける /
   付けて編集 / 削除」。
-- **未**: 円柱 / メッシュ / ソケット付き部品の当たり判定、ビュー上のドラッグ
+- **円柱の部品も当たる**（`ChCollisionShapeCylinder`。軸は部品のローカル X =
+  `size.x` が長さ・`size.y` が直径で、Chrono の形は Z 軸が軸なので
+  `attachExtraShapes` が「Z を X へ」の回転を重ねる。ヘッダの無い Chrono は
+  見た目だけに落として警告）。**円柱だけのボディ**は geom を書かない
+  `<body mass>` に円柱 1 個のプレハブを付ける（`addFrame` + 複合形状。
+  Core の慣性は collide 部品の外接箱ぶんで、本物の円柱より大きい）。
+- **未**: メッシュ / ソケット付き部品の当たり判定、ビュー上のドラッグ
   以外の複数選択、部品の複製。
 
 ## ギズモ（`src/components/GizmoComponent.{h,cpp}`）

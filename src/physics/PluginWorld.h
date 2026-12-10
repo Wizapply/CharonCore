@@ -1,0 +1,115 @@
+#pragma once
+
+// 外部物理プラグイン（physics/PhysicsPlugin.h）の読み込みと、PhysicsWorld との橋渡し。
+// PhysicsWorld が backend == Plugin のときにボディの操作をここへ中継し、ここが
+// Chrono の値型とプラグインの POD 型を詰め替えて呼ぶ。
+//
+// DLL は最初に使うときに 1 回だけ読み、外さない（プラグインがスレッドを持っていても
+// プロセスの終わりまで安全に残る）。
+
+#include <cstddef>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+#include "physics/PhysicsTypes.h"
+
+namespace wizengine {
+namespace physics {
+
+namespace plugin {
+class World;
+}
+
+// プラグインの場所（config.json の physics.plugin）。main が起動時に 1 回だけ設定する。
+// 相対パスは実行ファイルのあるフォルダから。
+void setPhysicsPluginPath(const std::string& path);
+
+// プラグインを読めて、世界を作れそうか（初回に DLL を読む）。
+bool physicsPluginAvailable();
+
+class PluginWorld {
+public:
+    // プラグインを読み、世界を 1 つ作る。失敗したら nullptr と理由（英語）。
+    static std::unique_ptr<PluginWorld> create(std::string& why);
+    ~PluginWorld();
+
+    const char* name() const;
+
+    void step(double dt);
+    StepTimers timers() const;
+
+    void setGravity(double gx, double gy, double gz);
+    void setNumThreads(int threads);
+    void setSurfaceMaterial(float friction, float restitution);
+    void setRollingFriction(float rolling, float spinning);
+    void setDamping(double linearPerSecond, double angularPerSecond);
+
+    // 引数の意味は PhysicsWorld の同名メソッドと同じ。
+    std::size_t addBox(double sx, double sy, double sz, double density,
+                       const chrono::ChVector3d& pos, const chrono::ChQuaternion<>& rot,
+                       bool fixed, const std::vector<ExtraShape>& extras);
+    std::size_t addSphere(double radius, double density, const chrono::ChVector3d& pos,
+                          const chrono::ChQuaternion<>& rot, bool fixed,
+                          const std::vector<ExtraShape>& extras);
+    std::size_t addFrame(double mass, const chrono::ChVector3d& pos,
+                         const chrono::ChQuaternion<>& rot, bool fixed,
+                         const std::vector<ExtraShape>& extras);
+    // プラグインはボディの原点と重心を別に持つ前提 = 見た目をずらさない（hullCenter は 0）。
+    std::size_t addConvexHull(const std::vector<chrono::ChVector3d>& points, double mass,
+                              const chrono::ChVector3d& pos, const chrono::ChQuaternion<>& rot,
+                              const std::vector<ExtraShape>& extras,
+                              chrono::ChVector3d* hullCenter);
+
+    // 追加した直後に BodyOptions のうちプラグインが受けるもの（いまは重力のオン / オフ）を
+    // 当てて、番号をそのまま返す。
+    std::size_t withOptions(std::size_t id, const BodyOptions& options);
+    void setBodyGravity(std::size_t id, bool enabled);
+
+    std::size_t bodyCount() const;
+    bool bodyActive(std::size_t id) const;
+    void disableBody(std::size_t id);
+    BodyTransform bodyTransform(std::size_t id) const;
+    void placeBody(std::size_t id, const chrono::ChVector3d& pos,
+                   const chrono::ChQuaternion<>& rot);
+    void setBodyFixed(std::size_t id, bool fixed);
+    bool bodyFixed(std::size_t id) const;
+    double bodyMass(std::size_t id) const;
+    chrono::ChVector3d bodyVelocity(std::size_t id) const;
+    chrono::ChVector3d bodyAngularVelocity(std::size_t id) const;
+    chrono::ChVector3d bodyPointVelocity(std::size_t id, const chrono::ChVector3d& point) const;
+    void setBodyVelocity(std::size_t id, const chrono::ChVector3d& linear,
+                         const chrono::ChVector3d& angular);
+    // dt は使わない（プラグインは「次の 1 ステップのあいだ掛ける力」で受ける）。
+    void applyForce(std::size_t id, const chrono::ChVector3d& force, double dt);
+    void applyForceAtPoint(std::size_t id, const chrono::ChVector3d& force,
+                           const chrono::ChVector3d& point, double dt);
+
+    std::vector<std::pair<std::size_t, std::size_t>> activeContactPairs() const;
+    std::vector<ContactInfo> activeContacts() const;
+
+    // 子ボディ → 持ち主（PhysicsWorld::setAlias と同じ意味。接触の報告にだけ効く）。
+    // 固定のボディのプレハブ部品は部品ごとに別のボディになるので、その接触を
+    // 持ち主の番号に寄せないと、外（Scene）は知らない番号として落としてしまう。
+    void setAlias(std::size_t id, std::size_t owner);
+
+    // ジョイント（約束 v2）。意味は PhysicsWorld の同名メソッドと同じ。
+    std::size_t addJoint(const JointSpec& spec);
+    void removeAllJoints();
+    std::size_t jointCount() const;
+    bool setJointMotorTarget(std::size_t joint, double target);
+    bool jointReaction(std::size_t joint, double& force, double& torque) const;
+    bool jointBroken(std::size_t joint) const;
+    std::vector<std::size_t> takeBrokenJoints();
+
+private:
+    explicit PluginWorld(plugin::World* world);
+    std::size_t owner(std::size_t id) const;
+    plugin::World* w_;
+    std::unordered_map<std::size_t, std::size_t> alias_;  // 子 → 持ち主
+};
+
+}  // namespace physics
+}  // namespace wizengine

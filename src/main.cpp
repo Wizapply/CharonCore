@@ -64,6 +64,7 @@
 #include "xr/XrHand.h"
 #include "xr/XrRig.h"
 #include "physics/PhysicsWorld.h"
+#include "physics/PluginWorld.h"
 #include "render/Renderer.h"
 #include "scene/Scene.h"
 #include "scene/AssetUpload.h"
@@ -437,6 +438,7 @@ int run(int argc, char** argv) {
 
     // Backend (core / multicore): config.json の physics.backend。
     const PhysicsBackend requested = cfg.scene.backend;
+    wizengine::physics::setPhysicsPluginPath(cfg.scene.physicsPlugin);
     PhysicsWorld physics(requested);
     if (wizengine::engineCodename()[0] != '\0') {
         LOGI("app", "%s %s \"%s\"", wizengine::productName(), wizengine::engineVersion(),
@@ -446,7 +448,7 @@ int run(int argc, char** argv) {
     }
     LOGI("physics",
          "backend: requested=%s  compiled-in multicore=%s  using=%s",
-         requested == PhysicsBackend::Multicore ? "multicore" : "core",
+         backendLabel(requested),
          multicoreAvailable() ? "yes" : "no", physics.backendName());
     // ---- OpenXR（XR モード）: Engine を作る前にランタイムと HMD を探す --------------
     // Filament の Vulkan のデバイスを OpenXR に作らせる（HMD がつながった GPU）ので、
