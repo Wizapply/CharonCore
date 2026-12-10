@@ -59,7 +59,12 @@ std::size_t PhysicsWorld::addSoftBody(const SoftBodySpec& spec, const chrono::Ch
 }
 
 void PhysicsWorld::setAlias(std::size_t id, std::size_t owner) {
-    if (plugin_) return;
+    // プラグインのときも覚える（接触の報告で子ボディを持ち主に寄せるのに要る。
+    // 覚えていないと、固定のボディのプレハブ部品の接触が外から見えなくなる）。
+    if (plugin_) {
+        plugin_->setAlias(id, owner);
+        return;
+    }
     p_->bodies.setAlias(id, owner);
 }
 

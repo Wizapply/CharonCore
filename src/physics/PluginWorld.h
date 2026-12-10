@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -89,6 +90,11 @@ public:
     std::vector<std::pair<std::size_t, std::size_t>> activeContactPairs() const;
     std::vector<ContactInfo> activeContacts() const;
 
+    // 子ボディ → 持ち主（PhysicsWorld::setAlias と同じ意味。接触の報告にだけ効く）。
+    // 固定のボディのプレハブ部品は部品ごとに別のボディになるので、その接触を
+    // 持ち主の番号に寄せないと、外（Scene）は知らない番号として落としてしまう。
+    void setAlias(std::size_t id, std::size_t owner);
+
     // ジョイント（約束 v2）。意味は PhysicsWorld の同名メソッドと同じ。
     std::size_t addJoint(const JointSpec& spec);
     void removeAllJoints();
@@ -100,7 +106,9 @@ public:
 
 private:
     explicit PluginWorld(plugin::World* world);
+    std::size_t owner(std::size_t id) const;
     plugin::World* w_;
+    std::unordered_map<std::size_t, std::size_t> alias_;  // 子 → 持ち主
 };
 
 }  // namespace physics

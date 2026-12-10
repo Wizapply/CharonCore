@@ -263,17 +263,37 @@ std::vector<ContactInfo> PluginWorld::activeContacts() const {
     for (std::size_t i = 0; i < n; ++i) {
         const pl::Contact& c = buf[i];
         ContactInfo info;
-        info.a = c.a;
-        info.b = c.b;
+        // 子ボディ（固定のボディのプレハブ部品）は持ち主の番号に寄せる。
+        // Chrono 側の activeContacts（ContactReport.cpp）と同じ寄せ方で、
+        // 外（Scene）が知っている番号だけを返すため。
+        info.a = owner(c.a);
+        info.b = owner(c.b);
+        if (info.a == info.b) continue;  // 同じ持ち主の部品どうし
         info.force = c.force;
         info.normalForce = c.normalForce;
         info.nx = c.normal.x;
         info.ny = c.normal.y;
         info.nz = c.normal.z;
         info.depth = c.depth;
+        if (info.a > info.b) {  // 番号順に揃え、法線は a -> b のまま保つ
+            std::swap(info.a, info.b);
+            info.nx = -info.nx;
+            info.ny = -info.ny;
+            info.nz = -info.nz;
+        }
         out.push_back(info);
     }
     return out;
+}
+
+void PluginWorld::setAlias(std::size_t id, std::size_t owner) {
+    if (id == owner) return;
+    alias_[id] = owner;
+}
+
+std::size_t PluginWorld::owner(std::size_t id) const {
+    const auto it = alias_.find(id);
+    return it == alias_.end() ? id : it->second;
 }
 
 std::size_t PluginWorld::withOptions(std::size_t id, const BodyOptions& options) {
