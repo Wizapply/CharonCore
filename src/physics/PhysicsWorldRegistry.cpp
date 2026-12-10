@@ -1,6 +1,7 @@
 // ボディの追加の中継（本体は BodyFactory）と退場の順番（名簿は BodyRegistry）。
 
 #include "physics/PhysicsParts.h"
+#include "physics/PluginWorld.h"
 
 #include <chrono/physics/ChBody.h>
 #include <chrono/physics/ChSystem.h>
@@ -10,6 +11,7 @@ std::size_t PhysicsWorld::addSphere(double radius, double density,
                                     const chrono::ChQuaternion<>& rot, bool fixed,
                                     const std::vector<ExtraShape>& extras,
                                     const BodyOptions& options) {
+    if (plugin_) return plugin_->addSphere(radius, density, pos, rot, fixed, extras);
     return p_->factory.addSphere(radius, density, pos, rot, fixed, extras, options);
 }
 
@@ -18,6 +20,7 @@ std::size_t PhysicsWorld::addBox(double sx, double sy, double sz, double density
                                  const chrono::ChQuaternion<>& rot, bool fixed,
                                  const std::vector<ExtraShape>& extras,
                                  const BodyOptions& options) {
+    if (plugin_) return plugin_->addBox(sx, sy, sz, density, pos, rot, fixed, extras);
     return p_->factory.addBox(sx, sy, sz, density, pos, rot, fixed, extras, options);
 }
 
@@ -27,6 +30,7 @@ std::size_t PhysicsWorld::addTriangleMesh(const std::vector<chrono::ChVector3d>&
                                           const chrono::ChQuaternion<>& rot, bool fixed,
                                           const std::vector<ExtraShape>& extras,
                                           const BodyOptions& options) {
+    if (plugin_) return plugin_->addConvexHull(vertices, mass, pos, rot, extras, nullptr);  // PoC: 凸包で代用
     return p_->factory.addTriangleMesh(vertices, triangles, mass, pos, rot, fixed, extras, options);
 }
 
@@ -34,6 +38,7 @@ std::size_t PhysicsWorld::addFrame(double mass, const chrono::ChVector3d& pos,
                                    const chrono::ChQuaternion<>& rot, bool fixed,
                                    const std::vector<ExtraShape>& extras,
                                    const BodyOptions& options, bool terrainContact) {
+    if (plugin_) return plugin_->addFrame(mass, pos, rot, fixed, extras);
     return p_->factory.addFrame(mass, pos, rot, fixed, extras, options, terrainContact);
 }
 
@@ -43,23 +48,28 @@ std::size_t PhysicsWorld::addConvexHull(const std::vector<chrono::ChVector3d>& p
                                         const std::vector<ExtraShape>& extras,
                                         chrono::ChVector3d* hullCenter,
                                         const BodyOptions& options) {
+    if (plugin_) return plugin_->addConvexHull(points, mass, pos, rot, extras, hullCenter);
     return p_->factory.addConvexHull(points, mass, pos, rot, extras, hullCenter, options);
 }
 
 std::size_t PhysicsWorld::addSoftBody(const SoftBodySpec& spec, const chrono::ChVector3d& pos,
                                       const chrono::ChQuaternion<>& rot) {
+    if (plugin_) return kInvalidId;  // プラグインはソフトボディを持たない（約束 v1）
     return p_->soft.add(spec, pos, rot);
 }
 
 void PhysicsWorld::setAlias(std::size_t id, std::size_t owner) {
+    if (plugin_) return;
     p_->bodies.setAlias(id, owner);
 }
 
 std::size_t PhysicsWorld::bodyCount() const {
+    if (plugin_) return plugin_->bodyCount();
     return p_->bodies.count();
 }
 
 std::size_t PhysicsWorld::retiredBodiesInSystem() const {
+    if (plugin_) return 0;
     // Core は退場と同時に系から外している（detachBody）。
     if (p_->system.backend() != PhysicsBackend::Multicore) return 0;
     std::size_t n = 0;
@@ -70,6 +80,7 @@ std::size_t PhysicsWorld::retiredBodiesInSystem() const {
 }
 
 void PhysicsWorld::disableBody(std::size_t id) {
+    if (plugin_) return plugin_->disableBody(id);
     if (id >= p_->bodies.count() || !p_->bodies.active(id)) return;
     // テレインのゴーストは TerrainContact の持ち物: 系から外すと、直前の
     // ステップの接触が外れたボディを指したまま残るので、外さずに接触だけ止める。
@@ -100,5 +111,6 @@ void PhysicsWorld::Parts::detachBody(std::size_t id) {
 }
 
 bool PhysicsWorld::bodyActive(std::size_t id) const {
+    if (plugin_) return plugin_->bodyActive(id);
     return p_->bodies.active(id);
 }

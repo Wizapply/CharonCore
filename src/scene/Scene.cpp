@@ -4,6 +4,7 @@
 // 文書との変換は SceneSerialize.cpp。共通の下準備は SceneInternal.h。
 #include "scene/SceneInternal.h"
 #include "scene/PrefabDefaults.h"
+#include "physics/PluginWorld.h"
 #include "components/UiInputComponent.h"
 #include "components/UiRenderComponent.h"
 
@@ -1335,6 +1336,13 @@ PhysicsBackend Scene::requiredBackend(ContactMethod& contact, std::string& reaso
     contact = s.contact == "smc" ? ContactMethod::SMC : ContactMethod::NSC;
     reason.clear();
 
+    // 0. 外部物理プラグイン: 頼まれていて使えるなら、文書の中身によらずプラグイン。持たない
+    //    機能（ジョイントなど）は作られずに残る（PhysicsWorld が断る）。
+    if (sys_.backend == PhysicsBackend::Plugin && wizengine::physics::physicsPluginAvailable()) {
+        reason = "physics.backend = plugin";
+        return PhysicsBackend::Plugin;
+    }
+
     // 1. Core を要する機能
     std::vector<std::string> why;
     if (editor_.cableCount() > 0) why.push_back("FEA cable");
@@ -1413,7 +1421,8 @@ PhysicsBackend Scene::requiredBackend(ContactMethod& contact, std::string& reaso
 
     // 3. 既定
     PhysicsBackend want = sys_.backend;
-    if (want == PhysicsBackend::Multicore && !multicoreAvailable()) {
+    if ((want == PhysicsBackend::Multicore && !multicoreAvailable()) ||
+        want == PhysicsBackend::Plugin) {
         want = PhysicsBackend::Core;  // ビルドに無い（PhysicsWorld も Core に落とす）
     }
     return want;
@@ -1427,7 +1436,7 @@ bool Scene::syncBackend() {
     std::string note = std::string(physics_.backendName()) + " / " + physics_.contactName();
     if (!same) {
         LOGI("scene", "switching physics: %s/%s -> %s/%s%s%s", physics_.backendName(),
-             physics_.contactName(), want == PhysicsBackend::Multicore ? "multicore" : "core",
+             physics_.contactName(), backendLabel(want),
              contact == ContactMethod::SMC ? "smc" : "nsc", reason.empty() ? "" : " because: ",
              reason.c_str());
         rebuildPhysicsWorld(want, contact);

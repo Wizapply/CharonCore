@@ -75,7 +75,8 @@
   },
 
   "physics": {
-    "backend": "core",           // core | multicore（シーンが何も要求しないときの系）
+    "backend": "core",           // core | multicore | plugin（シーンが何も要求しないときの系）
+    "plugin": "",                // backend = plugin のときの外部物理プラグイン（DLL / .so。相対は exe から）
     "multicoreForSoftBodies": true,  // ソフトボディがあれば Multicore（ビルドにあれば）
     "multicoreMinBodies": 200,   // 剛体がこの数以上で Multicore。0 = 無効
     "terrainForcesCore": true    // テレインのあるシーンは Core

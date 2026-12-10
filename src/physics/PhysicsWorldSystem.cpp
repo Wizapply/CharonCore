@@ -2,6 +2,7 @@
 
 #include "physics/PhysicsParts.h"
 #include "core/Log.h"
+#include "physics/PluginWorld.h"
 
 #include <exception>
 #include <string>
@@ -33,6 +34,8 @@ void PhysicsWorld::recreate(PhysicsBackend backend, ContactMethod contact) {
     p_->terrain.clear();
     p_->loads.clear();
     p_->diag.restart();
+    // プラグイン: 世界ごと作り直す（ボディは Scene が作り直す）。Chrono の系は Core で組む。
+    backend = attachPlugin(backend);
     // 古い系を壊して頼まれた種類で組む（失敗の倒し先も同じ手順）。
     auto build = [&](PhysicsBackend kind) {
         p_->system.destroy(kind, contact);
@@ -91,13 +94,20 @@ void PhysicsWorld::Parts::createSystem() {
     system.applySolverSettings();
 }
 
-const char* PhysicsWorld::backendName() const { return p_->system.backendName(); }
-PhysicsBackend PhysicsWorld::backend() const { return p_->system.backend(); }
+const char* PhysicsWorld::backendName() const {
+    if (plugin_) return plugin_->name();
+    return p_->system.backendName();
+}
+PhysicsBackend PhysicsWorld::backend() const {
+    if (plugin_) return PhysicsBackend::Plugin;
+    return p_->system.backend();
+}
 const char* PhysicsWorld::contactName() const { return p_->system.contactName(); }
 ContactMethod PhysicsWorld::contactMethod() const { return p_->system.contact(); }
 const std::string& PhysicsWorld::solverName() const { return p_->system.solverName(); }
 
 void PhysicsWorld::setGravity(double gx, double gy, double gz) {
+    if (plugin_) plugin_->setGravity(gx, gy, gz);
     p_->system.setGravity(gx, gy, gz);
 }
 
@@ -111,7 +121,10 @@ void PhysicsWorld::setCollisionTolerances(double envelope, double margin) {
     p_->system.setCollisionTolerances(envelope, margin);
 }
 
-StepTimers PhysicsWorld::timers() const { return p_->system.timers(); }
+StepTimers PhysicsWorld::timers() const {
+    if (plugin_) return plugin_->timers();
+    return p_->system.timers();
+}
 
 void PhysicsWorld::setContactSettings(double recoverySpeed, double tolerance) {
     p_->system.setContactSettings(recoverySpeed, tolerance);
@@ -121,7 +134,10 @@ void PhysicsWorld::setContactRecoverySpeed(double recoverySpeed) {
     p_->system.setContactRecoverySpeed(recoverySpeed);
 }
 
-void PhysicsWorld::setNumThreads(int threads) { p_->system.setNumThreads(threads); }
+void PhysicsWorld::setNumThreads(int threads) {
+    if (plugin_) plugin_->setNumThreads(threads);
+    p_->system.setNumThreads(threads);
+}
 
 void PhysicsWorld::setSolverIterations(int iterations) {
     p_->system.setSolverIterations(iterations);

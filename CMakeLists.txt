@@ -380,6 +380,7 @@ set(WIZ_PHYSICS_SOURCES
     src/physics/PhysicsWorldMotion.cpp
     src/physics/PhysicsWorldRegistry.cpp
     src/physics/PhysicsWorldSystem.cpp
+    src/physics/PluginWorld.cpp
     src/physics/ShaftNetworks.cpp
     src/physics/Sleeping.cpp
     src/physics/SoftBodies.cpp

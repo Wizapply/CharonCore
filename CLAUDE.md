@@ -1514,7 +1514,7 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
 | `cpu` | `physicsCores` / `renderCores`（"0-11" 形式）・`physicsThreads` |
 | `log` | `level`（debug / info / warn / error。環境変数 `WIZENGINE_LOG` が優先） |
 | `scene` | `startupScene`・`startMode`・`maxCameras`・`editorCamera`・`idleWhenUnwatched` |
-| `physics` | `backend`・`multicoreForSoftBodies`・`multicoreMinBodies`・`terrainForcesCore` |
+| `physics` | `backend`（core / multicore / plugin）・`plugin`（外部物理プラグインの DLL / .so）・`multicoreForSoftBodies`・`multicoreMinBodies`・`terrainForcesCore` |
 | `ai` | `llm`（url / model / apiKey / temperature / timeoutSec / repairs / maxSceneKB）・`meshy`（url / apiKey / refine / artStyle / aiModel / targetPolycount / pollSec / timeoutSec / maxDownloadMB）・`vision`（rounds / width / detail / quality）・`history`・`maxMeshes`・`caFile`・`generatedDir` |
 
 - **優先順位は「既定値 < config.json < exe 引数」**。既定値の定義はコードに
@@ -1608,6 +1608,17 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
   Alt+Enter（シンク自身）と F11（navigation のキー → 窓ごとの `WindowInput::fullscreenToggle`
   → 描画ループがその窓の `toggleFullscreen`）。
   全画面のプロパティが無いシンクでは F11 は何もしない（LOGW）。
+- **外部物理プラグイン**（`physics.backend = "plugin"` + `physics.plugin`）: 剛体と接触の計算を
+  別の物理エンジンの DLL / .so に任せる（描画・エディタ・イベントは Charon のまま）。約束は
+  `src/physics/PhysicsPlugin.h` が唯一の定義（POD 型と素の配列だけの C++ インターフェース +
+  `extern "C"` の `wiz_physics_plugin_create`、`kApiVersion` が合わなければプラグインが断る）、
+  読み込みと Chrono の型との詰め替えは `physics/PluginWorld.{h,cpp}`。PhysicsWorld はボディの
+  操作をここへ中継し、下の Chrono の系は Core で空のまま。約束 v1 が持つのは剛体（箱・球・凸包・
+  形の無いフレーム + 追加形状）・重力・共通の接触材質・転がり抵抗・減衰・置き直し・固定・力・
+  速度・接触の報告まで。ジョイント・ソフトボディ・ケーブル・テレイン・流体・シャフト網・モーダルは
+  作らずに断る（三角メッシュの当たり判定は凸包で代用）。読めない・作れないときは LOGW を出して
+  Core で走る。**商用エンジンの実装はこのリポジトリに入れない**（利用規約で API の公開が
+  禁じられているものがある。プラグインは別の非公開リポジトリで作る）。
 - **SceneConfig.h との分担**: 「どのマシンで・どう動かすか」で変わる値が
   config.json、物理の手触り（摩擦・減衰・反復回数・スリープ）やライトの初期
   構成・掴みのばねといった**エンジンの既定値**は従来どおり `SceneConfig.h`

@@ -1,0 +1,286 @@
+// 外部物理プラグインの読み込みと詰め替え。説明は PluginWorld.h と PhysicsPlugin.h。
+
+#include "physics/PluginWorld.h"
+
+#include "core/Log.h"
+#include "physics/PhysicsPlugin.h"
+
+#include <algorithm>
+#include <filesystem>
+#include <mutex>
+#include <set>
+
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
+
+namespace wizengine {
+namespace physics {
+
+namespace {
+
+namespace pl = plugin;
+
+std::mutex gMutex;
+std::string gPath;
+bool gLoadTried = false;
+pl::CreateFn gCreate = nullptr;
+std::string gLoadError;
+
+std::filesystem::path exeDir() {
+#if defined(_WIN32)
+    wchar_t buf[MAX_PATH] = {};
+    GetModuleFileNameW(nullptr, buf, MAX_PATH);
+    return std::filesystem::path(buf).parent_path();
+#else
+    std::error_code ec;
+    return std::filesystem::read_symlink("/proc/self/exe", ec).parent_path();
+#endif
+}
+
+// DLL を読んで生成関数を引く（1 回だけ。gMutex の下で呼ぶ）。
+pl::CreateFn loadLocked(std::string& why) {
+    if (gLoadTried) {
+        why = gLoadError;
+        return gCreate;
+    }
+    gLoadTried = true;
+    if (gPath.empty()) {
+        gLoadError = "physics.plugin is not set in config.json";
+        why = gLoadError;
+        return nullptr;
+    }
+    std::filesystem::path p = std::filesystem::u8path(gPath);
+    if (p.is_relative()) p = exeDir() / p;
+#if defined(_WIN32)
+    // プラグインのフォルダを先に探し、その後は通常の順（PATH を含む）で依存 DLL を探す。
+    HMODULE mod = LoadLibraryExW(p.wstring().c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+    if (!mod) {
+        gLoadError = "cannot load physics plugin " + p.u8string() + " (Windows error " +
+                     std::to_string(GetLastError()) + ")";
+        why = gLoadError;
+        return nullptr;
+    }
+    gCreate = reinterpret_cast<pl::CreateFn>(GetProcAddress(mod, pl::kCreateSymbol));
+#else
+    void* mod = dlopen(p.u8string().c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (!mod) {
+        gLoadError = "cannot load physics plugin " + p.u8string() + ": " + dlerror();
+        why = gLoadError;
+        return nullptr;
+    }
+    gCreate = reinterpret_cast<pl::CreateFn>(dlsym(mod, pl::kCreateSymbol));
+#endif
+    if (!gCreate) {
+        gLoadError = "physics plugin " + p.u8string() + " has no " + pl::kCreateSymbol;
+        why = gLoadError;
+        return nullptr;
+    }
+    LOGI("physics", "physics plugin loaded: %s", p.u8string().c_str());
+    return gCreate;
+}
+
+pl::Vec3 toPl(const chrono::ChVector3d& v) { return pl::Vec3{v.x(), v.y(), v.z()}; }
+pl::Quat toPl(const chrono::ChQuaternion<>& q) { return pl::Quat{q.e0(), q.e1(), q.e2(), q.e3()}; }
+pl::Pose toPl(const chrono::ChVector3d& p, const chrono::ChQuaternion<>& q) {
+    return pl::Pose{toPl(p), toPl(q)};
+}
+chrono::ChVector3d toCh(const pl::Vec3& v) { return chrono::ChVector3d(v.x, v.y, v.z); }
+
+std::vector<pl::Shape> toPl(const std::vector<ExtraShape>& extras) {
+    std::vector<pl::Shape> out;
+    out.reserve(extras.size());
+    for (const ExtraShape& e : extras) {
+        pl::Shape s;
+        s.kind = e.sphere ? pl::ShapeKind::Sphere
+                          : e.cylinder ? pl::ShapeKind::Cylinder : pl::ShapeKind::Box;
+        s.size = toPl(e.size);
+        s.local = toPl(e.pos, e.rot);
+        out.push_back(s);
+    }
+    return out;
+}
+
+}  // namespace
+
+void setPhysicsPluginPath(const std::string& path) {
+    std::lock_guard<std::mutex> lk(gMutex);
+    gPath = path;
+}
+
+bool physicsPluginAvailable() {
+    std::lock_guard<std::mutex> lk(gMutex);
+    std::string why;
+    return loadLocked(why) != nullptr;
+}
+
+std::unique_ptr<PluginWorld> PluginWorld::create(std::string& why) {
+    pl::CreateFn create = nullptr;
+    {
+        std::lock_guard<std::mutex> lk(gMutex);
+        create = loadLocked(why);
+    }
+    if (!create) return nullptr;
+    char error[512] = {};
+    pl::World* w = create(pl::kApiVersion, error, sizeof(error));
+    if (!w) {
+        why = std::string("physics plugin refused to start: ") + error;
+        return nullptr;
+    }
+    return std::unique_ptr<PluginWorld>(new PluginWorld(w));
+}
+
+PluginWorld::PluginWorld(pl::World* world) : w_(world) {}
+
+PluginWorld::~PluginWorld() {
+    if (w_) w_->destroy();
+}
+
+const char* PluginWorld::name() const { return w_->name(); }
+
+void PluginWorld::step(double dt) {
+    if (dt > 0.0) w_->step(dt);
+}
+
+StepTimers PluginWorld::timers() const {
+    StepTimers t;
+    t.step = w_->lastStepMs();
+    return t;
+}
+
+void PluginWorld::setGravity(double gx, double gy, double gz) {
+    w_->setGravity(pl::Vec3{gx, gy, gz});
+}
+void PluginWorld::setNumThreads(int threads) { w_->setNumThreads(threads); }
+void PluginWorld::setSurfaceMaterial(float friction, float restitution) {
+    w_->setSurfaceMaterial(friction, restitution);
+}
+void PluginWorld::setRollingFriction(float rolling, float spinning) {
+    w_->setRollingFriction(rolling, spinning);
+}
+void PluginWorld::setDamping(double linearPerSecond, double angularPerSecond) {
+    w_->setDamping(linearPerSecond, angularPerSecond);
+}
+
+std::size_t PluginWorld::addBox(double sx, double sy, double sz, double density,
+                                const chrono::ChVector3d& pos, const chrono::ChQuaternion<>& rot,
+                                bool fixed, const std::vector<ExtraShape>& extras) {
+    const auto ex = toPl(extras);
+    const std::size_t id = w_->addBox(pl::Vec3{sx, sy, sz}, density, toPl(pos, rot), fixed,
+                                      ex.data(), ex.size());
+    return id == pl::kInvalidBody ? kInvalidId : id;
+}
+
+std::size_t PluginWorld::addSphere(double radius, double density, const chrono::ChVector3d& pos,
+                                   const chrono::ChQuaternion<>& rot, bool fixed,
+                                   const std::vector<ExtraShape>& extras) {
+    const auto ex = toPl(extras);
+    const std::size_t id =
+        w_->addSphere(radius, density, toPl(pos, rot), fixed, ex.data(), ex.size());
+    return id == pl::kInvalidBody ? kInvalidId : id;
+}
+
+std::size_t PluginWorld::addFrame(double mass, const chrono::ChVector3d& pos,
+                                  const chrono::ChQuaternion<>& rot, bool fixed,
+                                  const std::vector<ExtraShape>& extras) {
+    const auto ex = toPl(extras);
+    const std::size_t id = w_->addFrame(mass, toPl(pos, rot), fixed, ex.data(), ex.size());
+    return id == pl::kInvalidBody ? kInvalidId : id;
+}
+
+std::size_t PluginWorld::addConvexHull(const std::vector<chrono::ChVector3d>& points, double mass,
+                                       const chrono::ChVector3d& pos,
+                                       const chrono::ChQuaternion<>& rot,
+                                       const std::vector<ExtraShape>& extras,
+                                       chrono::ChVector3d* hullCenter) {
+    if (hullCenter) *hullCenter = chrono::ChVector3d(0, 0, 0);
+    std::vector<pl::Vec3> pts;
+    pts.reserve(points.size());
+    for (const auto& p : points) pts.push_back(toPl(p));
+    const auto ex = toPl(extras);
+    const std::size_t id = w_->addConvexHull(pts.data(), pts.size(), mass, toPl(pos, rot),
+                                             ex.data(), ex.size());
+    return id == pl::kInvalidBody ? kInvalidId : id;
+}
+
+std::size_t PluginWorld::bodyCount() const { return w_->bodyCount(); }
+bool PluginWorld::bodyActive(std::size_t id) const { return w_->bodyActive(id); }
+void PluginWorld::disableBody(std::size_t id) { w_->disableBody(id); }
+
+BodyTransform PluginWorld::bodyTransform(std::size_t id) const {
+    const pl::Pose p = w_->bodyPose(id);
+    return BodyTransform{p.p.x, p.p.y, p.p.z, p.q.w, p.q.x, p.q.y, p.q.z};
+}
+
+void PluginWorld::placeBody(std::size_t id, const chrono::ChVector3d& pos,
+                            const chrono::ChQuaternion<>& rot) {
+    w_->placeBody(id, toPl(pos, rot));
+}
+
+void PluginWorld::setBodyFixed(std::size_t id, bool fixed) { w_->setBodyFixed(id, fixed); }
+bool PluginWorld::bodyFixed(std::size_t id) const { return w_->bodyFixed(id); }
+double PluginWorld::bodyMass(std::size_t id) const { return w_->bodyMass(id); }
+
+chrono::ChVector3d PluginWorld::bodyVelocity(std::size_t id) const {
+    return toCh(w_->bodyVelocity(id));
+}
+chrono::ChVector3d PluginWorld::bodyAngularVelocity(std::size_t id) const {
+    return toCh(w_->bodyAngularVelocity(id));
+}
+chrono::ChVector3d PluginWorld::bodyPointVelocity(std::size_t id,
+                                                  const chrono::ChVector3d& point) const {
+    return toCh(w_->bodyPointVelocity(id, toPl(point)));
+}
+
+void PluginWorld::setBodyVelocity(std::size_t id, const chrono::ChVector3d& linear,
+                                  const chrono::ChVector3d& angular) {
+    w_->setBodyVelocity(id, toPl(linear), toPl(angular));
+}
+
+void PluginWorld::applyForce(std::size_t id, const chrono::ChVector3d& force, double) {
+    w_->applyForce(id, toPl(force));
+}
+
+void PluginWorld::applyForceAtPoint(std::size_t id, const chrono::ChVector3d& force,
+                                    const chrono::ChVector3d& point, double) {
+    w_->applyForceAtPoint(id, toPl(force), toPl(point));
+}
+
+std::vector<ContactInfo> PluginWorld::activeContacts() const {
+    std::vector<pl::Contact> buf(256);
+    std::size_t n = w_->contacts(buf.data(), buf.size());
+    if (n > buf.size()) {
+        buf.resize(n);
+        n = std::min(n, w_->contacts(buf.data(), buf.size()));
+    }
+    std::vector<ContactInfo> out;
+    out.reserve(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        const pl::Contact& c = buf[i];
+        ContactInfo info;
+        info.a = c.a;
+        info.b = c.b;
+        info.force = c.force;
+        info.normalForce = c.normalForce;
+        info.nx = c.normal.x;
+        info.ny = c.normal.y;
+        info.nz = c.normal.z;
+        info.depth = c.depth;
+        out.push_back(info);
+    }
+    return out;
+}
+
+std::vector<std::pair<std::size_t, std::size_t>> PluginWorld::activeContactPairs() const {
+    std::set<std::pair<std::size_t, std::size_t>> pairs;
+    for (const ContactInfo& c : activeContacts()) pairs.insert({c.a, c.b});
+    return {pairs.begin(), pairs.end()};
+}
+
+}  // namespace physics
+}  // namespace wizengine

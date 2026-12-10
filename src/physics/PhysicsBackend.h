@@ -9,4 +9,12 @@ enum class PhysicsBackend {
     // スレッドを使う）、スリープ対応
     Core,
     Multicore,  // ChSystemMulticoreNSC - OpenMP のソルバ + 衝突判定、スリープ無し
+    // 外部の物理エンジンのプラグイン（physics/PhysicsPlugin.h、config.json の physics.plugin）。
+    // ジョイント・ソフトボディなどは持たない（physics/PluginWorld.h）。下の Chrono の系は Core。
+    Plugin,
 };
+
+// 設定ファイル・ログでの名前（core / multicore / plugin）。
+inline const char* backendLabel(PhysicsBackend b) {
+    return b == PhysicsBackend::Multicore ? "multicore" : b == PhysicsBackend::Plugin ? "plugin" : "core";
+}

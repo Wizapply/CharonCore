@@ -18,6 +18,9 @@ namespace wizengine {
 namespace terrain {
 class HeightField;
 }
+namespace physics {
+class PluginWorld;
+}
 }
 
 PhysicsFeatures physicsFeatures();
@@ -437,6 +440,12 @@ private:
     // 担当の入れ物（Chrono の系と名簿。中身は PhysicsParts.h）。
     struct Parts;
     std::uint64_t systemSerial_ = 0;
+    // backend == Plugin のときの外部プラグインの世界（ボディの操作は全部こちらへ中継する）。
+    // Chrono の系（p_）は Core で作ったまま空で残る。
+    std::unique_ptr<wizengine::physics::PluginWorld> plugin_;
+    // backend == Plugin ならプラグインの世界を作り直し、Chrono に渡す種類（Core）を返す。
+    // プラグインを作れなければ LOGW を出して Core のまま（plugin_ は空）。
+    PhysicsBackend attachPlugin(PhysicsBackend backend);
     // 壊れる順番（ジョイント・ケーブル・荷重など）は Parts の中で持つ。
     std::unique_ptr<Parts> p_;
 };
