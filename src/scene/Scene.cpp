@@ -796,7 +796,21 @@ void Scene::reset() {
     // 流体粒子も最初の並びへ（設計が変わっていれば系ごと作り直す = 下の置き直し・
     // wakeAll・snapshot もそこで済んでいる）。
     if (resetFluid()) return;
+    // シミュレート中はジョイントとケーブルも開始と同じく張り直す: 置き直しただけでは、
+    // イベントが書き換えたモータの目標値・切れたジョイント・速度モータが積分している
+    // 角度が前の走行のまま残り、置き直した姿勢と食い違って暴れた（Chrono の Core で
+    // mechanisms.xml の腕が Reset の直後に飛んだ）。
+    const bool simulating = editor_.mode() == ed::AppMode::Simulate;
+    if (simulating) {
+        removeAllCables();
+        physics_.removeAllJoints();
+        jointPhysIds_.clear();
+    }
     restoreAuthoredPoses();
+    if (simulating) {
+        buildJoints();
+        buildCables();
+    }
     physics_.wakeAll();  // last: it also rebuilds the solver layout
     snapshot();
 }

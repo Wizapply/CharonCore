@@ -94,6 +94,9 @@ PhysicsWorld.step(dt)
   まとめて作り直す**。スライダーを動かすたびに剛体を捨てないための遅延。
 - **ジョイントはシミュレート開始のたびに作り直す**（`Scene::buildJoints`）。
   エディタで物を動かしたあとも、拘束が今の位置に合った状態で張られる。
+  **シミュレート中の Reset もジョイントとケーブルを張り直す**（`Scene::reset`。以前は
+  物を置き直すだけで、イベントが書き換えたモータの目標値・切れたジョイント・速度モータの
+  積分した角度が残り、Core で mechanisms.xml の腕が Reset の直後に飛んだ）。
   停止時は `removeAllJoints()`。種類は `PhysicsWorld::JointType` の 14 種（ブッシュは B 群の章）
   （下の「Chrono の拘束・物性」の章）。基本 5 種は Chrono の
   `ChLinkLockLock` / `...Revolute` / `...Spherical` / `...Prismatic` /
