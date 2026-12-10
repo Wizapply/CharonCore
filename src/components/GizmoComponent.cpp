@@ -23,6 +23,9 @@ constexpr int kNone = -1;
 constexpr int kAxisX = 0, kAxisY = 1, kAxisZ = 2;
 constexpr int kPlaneYZ = 3, kPlaneZX = 4, kPlaneXY = 5;  // 移動のみ
 constexpr int kUniform = 6;                              // 拡縮のみ
+// 選択中のライト / カメラのアイコンそのものを掴んだドラッグ（描くハンドルではない）。
+// 物のドラッグと同じく、画面に平行な面の上でカーソルに付いて動く（モードによらず移動）。
+constexpr int kFree = 7;
 
 // 平面ハンドルの法線がどの軸か。kPlaneYZ の法線は X。
 int planeNormalAxis(int handle) { return handle - kPlaneYZ; }
@@ -275,6 +278,11 @@ void buildGridPoints(std::vector<filament::math::float3>& gray,
 // カメラからの距離に比例（画面上でほぼ一定の見かけ）。
 constexpr double kIconScreenSize = 0.035;  // 画面の高さに対する見かけの半径
 constexpr double kIconPick = 0.06;         // アイコン中心の当たり判定（NDC）
+// 選択中のアイコンのこの範囲はギズモのハンドルより優先して自由移動にする（軸の根元や
+// 平面ハンドルがアイコンに重なって見えるので、そうしないとアイコンを押しても
+// ハンドルを掴んでしまう）。選ぶときの当たり判定と同じ広さ = 見えているアイコン。
+// 軸の棒は中心から 0.058（NDC）より外なので、棒そのものは今までどおり掴める。
+constexpr double kIconDrag = kIconPick;
 
 double iconSize(const Vec3& p, const scenemath::Basis& basis) {
     const double d = (p - basis.eye).norm();
@@ -794,6 +802,7 @@ struct GizmoComponent::Cam {
     Frame frame;                    // 開始時の座標系（途中で動かさない）
     double startParam = 0.0;        // 軸上の位置 / 半径
     Vec3 startPoint{0, 0, 0};       // 平面ドラッグの基準点
+    Vec3 freeNormal{0, 0, 1};       // 自由移動（kFree）の面の法線 = 開始時の視線
     double prevAngle = 0.0;         // 回転: 直前の角度（巻き戻り検出用）
     double totalAngle = 0.0;        // 回転: 積算角
 };
@@ -842,21 +851,33 @@ bool GizmoComponent::onCommand(Scene& scene, std::size_t camIndex,
 
         // 1) 選択中の対象（オブジェクト / ライト / カメラ）のギズモハンドル。
         //    当たっていればこのコマンドはここで止める（選択し直しをさせない）。
+        const auto startDrag = [&](int handle) {
+            cam.handle.store(handle);
+            cam.ndcX.store(px);
+            cam.ndcY.store(py);
+            cam.pointer.store(true);
+            // 自由移動（グラブ）が同じフレームで動かないよう、カーソルを
+            // 外しておく。以降 drag はこちらが受け取るので二重には動かない
+            // が、直前の掴みが残っていると 1 フレームだけ引っぱられる。
+            scene.boxController(camIndex).clearPointer();
+        };
         const Target t = currentTarget(scene, camIndex, /*lockLists=*/true);
+        const bool iconTarget = t.valid && (t.type == 1 || t.type == 2);
         if (t.valid) {
             const Frame f = makeFrame(t.pos, t.rot,
                                       scene.editor().gizmo().space, pr.basis);
-            const int handle = hitTest(
-                f, pr, effectiveMode(t, scene.editor().gizmo().mode), px, py);
+            // 選択中のライト / カメラのアイコンの中心はギズモの軸より先に見る
+            // （掴んで動かす = 物の 2 回目のクリックドラッグと同じ操作）。
+            int handle = kNone;
+            if (iconTarget && f.valid &&
+                pointDistance(pr, f.origin, px, py) < kIconDrag) {
+                handle = kFree;
+            } else {
+                handle = hitTest(f, pr, effectiveMode(t, scene.editor().gizmo().mode),
+                                 px, py);
+            }
             if (handle != kNone) {
-                cam.handle.store(handle);
-                cam.ndcX.store(px);
-                cam.ndcY.store(py);
-                cam.pointer.store(true);
-                // 自由移動（グラブ）が同じフレームで動かないよう、カーソルを
-                // 外しておく。以降 drag はこちらが受け取るので二重には動かない
-                // が、直前の掴みが残っていると 1 フレームだけ引っぱられる。
-                scene.boxController(camIndex).clearPointer();
+                startDrag(handle);
                 return true;
             }
         }
@@ -872,9 +893,16 @@ bool GizmoComponent::onCommand(Scene& scene, std::size_t camIndex,
             return true;
         }
 
-        // 3) ライト / カメラのアイコン。当たれば選択を切り替えて消費する
-        //    （オブジェクトの選択は外す - ギズモの対象は常に 1 つ）。
+        // 3) ライト / カメラのアイコン。物と同じく「1 回目 = 選択、次のクリック
+        //    ドラッグ = 移動」: 選択中のアイコンを押したら掴んで動かし、他の
+        //    アイコンなら選択を切り替えるだけ（そのドラッグでは動かさない）。
+        //    オブジェクトの選択は外す - ギズモの対象は常に 1 つ。
         const IconHit hit = pickIcon(scene, pr, px, py);
+        if (hit.index >= 0 && iconTarget && hit.type == t.type &&
+            std::size_t(hit.index) == t.index) {
+            startDrag(kFree);
+            return true;
+        }
         if (hit.index >= 0) {
             scene.boxController(camIndex).setSelected(BoxController::kNone);
             scene.editor().setSel(hit.type == 1 ? EditorState::SelKind::Light
@@ -984,12 +1012,34 @@ void GizmoComponent::onEditorStep(Scene& scene, double dt) {
                 const double dx = cam.ndcX.load() - cx;
                 const double dy = cam.ndcY.load() - cy;
                 cam.startParam = std::max(1e-3, std::sqrt(dx * dx + dy * dy));
+            } else if (handle == kFree) {
+                // 対象を通って画面に平行な面（物のドラッグと同じ奥行きの面）。
+                // 押した点と中心のずれを保つので、押しただけでは動かない。
+                cam.freeNormal = basis.forward;
+                const double t =
+                    scenemath::rayHitsPlane(basis.eye, dir, cam.frame.origin, cam.freeNormal);
+                if (t < 0.0) { cam.active = kNone; continue; }
+                cam.startPoint = basis.eye + dir * t;
             }
             continue;  // 開始フレームでは動かさない
         }
 
         if (!cam.frame.valid) continue;
         const Frame& f = cam.frame;
+
+        // ---- アイコンの自由移動（モードによらず移動）----------------------
+        if (handle == kFree) {
+            const double hit =
+                scenemath::rayHitsPlane(basis.eye, dir, f.origin, cam.freeNormal);
+            if (hit < 0.0) continue;
+            const Vec3 delta = basis.eye + dir * hit - cam.startPoint;
+            const double nx = cam.startPos.x + delta.x();
+            const double ny = cam.startPos.y + delta.y();
+            const double nz = cam.startPos.z + delta.z();
+            if (t.type == 1) scene.moveLight(t.index, nx, ny, nz);
+            else if (t.type == 2) scene.moveCamera(t.index, nx, ny, nz);
+            continue;
+        }
 
         // ---- 移動 ---------------------------------------------------------
         if (mode == ed::GizmoMode::Translate) {
@@ -1222,8 +1272,11 @@ void GizmoComponent::onRender(Scene& scene) {
                     // 掴めるか分かるようにするため。
                     int active = cam.handle.load();
                     if (active == kNone && cam.hasHover.load()) {
-                        cam.hovered = hitTest(f, pr, mode, cam.hoverX.load(),
-                                              cam.hoverY.load());
+                        const double hx = cam.hoverX.load(), hy = cam.hoverY.load();
+                        // アイコンの中心は自由移動（pick と同じ優先）なので軸を光らせない。
+                        const bool onIcon = (t.type == 1 || t.type == 2) &&
+                                            pointDistance(pr, f.origin, hx, hy) < kIconDrag;
+                        cam.hovered = onIcon ? kNone : hitTest(f, pr, mode, hx, hy);
                         active = cam.hovered;
                     }
                     buildGizmo(sink, f, mode, active);
