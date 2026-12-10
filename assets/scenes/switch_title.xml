@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- シーンの切り替えの見本（1/3: タイトル）。イベントのアクション「🎬 シーンを切り替える」
+     （loadScene。Unity の SceneManager.LoadScene に相当）で、3 つのシーンをつないでいる:
+       switch_title（ここ） …「スタート」を押す            → switch_stage1
+       switch_stage1         … ボールが坂を転がってゴールに当たる → switch_stage2
+       switch_stage2         … ボールを掴んでゴールへ運ぶ         → switch_title
+     ステージには「やり直す」（scene を書かない loadScene = 今のシーンを読み直して最初から）と
+     「タイトルへ」のボタンもある。流れはシーン全体に付けたイベントアセット title_flow /
+     stage1_flow / stage2_flow（⚡ タイルをダブルクリックするとノードエディタで見られる）。
+     確かめる点:
+       * シミュレートを始めて「スタート」を押すと、ステージ 1 → 2 → タイトルと切り替わるか。
+         切り替わるたびに新しいシーンを最初から走らせる（OnSimStart もそのシーンでもう一度
+         発火する）
+       * シミュレートを止める（エディタに戻る）か Reset すると、シミュレートを始めたときの
+         シーンへ戻るか（保存していない編集もそのまま戻る）
+       * 制御盤（🎛）の「メッセージ」の段のボタン（start / next / retry / title）でも切り替わるか
+         （OnMessage → loadScene。シミュレートの AI もメッセージで切り替えられる） -->
+<wizengine model="switch_title" version="4">
+  <!-- 切り替え先のシーンにも同じ <option> を書く（書かない文書は今の設定のまま読むため、
+       切り替える前のシーンの重力やレートを引き継いでしまう）。 -->
+  <option gravity="0 -9.81 0" rate="60" substeps="2" iterations="60"/>
+  <asset>
+    <!-- マウスで掴んだ物をカーソルへ引き寄せる（イベントの節を書くと既定では付かないので
+         default.xml と同じものを書く）。 -->
+    <event name="pickup">
+      <node id="1" type="onGrab" pos="40 40" target="-1"/>
+      <node id="2" type="grabPull" pos="300 40" target="-1" value="1"/>
+      <wire from="1" to="2"/>
+    </event>
+    <!-- 「スタート」ボタン（Canvas 0 = title のボタン start）か、メッセージ start で
+         ステージ 1 へ切り替える。 -->
+    <event name="title_flow">
+      <node id="1" type="onUiClick" pos="40 40" target="0" element="start"/>
+      <node id="2" type="onMessage" pos="40 143" message="start"/>
+      <node id="3" type="loadScene" pos="300 100" scene="switch_stage1"/>
+      <wire from="1" to="3"/>
+      <wire from="2" to="3"/>
+    </event>
+    <event name="camera_control" file="events/camera_control.xml"/>
+  </asset>
+  <worldbody>
+    <ground size="10" visual="8" texture="textures/ground.png" tile="2" rgba="1 1 1 1"/>
+    <camera name="cam0" target="0.9 0.6 0" azimuth="18" elevation="16" radius="7.5"/>
+
+    <!-- 掴んで遊べる積み木（シミュレート中に左ドラッグで掴む = pickup）。崩してから
+         ステージへ進み「タイトルへ」で戻ると、ファイルから読み直すので元どおりに積み直されている。 -->
+    <body name="block_blue" pos="1.6 0.3 0">
+      <geom type="box" size="0.3 0.3 0.3" mass="1" rgba="0.04 0.16 0.6 1"/>
+    </body>
+    <body name="block_green" pos="2.3 0.3 0.05">
+      <geom type="box" size="0.3 0.3 0.3" mass="1" rgba="0.04 0.38 0.1 1"/>
+    </body>
+    <body name="block_amber" pos="1.95 0.905 0.02">
+      <geom type="box" size="0.3 0.3 0.3" mass="1" rgba="0.85 0.4 0.03 1"/>
+    </body>
+    <body name="ball" pos="0.4 0.25 0.9">
+      <geom type="sphere" size="0.25" mass="1" rgba="0.7 0.08 0.04 1"/>
+    </body>
+
+    <!-- 左上の説明と、下の中央の「スタート」ボタン（押せるのはシミュレート中だけ）。 -->
+    <canvas name="title" order="0">
+      <image id="1" name="panel" pos="32 32" size="820 300" color="0 0 0 0.45"/>
+      <text id="2" parent="1" name="heading" pos="28 20" size="764 80" text="シーンの切り替え"
+            fontSize="64" outline="0.08" outlineColor="0.05 0.08 0.2 1" color="1 0.92 0.6 1"/>
+      <text id="3" parent="1" name="body" pos="28 110" size="764 170" wrap="true"
+            text="シミュレートを始めて「スタート」を押すと、ステージ 1 → ステージ 2 → タイトルの順にシーンが切り替わります。シミュレートを止めるか Reset すると、始めたときのシーンへ戻ります。"
+            fontSize="28"/>
+      <button id="4" name="start" anchor="0.5 1 0.5 1" pivot="0.5 1" pos="0 -48" size="320 84"
+              text="スタート" fontSize="36" align="center" color="0.18 0.42 0.85 1"
+              hover="0.3 0.55 0.95 1" pressed="0.1 0.28 0.6 1" textColor="1 1 1 1"/>
+    </canvas>
+  </worldbody>
+  <events>
+    <event name="pickup"/>
+    <event name="title_flow"/>
+    <event name="camera_control"/>
+  </events>
+</wizengine>

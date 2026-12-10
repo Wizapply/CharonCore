@@ -236,6 +236,10 @@ public:
     std::size_t softParticleCount(std::size_t id) const;
 
     std::size_t bodyCount() const;
+    // 退場した（disableBody・作り直しで捨てた）のに、まだ Chrono の系に残っているボディの数。
+    // Multicore はボディを系から外せない（退避だけ）ので、読み込み・やり直しのたびに増え、
+    // 衝突系とソルバが毎ステップ見続ける。Core は系から外すので常に 0。
+    std::size_t retiredBodiesInSystem() const;
     BodyTransform bodyTransform(std::size_t id) const;
 
     // ---- エディタ用 ------------------------------------------------------

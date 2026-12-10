@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- シーンの切り替えの見本（3/3: ステージ 2）。台の上のボールをマウスで掴み（左ドラッグ =
+     pickup）、赤い床を越えて緑のゴールへ運ぶ。ボールが赤い床に触れたらこのシーンをやり直し
+     （scene を書かない loadScene）、ゴールに触れたらタイトル（switch_title）へ戻る。
+     全体の説明は switch_title.xml の先頭。掴んでいる最中に切り替わっても、読み込みで選択が
+     外れるので、切り替え先の物を掴んだままにはならない（掴み直す）。 -->
+<wizengine model="switch_stage2" version="4">
+  <option gravity="0 -9.81 0" rate="60" substeps="2" iterations="60"/>
+  <asset>
+    <event name="pickup">
+      <node id="1" type="onGrab" pos="40 40" target="-1"/>
+      <node id="2" type="grabPull" pos="300 40" target="-1" value="1"/>
+      <wire from="1" to="2"/>
+    </event>
+    <!-- このステージの行き先（シーン全体に付ける）。番号はボディの並び順（0 = start・
+         1 = ball・2 = lava・3 = goal）と Canvas の並び順（0 = hud）。
+         * ボール（1）がゴール（3）に触れた・メッセージ next / title・「タイトルへ」ボタン
+           → タイトル
+         * ボール（1）が赤い床（2）に触れた・メッセージ retry・「やり直す」ボタン
+           → scene を書かない loadScene = このシーンを読み直して最初から -->
+    <event name="stage2_flow">
+      <node id="1" type="onCollision" pos="40 40" target="3" other="1"/>
+      <node id="2" type="onMessage" pos="40 185" message="next"/>
+      <node id="3" type="onUiClick" pos="40 258" target="0" element="title"/>
+      <node id="4" type="onMessage" pos="40 357" message="title"/>
+      <node id="5" type="loadScene" pos="300 222" scene="switch_title"/>
+      <node id="6" type="onCollision" pos="40 460" target="2" other="1"/>
+      <node id="7" type="onUiClick" pos="40 605" target="0" element="retry"/>
+      <node id="8" type="onMessage" pos="40 704" message="retry"/>
+      <node id="9" type="loadScene" pos="300 606"/>
+      <wire from="1" to="5"/>
+      <wire from="2" to="5"/>
+      <wire from="3" to="5"/>
+      <wire from="4" to="5"/>
+      <wire from="6" to="9"/>
+      <wire from="7" to="9"/>
+      <wire from="8" to="9"/>
+    </event>
+    <event name="camera_control" file="events/camera_control.xml"/>
+  </asset>
+  <worldbody>
+    <ground size="10" visual="8" texture="textures/ground.png" tile="2" rgba="1 1 1 1"/>
+    <camera name="cam0" target="-0.1 0.4 0" azimuth="0" elevation="35" radius="8.5"/>
+
+    <!-- 左の台と、その上のボール（台の上面から 1 cm 浮かせて置く）。 -->
+    <body name="start" pos="-3 0.3 0" fixed="true">
+      <geom type="box" size="0.4 0.3 0.4" mass="10" rgba="0.3 0.34 0.42 1"/>
+    </body>
+    <body name="ball" pos="-3 0.86 0">
+      <geom type="sphere" size="0.25" mass="1" rgba="0.9 0.28 0.02 1"/>
+    </body>
+    <!-- 赤い床（厚さ 4 cm、奥行き 6 m）。ボールが触れたらやり直し = 持ち上げて越える。 -->
+    <body name="lava" pos="-0.1 0.02 0" fixed="true">
+      <geom type="box" size="1.3 0.02 3" mass="10" rgba="0.55 0.03 0.02 1"/>
+    </body>
+    <!-- 右の緑のゴール（台）。ボールが触れたらタイトルへ。 -->
+    <body name="goal" pos="2.8 0.3 0" fixed="true">
+      <geom type="box" size="0.6 0.3 0.6" mass="10" rgba="0.05 0.42 0.1 1"/>
+    </body>
+
+    <canvas name="hud" order="0">
+      <image id="1" name="panel" pos="32 32" size="760 290" color="0 0 0 0.45"/>
+      <text id="2" parent="1" name="heading" pos="28 16" size="704 72" text="ステージ 2"
+            fontSize="56" outline="0.08" outlineColor="0.05 0.08 0.2 1" color="1 0.92 0.6 1"/>
+      <text id="3" parent="1" name="body" pos="28 96" size="704 180" wrap="true"
+            text="ボールをマウスで掴んで（左ドラッグ）、緑のゴールへ運んでください。赤い床に触れるとやり直し、ゴールに触れるとタイトルへ戻ります。"
+            fontSize="28"/>
+      <button id="4" name="retry" anchor="0.5 1 0.5 1" pivot="1 1" pos="-12 -48" size="260 76"
+              text="やり直す" fontSize="32" align="center" color="0.32 0.36 0.44 1"
+              hover="0.44 0.48 0.58 1" pressed="0.22 0.25 0.32 1" textColor="1 1 1 1"/>
+      <button id="5" name="title" anchor="0.5 1 0.5 1" pivot="0 1" pos="12 -48" size="260 76"
+              text="タイトルへ" fontSize="32" align="center" color="0.18 0.42 0.85 1"
+              hover="0.3 0.55 0.95 1" pressed="0.1 0.28 0.6 1" textColor="1 1 1 1"/>
+    </canvas>
+  </worldbody>
+  <events>
+    <event name="pickup"/>
+    <event name="stage2_flow"/>
+    <event name="camera_control"/>
+  </events>
+</wizengine>

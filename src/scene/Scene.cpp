@@ -901,14 +901,18 @@ void Scene::buildJoints() {
 void Scene::beginSimulationRun() {
     // 文書が Core 専用の機能を使っていれば、まず系を切り替える（全部
     // 作り直すので、下の physDirty の反映もそこで済む）。
-    syncBackend();
-    // 前の開始で作った流体粒子が系に残っていれば、系ごと作り直す（Multicore の
-    // データマネージャは粒子を外せない = 足すと二重になる。FluidParticles.h）。
+    const bool rebuilt = syncBackend();
+    // 次のときも系ごと作り直す（syncBackend が作り直したばかりなら要らない）:
+    //  * 前の開始で作った流体粒子が系に残っている（Multicore のデータマネージャは
+    //    粒子を外せない = 足すと二重になる。FluidParticles.h）
+    //  * 捨てたボディが Multicore の系に残っている（外せないので退避しただけ。
+    //    イベントでシーンを切り替える・やり直すたびに前のシーンのぶんが溜まり、衝突系と
+    //    ソルバが毎ステップ見続けて重くなる）
     // エディタから始めるときは作り直しがジョイントを張らない。シミュレート中のまま
     // 始め直すとき（イベントのシーンの切り替え・Reset で戻すとき）は、作り直しが
     // ジョイント・ケーブル・流体粒子まで作る（下の build* が張り直す / 粒子は二重に
     // 足さない）。
-    if (physics_.hasFluid()) {
+    if (!rebuilt && (physics_.hasFluid() || physics_.retiredBodiesInSystem() > 0)) {
         rebuildPhysicsWorld(physics_.backend(), physics_.contactMethod());
     }
     // エディタ中に形や大きさを変えたぶんを、ここでまとめて実体に反映する。

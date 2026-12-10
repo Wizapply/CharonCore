@@ -59,6 +59,16 @@ std::size_t PhysicsWorld::bodyCount() const {
     return p_->bodies.count();
 }
 
+std::size_t PhysicsWorld::retiredBodiesInSystem() const {
+    // Core は退場と同時に系から外している（detachBody）。
+    if (p_->system.backend() != PhysicsBackend::Multicore) return 0;
+    std::size_t n = 0;
+    for (std::size_t i = 0; i < p_->bodies.count(); ++i) {
+        if (!p_->bodies.active(i)) ++n;
+    }
+    return n;
+}
+
 void PhysicsWorld::disableBody(std::size_t id) {
     if (id >= p_->bodies.count() || !p_->bodies.active(id)) return;
     // テレインのゴーストは TerrainContact の持ち物: 系から外すと、直前の
