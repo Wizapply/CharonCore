@@ -67,8 +67,16 @@ public:
             const double now = wizengine::steadyNowSeconds();
             c.xrSetInput(in, (std::isfinite(ttl) && ttl > 0.0) ? now + std::min(ttl, 5.0) : -1.0);
         } else if (cmd == "pick") {
+            BoxController& ctl = scene.boxController(cam);
+            const std::size_t prev = ctl.selected();
             const std::size_t hit = scene.pickBoxAt(ed::jsonNumber(msg, "x", 0.0),
                                                     ed::jsonNumber(msg, "y", 0.0), cam);
+            // エディタ（エディタカメラ）では、まだ選んでいなかった物を押したら
+            // 選ぶだけにして、そのドラッグでは動かさない。既に選んでいる物を
+            // 押したときだけ掴んで移動する（クリックした瞬間に物がずれない）。
+            // シミュレート中と他のカメラは従来どおり押した物をそのまま掴む。
+            ctl.setDragLocked(scene.editsFrom(cam) && hit != BoxController::kNone &&
+                              hit != prev);
             LOGD("scene", "pick (camera %zu): %s", cam,
                  hit == BoxController::kNone
                      ? "(none)"
@@ -133,9 +141,21 @@ public:
         const std::size_t editorCam = scene.editorCamera();
         scene.clearGrabLines();  // エディタでは物がカーソル上にあるので線は出さない
         Scene::PointerGrab g;
-        if (scene.pointerGrab(editorCam, g) && g.valid) {
-            scene.moveObject(g.index, g.tgtX, g.tgtY, g.tgtZ);
+        if (!scene.pointerGrab(editorCam, g) || !g.valid) {
+            editorDrag_.active = false;
+            return;
         }
+        // 掴んだ瞬間の「物の中心 − カーソルの指す点」を覚えて保つ。中心を
+        // カーソルへ合わせると、端を押しただけで中心が押した点へ飛んでしまう。
+        if (!editorDrag_.active || editorDrag_.index != g.index) {
+            editorDrag_.active = true;
+            editorDrag_.index = g.index;
+            editorDrag_.ox = g.objX - g.tgtX;
+            editorDrag_.oy = g.objY - g.tgtY;
+            editorDrag_.oz = g.objZ - g.tgtZ;
+        }
+        scene.moveObject(g.index, g.tgtX + editorDrag_.ox, g.tgtY + editorDrag_.oy,
+                         g.tgtZ + editorDrag_.oz);
     }
 
     bool onCommand(Scene& scene, std::size_t cam,
@@ -147,7 +167,8 @@ public:
             const double y = ed::jsonNumber(msg, "y", 0.0);
             BoxController& ctl = scene.boxController(cam);
             if (ctl.selected() != BoxController::kNone) {
-                ctl.setPointer(x, y);  // holding something: pull it
+                // holding something: pull it（選んだだけの押下は離すまで動かさない）
+                if (!ctl.dragLocked()) ctl.setPointer(x, y);
             } else if (ed::jsonBool(msg, "touch", false) &&
                        lastPointer_.size() > cam && lastPointer_[cam].valid) {
                 // Touch only: a finger that grabbed nothing orbits instead.
@@ -180,6 +201,7 @@ public:
                 scene.boxController(cam).setSelected(BoxController::kNone);
             }
             scene.boxController(cam).clearPointer();
+            scene.boxController(cam).setDragLocked(false);
             if (lastPointer_.size() > cam) lastPointer_[cam].valid = false;
             return true;
         }
@@ -244,6 +266,14 @@ private:
     }
 
     std::vector<std::size_t> last_;  // render thread only
+
+    // エディタの置き直しの掴み（PHYSICS スレッドの onEditorStep だけが触る）。
+    struct EditorDrag {
+        bool active = false;
+        std::size_t index = BoxController::kNone;
+        double ox = 0.0, oy = 0.0, oz = 0.0;  // 物の中心 − カーソルの指す点
+    };
+    EditorDrag editorDrag_;
 
     // Previous pointer position per camera (input thread), so a drag that
     // grabbed nothing can be turned into an orbit.

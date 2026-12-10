@@ -41,6 +41,10 @@ public:
         hasPointer_.store(true);
     }
     void clearPointer() { hasPointer_.store(false); }
+    // 押した瞬間に選んだだけの物は、離すまでドラッグで動かさない（エディタの
+    // 「1 回目のクリック = 選択、次のクリックドラッグ = 移動」）。release で下ろす。
+    void setDragLocked(bool locked) { dragLocked_.store(locked); }
+    bool dragLocked() const { return dragLocked_.load(); }
 
     // PHYSICS thread -------------------------------------------------------
     std::size_t selected() const { return selected_.load(); }
@@ -57,4 +61,5 @@ private:
     std::atomic<double> pointerX_{0.0};
     std::atomic<double> pointerY_{0.0};
     std::atomic<bool> hasPointer_{false};
+    std::atomic<bool> dragLocked_{false};
 };
