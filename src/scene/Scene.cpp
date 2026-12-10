@@ -1831,6 +1831,9 @@ void Scene::applyToRenderer() {
     // もケーブルもカメラ追従も、全部この 1 組を見る = 部品ごとに別の物理
     // ステップの姿勢を描いてずれることが無い。
     buildRenderFrame();
+    // UI の板の付け先（<canvas body>）の姿勢を、このフレームに描く姿勢から引く（この後の
+    // onRenderUnlocked で板を置く UiRenderComponent と、当たりの判定が読む）。
+    refreshCanvasAnchors();
     // シーンの切り替えのフェード（全ビューの一番上に 1 色を重ねる。値が変わらなければ
     // Renderer は何もしない）。
     renderer_.setScreenFade(renderFade_.r, renderFade_.g, renderFade_.b, renderFade_.level);

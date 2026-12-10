@@ -153,6 +153,19 @@ bool UiState::copyCanvasAttrs(int index, ui::CanvasDesc& out) const {
     return true;
 }
 
+bool UiState::copyAttachedBodiesIfChanged(std::uint64_t& known,
+                                          std::vector<std::string>& out) const {
+    std::lock_guard<std::mutex> lk(mutex_);
+    if (known == version_) return false;
+    out.clear();
+    for (const CanvasItem& c : canvases_) {
+        if (!c.alive || !ui::canvasAttached(c.desc)) continue;
+        if (std::find(out.begin(), out.end(), c.desc.body) == out.end()) out.push_back(c.desc.body);
+    }
+    known = version_;
+    return true;
+}
+
 bool UiState::selectionExists(int canvas, int element) const {
     std::lock_guard<std::mutex> lk(mutex_);
     return selectionIn(canvases_, uiAssets_, canvas, element);
@@ -500,7 +513,7 @@ bool UiState::clickableOnCamera(int camera) const {
 
 void UiState::setPointer(std::size_t camera, const Pointer& pointer,
                          std::uint64_t runtimeGeneration) {
-    if (camera >= std::size_t(kMaxCameraSlots)) return;
+    if (camera >= kPointerSlots) return;
     std::lock_guard<std::mutex> lk(mutex_);
     if (runtimeGeneration != runtimeGeneration_) return;  // 止めた・Reset の前に読んだ
     if (pointers_.size() <= camera) {

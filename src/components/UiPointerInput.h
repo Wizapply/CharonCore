@@ -7,6 +7,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "scene/UiHit.h"
 #include "scene/UiState.h"
 
 class Scene;
@@ -46,11 +47,8 @@ public:
                    int viewW, int viewH);
 
 private:
-    // 映像の上のボタンの当たり。
-    struct ButtonHit {
-        wizengine::UiState::ElementRef ref;  // 当たったボタン（canvas = -1 = 無し）
-        bool accepts = false;  // クリックを受け付ける（ui::acceptsClick。false でも受け止める）
-    };
+    // 映像の上のボタンの当たり（規則は scene/UiHit.h = XR の手のレイと同じ）。
+    using ButtonHit = wizengine::uihit::ButtonHit;
     // カメラごとの押下（INPUT だけが使う = onCommand は INPUT の 1 本のスレッド）。
     struct Cam {
         bool pressing = false;   // ボタンが押下を受け止めている（release まで drag も受ける）
@@ -65,12 +63,6 @@ private:
     // 見る（Scene::canvasPointAt。手前の物に隠れた板にも当たる）。
     ButtonHit buttonAt(const Scene& scene, const wizengine::UiState::Snapshot& snap,
                        std::size_t camIndex, double x, double y, int viewW, int viewH) const;
-    // Canvas index（全体の矩形 canvas、設計の座標 (px, py)）の上のボタン。当たれば hit に入れて true。
-    bool buttonOnCanvas(const wizengine::UiState::Snapshot& snap, int index,
-                        const wizengine::ui::Rect& canvas, double px, double py,
-                        ButtonHit& hit) const;
-    // ボタン hit の上にいる（pressed = 押している）ときのポインタ（hit が無ければ「無し」）。
-    static wizengine::UiState::Pointer pointerOver(const ButtonHit& hit, bool pressed);
     // hover / pick。epoch / generations = 受け付けるかを見る前に読んだ世代。
     bool hoverOrPick(Scene& scene, std::size_t camIndex, const std::string& cmd,
                      const nlohmann::json& msg, const wizengine::UiState::Snapshot& snap,

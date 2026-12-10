@@ -7,6 +7,8 @@
        * 共用 UI（<canvas ui="hud"> = assets/ui/hud.xml）
        * cameras="1" の Canvas が Camera 1 のページにだけ出るか
        * 3D の板（sign = world、camera_plate = camera）: 物に隠れる・カメラに付く・押せる
+       * 物に付いた板（ball_tag = 球の上の名札: 位置だけ付いていき、カメラの方へ回る。
+         box_label = 箱の面の札: 箱と一緒に回る）。シミュレート中に球と箱を掴んで動かして見る
        * 後処理（ブルーム・ビネット）が overlay の UI に掛からないか（板には掛かる）
        * ボタン（下の中央）: シミュレート中に上に乗せると hover の色、押している間は
          pressed の色になり、ボタンの上で離すと左上の見出しの字が変わるか（イベント
@@ -125,6 +127,25 @@
       <image id="1" name="band" anchor="0 0 1 1" pos="0 0" size="0 0" color="0 0 0 0.45"/>
       <text id="2" name="label" anchor="0 0 1 1" pos="0 0" size="0 0"
             text="Camera 1 の前の板" fontSize="96" align="center" color="1 1 1 0.9"/>
+    </canvas>
+
+    <!-- 物に付いた板（Canvas 7）: 球 ball0 の名札。body="ball0" で球に付け、follow="position" で
+         位置だけ付いていく（球が転がっても名札は真上 0.6 m に残る）。billboard="yaw" で、
+         立てたままどのカメラにも表を向ける。 -->
+    <canvas name="ball_tag" mode="world" body="ball0" follow="position" billboard="yaw"
+            pos="0 0.6 0" size="0.7 0.16" height="160">
+      <image id="1" name="band" anchor="0 0 1 1" pos="0 0" size="0 0" color="0.08 0.16 0.4 0.8"/>
+      <text id="2" name="label" anchor="0 0 1 1" pos="0 0" size="0 0" text="ボール ball0"
+            fontSize="96" align="center" color="1 1 1 1"/>
+    </canvas>
+
+    <!-- 物に付いた板（Canvas 8）: 箱 box0 の手前の面（ローカルの +Z、面から 1 cm 浮かせる）の札。
+         follow を書かない = 位置も向きも箱のローカルなので、箱を掴んで回すと札も一緒に回る。 -->
+    <canvas name="box_label" mode="world" body="box0" pos="0 0 0.51" size="0.8 0.24"
+            height="240">
+      <image id="1" name="band" anchor="0 0 1 1" pos="0 0" size="0 0" color="1 1 1 0.85"/>
+      <text id="2" name="label" anchor="0 0 1 1" pos="0 0" size="0 0" text="箱 box0 の札"
+            fontSize="120" align="center" color="0.1 0.1 0.1 1"/>
     </canvas>
   </worldbody>
   <events>

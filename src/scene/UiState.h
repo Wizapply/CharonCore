@@ -162,6 +162,10 @@ public:
     // 生きている Canvas index の属性だけ（ui::copyCanvasAttrs。要素とアニメは写さない）を
     // out へ写す（ギズモの対象・板のドラッグが毎フレーム読む軽い口）。無ければ false。
     bool copyCanvasAttrs(int index, ui::CanvasDesc& out) const;
+    // 物に付いた world の板（ui::canvasAttached）の付け先の名前の一覧（重なりは 1 つに）。
+    // version と known が違えば out へ写して known を進め、true（Scene が毎フレーム、
+    // 付け先の姿勢を引く名前を知るのに使う。変わらなければロックを取って比べるだけ）。
+    bool copyAttachedBodiesIfChanged(std::uint64_t& known, std::vector<std::string>& out) const;
     // 写さずにロックの下で答える口（PHYSICS の編集の確かめ。規則は Snapshot の同じ名前の
     // 関数と同じ）。
     bool selectionExists(int canvas, int element) const;
@@ -255,6 +259,14 @@ public:
             return hover == element ? ui::PointerPhase::Hover : ui::PointerPhase::None;
         }
     };
+    // ポインタの枠の番号: カメラのスロット（0..kMaxCameraSlots-1）の後ろに、XR の手
+    // （左 0・右 1）の枠が続く。手のレイは HMD の目で見ている板の上のボタンを指す
+    // （Scene の SceneXrUi.cpp）。カメラのページのマウスとは別の枠 = 互いに上書きしない。
+    static constexpr std::size_t kHandPointers = 2;
+    static constexpr std::size_t kPointerSlots = std::size_t(kMaxCameraSlots) + kHandPointers;
+    static constexpr std::size_t handPointerSlot(std::size_t hand) {
+        return std::size_t(kMaxCameraSlots) + hand;
+    }
     // 実行時の世代の組（generations() が 1 回のロックで読む）。押下とクリックに添え、今と
     // 違えば捨てる。
     struct Generations {
@@ -315,8 +327,9 @@ public:
     // このカメラのページに押せる UI があるか（そのカメラに出ている Canvas = overlay と板に、
     // 押下を受け止める要素がある。ブラウザがホバーを送るかの判断 = /scene の uiClickable）。
     bool clickableOnCamera(int camera) const;
-    // カメラ camera のポインタを置く（INPUT。変わったときだけ版を進める）。スロットの範囲
-    // （kMaxCameraSlots）の外と、runtimeGeneration（置く側が受け付けるかを決める前に読んだ
+    // 枠 camera（カメラのスロット番号か handPointerSlot）のポインタを置く（カメラは INPUT、
+    // 手は RENDER。変わったときだけ版を進める）。枠の範囲
+    // （kPointerSlots）の外と、runtimeGeneration（置く側が受け付けるかを決める前に読んだ
     // Generations::runtime）が今と違う物は捨てる（比べるのはロックの下 = resetRuntime と競らない。
     // 止めた・Reset した後に古いポインタを残さない）。
     void setPointer(std::size_t camera, const Pointer& pointer, std::uint64_t runtimeGeneration);
@@ -368,7 +381,7 @@ private:
 
     mutable std::mutex mutex_;
     // 実行時の状態（ポインタは pointersVersion_、上書きは overridesVersion_ が版）。
-    std::vector<Pointer> pointers_;         // カメラのスロット番号 → ポインタ
+    std::vector<Pointer> pointers_;         // 枠の番号（カメラのスロット・手）→ ポインタ
     std::vector<PendingClick> clicks_;      // 積まれて、まだ取り出していないクリック
     std::map<int, CanvasOverrides> overrides_;  // Canvas の番号 → ノードの上書き
     std::uint64_t pointersVersion_ = 1;

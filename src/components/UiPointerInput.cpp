@@ -11,6 +11,7 @@
 
 namespace ui = wizengine::ui;
 using UiState = wizengine::UiState;
+using wizengine::uihit::pointerOver;
 
 UiPointerInput::UiPointerInput(std::size_t cameraCount) : cams_(cameraCount) {}
 
@@ -37,25 +38,6 @@ bool UiPointerInput::onCommand(Scene& scene, std::size_t camIndex, const std::st
     return hoverOrPick(scene, camIndex, cmd, msg, snap, viewW, viewH, epoch, generations);
 }
 
-bool UiPointerInput::buttonOnCanvas(const UiState::Snapshot& snap, int index,
-                                    const ui::Rect& canvas, double px, double py,
-                                    ButtonHit& hit) const {
-    const ui::CanvasDesc& desc = *snap.liveCanvas(index);
-    const std::vector<ui::ElementDesc>& elements = snap.elementsOf(desc);
-    // 性質はノードの上書きまで重ねた値（描く側・クリックの確かめと同じ口）。
-    const std::vector<ui::PropSet> resolved = ui::resolveElements(elements, overrides_.of(index));
-    const std::vector<ui::LayoutNode> nodes = ui::layoutTree(elements, resolved, canvas);
-    // 押下を受け止めるのはボタンだけ（上に重なった字や板はボタンを隠さない）。
-    const int k = ui::hitTest(nodes, px, py, [&elements](int i) {
-        return ui::catchesPointer(elements[std::size_t(i)]);
-    });
-    if (k < 0) return false;
-    const ui::ElementDesc& e = elements[std::size_t(k)];
-    hit.ref = snap.elementRef(index, e.id);
-    hit.accepts = ui::acceptsClick(e, resolved[std::size_t(k)], nodes[std::size_t(k)].visible);
-    return true;
-}
-
 UiPointerInput::ButtonHit UiPointerInput::buttonAt(const Scene& scene,
                                                    const UiState::Snapshot& snap,
                                                    std::size_t camIndex, double x, double y,
@@ -77,7 +59,9 @@ UiPointerInput::ButtonHit UiPointerInput::buttonAt(const Scene& scene,
         const ui::Rect canvas = ui::canvasRect(snap.liveCanvas(index)->height, viewW, viewH);
         double px = 0.0, py = 0.0;
         ui::ndcToCanvas(canvas, x, y, px, py);
-        if (buttonOnCanvas(snap, index, canvas, px, py, hit)) return hit;
+        if (wizengine::uihit::buttonOnCanvas(snap, overrides_, index, canvas, px, py, hit)) {
+            return hit;
+        }
     }
     // 2. 板（camera / world）。レイの交点は overlay に当たらなかったときだけ求める。
     //    カーソルの下でカメラにいちばん近い板だけを見る（Scene::plateUnderCursor = 手前の板は
@@ -86,17 +70,9 @@ UiPointerInput::ButtonHit UiPointerInput::buttonAt(const Scene& scene,
     const Scene::UiPlatePoint plate = scene.plateUnderCursor(snap, camIndex, x, y);
     if (plate.canvas < 0) return hit;
     const ui::Rect canvas = ui::plateCanvasRect(*snap.liveCanvas(plate.canvas));
-    buttonOnCanvas(snap, plate.canvas, canvas, plate.x, plate.y, hit);
+    wizengine::uihit::buttonOnCanvas(snap, overrides_, plate.canvas, canvas, plate.x, plate.y,
+                                     hit);
     return hit;
-}
-
-UiState::Pointer UiPointerInput::pointerOver(const ButtonHit& hit, bool pressed) {
-    UiState::Pointer pointer;
-    if (hit.ref.canvas < 0) return pointer;
-    pointer.canvas = hit.ref.canvas;
-    pointer.hover = hit.ref.element;
-    if (pressed) pointer.pressed = hit.ref.element;
-    return pointer;
 }
 
 bool UiPointerInput::hoverOrPick(Scene& scene, std::size_t camIndex, const std::string& cmd,

@@ -127,6 +127,32 @@ inline constexpr const char* kCanvasUiAttr = "ui";
 // world の板の置き場所の属性の名前（表の行と、ギズモ・追加の置き場所を書く uiops が共用する）。
 inline constexpr const char* kCanvasPosAttr = "pos";
 inline constexpr const char* kCanvasEulerAttr = "euler";
+// world の板を付ける物の名前の属性（表の行と、付け先を替えても見た目の場所を保つ Scene が共用する）。
+inline constexpr const char* kCanvasBodyAttr = "body";
+// 付け先の名前の長さの上限（バイト。オブジェクトの名前は日本語も可 = Name 型では削れる）。
+inline constexpr double kCanvasBodyMaxBytes = 96.0;
+
+// 物に付いた world の板（<canvas body>）の付き方。
+//   Pose:     位置も向きも付け先のローカル（pos / euler は付け先の座標系。物が回れば板も回る =
+//             車体の計器・箱の面の札）。
+//   Position: 位置だけ付いていく（pos はワールドの向きのずれ、euler もワールド。物が転がっても
+//             板は真上に残る = 名札・体力の帯）。
+enum class CanvasFollow : std::uint8_t { Pose, Position };
+inline const char* const kCanvasFollowNames[] = {"pose", "position", nullptr};
+static_assert(sizeof(kCanvasFollowNames) / sizeof(kCanvasFollowNames[0]) - 1 ==
+                  std::size_t(CanvasFollow::Position) + 1,
+              "kCanvasFollowNames must have one name per CanvasFollow");
+
+// world の板をカメラの方へ向けるか（ビルボード）。
+//   None: 向きは euler（付け先があればそのローカル）。
+//   Yaw:  立てたまま（板の上 = ワールドの +Y）、表を水平にカメラの方へ回す（名札・看板）。
+//   Full: カメラと同じ向き（画面に平行。見上げても字が歪まない）。
+// Yaw / Full の間は euler は効かない（値は持ったまま）。向きは見るカメラごと（ui/UiPlane.h）。
+enum class CanvasBillboard : std::uint8_t { None, Yaw, Full };
+inline const char* const kCanvasBillboardNames[] = {"none", "yaw", "full", nullptr};
+static_assert(sizeof(kCanvasBillboardNames) / sizeof(kCanvasBillboardNames[0]) - 1 ==
+                  std::size_t(CanvasBillboard::Full) + 1,
+              "kCanvasBillboardNames must have one name per CanvasBillboard");
 
 // Canvas の既定値（CanvasDesc の初期値と kCanvasAttrs の既定値が同じ値を使う）。
 inline constexpr double kCanvasDefaultHeight = 1080.0;
@@ -147,6 +173,11 @@ struct CanvasDesc {
     double distance = kCanvasDefaultDistance;  // camera: カメラからの距離（m）
     Vec3d pos;                                 // world: 置き場所（m）
     Vec3d rot;                                 // world: 向き（オイラー角、度）
+    // world: 付ける物（<body> の名前。空 = ワールドに置く）。書くと pos / euler はその物の
+    // ローカルになり、物に付いて動く。名前の物が無い間は板を出さない（Scene::canvasAnchor）。
+    std::string body;
+    CanvasFollow follow = CanvasFollow::Pose;           // world: 付け先への付き方
+    CanvasBillboard billboard = CanvasBillboard::None;  // world: カメラの方へ向けるか
     double sizeX = kCanvasDefaultSizeX;        // world / camera: 板の幅（m）
     double sizeY = kCanvasDefaultSizeY;        // world / camera: 板の高さ（m）
     std::string ui;                            // 共用の UI の名前。空 = 下の elements を使う
@@ -191,7 +222,7 @@ inline constexpr CanvasModeMask kPlateCanvasModes =
 inline constexpr CanvasModeMask kOverlayCanvasModes = kAllCanvasModes & ~kPlateCanvasModes;
 
 // Canvas 専用の属性の表（mode / cameras / height / order / distance / pos /
-// euler / size / ui）。値の型・既定値・範囲は性質と同じ ValueSpec で持つので、
+// euler / body / follow / billboard / size / ui）。値の型・既定値・範囲は性質と同じ ValueSpec で持つので、
 // 文字列 / JSON の変換と丸めは性質の表と同じ関数（parseValue など）で行う。
 // get / set が CanvasDesc の欄との詰め替え。属性を足す = ここに 1 行。
 struct CanvasAttrInfo {
@@ -258,6 +289,24 @@ inline const CanvasAttrInfo kCanvasAttrs[] = {
      [](const CanvasDesc& c) { return numberValue(c.rot.x, c.rot.y, c.rot.z); },
      [](CanvasDesc& c, const PropValue& v) { c.rot = {v.v[0], v.v[1], v.v[2]}; },
      canvasModeBit(CanvasMode::World)},
+    {kCanvasBodyAttr, {PropType::Text, textValue(""), 0.0, kCanvasBodyMaxBytes}, "付ける物（名前）",
+     [](const CanvasDesc& c) { return textValue(c.body); },
+     [](CanvasDesc& c, const PropValue& v) { c.body = v.s; },
+     canvasModeBit(CanvasMode::World)},
+    {"follow", {PropType::Enum, numberValue(0), 0.0, 0.0, kCanvasFollowNames}, "付き方",
+     [](const CanvasDesc& c) { return numberValue(double(c.follow)); },
+     [](CanvasDesc& c, const PropValue& v) {
+         c.follow = CanvasFollow(enumIndex(v.v[0], kCanvasFollowNames, int(CanvasFollow::Pose)));
+     },
+     canvasModeBit(CanvasMode::World)},
+    {"billboard", {PropType::Enum, numberValue(0), 0.0, 0.0, kCanvasBillboardNames},
+     "カメラの方へ向ける",
+     [](const CanvasDesc& c) { return numberValue(double(c.billboard)); },
+     [](CanvasDesc& c, const PropValue& v) {
+         c.billboard = CanvasBillboard(
+             enumIndex(v.v[0], kCanvasBillboardNames, int(CanvasBillboard::None)));
+     },
+     canvasModeBit(CanvasMode::World)},
     {"size", {PropType::Vec2, numberValue(kCanvasDefaultSizeX, kCanvasDefaultSizeY), 0.01, 10000.0}, "板の大きさ",
      [](const CanvasDesc& c) { return numberValue(c.sizeX, c.sizeY); },
      [](CanvasDesc& c, const PropValue& v) {
@@ -292,6 +341,17 @@ inline bool canvasShownOnCamera(const CanvasDesc& c, int camera) {
 // 映像に重ねる overlay）。集合は kPlateCanvasModes（属性の表の size の行も同じ集合）。
 inline bool isPlateCanvasMode(CanvasMode m) { return (kPlateCanvasModes & canvasModeBit(m)) != 0; }
 inline bool isPlateCanvas(const CanvasDesc& c) { return isPlateCanvasMode(c.mode); }
+
+// world の板で、物に付いているか（付け先の姿勢が要るか。唯一の判定）。
+inline bool canvasAttached(const CanvasDesc& c) {
+    return c.mode == CanvasMode::World && !c.body.empty();
+}
+// 板の姿勢が見るカメラで変わるか（唯一の判定）: camera の板と、ビルボードの world の板。
+// 描く側はカメラごとに姿勢を組み、当たりはそのカメラの視点で板を作る。
+inline bool canvasFollowsCamera(const CanvasDesc& c) {
+    if (c.mode == CanvasMode::Camera) return true;
+    return c.mode == CanvasMode::World && c.billboard != CanvasBillboard::None;
+}
 
 // 映像に重ねる overlay で、そのカメラに出ている Canvas か（唯一の定義）。映像の位置を
 // そのまま Canvas の画素に写せるのはこの Canvas だけ（camera / world は板の上の座標）なので、

@@ -681,6 +681,11 @@ public:
     // （前のフレームや画面の外を使う・目ごとに食い違う・HMD では不快）。
     bool renderXrEye(std::size_t eye, const double worldFromEye[16], double angleLeft,
                      double angleRight, double angleUp, double angleDown);
+    // 目に出す UI の板（camera / world の Canvas）を、どのカメラのビューの板にするか
+    // （HMD で見ているカメラのビュー番号。板の姿勢と可視はビューごとなので、目はその
+    // ビューの値で描く）。-1 = 当て直さない（最後に描いたビューのまま）。overlay の Canvas は
+    // 目には出ない（映像に重ねる 2 枚目のビューの物）。
+    void setXrUiView(int viewIndex) { xrUiView_ = viewIndex; }
     // 目を描き終えた: GPU まで待つ（OpenXR へ画像を返し終えてから xrEndFrame するため）。
     void finishXrFrame();
     // 目のビューとスワップチェーンを壊して GPU を待つ（openxr::Session::releaseEyes の前）。
@@ -787,6 +792,7 @@ private:
     void destroySnapshot();
     // OpenXR の目（views_ に入れない = カメラのページの番号をずらさない）。
     std::vector<ViewSlot> xrEyes_;
+    int xrUiView_ = -1;  // 目に出す UI の板のビュー（setXrUiView）
 
     // ---- 画面のフェード（RendererFade.cpp）------------------------------------
     // 板 1 枚（ビューいっぱいの四角）だけの専用のシーンを、各ビューの最後に重ねる

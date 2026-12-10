@@ -27,6 +27,7 @@
 #include "scene/SceneMath.h"  // cameraRay の Basis / Vec3
 #include "scene/LibraryFlow.h"  // LibraryBaseline / LibraryKind
 #include "scene/UiJson.h"      // uijson::Cache
+#include "scene/UiHit.h"       // XR の手のレイの押下（ButtonHit）
 #include "scene/UiState.h"
 #include "ui/UiMeshFormat.h"  // plateMeshToOverlay の UiMeshData
 #include "ui/UiPlane.h"     // canvasPlane の CanvasPlane
@@ -347,12 +348,35 @@ public:
     bool cameraRay(std::size_t cameraIndex, double ndcX, double ndcY,
                    scenemath::Basis& basis, scenemath::Vec3& dir) const;
     // 板の Canvas（camera / world）の、カメラ cameraIndex から見た板（ui/UiPlane.h）。
-    // world はどのカメラでも同じ板（euler → 向きは SceneMath）、camera はそのカメラの今の
-    // 視点の正面。overlay・番号が範囲外・カメラが退化・板の大きさが 0 なら false。
+    // world はどのカメラでも同じ板（euler → 向きは SceneMath。<canvas body> があれば
+    // 付け先の姿勢を掛ける = canvasAnchor）、ビルボードの world と camera はそのカメラの今の
+    // 視点から（viewBasis。HMD で見ているカメラは頭の姿勢）。overlay・番号が範囲外・
+    // カメラが退化・板の大きさが 0・付け先の物が無いなら false。
     // 描画（その時点のカメラ = 描くフレームの視点）と当たり（cameraRay と同じカメラ）が
     // 同じ板を使うための 1 か所。カメラの値は atomic なので、どのスレッドからでも呼べる。
     bool canvasPlane(const wizengine::ui::CanvasDesc& desc, std::size_t cameraIndex,
                      wizengine::ui::CanvasPlane& out) const;
+    // world の板の付け先（<canvas body="名前"> の物）の今の姿勢（描くフレームの姿勢 =
+    // renderPoses_。RENDER が毎フレーム refreshCanvasAnchors で引いて置く）。名前の物が
+    // 無い（消した・名前を変えた・打ち間違い）なら false = その板は出さない・当てない。
+    // 末端のロック（canvasAnchorMutex_）だけを取るので、どのスレッドからでも呼べる。
+    bool canvasAnchor(const std::string& body, scenemath::Vec3& pos,
+                      scenemath::Quat& rot) const;
+    // world の板の、ワールドでの中心と向き（pos / euler に付け先の姿勢を掛けた物。
+    // ビルボードは入れない）。付け先の物が無ければ false。ギズモの原点と当たりが使う。
+    bool worldCanvasFrame(const wizengine::ui::CanvasDesc& desc, scenemath::Vec3& center,
+                          scenemath::Quat& rot) const;
+    // world の板 canvas を、ワールドの位置 pos / 向き rot（nullptr = 変えない）へ置く
+    // （ギズモ。付け先があればそのローカルへ直してから uiops::setCanvasPlacement で書く）。
+    // PHYSICS（Canvas の設計値の書き手）。
+    void placeCanvasWorld(int canvas, const scenemath::Vec3* pos, const scenemath::Quat* rot);
+    // OpenXR モード: HMD で見ているカメラ camera の、頭の姿勢（トラッキング空間の座標。
+    // pos = 両目の中点、rot = x y z w）。main が毎フレーム applyToRenderer の前に渡す。
+    // camera の板とビルボードは、このカメラについてはリグの目ではなくこの頭から置く
+    // （部屋の中で頭を動かしても付いてくる・首を傾けても画面に平行）。0.5 秒より古い値は
+    // 使わない（HMD を外した等 = リグの目へ戻る）。
+    void setHmdHead(std::size_t camera, const double pos[3], const double rot[4],
+                    bool floorLevel);
     // カメラ cameraIndex の画面の点（NDC）を通るレイが板の Canvas の面に当たる所の、
     // Canvas の設計の座標 (px, py) とレイの距離 distance（m。手前の板を選ぶのに使う）。
     // 板の外でも面に当たれば true（矩形の判定は呼び手）。面と平行・後ろ・板でなければ false。
@@ -371,6 +395,13 @@ public:
     };
     UiPlatePoint plateUnderCursor(const wizengine::UiState::Snapshot& snap,
                                   std::size_t cameraIndex, double ndcX, double ndcY) const;
+    // ワールドのレイ（始点 origin、単位ベクトル dir）が当たる板のうち、いちばん近い板
+    // （カメラ cameraIndex に出ている camera / world の Canvas。maxDistance より遠い板は
+    // 見ない）。XR の手のレイが使う（plateUnderCursor のレイ版。板はそのカメラから見た板 =
+    // canvasPlane）。plane はその板（印を板の面に描くのに使う）。canvas = -1 なら無し。
+    UiPlatePoint plateUnderRay(const wizengine::UiState::Snapshot& snap, std::size_t cameraIndex,
+                               const scenemath::Vec3& origin, const scenemath::Vec3& dir,
+                               double maxDistance, wizengine::ui::CanvasPlane* plane) const;
     // 板の Canvas の設計の画素で組んだメッシュ mesh（その場で書き換える）を、カメラ
     // cameraIndex の映像の上の overlay の座標（overlay = canvasRect の結果の Canvas。左上が
     // 原点・y 下。投影の縦横比はカーソルのレイ cameraRay と同じ）へ写す（板の上の選択枠を
@@ -1809,6 +1840,37 @@ private:
         wizengine::xr::Vec3 aimHit;       // その着地点
     };
     std::array<XrHandHold, 2> xrHold_{};
+    // ---- XR の手のレイと UI の板（SceneXrUi.cpp。RENDER 専用）-----------------------
+    // 手ごとの、板の上のボタンの押下（カメラのページのマウスの UiPointerInput::Cam と同じ形）。
+    struct XrUiHand {
+        bool wasTrigger = false;   // 前のフレームのトリガー
+        bool captured = false;     // このトリガーの押下は UI が取った（離すまでテレポートしない）
+        bool pressing = false;     // ボタンが押下を受け止めている
+        wizengine::uihit::ButtonHit press;  // 押したボタン
+        bool pressOver = false;    // 今もそのボタンの上にいる
+        std::uint64_t pressEpoch = 0;       // 押したときの EditorState::modeEpoch
+        wizengine::UiState::Generations pressGenerations;
+    };
+    // そのフレームの手のレイと板（updateXrHands が印とテレポートの判断に使う）。
+    struct XrUiRay {
+        bool onPlate = false;      // レイが板に当たっている
+        bool overButton = false;   // ボタンの上
+        bool pressed = false;      // ボタンを押している
+        bool captured = false;     // トリガーは UI が取っている（テレポートしない）
+        double distance = 0.0;     // 手から当たった点まで（m）
+        wizengine::xr::Vec3 point;         // 当たった点（ワールド）
+        wizengine::xr::Vec3 right, up;     // 板の right / up（印の輪を面に描く）
+    };
+    std::array<XrUiHand, 2> xrUi_{};
+    wizengine::UiState::Snapshot xrUiSnap_;
+    std::uint64_t xrUiKnown_ = 0;
+    wizengine::UiState::NodeOverrideSet xrUiOverrides_;
+    std::uint64_t xrUiOverridesVersion_ = 0;
+    // 手のレイを板に当て、ボタンの hover / 押下 / クリックを UiState へ置く（updateXrHands の
+    // 先頭、オブジェクト一覧のロックの外で呼ぶ）。holding[h] = その手が物を掴んでいる
+    // （UI は指さない）。結果は out[2]。
+    void updateXrUi(std::size_t camera, const wizengine::xr::HandInput hands[2],
+                    bool simulating, const bool holding[2], XrUiRay out[2]);
     std::vector<std::size_t> xrHandBatches_;  // RENDER 専用: 手の印の太線バッチの番号
     // RENDER → PHYSICS: 手が掴んでいる物と目標（xrGrabMutex_ = 末端のロック）。
     struct XrGrabTarget {
@@ -1825,6 +1887,43 @@ private:
     std::array<XrGrabTarget, 2> xrGrabs_{};
     // PHYSICS: 手の掴みを OnGrab の候補に足す（runEventGraph）。
     void collectXrGrabs(std::vector<PointerGrab>& out);
+    // ---- UI の板の付け先と HMD の頭（SceneUiPlane.cpp）------------------------------
+    // 付け先 1 つ（名前 → 今の姿勢）。index は前に見つけた番号（次のフレームはそこから確かめる）。
+    struct CanvasAnchor {
+        std::string body;
+        bool found = false;
+        int index = -1;
+        bool warned = false;   // 見つからない警告を出した（見つかったら下ろす）
+        BodyTransform pose{0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0};
+    };
+    // PHYSICS: 名前 body の物（最初に一致した生きている物）の今の姿勢（latestPoses_、無ければ
+    // 設計の置き場所）。無ければ false。付け先を替える編集が、見た目の場所を保つのに使う。
+    bool bodyFrameByName(const std::string& body, scenemath::Vec3& pos,
+                         scenemath::Quat& rot) const;
+    // PHYSICS: world の板 canvas の付け先が before から今の値へ変わった（ui.set）とき、
+    // ワールドでの置き場所と向きが変わらないように pos / euler を新しい付け先のローカルへ
+    // 直す（カメラが載る物を替えるときと同じ = 見た目の位置を保つ）。新しい付け先の物が
+    // 無ければ直さず、足す文（ステータス用）を返す。
+    std::string keepCanvasPlaceOnRebody(int canvas, const wizengine::ui::CanvasDesc& before);
+    // RENDER（applyToRenderer。オブジェクト一覧のロックの中・buildRenderFrame の後）:
+    // 板が付いている物の名前を UiState から写し（変わったときだけ）、描くフレームの姿勢を引く。
+    void refreshCanvasAnchors();
+    // カメラ cameraIndex の「見る人」の基底（camera の板とビルボードの向きに使う）: HMD で
+    // 見ているカメラで頭の姿勢が新しければ頭（setHmdHead）、それ以外はカメラの基底。
+    scenemath::Basis viewBasis(std::size_t cameraIndex) const;
+    struct HmdHead {
+        bool valid = false;
+        std::size_t camera = 0;
+        double pos[3] = {0.0, 0.0, 0.0};
+        double rot[4] = {0.0, 0.0, 0.0, 1.0};  // x y z w
+        bool floorLevel = true;
+        double time = 0.0;  // 置いた時刻（steadyNowSeconds）
+    };
+    mutable std::mutex canvasAnchorMutex_;     // 末端のロック（付け先の一覧と頭）
+    std::vector<CanvasAnchor> canvasAnchors_;
+    HmdHead hmdHead_;
+    std::uint64_t canvasAnchorVersion_ = 0;    // RENDER 専用: 名前を写したときの UiState の版
+
     // RENDER: テレポートの放物線（aim の始点と向き）。着地点・法線を返し、点の並びを
     // points に入れる。地面とテレインだけに当てる（objects のロックの中で呼ぶ）。
     bool xrTeleportArc(const wizengine::xr::Vec3& origin, const wizengine::xr::Vec3& dir,

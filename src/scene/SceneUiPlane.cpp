@@ -7,7 +7,10 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/Clock.h"
+#include "core/Log.h"
 #include "render/Renderer.h"  // 画角（投影）
+#include "scene/UiOps.h"      // setCanvasPlacement（ギズモの置き直し）
 #include "ui/UiMeshClip.h"
 
 namespace ui = wizengine::ui;
@@ -22,14 +25,24 @@ bool plateSized(const ui::CanvasDesc& desc) {
     return desc.sizeX > 0.0 && desc.sizeY > 0.0 && desc.height > 0.0;
 }
 
-// 板（world は向きから、camera はカメラの基底 basis から）。basis は camera のときだけ使う。
-bool planeFrom(const ui::CanvasDesc& desc, const scenemath::Basis& basis, ui::CanvasPlane& out) {
+// 板（world は pos / euler と付け先の姿勢から、ビルボードと camera は見る人の基底 basis から）。
+// basis は板が見る人で変わるとき（ui::canvasFollowsCamera）だけ使う。
+bool planeFrom(const Scene& scene, const ui::CanvasDesc& desc, const scenemath::Basis& basis,
+               ui::CanvasPlane& out) {
     if (!plateSized(desc)) return false;
     if (desc.mode == ui::CanvasMode::World) {
-        const scenemath::Quat q =
-            scenemath::quatFromEulerDegrees(desc.rot.x, desc.rot.y, desc.rot.z);
-        out = ui::worldCanvasPlane(desc, toVec(q * scenemath::Vec3::UnitX()),
-                                   toVec(q * scenemath::Vec3::UnitY()));
+        scenemath::Vec3 center;
+        scenemath::Quat q;
+        if (!scene.worldCanvasFrame(desc, center, q)) return false;  // 付け先の物が無い
+        wizengine::Vec3d right = toVec(q * scenemath::Vec3::UnitX());
+        wizengine::Vec3d up = toVec(q * scenemath::Vec3::UnitY());
+        if (desc.billboard != ui::CanvasBillboard::None) {
+            if (!basis.valid) return false;
+            ui::billboardAxes(desc.billboard, toVec(center), toVec(basis.eye),
+                              toVec(basis.forward), toVec(basis.right), toVec(basis.up), right,
+                              up);
+        }
+        out = ui::canvasPlaneAt(desc, toVec(center), right, up);
         return true;
     }
     if (desc.mode != ui::CanvasMode::Camera || !basis.valid) return false;
@@ -38,16 +51,47 @@ bool planeFrom(const ui::CanvasDesc& desc, const scenemath::Basis& basis, ui::Ca
     return true;
 }
 
+// レイ（始点 origin・向き dir）と板 plane の交点の設計の座標と距離。後ろ・平行は false。
+bool hitPlaneFrom(const scenemath::Vec3& origin, const scenemath::Vec3& dir,
+                  const ui::CanvasPlane& plane, double designHeight, double& px, double& py,
+                  double& distance) {
+    const double t = scenemath::rayHitsPlane(origin, dir, fromVec(plane.center),
+                                             fromVec(ui::planeNormal(plane)));
+    if (t < 0.0) return false;
+    ui::designPointOnPlane(plane, designHeight, toVec(origin + dir * t), px, py);
+    distance = t;
+    return true;
+}
+
+// 付け先の姿勢 (ap, ar) の上の板の置き場所（唯一の定義。attach = ローカル → ワールド、
+// detach = その逆）。付き方 follow = Position は位置だけ足す（向きはワールドのまま）。
+void attach(const scenemath::Vec3& ap, const scenemath::Quat& ar, ui::CanvasFollow follow,
+            scenemath::Vec3& pos, scenemath::Quat& rot) {
+    if (follow == ui::CanvasFollow::Position) {
+        pos = ap + pos;
+        return;
+    }
+    pos = ap + ar * pos;
+    rot = (ar * rot).normalized();
+}
+void detach(const scenemath::Vec3& ap, const scenemath::Quat& ar, ui::CanvasFollow follow,
+            scenemath::Vec3& pos, scenemath::Quat& rot) {
+    if (follow == ui::CanvasFollow::Position) {
+        pos = pos - ap;
+        return;
+    }
+    pos = ar.conjugate() * (pos - ap);
+    rot = (ar.conjugate() * rot).normalized();
+}
+
+// 頭の姿勢が古いとみなす秒（HMD を外した・セッションが止まった）。
+constexpr double kHmdHeadStale = 0.5;
+
 // 視点 basis.eye から向き dir のレイと板 plane の交点の設計の座標と距離。後ろ・平行は false。
 bool hitPlane(const scenemath::Basis& basis, const scenemath::Vec3& dir,
               const ui::CanvasPlane& plane, double designHeight, double& px, double& py,
               double& distance) {
-    const double t = scenemath::rayHitsPlane(basis.eye, dir, fromVec(plane.center),
-                                             fromVec(ui::planeNormal(plane)));
-    if (t < 0.0) return false;
-    ui::designPointOnPlane(plane, designHeight, toVec(basis.eye + dir * t), px, py);
-    distance = t;
-    return true;
+    return hitPlaneFrom(basis.eye, dir, plane, designHeight, px, py, distance);
 }
 
 // 板の選択枠のつまみの大きさを測る、設計の画素での小さな刻み（Canvas の基準の高さに対する
@@ -62,11 +106,204 @@ constexpr double kFrameMinDepth = 0.01;
 bool Scene::canvasPlane(const ui::CanvasDesc& desc, std::size_t cameraIndex,
                         ui::CanvasPlane& out) const {
     if (cameraIndex >= cameras_.size()) return false;
-    // カメラの基底を読むのは camera の板のときだけ（world はカメラに依らない）。
-    const bool camera = desc.mode == ui::CanvasMode::Camera;
+    // 見る人の基底を読むのは、板が見る人で変わるときだけ（素の world はカメラに依らない）。
     const scenemath::Basis basis =
-        camera ? scenemath::cameraBasis(*cameras_[cameraIndex]) : scenemath::Basis{};
-    return planeFrom(desc, basis, out);
+        ui::canvasFollowsCamera(desc) ? viewBasis(cameraIndex) : scenemath::Basis{};
+    return planeFrom(*this, desc, basis, out);
+}
+
+scenemath::Basis Scene::viewBasis(std::size_t cameraIndex) const {
+    if (cameraIndex >= cameras_.size()) return {};
+    HmdHead head;
+    {
+        std::lock_guard<std::mutex> lk(canvasAnchorMutex_);
+        head = hmdHead_;
+    }
+    const bool fresh = head.valid && head.camera == cameraIndex &&
+                       wizengine::steadyNowSeconds() - head.time < kHmdHeadStale;
+    const CameraObject& cam = *cameras_[cameraIndex];
+    if (!fresh || !cam.isXr()) return scenemath::cameraBasis(cam);
+    // トラッキング空間の置き場所（リグの足元と向き = 目を描くのと同じ CameraObject::xrStage）に
+    // 頭の姿勢を掛ける。
+    namespace veh = wizengine::vehicle;
+    const CameraObject::XrStage st = cam.xrStage(head.floorLevel);
+    const wizengine::xr::Vec3 eye =
+        st.pos + st.rot.rotate(wizengine::xr::Vec3{head.pos[0], head.pos[1], head.pos[2]});
+    const veh::Quat q =
+        (st.rot * veh::Quat{head.rot[3], head.rot[0], head.rot[1], head.rot[2]}).normalized();
+    auto axis = [&q](double x, double y, double z) {
+        const wizengine::xr::Vec3 v = q.rotate(wizengine::xr::Vec3{x, y, z});
+        return scenemath::Vec3(v.x, v.y, v.z);
+    };
+    scenemath::Basis b;
+    b.eye = scenemath::Vec3(eye.x, eye.y, eye.z);
+    b.forward = axis(0.0, 0.0, -1.0);
+    b.right = axis(1.0, 0.0, 0.0);
+    b.up = axis(0.0, 1.0, 0.0);
+    b.valid = true;
+    return b;
+}
+
+void Scene::setHmdHead(std::size_t camera, const double pos[3], const double rot[4],
+                       bool floorLevel) {
+    std::lock_guard<std::mutex> lk(canvasAnchorMutex_);
+    hmdHead_.valid = true;
+    hmdHead_.camera = camera;
+    for (int k = 0; k < 3; ++k) hmdHead_.pos[k] = pos[k];
+    for (int k = 0; k < 4; ++k) hmdHead_.rot[k] = rot[k];
+    hmdHead_.floorLevel = floorLevel;
+    hmdHead_.time = wizengine::steadyNowSeconds();
+}
+
+// ---- 付け先（<canvas body="名前">）----------------------------------------------
+bool Scene::canvasAnchor(const std::string& body, scenemath::Vec3& pos,
+                         scenemath::Quat& rot) const {
+    std::lock_guard<std::mutex> lk(canvasAnchorMutex_);
+    for (const CanvasAnchor& a : canvasAnchors_) {
+        if (a.body != body) continue;
+        if (!a.found) return false;
+        pos = scenemath::Vec3(a.pose.px, a.pose.py, a.pose.pz);
+        rot = scenemath::Quat(a.pose.qw, a.pose.qx, a.pose.qy, a.pose.qz);
+        return true;
+    }
+    return false;  // まだ引いていない名前（次のフレームから）
+}
+
+bool Scene::worldCanvasFrame(const ui::CanvasDesc& desc, scenemath::Vec3& center,
+                             scenemath::Quat& rot) const {
+    center = fromVec(desc.pos);
+    rot = scenemath::quatFromEulerDegrees(desc.rot.x, desc.rot.y, desc.rot.z);
+    if (!ui::canvasAttached(desc)) return true;
+    scenemath::Vec3 ap;
+    scenemath::Quat ar;
+    if (!canvasAnchor(desc.body, ap, ar)) return false;
+    attach(ap, ar, desc.follow, center, rot);
+    return true;
+}
+
+void Scene::placeCanvasWorld(int canvas, const scenemath::Vec3* pos,
+                             const scenemath::Quat* rot) {
+    ui::CanvasDesc desc;  // 属性だけ
+    if (!ui_.copyCanvasAttrs(canvas, desc) || desc.mode != ui::CanvasMode::World) return;
+    scenemath::Vec3 localPos = pos ? *pos : scenemath::Vec3::Zero();
+    scenemath::Quat localRot = rot ? *rot : scenemath::Quat::Identity();
+    if (ui::canvasAttached(desc)) {
+        // 付け先のローカルへ直す（付け先の物が無い板は出ていない = 置き直さない）。
+        scenemath::Vec3 ap;
+        scenemath::Quat ar;
+        if (!canvasAnchor(desc.body, ap, ar)) return;
+        // 位置だけを動かすギズモでも、向きの成分は使わない（detach は別々に直す）。
+        detach(ap, ar, desc.follow, localPos, localRot);
+    }
+    const wizengine::Vec3d p = toVec(localPos);
+    const wizengine::Vec3d e = toVec(scenemath::eulerDegreesFromQuat(localRot));
+    wizengine::uiops::setCanvasPlacement(ui_, canvas, pos ? &p : nullptr, rot ? &e : nullptr);
+}
+
+bool Scene::bodyFrameByName(const std::string& body, scenemath::Vec3& pos,
+                            scenemath::Quat& rot) const {
+    for (std::size_t i = 0; i < boxes_.size(); ++i) {
+        if (!boxes_[i].alive || boxes_[i].desc.name != body) continue;
+        BodyTransform t;
+        if (!latestPose(i, t)) {
+            const wizengine::editor::BodyDesc& d = boxes_[i].desc;
+            const scenemath::Quat q =
+                scenemath::quatFromEulerDegrees(d.rotation.x, d.rotation.y, d.rotation.z);
+            t = {d.position.x, d.position.y, d.position.z, q.w(), q.x(), q.y(), q.z()};
+        }
+        pos = scenemath::Vec3(t.px, t.py, t.pz);
+        rot = scenemath::Quat(t.qw, t.qx, t.qy, t.qz);
+        return true;
+    }
+    return false;
+}
+
+std::string Scene::keepCanvasPlaceOnRebody(int canvas, const ui::CanvasDesc& before) {
+    ui::CanvasDesc now;  // 属性だけ
+    if (!ui_.copyCanvasAttrs(canvas, now)) return {};
+    const bool world = before.mode == ui::CanvasMode::World && now.mode == ui::CanvasMode::World;
+    const bool same = before.body == now.body && (now.body.empty() || before.follow == now.follow);
+    if (!world || same) return {};
+    // 前の置き場所（ワールド）。前の付け先の物が無かった板は出ていなかったので、書いてある
+    // pos / euler をそのままワールドの値として扱う。
+    scenemath::Vec3 center = fromVec(before.pos);
+    scenemath::Quat rot =
+        scenemath::quatFromEulerDegrees(before.rot.x, before.rot.y, before.rot.z);
+    scenemath::Vec3 ap;
+    scenemath::Quat ar;
+    if (!before.body.empty() && bodyFrameByName(before.body, ap, ar)) {
+        attach(ap, ar, before.follow, center, rot);
+    }
+    if (!now.body.empty()) {
+        if (!bodyFrameByName(now.body, ap, ar)) {
+            return "（" + now.body + " という名前の物がありません。その名前の物ができるまで板は出ません）";
+        }
+        detach(ap, ar, now.follow, center, rot);
+    }
+    // 同じ操作で pos / euler も書いていたら、それはもう新しい付け先のローカルの値として
+    // 入っている = 上書きしない（before と今の pos / euler が同じときだけ直す）。
+    const bool samePlace = before.pos.x == now.pos.x && before.pos.y == now.pos.y &&
+                           before.pos.z == now.pos.z && before.rot.x == now.rot.x &&
+                           before.rot.y == now.rot.y && before.rot.z == now.rot.z;
+    if (!samePlace) return {};
+    const wizengine::Vec3d p = toVec(center);
+    const wizengine::Vec3d e = toVec(scenemath::eulerDegreesFromQuat(rot));
+    wizengine::uiops::setCanvasPlacement(ui_, canvas, &p, &e);
+    return {};
+}
+
+void Scene::refreshCanvasAnchors() {
+    // 板が付いている物の名前（UiState の版が変わったときだけ写す）。前に引いた番号と警告の
+    // 印は、名前が残っている物について持ち越す。
+    std::vector<std::string> names;
+    const bool changed = ui_.copyAttachedBodiesIfChanged(canvasAnchorVersion_, names);
+    std::lock_guard<std::mutex> lk(canvasAnchorMutex_);
+    if (changed) {
+        std::vector<CanvasAnchor> next;
+        next.reserve(names.size());
+        for (std::string& name : names) {
+            CanvasAnchor a;
+            for (const CanvasAnchor& old : canvasAnchors_) {
+                if (old.body == name) a = old;
+            }
+            a.body = std::move(name);
+            next.push_back(std::move(a));
+        }
+        canvasAnchors_ = std::move(next);
+    }
+    for (CanvasAnchor& a : canvasAnchors_) {
+        // 名前 → 番号（最初に一致した生きている物）。前の番号がまだ同じ名前ならそのまま。
+        auto matches = [this, &a](std::size_t i) {
+            return i < boxes_.size() && boxes_[i].alive && boxes_[i].desc.name == a.body;
+        };
+        if (a.index < 0 || !matches(std::size_t(a.index))) {
+            a.index = -1;
+            for (std::size_t i = 0; i < boxes_.size() && a.index < 0; ++i) {
+                if (matches(i)) a.index = int(i);
+            }
+        }
+        if (a.index < 0) {
+            if (!a.warned) {
+                LOGW("ui", "canvas body '%s' was not found - the canvas is hidden until a body "
+                           "with that name exists", a.body.c_str());
+                a.warned = true;
+            }
+            a.found = false;
+            continue;
+        }
+        a.warned = false;
+        a.found = true;
+        const std::size_t i = std::size_t(a.index);
+        if (i < renderPoses_.size()) {
+            a.pose = renderPoses_[i];  // 描くフレームの姿勢（物と同じ補間）
+            continue;
+        }
+        // まだ姿勢の無い物（足した直後のフレーム）は設計の置き場所。
+        const wizengine::editor::BodyDesc& d = boxes_[i].desc;
+        const scenemath::Quat q =
+            scenemath::quatFromEulerDegrees(d.rotation.x, d.rotation.y, d.rotation.z);
+        a.pose = {d.position.x, d.position.y, d.position.z, q.w(), q.x(), q.y(), q.z()};
+    }
 }
 
 bool Scene::canvasPointAt(const ui::CanvasDesc& desc, std::size_t cameraIndex, double ndcX,
@@ -77,8 +314,31 @@ bool Scene::canvasPointAt(const ui::CanvasDesc& desc, std::size_t cameraIndex, d
     scenemath::Vec3 dir;
     if (!cameraRay(cameraIndex, ndcX, ndcY, basis, dir)) return false;
     ui::CanvasPlane plane;
-    if (!planeFrom(desc, basis, plane)) return false;
+    if (!planeFrom(*this, desc, basis, plane)) return false;
     return hitPlane(basis, dir, plane, desc.height, px, py, distance);
+}
+
+Scene::UiPlatePoint Scene::plateUnderRay(const wizengine::UiState::Snapshot& snap,
+                                         std::size_t cameraIndex,
+                                         const scenemath::Vec3& origin,
+                                         const scenemath::Vec3& dir, double maxDistance,
+                                         ui::CanvasPlane* planeOut) const {
+    UiPlatePoint nearest;
+    for (std::size_t i = 0; i < snap.canvases.size(); ++i) {
+        const ui::CanvasDesc* desc = snap.liveCanvas(int(i));
+        const bool plate = desc && ui::isPlateCanvas(*desc);
+        if (!plate || !ui::canvasShownOnCamera(*desc, int(cameraIndex))) continue;
+        ui::CanvasPlane plane;
+        if (!canvasPlane(*desc, cameraIndex, plane)) continue;
+        double px = 0.0, py = 0.0, distance = 0.0;
+        if (!hitPlaneFrom(origin, dir, plane, desc->height, px, py, distance)) continue;
+        const bool onPlate = ui::plateCanvasRect(*desc).contains(px, py);
+        const bool nearer = nearest.canvas < 0 || distance < nearest.distance;
+        if (!onPlate || !nearer || distance > maxDistance) continue;
+        nearest = {int(i), px, py, distance};
+        if (planeOut) *planeOut = plane;
+    }
+    return nearest;
 }
 
 Scene::UiPlatePoint Scene::plateUnderCursor(const wizengine::UiState::Snapshot& snap,
@@ -106,7 +366,7 @@ bool Scene::plateView(const ui::CanvasDesc& desc, std::size_t cameraIndex,
     if (cameraIndex >= cameras_.size() || !(overlay.h > 0.0)) return false;
     // 板と投影は同じカメラの読みから（canvasPointAt と同じ理由）。
     out.basis = scenemath::cameraBasis(*cameras_[cameraIndex]);
-    if (!out.basis.valid || !planeFrom(desc, out.basis, out.plane)) return false;
+    if (!out.basis.valid || !planeFrom(*this, desc, out.basis, out.plane)) return false;
     out.designHeight = desc.height;
     out.fov = renderer_.verticalFovDegrees();
     // 縦横比はカーソルのレイ（cameraRay）と同じ 1 か所（renderer_.aspect()）から = 描く枠と

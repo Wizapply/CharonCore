@@ -121,6 +121,11 @@
           (spec.enum || []).map((e) => '<option value="' + ndEsc(e) + '">' + ndEsc(e) + '</option>')
             .join('') + '</select>';
       case 'text':
+        // Canvas の付け先（body = 物の名前）は 1 行の欄 + シーンの物の名前の候補。
+        if (spec.name === 'body' && spec.modes) {
+          return '<input class="txt" type="text" list="uiBodyNames" placeholder="空 = ワールド"' +
+                 n + '>';
+        }
         return '<textarea class="txt" rows="2"' + n + '></textarea>';
       case 'indexList':
         return '<input class="txt" type="text" placeholder="空 = 全部" title="空白区切りの番号"' + n + '>';
@@ -201,6 +206,25 @@
       default:  // enum / text / name / path / indexList（並びは文字列のまま送る）
         return first.value;
     }
+  }
+
+  // Canvas の付け先（body）の欄の候補: シーンの名前のある物（名前が変わったときだけ組み直す）。
+  let uiBodyNamesKey = null;
+  function uiSyncBodyNames() {
+    const names = [];
+    for (const o of ((typeof sceneData !== 'undefined' && sceneData && sceneData.objects) || [])) {
+      if (o.name && names.indexOf(o.name) < 0) names.push(o.name);
+    }
+    const key = names.join('\n');
+    let dl = document.getElementById('uiBodyNames');
+    if (dl && key === uiBodyNamesKey) return;
+    if (!dl) {
+      dl = document.createElement('datalist');
+      dl.id = 'uiBodyNames';
+      document.body.appendChild(dl);
+    }
+    uiBodyNamesKey = key;
+    dl.innerHTML = names.map((nm) => '<option value="' + ndEsc(nm) + '"></option>').join('');
   }
 
   let uiInspectorKey = '';  // 前回組んだ欄の形（同じなら値だけを入れ直す）
@@ -301,6 +325,7 @@
       root.innerHTML = html;
     }
     uiInspectorSel = sel;
+    if (isCanvas) uiSyncBodyNames();
     if (!readOnly) {
       for (const row of root.querySelectorAll('[data-ui-row]')) {
         const name = row.dataset.uiRow;

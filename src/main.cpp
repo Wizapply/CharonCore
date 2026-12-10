@@ -1749,6 +1749,12 @@ int run(int argc, char** argv) {
                 const double headYaw = std::atan2(-d.x, -d.z);
                 const double headPitch = std::asin(std::clamp(d.y, -1.0, 1.0));
                 xc.xrSetHead(headYaw, headPitch);
+                // UI の板（カメラの前の板・ビルボード）は、リグの目ではなく本当の頭から置く
+                // （Scene::setHmdHead。頭 = 両目の中点・向きは左目）。
+                const double headPos[3] = {(xrViews[0].pos[0] + xrViews[1].pos[0]) * 0.5,
+                                           (xrViews[0].pos[1] + xrViews[1].pos[1]) * 0.5,
+                                           (xrViews[0].pos[2] + xrViews[1].pos[2]) * 0.5};
+                scene.setHmdHead(xrCam, headPos, xrViews[0].rot, xrFloor);
             }
             // コントローラ: 触っている間だけ入れ、離した瞬間に 0 を 1 回（窓のキーの
             // 入力を毎フレーム 0 で潰さない）。
@@ -1813,6 +1819,11 @@ int run(int argc, char** argv) {
                     scene.updateXrHands(xrCam, hands, head);
                 }
                 rendered = true;
+                // 目に出す UI の板は、HMD で見ているカメラのビューの板（姿勢と可視）。
+                {
+                    auto lk = scene.lockObjects();  // カメラの有効フラグは構造ロック下
+                    renderer.setXrUiView(scene.cameraViewIndex(xrCam));
+                }
                 for (int e = 0; e < 2; ++e) {
                     const wizengine::openxr::EyeView& v = xrViews[e];
                     const wizengine::vehicle::Quat le{v.rot[3], v.rot[0], v.rot[1], v.rot[2]};

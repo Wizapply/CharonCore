@@ -224,6 +224,13 @@ wizengine::UiState::Pointer UiRenderComponent::plateCanvasPointer(const CanvasSl
         const wizengine::UiState::Pointer p = pointerOn(view, index);
         if (p.hover >= 0 || p.pressed >= 0) return p;
     }
+    // XR の手のレイ（HMD の目で見ている板。枠はカメラのスロットの後ろ = UiState::handPointerSlot）。
+    for (std::size_t hand = 0; hand < wizengine::UiState::kHandPointers && simulating_; ++hand) {
+        const std::size_t at = wizengine::UiState::handPointerSlot(hand);
+        if (at >= pointers_.size() || pointers_[at].canvas != index) continue;
+        const wizengine::UiState::Pointer& p = pointers_[at];
+        if (p.hover >= 0 || p.pressed >= 0) return p;
+    }
     return wizengine::UiState::Pointer{};
 }
 
@@ -325,14 +332,15 @@ void UiRenderComponent::buildPlate(wizengine::Renderer& renderer, int index, Can
 }
 
 void UiRenderComponent::placePlates(wizengine::Renderer& renderer, const PlaneFn& planeOf) {
-    // 板の姿勢を出すビューごとに毎フレーム送る（camera の板は描くフレームのカメラに付く）。
-    // world の板はカメラに依らないので 1 回だけ組んで全ビューへ。姿勢を出せない（camera の
-    // 板でカメラの基底が作れない・板の大きさが 0）ビューは姿勢を忘れさせる = そのビューに
+    // 板の姿勢を出すビューごとに毎フレーム送る（camera の板とビルボードの板は描くフレームの
+    // カメラに付く / 向く）。素の world の板はカメラに依らないので 1 回だけ組んで全ビューへ
+    // （物に付いた板も、付け先の姿勢は全ビューで同じ）。姿勢を出せない（カメラの基底が
+    // 作れない・板の大きさが 0・付け先の物が無い）ビューは姿勢を忘れさせる = そのビューに
     // 映さない（前の姿勢のまま残さない）。
     for (const auto& [index, slot] : canvases_) {
         if (!slot.plate || cameraViews_.empty()) continue;
         const ui::CanvasDesc& desc = snap_.canvases[index].desc;
-        const bool world = desc.mode == ui::CanvasMode::World;
+        const bool world = !ui::canvasFollowsCamera(desc);  // 全ビューで同じ板
         ui::CanvasPlane worldPlane;
         const bool worldPosed = world && planeOf(desc, 0, worldPlane);  // カメラは見ない
         const filament::math::mat4f worldMatrix =

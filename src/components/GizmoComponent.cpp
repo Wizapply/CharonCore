@@ -450,13 +450,17 @@ ed::GizmoMode effectiveMode(const Target& t, ed::GizmoMode mode) {
 }
 
 // UI の world の板の置き場所を書く（PHYSICS。Inspector の欄と同じ表の丸めを通す =
-// uiops::setCanvasPlacement。ステータスは出さない = ドラッグの間に毎フレーム出さない）。Canvas の
+// Scene::placeCanvasWorld → uiops::setCanvasPlacement。ステータスは出さない = ドラッグの間に
+// 毎フレーム出さない）。Canvas の
 // 設計値の書き手は PHYSICS だけ（UiState の約束）。丸めた値が今と同じなら書かない判断は
 // UiState::setCanvasPlacement の 1 か所（掴んだまま止めている間に版を進めない）。
-// rotate = true なら euler、false なら pos。
-void setCanvasPlacement(Scene& scene, std::size_t canvas, bool rotate, const ed::Vec3d& v) {
-    wizengine::uiops::setCanvasPlacement(scene.ui(), int(canvas), rotate ? nullptr : &v,
-                                         rotate ? &v : nullptr);
+// 値はワールド（物に付いた板は Scene::placeCanvasWorld が付け先のローカルへ直す。向きは
+// 四元数のまま渡す = オイラーで往復すると付け先の回転で崩れる）。
+void setCanvasPosition(Scene& scene, std::size_t canvas, const Vec3& worldPos) {
+    scene.placeCanvasWorld(int(canvas), &worldPos, nullptr);
+}
+void setCanvasRotation(Scene& scene, std::size_t canvas, const scenemath::Quat& worldRot) {
+    scene.placeCanvasWorld(int(canvas), nullptr, &worldRot);
 }
 
 // 現在の対象の設計値を読む。lockLists は INPUT スレッドからだけ true
@@ -523,12 +527,19 @@ Target currentTarget(Scene& scene, std::size_t camIndex, bool lockLists) {
         const bool canvasItself = editorSel.sub < 0;
         // 属性だけ（要素は写さない）= 毎フレーム読む軽い口。
         const bool copied = canvasItself && scene.ui().copyCanvasAttrs(selIndex, desc);
-        if (copied && desc.mode == wizengine::ui::CanvasMode::World) {
+        // 物に付いた板（<canvas body>）は付け先の姿勢を掛けたワールドの値（付け先の物が
+        // 無い板は出ていないのでギズモも出さない）。
+        scenemath::Vec3 center;
+        scenemath::Quat q;
+        const bool world = copied && desc.mode == wizengine::ui::CanvasMode::World;
+        if (world && scene.worldCanvasFrame(desc, center, q)) {
+            const Vec3 e = scenemath::eulerDegreesFromQuat(q);
+            const bool attached = wizengine::ui::canvasAttached(desc);
             t.valid = true;
             t.type = 6;
             t.index = std::size_t(selIndex);
-            t.pos = desc.pos;
-            t.rot = desc.rot;
+            t.pos = attached ? ed::Vec3d{center.x(), center.y(), center.z()} : desc.pos;
+            t.rot = attached ? ed::Vec3d{e.x(), e.y(), e.z()} : desc.rot;
         }
         return t;
     }
@@ -1081,7 +1092,7 @@ void GizmoComponent::onEditorStep(Scene& scene, double dt) {
             } else if (t.type == 5) {
                 scene.moveTerrain(nx, ny, nz);
             } else if (t.type == 6) {
-                setCanvasPlacement(scene, t.index, false, {nx, ny, nz});
+                setCanvasPosition(scene, t.index, Vec3(nx, ny, nz));
             } else {
                 scene.moveObject(t.index, nx, ny, nz);
             }
@@ -1132,7 +1143,7 @@ void GizmoComponent::onEditorStep(Scene& scene, double dt) {
             } else if (t.type == 5) {
                 scene.rotateTerrain(euler.x(), euler.y(), euler.z());
             } else if (t.type == 6) {
-                setCanvasPlacement(scene, t.index, true, {euler.x(), euler.y(), euler.z()});
+                setCanvasRotation(scene, t.index, world);
             } else {
                 scene.rotateObject(t.index, euler.x(), euler.y(), euler.z());
             }

@@ -647,7 +647,18 @@ void Scene::applyEditorOp(const EditorState::Op& op) {
                                             wizengine::Vec3d& euler) {
             return newWorldCanvasPlacement(op.camera, sizeY, pos, euler);
         };
-        const wizengine::uiops::Result r = wizengine::uiops::apply(ui_, op.kind, a, placeWorld);
+        // 付け先（<canvas body>）を替える編集は、板の見た目の場所を保つ（下の
+        // keepCanvasPlaceOnRebody）。そのために書く前の属性を覚える。Canvas の属性を書く
+        // 操作（ui.set）だけ = 削除では番号が詰まり、同じ番号が別の Canvas を指す。
+        const int editedCanvas = ed::jsonInt(a, "canvas", -1);
+        wizengine::ui::CanvasDesc canvasBefore;
+        const bool hadCanvas =
+            op.kind == "ui.set" && ui_.copyCanvasAttrs(editedCanvas, canvasBefore);
+        wizengine::uiops::Result r = wizengine::uiops::apply(ui_, op.kind, a, placeWorld);
+        if (hadCanvas) {
+            const std::string note = keepCanvasPlaceOnRebody(editedCanvas, canvasBefore);
+            if (!note.empty()) r.status += note;
+        }
         // 消した Canvas を番号で指すノードを掃除する（ライト・カメラの削除と同じ判断）。
         if (r.removedCanvas >= 0) {
             pruneGraphForRemoved(ed::NodeTargetKind::Canvas, r.removedCanvas);

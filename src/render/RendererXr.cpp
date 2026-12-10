@@ -97,6 +97,11 @@ bool Renderer::renderXrEye(std::size_t eye, const double worldFromEye[16],
     p[3][2] = -2.0 * f * n / (f - n);
     slot.camera->setCustomProjection(p, n, f);
 
+    // UI の板（camera / world の Canvas）は主のシーンの物で、姿勢と可視はビューごとに当てる
+    // （RendererUiViews.cpp の applyUiVisibility）。目は HMD で見ているカメラのビューの値を
+    // 使う（setXrUiView）= ミラーの窓を描かないフレームでも、目に出す板と姿勢が決まる。
+    if (xrUiView_ >= 0) applyUiVisibility(std::size_t(xrUiView_));
+
     // beginFrame の false（「GPU が遅れているのでこのフレームは飛ばせ」の合図）は無視して
     // 必ず描く。間合いは xrWaitFrame が取っている。飛ばす判断に使う柵（2 つ前の endFrame）は
     // Renderer 全体で 1 組なので、ミラーの窓（読み戻し付き）を描いた直後の目は「遅れている」と

@@ -5,6 +5,8 @@
 //   * RENDER（updateXrHands）… 手の姿勢から「何を掴むか」を決め（当たりは描画用の最新の
 //     姿勢 latestPoses_ と pickVolumes = マウスのクリックと同じ形）、掴んでいる間の目標
 //     （手 × 掴んだときの位置関係）を xrGrabs_ へ書く。テレポートと印の描画もここ。
+//     UI の板（camera / world の Canvas）のボタンも手のレイで押す（SceneXrUi.cpp の
+//     updateXrUi。板を指して引いたトリガーは UI が取り、テレポートにしない）。
 //   * PHYSICS（collectXrGrabs）… その目標を OnGrab の候補にする。物を動かすのは
 //     イベントアセットの grabPull（SceneEvents.cpp。手から来た掴みは向きも合わせる）。
 //
@@ -92,6 +94,13 @@ void Scene::updateXrHands(std::size_t camera, const wxr::HandInput hands[2],
     std::vector<wizengine::BatchShape> shapes[kBatchCount];
     XrGrabTarget targets[2];
     bool teleported = false;
+
+    // UI の板（手のレイで指す・トリガーで押す）。オブジェクト一覧のロックの外で済ます
+    // （UiState と板の置き方だけを読む）。物を掴んでいる手は UI を指さない（前のフレームの
+    // 掴み = この後で離しても 1 フレーム遅れるだけ）。
+    XrUiRay uiRays[2];
+    const bool holding[2] = {xrHold_[0].held, xrHold_[1].held};
+    updateXrUi(camera, hands, simulating, holding, uiRays);
 
     auto lk = lockObjects();
     CameraObject& cam = *cameras_[camera];
@@ -206,8 +215,12 @@ void Scene::updateXrHands(std::size_t camera, const wxr::HandInput hands[2],
         }
 
         // ---- テレポート（トリガーで狙い、離したら跳ぶ）---------------------------------
+        // 板を指して引いたトリガーは UI のもの（離すまで狙わない・跳ばない）。
+        const XrUiRay& uiRay = uiRays[h];
         std::vector<wxr::Vec3> arc;
-        if (in.teleport && in.tracked && walking) {
+        if (uiRay.captured) {
+            st.aimValid = false;
+        } else if (in.teleport && in.tracked && walking) {
             wxr::Vec3 hit, normal;
             st.aimValid = xrTeleportArc(aimPos, aimDir, arc, hit, normal);
             st.aimHit = hit;
@@ -247,6 +260,24 @@ void Scene::updateXrHands(std::size_t camera, const wxr::HandInput hands[2],
             const BodyTransform& t = poses[st.index];
             const wxr::Vec3 obj{t.px, t.py, t.pz};
             if ((obj - aimPos).length() > 0.2) addSeg(shapes[kHeld], aimPos, obj, 0.004);
+        } else if (uiRay.onPlate && (candidate == BoxController::kNone || candidateNear ||
+                                     uiRay.distance < candidateRay)) {
+            // UI の板を指している: 手から板の上の点までのレイと、その点の小さな輪
+            // （ボタンの上 = 水色、押している = 黄、板だけ = 暗い青）。
+            auto& list = shapes[uiRay.pressed ? kHeld : (uiRay.overButton ? kHover : kIdle)];
+            addSeg(list, aimPos, uiRay.point, 0.003);
+            constexpr int kRing = 12;
+            constexpr double kRadius = 0.012;
+            // 板の面から手の側へ少し浮かせる（面に埋もれてちらつかない）。
+            const wxr::Vec3 o = uiRay.point - aimDir * 0.004;
+            for (int k = 0; k < kRing; ++k) {
+                const double a0 = 2.0 * scenemath::kPi * k / kRing;
+                const double a1 = 2.0 * scenemath::kPi * (k + 1) / kRing;
+                addSeg(list,
+                       o + uiRay.right * (kRadius * std::cos(a0)) + uiRay.up * (kRadius * std::sin(a0)),
+                       o + uiRay.right * (kRadius * std::cos(a1)) + uiRay.up * (kRadius * std::sin(a1)),
+                       0.003);
+            }
         } else if (candidate != BoxController::kNone && !candidateNear) {
             addSeg(shapes[kHover], aimPos, aimPos + aimDir * candidateRay, 0.004);
         } else if (simulating) {
