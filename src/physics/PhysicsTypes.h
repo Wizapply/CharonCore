@@ -130,6 +130,11 @@ struct JointSpec {
     // damping を 3 軸に同じ値で使う。
     double rotStiffness = 0.0;
     double rotDamping = 0.0;
+    // 拘束の柔らかさ: 止めている並進 (m/N)・回転 (rad/(N·m)) の譲りやすさと、
+    // その減衰の時定数 (s)。負 = バックエンドの既定（Chrono は柔らかさを持たない）。
+    double linCompliance = -1.0;
+    double rotCompliance = -1.0;
+    double complianceDamping = -1.0;
 };
 
 // ボディの追加時に渡す、接触の物性・衝突レイヤ・重力。負の値は「シーンの

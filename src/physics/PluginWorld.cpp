@@ -331,6 +331,9 @@ std::size_t PluginWorld::addJoint(const JointSpec& spec) {
     d.axis2 = v(spec.axis2);
     d.rotStiffness = spec.rotStiffness;
     d.rotDamping = spec.rotDamping;
+    d.linCompliance = spec.linCompliance;
+    d.rotCompliance = spec.rotCompliance;
+    d.complianceDamping = spec.complianceDamping;
     const std::size_t id = w_->addJoint(d);
     return id == pl::kInvalidJoint ? kInvalidJoint : id;
 }

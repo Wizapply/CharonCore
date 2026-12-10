@@ -170,7 +170,10 @@
 //              breakforce=".."           ... この反力 (N) を超えたら外れる
 //              ratio anchor2 axis2       ... gear（epicyclic="true" = body2 が内歯車。
 //                                            遊星歯車のリングギヤ）、pitch ... screw
-//              rotstiffness rotdamping   ... bushing の回転剛性・減衰/>
+//              rotstiffness rotdamping   ... bushing の回転剛性・減衰
+//              compliance="lin rot" compliancedamping=".."  ... 拘束の柔らかさ
+//                                            （m/N・rad/(N·m)、減衰の時定数 s。
+//                                            外部の物理プラグインだけ。Chrono は無視）/>
 //                type は weld / hinge / ball / slide / distance に加えて
 //                universal / cylindrical / planar / pointline / pointplane /
 //                gear / screw / spring / bushing（Chrono の ChLink* / ChLoad*）
