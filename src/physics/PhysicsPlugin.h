@@ -114,6 +114,8 @@ struct JointDesc {
     Vec3 anchor;
     Vec3 axis{0.0, 1.0, 0.0};
     double distance = 0.0;
+    // 可動範囲。モータ（motor）と同時に立つことがある: 両方を掛けられるならそうし、
+    // 掛けられないなら範囲を無視して log で知らせる。
     bool limited = false;
     double limitLo = 0.0, limitHi = 0.0;
     MotorKind motor = MotorKind::None;

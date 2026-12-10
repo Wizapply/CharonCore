@@ -974,11 +974,9 @@ JointDesc jointFromXml(const xml::Element& e,
             warn(label + " motor= only applies to hinge / slide - ignored");
             j.motor = MotorMode::None;
         }
-        if (j.motor != MotorMode::None && j.limited) {
-            warn(label + " has both motor= and range= - Chrono motors carry no "
-                 "limit, range is ignored");
-            j.limited = false;
-        }
+        // モータと range の併用は文書に残してバックエンドへ渡す。併用できるかは
+        // バックエンドしだい（Chrono のモータは拘束ごと置き換わるので範囲を持てず、
+        // 物理の側で警告して範囲を捨てる。外部の物理プラグインは両方を掛けられる）。
     }
     j.motorTarget = e.number("target", j.motorTarget);
     j.stiffness = e.number("stiffness", j.stiffness);
