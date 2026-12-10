@@ -26,7 +26,9 @@
 //                     linear      … d <= min で 1、max で 0 へ直線
 //   AudioListener … 耳。既定（body = -1）は**そのページのカメラ**（Unity のカメラに付いた
 //                   AudioListener。カメラごとにブラウザが 1 つなので、聞こえ方もページごと）。
-//                   body を書けばその物に付く（車の運転席で聞く、など）。volume が全体の
+//                   body を書けばその物に付く（車の運転席で聞く、など）。camera を書けば
+//                   そのカメラに固定（Unity で AudioListener を 1 台のカメラに付けた形 =
+//                   どのページ・どの窓でもそのカメラの位置で聞く）。volume が全体の
 //                   音量（AudioListener.volume）、doppler / soundSpeed はドップラー効果の
 //                   強さと音速（Unity の Project Settings > Audio の Doppler Factor 相当）。
 //
@@ -88,7 +90,10 @@ struct AudioSourceDesc {
 };
 
 struct AudioListenerDesc {
-    int body = -1;                  // -1 = そのページのカメラ
+    int body = -1;                  // -1 = カメラが耳（下の camera）
+    // body < 0 のとき: -1 = そのページ / 操作している窓のカメラ、>= 0 = そのスロットの
+    // カメラに固定（無効なスロットなら -1 と同じ扱い = 実行時に見る）。body があれば使わない。
+    int camera = -1;
     Vec3d position{0.0, 0.0, 0.0};  // 付け先のローカル (m)
     Vec3d rotation{0.0, 0.0, 0.0};  // オイラー角（度）。前 = ローカル -Z、上 = +Y
     double volume = 1.0;            // 全体の音量
@@ -97,6 +102,7 @@ struct AudioListenerDesc {
 };
 
 constexpr std::size_t kMaxAudioSources = 256;
+constexpr int kMaxListenerCamera = 16;  // カメラのスロットの上限（config.json の maxCameras）
 
 // 名前の決まり（英数字と _ -）。ノードの element（sanitizeSafeName）と同じ規則にして
 // おかないと、ノードからの名指しが届かない。
@@ -126,6 +132,8 @@ inline AudioListenerDesc clampAudioListener(AudioListenerDesc l) {
     l.doppler = cl(l.doppler, 0.0, 5.0, d.doppler);
     l.soundSpeed = cl(l.soundSpeed, 1.0, 100000.0, d.soundSpeed);
     if (l.body < -1) l.body = -1;
+    if (l.camera < -1 || l.camera >= kMaxListenerCamera) l.camera = -1;
+    if (l.body >= 0) l.camera = -1;  // 物に付けた耳はカメラを見ない
     return l;
 }
 
@@ -175,6 +183,7 @@ inline AudioSourceDesc audioSourceFromJson(const nlohmann::json& j, const AudioS
 inline nlohmann::json toJson(const AudioListenerDesc& l) {
     nlohmann::json j;
     j["body"] = l.body;
+    j["camera"] = l.camera;
     j["pos"] = toJson(l.position);
     j["rot"] = toJson(l.rotation);
     j["volume"] = l.volume;
@@ -187,6 +196,7 @@ inline AudioListenerDesc audioListenerFromJson(const nlohmann::json& j,
     AudioListenerDesc l = base;
     if (!j.is_object()) return l;
     l.body = jsonInt(j, "body", l.body);
+    l.camera = jsonInt(j, "camera", l.camera);
     if (j.contains("pos")) l.position = vec3FromJson(j["pos"], l.position);
     if (j.contains("rot")) l.rotation = vec3FromJson(j["rot"], l.rotation);
     l.volume = jsonNumber(j, "volume", l.volume);

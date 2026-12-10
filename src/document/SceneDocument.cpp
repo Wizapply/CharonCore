@@ -1187,6 +1187,8 @@ xml::Element audioListenerElement(const AudioListenerDesc& l, const std::vector<
     xml::Element e("audiolistener");
     const AudioListenerDesc d;
     if (l.body >= 0) e.set("body", bodyRefText(bodies, l.body));
+    // カメラに固定した耳（<camera> の name は保存で "cam<スロット>" になる）。
+    else if (l.camera >= 0) e.set("camera", "cam" + std::to_string(l.camera));
     if (!isZero(l.position)) setVec3(e, "pos", l.position);
     if (!isZero(l.rotation)) setVec3(e, "euler", l.rotation);
     if (l.volume != d.volume) e.setNumber("volume", l.volume);
@@ -1194,12 +1196,41 @@ xml::Element audioListenerElement(const AudioListenerDesc& l, const std::vector<
     if (l.soundSpeed != d.soundSpeed) e.setNumber("soundspeed", l.soundSpeed);
     return e;
 }
+// cameraNames = 文書の <camera> の name（並び順 = スロット番号）。
 AudioListenerDesc audioListenerFromXml(const xml::Element& e, const std::vector<BodyDesc>& bodies,
-                                       Warn& warn) {
+                                       const std::vector<std::string>& cameraNames, Warn& warn) {
     AudioListenerDesc l;
     // body を書かない・"camera" = 各ページのカメラ（Unity のカメラに付いた AudioListener）。
     const std::string body = e.attr("body", "camera");
     if (body != "camera") l.body = bodyRefIndex(bodies, body, "<audiolistener> body", warn);
+    // camera = 耳にするカメラを 1 台に決める（<camera> の name・"cam<スロット>"・番号）。
+    // 書かない = そのページ / 操作している窓のカメラ。
+    if (e.has("camera")) {
+        const std::string cam = e.attr("camera");
+        int slot = -1;
+        for (std::size_t i = 0; i < cameraNames.size() && slot < 0; ++i) {
+            if (!cam.empty() && cameraNames[i] == cam) slot = int(i);
+        }
+        if (slot < 0) {
+            const std::string digits = cam.rfind("cam", 0) == 0 ? cam.substr(3) : cam;
+            const bool number = !digits.empty() && digits.size() <= 2 &&
+                                digits.find_first_not_of("0123456789") == std::string::npos;
+            if (number) slot = std::stoi(digits);
+        }
+        if (slot < 0 || slot >= kMaxListenerCamera) {
+            warn("<audiolistener> camera \"" + cam + "\" is not a <camera> name, \"cam<N>\" or a "
+                 "slot number - listening from each page's camera");
+        } else if (l.body >= 0) {
+            warn("<audiolistener> has both body and camera - using body");
+        } else {
+            if (!cameraNames.empty() && std::size_t(slot) >= cameraNames.size()) {
+                warn("<audiolistener> camera \"" + cam + "\": the scene has only " +
+                     std::to_string(cameraNames.size()) + " <camera> elements - each page's "
+                     "camera is used while that slot has no camera");
+            }
+            l.camera = slot;
+        }
+    }
     l.position = getVec3(e, "pos", l.position);
     l.rotation = getVec3(e, "euler", l.rotation);
     l.volume = e.number("volume", l.volume);
@@ -2129,7 +2160,12 @@ SceneDocument fromXml(const xml::Element& root,
         const auto listeners = world->all("audiolistener");
         if (!listeners.empty()) {
             doc.hasAudioListener = true;
-            doc.audioListener = audioListenerFromXml(*listeners[0], doc.bodies, warn);
+            std::vector<std::string> cameraNames;
+            for (const xml::Element* c : world->all("camera")) {
+                cameraNames.push_back(c->attr("name"));
+            }
+            doc.audioListener =
+                audioListenerFromXml(*listeners[0], doc.bodies, cameraNames, warn);
             if (listeners.size() > 1) {
                 warn("multiple <audiolistener> elements - using the first (Unity also "
                      "allows only one active listener)");

@@ -26,6 +26,10 @@ struct AudioListenerState {
     double doppler = 1.0;       // ドップラー効果の強さ（全音源）
     double soundSpeed = 343.0;  // m/s
     int attached = -1;          // -1 = カメラ、>= 0 = オブジェクトに付いている
+    // カメラが耳のときのカメラの番号。attached と合わせて「どの耳か」になる: 前のフレームと
+    // 違えば別の耳へ替わった（Window モードで操作する窓を替えた・耳を物に付け替えた）ので、
+    // ミキサーは位置の跳びを耳の速度（ドップラー）にしない。
+    int camera = -1;
 };
 
 struct AudioSourceState {

@@ -133,7 +133,9 @@
 //                                        spatialblend 0 = 2D・1 = 3D。document/AudioTypes.h）
 //       <audiolistener body="car" pos="0 1 0" euler="0 0 0" volume="1" doppler="1"
 //                      soundspeed="343"/>
-//                                    ... 耳（単一要素。無ければ各ページのカメラが耳）
+//       <audiolistener camera="cam1"/>
+//                                    ... 耳（単一要素。無ければ各ページのカメラが耳。
+//                                        body = その物、camera = そのカメラに固定）
 //       <water pos="0 0 0" size="10 10" density="1000" drag="1" wave="0.1" period="4"/>
 //                                    ... 水面（浮力・抗力。単一要素。document/FluidXml.h）
 //       <fluid spacing="0.04" density="1000"> <block pos size velocity/> </fluid>

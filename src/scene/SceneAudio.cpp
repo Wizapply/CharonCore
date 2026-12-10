@@ -148,15 +148,18 @@ void Scene::buildAudioFrame(std::size_t cameraIndex, wizengine::audio::AudioFram
     // 付け先が生きているか（RENDER スレッドなので構造ロックを取る。ロックの順は
     // objects → editor → poses → audio）。位置はこのフレームに描いた姿勢
     // （renderPoses_ = 補間済み、RENDER 専用）= 映像に映っている位置。
+    const auto sources = editor_.audioSources();
+    const bool hasListener = editor_.hasAudioListener();
+    const ed::AudioListenerDesc listener = editor_.audioListener();
     std::vector<char> alive;
+    bool fixedCameraOk = false;  // 耳に決めたカメラが居るか
     {
         auto lk = lockObjects();
         alive.resize(boxes_.size());
         for (std::size_t i = 0; i < boxes_.size(); ++i) alive[i] = boxes_[i].alive ? 1 : 0;
+        fixedCameraOk = listener.camera >= 0 && std::size_t(listener.camera) < cameras_.size() &&
+                        cameraActive(std::size_t(listener.camera));
     }
-    const auto sources = editor_.audioSources();
-    const bool hasListener = editor_.hasAudioListener();
-    const ed::AudioListenerDesc listener = editor_.audioListener();
     const std::uint64_t gen = runGeneration();
     out.generation = gen;
     const std::vector<BodyTransform>& poses = renderPoses_;
@@ -176,11 +179,16 @@ void Scene::buildAudioFrame(std::size_t cameraIndex, wizengine::audio::AudioFram
         L.fwd = toV(q * Vec3(0.0, 0.0, -1.0));  // 前 = ローカル -Z（車両と同じ約束）
         L.up = toV(q * Vec3(0.0, 1.0, 0.0));
         L.attached = listener.body;
+        L.camera = -1;
     } else {
         // そのページのカメラ（イベントのカメラ注文を当てた後 = このフレームに描いた視点）。
         // OpenXR の HMD で見ているカメラは、リグの目ではなく本当の頭（位置と向き。
         // viewBasis = UI の板を置くのと同じ基底。HMD が無ければカメラの基底）。
-        const std::size_t cam = cameraIndex < cameras_.size() ? cameraIndex : 0;
+        // <audiolistener camera> があれば、どのページ・どの窓でもそのカメラ（Unity で
+        // AudioListener を 1 台のカメラに付けた形）。削除された・無いスロットなら渡された
+        // カメラへ戻る。
+        std::size_t cam = cameraIndex < cameras_.size() ? cameraIndex : 0;
+        if (hasListener && listener.camera >= 0 && fixedCameraOk) cam = std::size_t(listener.camera);
         const scenemath::Basis b = viewBasis(cam);
         L.pos = toV(b.eye);
         if (b.valid) {
@@ -188,6 +196,7 @@ void Scene::buildAudioFrame(std::size_t cameraIndex, wizengine::audio::AudioFram
             L.up = toV(b.up);
         }
         L.attached = -1;
+        L.camera = int(cam);  // どのカメラの耳か（替わったフレームは速度を数え直す）
     }
     // シーンの切り替えのフェード: 画面が暗くなるのと同じだけ音も絞る（このフレームに描いた
     // 暗さ。ミキサーは全体の音量をブロックの中で直線に動かすので、ぷつっと切れない）。
@@ -327,12 +336,18 @@ void Scene::applyAudioOp(const std::string& kind, const nlohmann::json& a) {
     if (kind == "audiolistener") {
         // "present": false = 耳の節を外す（= 各ページのカメラが耳）。
         if (a.contains("present") && a["present"].is_boolean() && !a["present"].get<bool>()) {
-            editor_.setAudioListener(false, editor_.audioListener());
+            editor_.setAudioListener(false, ed::AudioListenerDesc{});
             editor_.setStatus("オーディオリスナーをカメラに戻しました");
             return;
         }
         ed::AudioListenerDesc l = ed::audioListenerFromJson(a, editor_.audioListener());
         if (l.body >= 0 && !objectAlive(std::size_t(l.body))) l.body = -1;
+        // カメラに固定: 居ないカメラは受けない（各ページのカメラのまま）。
+        if (l.body < 0 && l.camera >= 0 &&
+            (std::size_t(l.camera) >= cameras_.size() || !cameraActive(std::size_t(l.camera)))) {
+            l.camera = -1;
+            editor_.setStatus("そのカメラはありません（耳は各ページのカメラのままです）");
+        }
         editor_.setAudioListener(true, l);
         return;
     }

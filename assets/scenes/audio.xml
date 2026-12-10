@@ -14,7 +14,8 @@
        * chime    … 柱の上のベル。シーン全体のイベント bell（onTimer 4 s → playAudio
                     source="chime"）が鳴らす
      耳は既定 = 見ているページのカメラ。<audiolistener body="arm"/> を足すと腕に乗って
-     聞ける（ドップラーは相対速度なので消える）。音はシミュレート中だけ、ブラウザで
+     聞ける（ドップラーは相対速度なので消える）。<audiolistener camera="cam0"/> なら
+     どのページ・どの窓でもそのカメラの位置で聞く。音はシミュレート中だけ、ブラウザで
      鳴る（映像ヘッダーの 🔊、最初のクリックで音が出る）。クリップは
      samples/audio/gen_clips.py が作った assets/audio/*.wav。 -->
 <wizengine model="audio" version="4">

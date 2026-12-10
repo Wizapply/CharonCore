@@ -2278,11 +2278,19 @@ Window / OpenXR モード: ミキサーは 1 つ（耳 = 操作した窓のカ�
   同じく混ぜる。減衰は Unity の 2 曲線（logarithmic = min / d で max から先は一定、
   linear = max で 0）。既定は Unity と同じ 2D（文書の既定値）だが、Inspector の「＋」で
   オブジェクトに付けると 3D から始まる（`applyAudioOp`）。最大 256 個。
-- **AudioListener**（`<audiolistener body pos euler volume doppler soundspeed>`、単一要素）:
-  **書かない = 各ページのカメラが耳**（Unity のカメラに付いた AudioListener。カメラ =
-  ページごとにミキサーが 1 つあるので、Camera 1 のページでは Camera 1 の位置で聞こえる）。
-  body を書けばその物の位置・向き（前 = ローカル -Z）で聞く。volume が全体の音量、
-  doppler と soundspeed がドップラーの強さと音速。
+- **AudioListener**（`<audiolistener body camera pos euler volume doppler soundspeed>`、単一要素）:
+  **耳は AudioListener が決める**（Unity と同じ）。**書かない = 各ページのカメラが耳**
+  （Unity のカメラに付いた AudioListener。カメラ = ページごとにミキサーが 1 つあるので、
+  Camera 1 のページでは Camera 1 の位置で聞こえる。Window モードは操作した窓のカメラ）。
+  body を書けばその物の位置・向き（前 = ローカル -Z）で聞く。**camera を書けばそのカメラに
+  固定**（`AudioListenerDesc::camera`。Unity で AudioListener を 1 台のカメラに付けた形 =
+  どのページ・どの窓でもそのカメラの位置と向きで聞く。pos / euler は使わない）: 文書は
+  `camera="cam1"`（`<camera>` の name・`cam<スロット>`・番号のどれでも読み、`cam<スロット>` で
+  書く）。無い名前・body との併記（body が勝つ）・`<camera>` の数より大きいスロットは
+  warnings。固定先のスロットにカメラが居ない間は書かないときと同じ（`buildAudioFrame` が
+  `cameraActive` を見る）、エディタで固定先のカメラを消すと各ページのカメラへ戻す
+  （物を消したときと同じ）。volume が全体の音量、doppler と soundspeed がドップラーの
+  強さと音速。
 - **鳴らし方は 3 通り**（Unity の Play / PlayOneShot / Stop）: ①`playonawake`（シミュ
   レート開始と Reset で鳴る）②イベントのアクション **playAudio / stopAudio**
   （target = オブジェクト、-1 = 付けた相手 / 触れた物。文書の `source` = 音源の名前
@@ -2369,12 +2377,13 @@ Window / OpenXR モード: ミキサーは 1 つ（耳 = 操作した窓のカ�
 - **UI**: Inspector の「🔊 オーディオソース」節（`secAudioSrc`、選んだ物に付いた音源の
   カード: 名前・クリップ（▶ 試聴）・音量 / ピッチ・ループ / Play On Awake / ミュート・
   2D ⇄ 3D のスライダー・パン・距離・減衰・ドップラー・付け先のローカル位置・削除）と、
-  World タブの「🔊 オーディオ」節（`secAudio`、耳の付け先と音量・ドップラー・音速、
+  World タブの「🔊 オーディオ」節（`secAudio`、耳の付け先（カメラ（各ページ）・
+  🎥 ○○ に固定・オブジェクト）と音量・ドップラー・音速、
   ワールドに付けた 2D の音の一覧と「＋ 2D サウンドを追加」）。ノードエディタの右クリック
   に「🔊 音を鳴らす / 🔇 音を止める」。コマンドは `edit.audio.add {body, clip, name}` /
   `edit.audio.set {index, キー}`（部分更新、名前は一意）/ `edit.audio.remove {index}` /
-  `edit.audiolistener {body, pos, rot, volume, doppler, soundSpeed}`（`present: false` で
-  カメラへ戻す）。EditorComponent → Op → 物理スレッド（他の edit.* と同じ配管）。
+  `edit.audiolistener {body, camera, pos, rot, volume, doppler, soundSpeed}`（`present: false` で
+  各ページのカメラへ戻す。居ないカメラへの固定は断る）。EditorComponent → Op → 物理スレッド（他の edit.* と同じ配管）。
   `/scene` の `audio`（設計値・耳・assets/ の音のファイルの一覧 = 5 秒ごとに取り直す）。
 - **オブジェクトを消すと付いていた音源も消える**（Unity で GameObject を消すと
   AudioSource も消えるのと同じ。ワールドへ移すと原点で鳴り続けて紛らわしい）。耳が
@@ -2420,10 +2429,15 @@ Window / OpenXR モード: ミキサーは 1 つ（耳 = 操作した窓のカ�
     Window モードの耳は**最後に操作した（キーかボタンを押した）窓のカメラ**（main の
     `audioEar`、最初はいちばん先の窓。耳の窓を閉じたら開いている最初の窓）。耳を替えても
     同じミキサーに別の耳の状態を渡すだけなので、鳴っている音（BGM のループなど）は続く。
+    `<audiolistener camera>` で耳を 1 台に決めたシーンは、どの窓を操作してもそのカメラ
+    （映像の遅れもそのカメラの窓から。窓が無ければ操作した窓）。
+    **耳が替わったフレームは耳の速度を数え直す**（`AudioListenerState::camera` / `attached` =
+    どの耳か。ミキサーが前のフレームと比べる）: 位置の跳びを速度にすると、替えた瞬間に
+    ドップラーで音の高さが揺れた（6 m 離れたカメラへ替えると 1 kHz が約 0.1 秒 760〜1240 Hz）。
     OpenXR モードの耳は HMD のカメラで、**位置と向きは本当の頭**（`Scene::buildAudioFrame` が
     `Scene::viewBasis` = UI の板と同じ基底を使う。`setHmdHead` の頭が 0.5 s より古ければ
-    カメラの基底）= 頭を回すと左右が入れ替わる。`<audiolistener body>` を書いたシーンは
-    どのモードでもその物が耳。
+    カメラの基底）= 頭を回すと左右が入れ替わる。`<audiolistener body>` / `camera` を書いたシーンは
+    どのモードでもその物 / そのカメラが耳。
   * **映像との同期**: 窓は耳の窓の `Renderer::readbackLatency`（描いてから窓へ押し込むまで）を
     `setVideoLatency` へ、HMD が走っている間は 0（描いた絵がすぐ目に出る）。
   * **設定**: config.json の `audio`（`enabled`・`volume` 0〜2・`muted`・`sink`）。窓の **M キー =
@@ -2432,7 +2446,17 @@ Window / OpenXR モード: ミキサーは 1 つ（耳 = 操作した窓のカ�
     filesink`）にして 13 秒録り、2D の BGM・3D のエンジン音の左右の振れ（腕の 1 周 = 3 秒
     周期）・着地音・4 秒ごとのベルが入っていること。既定のデバイス（autoaudiosink）へ出して
     WASAPI のループバックで録り、同じ模様が鳴っていて 21 秒間に無音の 10 ms が 0 個
-    （途切れなし）、スピーカーから実際に聞こえること。**未確認**: M キー、複数の窓での耳の切り替え、デバイスが消えたときの
+    （途切れなし）、スピーカーから実際に聞こえること。窓へキーを送って（PostMessage の
+    WM_KEYDOWN）、音源を右に見るカメラと左に見るカメラの 2 窓で: 操作した窓のカメラへ耳が
+    替わって左右が入れ替わる（キーでもクリックでも）・M キーで無音になりもう一度で戻る・
+    ミュート中に替えた耳は戻したときに効いている・`<audiolistener body>` を書いたシーンは
+    どの窓を操作してもその物の耳のまま・耳を替えた瞬間も 1 kHz が 1000.0 Hz のまま・
+    `<audiolistener camera="back">`（カメラ 1 の name）はどの窓を操作してもカメラ 1 の耳の
+    まま・無いスロット / 無い名前 / body との併記は警告して各ページのカメラ（併記は body）。
+    web モードで `edit.audiolistener` の camera（固定・無いカメラを断る・物へ付け替え・
+    型違い・他のページからは弾く）、`/scene.xml` の `camera="cam1"`、World タブの付け先の
+    選択、固定先のカメラを消すと各ページへ戻ること。
+    **未確認**: デバイスが消えたときの
     作り直しと別の sink への切り替え（切り替えを足した後は WASAPI が開けたので通っていない）、OpenXR モード（HMD から鳴るか・頭の向きと左右）。
 - **未**: AudioMixer のエフェクト（リバーブゾーン・ローパス・グループ）、指向性（cone）と
   spread、HRTF（いまは等パワーのパン = Unity の既定のスペーシャライザ無しと同じ。HMD でも

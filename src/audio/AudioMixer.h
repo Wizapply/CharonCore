@@ -128,6 +128,7 @@ private:
     double prevSimTime_ = 0.0;
     AudioVec3 listenerPos_, listenerVel_;
     bool hasListener_ = false;
+    int listenerAttached_ = -1, listenerCamera_ = -1;  // 前のフレームの耳（どの耳か）
     float masterTarget_ = 1.0f, masterCur_ = 1.0f;
     double clock_ = 0.0;  // 出した音の長さ（s）。一発の音の待ち時間に使う
     std::uint64_t rendered_ = 0;  // 出したサンプル数（シミュレート中・一時停止でない間だけ進む）

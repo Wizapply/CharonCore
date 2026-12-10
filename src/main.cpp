@@ -1834,9 +1834,17 @@ int run(int argc, char** argv) {
         // HMD のカメラ = 頭の位置と向き）をミキサーへ。HMD は描いた絵がすぐ目に出るので
         // 映像の遅れは 0、窓は読み戻しの遅れ（下の renderFrame の中で渡す）。
         const std::size_t localEar = xrOn ? xrCam : audioEar.load();
+        // 映像の遅れを測る窓のカメラ。<audiolistener camera> で耳を 1 台に決めたシーンは
+        // そのカメラの窓（窓が無ければ操作した窓のまま）。
+        std::size_t earCam = localEar;
         if (audioOut && !windows.empty()) {
             wizengine::audio::AudioFrame af;
             scene.buildAudioFrame(localEar, af);
+            if (af.listener.camera >= 0) {
+                for (const auto& w : windows) {
+                    if (w.streamer && w.cam == std::size_t(af.listener.camera)) earCam = w.cam;
+                }
+            }
             af.paused = tuning.paused.load();
             audioOut->submit(0, std::move(af));
             if (xrPaced) audioOut->setVideoLatency(0, 0.0);
@@ -1945,7 +1953,7 @@ int run(int argc, char** argv) {
                 VideoStreamer* vs = w.streamer.get();
                 // 耳の窓の「描いてから押し込むまでの遅れ」= 音をずらす量（HMD が走っている
                 // 間は HMD に合わせるので渡さない）。
-                const bool earWindow = audioOut && !xrPaced && w.cam == localEar;
+                const bool earWindow = audioOut && !xrPaced && w.cam == earCam;
                 const std::size_t view = w.view;
                 renderer.renderFrame(w.view, [&, vs, earWindow, view](const uint8_t* data,
                                                                       size_t size) {

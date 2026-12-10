@@ -184,11 +184,17 @@ void AudioMixer::update(const AudioFrame& f) {
 
     // ---- 耳 ----
     const AudioListenerState& L = f.listener;
-    if (hasListener_ && f.simulating && !genChanged) {
+    // 別の耳へ替わったフレーム（別のカメラ・別の物）は位置が跳ぶだけで、耳が動いたのでは
+    // ない。速度にすると替えた瞬間に音の高さが揺れる（6 m の跳びで 1 kHz が約 0.1 秒
+    // 760〜1240 Hz まで振れた）ので、速度を 0 から数え直す。
+    const bool sameEar = L.attached == listenerAttached_ && L.camera == listenerCamera_;
+    if (hasListener_ && f.simulating && !genChanged && sameEar) {
         listenerVel_ = velocityFrom(listenerPos_, L.pos, dt, listenerVel_);
     } else {
         listenerVel_ = AudioVec3{};
     }
+    listenerAttached_ = L.attached;
+    listenerCamera_ = L.camera;
     listenerPos_ = L.pos;
     hasListener_ = finite(L.pos);
     masterTarget_ = float(std::max(0.0, std::min(4.0, L.volume)));

@@ -1588,6 +1588,14 @@ void Scene::applyEditorOp(const EditorState::Op& op) {
         controllers_[std::size_t(index)]->setSelected(BoxController::kNone);
         // このカメラを動かすイベントノードも一緒に掃除する。
         pruneGraphForRemoved(ed::NodeTargetKind::Camera, index);
+        // 耳をこのカメラに固定していたら、各ページのカメラへ戻す（物を消したときと同じ）。
+        if (editor_.hasAudioListener()) {
+            ed::AudioListenerDesc l = editor_.audioListener();
+            if (l.body < 0 && l.camera == index) {
+                l.camera = -1;
+                editor_.setAudioListener(true, l);
+            }
+        }
         const EditorState::Selection sel = editor_.selection();  // 種類と番号は組で読む
         if (sel.kind == EditorState::SelKind::Camera && sel.index == index) editor_.clearSel();
         editor_.setStatus("カメラ " + std::to_string(index) + " を削除");

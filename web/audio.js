@@ -269,18 +269,27 @@
         const L = a.listener || {};
         const has = !!a.hasListener;
         const body = has ? L.body : -1;
-        // 耳の付け先の select（カメラ = 既定 + 名前の付いたオブジェクト）。
+        // カメラに固定した耳（body が無いときだけ。-1 = 各ページのカメラ）。
+        const fixedCam = has && body < 0 && Number.isInteger(L.camera) ? L.camera : -1;
+        // 耳の付け先の select（カメラ = 既定・カメラ 1 台に固定 = "c<番号>"・オブジェクト）。
         const selEl = document.getElementById('auLisBody');
         if (selEl && selEl !== document.activeElement) {
           const objs = (sceneData.objects || []).filter((o) => o.alive !== false);
-          const key = objs.map((o) => o.index + ':' + (o.name || '')).join(',');
+          const cams = [];
+          (sceneData.cameras || []).forEach((c, i) => {
+            if (c && c.active !== false) cams.push({ index: i, name: cameraName(i) });
+          });
+          const key = cams.map((c) => 'c' + c.index + ':' + c.name).join(',') + '|' +
+            objs.map((o) => o.index + ':' + (o.name || '')).join(',');
           if (selEl.dataset.key !== key) {
             selEl.dataset.key = key;
             selEl.innerHTML = '<option value="-1">カメラ（各ページ）</option>' +
+              cams.map((c) => '<option value="c' + c.index + '">🎥 ' + aEsc(c.name) +
+                       ' に固定</option>').join('') +
               objs.map((o) => '<option value="' + o.index + '">' +
                        aEsc(o.name || ('#' + o.index)) + '</option>').join('');
           }
-          selEl.value = String(body);
+          selEl.value = fixedCam >= 0 ? 'c' + fixedCam : String(body);
         }
         setField('auLisVol', aNum(has ? L.volume : 1));
         setField('auLisDoppler', aNum(has ? L.doppler : 1));
@@ -308,17 +317,22 @@
 
   // World タブの耳の欄を送る（部分更新。カメラへ戻すときは節ごと外す）。
   function applyAudioListener() {
-    const body = parseInt(document.getElementById('auLisBody').value, 10);
+    // 付け先の値: "-1" = 各ページのカメラ、"c<番号>" = そのカメラに固定、数字 = オブジェクト。
+    const where = document.getElementById('auLisBody').value || '-1';
+    const isCam = where.charAt(0) === 'c';
+    const body = isCam ? -1 : parseInt(where, 10);
+    const camera = isCam ? parseInt(where.slice(1), 10) : -1;
     const n = (id, d) => { const v = parseFloat(document.getElementById(id).value); return Number.isFinite(v) ? v : d; };
     const msg = {
       body: Number.isFinite(body) ? body : -1,
+      camera: Number.isFinite(camera) ? camera : -1,
       volume: n('auLisVol', 1),
       doppler: n('auLisDoppler', 1),
       soundSpeed: n('auLisSpeed', 343),
       pos: { x: n('auLisPX', 0), y: n('auLisPY', 0), z: n('auLisPZ', 0) },
       rot: { x: n('auLisRX', 0), y: n('auLisRY', 0), z: n('auLisRZ', 0) },
     };
-    const defaults = msg.body < 0 && msg.volume === 1 && msg.doppler === 1 && msg.soundSpeed === 343;
+    const defaults = msg.body < 0 && msg.camera < 0 && msg.volume === 1 && msg.doppler === 1 && msg.soundSpeed === 343;
     send('edit.audiolistener', defaults ? { present: false } : msg);
   }
 
