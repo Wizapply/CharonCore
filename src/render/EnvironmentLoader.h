@@ -30,4 +30,12 @@ struct EnvironmentIBL {
 EnvironmentIBL loadEnvironmentIBL(filament::Engine& engine,
                                   const std::string& hdrName, float intensity);
 
+// 背景（スカイボックス）専用のキューブマップを同じ .hdr のパノラマから作る
+// （シーン文書の <environment sky>）。光には使わないのでプリフィルタはしない。
+// scale は画素に掛ける倍率: Filament のスカイボックスは IndirectLight があると
+// その intensity で描かれるので、背景だけ明るさを変えるには画素の側で持つ。
+// 呼び手が持ち主（差し替え・終了で destroy）。失敗は AssetError。
+filament::Texture* loadSkyCubemap(filament::Engine& engine,
+                                  const std::string& hdrName, float scale);
+
 }  // namespace wizengine

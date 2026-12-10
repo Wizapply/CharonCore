@@ -10,6 +10,7 @@
 #include "document/EditorTypes.h"
 #include "document/FluidTypes.h"
 #include "document/AudioTypes.h"
+#include "document/ClothTypes.h"
 #include "transmission/AtTypes.h"
 #include "ui/UiTypes.h"
 #include "ui/UiValue.h"  // NodeFieldValues
@@ -68,7 +69,9 @@
 //                                    ... 見た目の部品の集合（EditorTypes.h の
 //                                        PrefabDesc）。<body> の <prefab name/> で付ける。
 //                                        collide="true" の部品（箱 / 球）は付け先の
-//                                        当たり形状に足される（階段など）
+//                                        当たり形状に足される（階段など）。
+//                                        visible="false" の部品は描かない（当たり
+//                                        判定だけの箱。プレハブの編集中だけ見える）
 //       <font name="jp" file="fonts/NotoSansJP-Regular.otf"/>
 //                                    ... UI の字のフォント（<text font="jp">）
 //       <ui name="hud" file="ui/hud.xml"/>
@@ -125,6 +128,14 @@
 //                                    ... パーティクルのエミッタ（見た目だけ。
 //                                        EditorTypes.h の EmitterDesc）。量は
 //                                        rate か、制御器の emitter:<名前>.rate
+//       <cloth name="curtain1" body="room" pos="1.2 2.1 -4.9" size="1.1 2.0" segments="8 14"
+//              pin="top|corners|none" density="0.3" stretch="1000" bend="0.0001" damping="0.01"
+//              drag="1" pleats="6" pleatdepth="0.03" rate="50" margin="0.01" rgba="..." roughness="0.9">
+//         <plane pos="0 0 -5" normal="0 0 1"/>
+//       </cloth>                      ... 布（カーテン・旗。見た目だけ = 剛体とは力をやり取り
+//                                        しない。Chrono の FEA のシェルで、付け先の座標系で解く。
+//                                        pos = 上の辺の中央、<plane> = 越えない面。どちらも付け先の
+//                                        ローカル。document/ClothTypes.h）
 //       <audiosource name="engine" body="car" pos="0 0.5 -1" clip="audio/engine_loop.wav"
 //                    volume="0.8" pitch="1" loop="true" playonawake="true" mute="false"
 //                    spatialblend="1" pan="0" mindistance="1" maxdistance="60"
@@ -181,6 +192,15 @@
 //       <chart title="トルク" signals="dyno/scope:torque_Nm dyno/scope:rpm" span="10"/>
 //                                    ... 制御盤のグラフ。signals は「計算式/入出力の
 //                                        名前」の並び、span は表示幅 (s、0 = 全部)
+//       <table name="quake" file="data/quake.csv" rate="100" time="" loop="false"
+//              outside="hold"/>
+//                                    ... 時系列の表（CSV）。式からはセンサ
+//                                        table:<name>.<列名> で、再生時刻の値を線形
+//                                        補間して読む（読み手は control/TableData）。
+//                                        file は assets/ 相対の .csv / .tsv / .txt、
+//                                        rate = サンプリング周波数 Hz（0 = 自動）、
+//                                        time = 時刻の列の名前（空 = 自動）、outside =
+//                                        範囲の外の値（hold = 端の値 / zero = 0）
 //     </control>
 //   </wizengine>
 //
@@ -199,6 +219,10 @@
 //   * <ground> と <environment> は worldbody 直下の単一要素（WizEngine の
 //     語彙）。ground の size / visual は半分の広さ（物理の床と見える地面）、
 //     texture / hdr は assets/ 相対パス。節を書かない文書は既定値で開く。
+//     <environment sky="env/x.hdr" skyintensity="2000"> で背景だけ別のパノラマに
+//     できる（skybox="true" のとき。光と映り込みは hdr のまま）。室内のシーンで
+//     「光は室内の環境マップ、窓の外は空」と分けるための口。skyintensity は
+//     背景の明るさ（intensity と同じ単位、0 / 書かない = intensity と同じ）。
 //     地面はシーンの 1 オブジェクトで、削除すると <ground enabled="false">
 //     が残る（見える地面も物理の床も無し。enabled は false のときだけ書く）。
 //     置き場所は pos（床の面の中心）と euler（度。傾けると斜面の床）。
@@ -302,6 +326,9 @@ struct SceneDocument {
     // パーティクルのエミッタ（<worldbody> の <emitter>）。body はオブジェクト
     // 番号（-1 = ワールド）。物理には関わらない見た目だけの物。
     std::vector<EmitterDesc> emitters;
+    // 布（<worldbody> の <cloth>。document/ClothTypes.h）。body はオブジェクト番号
+    // （-1 = ワールド）。見た目だけの物で、剛体とは力をやり取りしない。
+    std::vector<ClothDesc> cloths;
     // オーディオ（<worldbody> の <audiosource> と <audiolistener>。document/AudioTypes.h）。
     // 音源の body はオブジェクト番号（-1 = ワールド）。リスナーは単一要素で、節が無い
     // = 各ページのカメラが耳（hasAudioListener が false）。
@@ -328,6 +355,8 @@ struct SceneDocument {
     std::vector<ParamDesc> params;
     // 制御盤のグラフ（<control> の <chart>）。
     std::vector<ChartDesc> charts;
+    // 時系列の表（<control> の <table>。CSV の列を table:<名前>.<列名> で読む）。
+    std::vector<TableDesc> tables;
     // 遊星歯車式 AT（<control> の <transmission>、transmission/AtXml.h）。
     // シミュレート中に ControlComponent が回し、制御器から trans:<名前>.<量> で読み書きする。
     std::vector<wizengine::transmission::AtDesc> transmissions;

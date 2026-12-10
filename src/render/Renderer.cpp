@@ -306,6 +306,7 @@ Renderer::~Renderer() {
         scene_->setSkybox(nullptr);
         engine_->destroy(skybox_);
     }
+    if (skyTexture_) engine_->destroy(skyTexture_);
     if (colorGrading_) {
         // ビューが参照したまま壊さない（このあと描かないので実害は無いが、
         // 「参照を外してから壊す」を守る方が読んで安心できる）。

@@ -200,6 +200,10 @@
             <span>当たり判定</span>
             <input id="edPartCollide" type="checkbox" onchange="applyPartField('collide', this.checked)">
           </div>
+          <div class="edRow" title="外すと描かない（当たり判定だけの部品。壁や床の箱を見た目のメッシュに重ねるとき）。プレハブの編集中だけは見える">
+            <span>表示</span>
+            <input id="edPartVisible" type="checkbox" onchange="applyPartField('visible', this.checked)">
+          </div>
           <div class="trRow" title="親（車体 / ソケット）からの位置 (m)">
             <span class="trLabel">位置</span>
             <span class="trAxis x">X</span><input id="edPPX" class="num" type="number" step="0.01" onchange="applyPartVec('position')">
@@ -1428,6 +1432,18 @@
                  title="環境マップを背景（スカイボックス）としても描く。映り込みと背景が一致する"
                  onchange="applyEnvironment()">
         </div>
+        <div class="edRow">
+          <span>背景の HDR</span>
+          <input id="edEnvSky" class="txt" type="text" placeholder="(環境マップと同じ)"
+                 title="背景だけ別のパノラマにする（assets/ 相対の .hdr）。室内のシーンで、光は室内の環境マップ・窓の外は空、と分けるとき。空 = 環境マップをそのまま背景に出す"
+                 onchange="applyEnvironment()">
+        </div>
+        <div class="edRow">
+          <span>背景の明るさ</span>
+          <input id="edEnvSkyIntensity" class="num" type="number" min="0" step="500"
+                 title="背景の明るさ（強さと同じ単位）。0 = 環境光の強さと同じ"
+                 onchange="applyEnvironment()">
+        </div>
         <div class="edHint">環境光はシーンの一部（XML の &lt;environment&gt;）として
           保存されます。HDR の差し替えは一瞬固まります（GPU で変換するため）。
           地面とテレインは Scene タブの Objects 一覧で選ぶと、Inspector に
@@ -2236,7 +2252,7 @@
                 >📥 アセットを取込</button>
         <!-- 「アセットを取込」が開くファイル選択（見えない。複数可）。 -->
         <input type="file" id="assetUpload" multiple hidden
-               accept=".glb,.gltf,.png,.jpg,.jpeg,.hdr,.wav,.ogg,.mp3,.flac,.m4a,.aac,.opus,.webm,.ttf,.otf,.urdf,.osim,.adm,.xml"
+               accept=".glb,.gltf,.png,.jpg,.jpeg,.hdr,.wav,.ogg,.mp3,.flac,.m4a,.aac,.opus,.webm,.ttf,.otf,.urdf,.osim,.adm,.csv,.tsv,.xml"
                onchange="uploadAssetFiles(this.files); this.value = ''">
       </span>
       <!-- サーバーのステータス（保存・名前の変更などの結果）。pollScene が出す。 -->

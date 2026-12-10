@@ -148,6 +148,13 @@ bool classify(const std::string& filename, const std::string& body, Plan& out,
         set("font", "fonts");
     } else if (ext == ".urdf" || ext == ".osim" || ext == ".adm") {
         set("robot", "robots");
+    } else if (ext == ".csv" || ext == ".tsv") {
+        // 時系列の表（<control><table file="data/...">）。テキストかだけ見る。
+        if (body.substr(0, 4096).find('\0') != std::string::npos) {
+            error = base + " はテキストの表（CSV）ではありません";
+            return false;
+        }
+        set("table", "data");
     } else if (ext == ".xml") {
         const std::string root = xmlRootName(body);
         if (root == "wizengine") set("scene", "scenes");
@@ -165,7 +172,7 @@ bool classify(const std::string& filename, const std::string& body, Plan& out,
         }
     } else {
         error = "この種類のファイルは取り込めません: " + base +
-                "（.glb .gltf .png .jpg .hdr .wav .ogg .mp3 .ttf .otf .urdf .osim .adm .xml）";
+                "（.glb .gltf .png .jpg .hdr .wav .ogg .mp3 .ttf .otf .urdf .osim .adm .csv .xml）";
         return false;
     }
     out = std::move(p);

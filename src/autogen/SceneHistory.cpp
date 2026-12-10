@@ -316,6 +316,10 @@ std::vector<std::string> diffScenes(const ed::SceneDocument& before,
         out.push_back("particle emitters: " + std::to_string(before.emitters.size()) + " -> " +
                       std::to_string(after.emitters.size()));
     }
+    if (before.cloths.size() != after.cloths.size()) {
+        out.push_back("cloths: " + std::to_string(before.cloths.size()) + " -> " +
+                      std::to_string(after.cloths.size()));
+    }
     // オーディオ（音源の数と、名前ごとの中身。耳は有無と中身）。
     if (before.audioSources.size() != after.audioSources.size()) {
         out.push_back("audio sources: " + std::to_string(before.audioSources.size()) + " -> " +

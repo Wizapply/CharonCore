@@ -341,6 +341,9 @@ struct PartDesc {
     // 当たり判定を持つ（付け先のボディの複合形状に足す）。箱 / 球で socket が
     // 空のものだけ有効（clampPart が他を false に落とす）。
     bool collide = false;
+    // 描くか（文書は <part visible="false">）。false は当たり判定だけの部品（壁や
+    // 床の箱を、見た目のメッシュに重ねて置く）。プレハブの編集中だけは見せる。
+    bool visible = true;
 };
 
 struct PrefabDesc {
@@ -704,6 +707,13 @@ struct EnvironmentDesc {
     // 使う）。true にすると、映り込んでいる環境がそのまま背景に見える
     // ＝ 写真らしさがいちばん安く上がるスイッチ。
     bool skybox = false;
+    // 背景だけ別のパノラマにする（assets/ 相対の .hdr。空 = hdr をそのまま背景に出す）。
+    // 室内のシーン向け: 光と映り込みは室内の環境マップ、窓の外に見えるのは空、と分ける
+    // （屋外の空をそのまま光に使うと、壁に遮られずに部屋の中まで空の色で照らしてしまう）。
+    // skybox = true のときだけ使う。
+    std::string sky;
+    // 背景の明るさ（intensity と同じ単位）。0 = intensity と同じ。
+    double skyIntensity = 0.0;
 };
 
 // ---- テレイン（シーン文書の <worldbody> の <terrain/>）-----------------------
@@ -2124,6 +2134,7 @@ inline nlohmann::json toJson(const PartDesc& p) {
     j["material"] = toJson(p.material);
     j["socket"] = p.socket;
     j["collide"] = p.collide;
+    j["visible"] = p.visible;
     return j;
 }
 inline PartDesc partFromJson(const nlohmann::json& j, const PartDesc& base) {
@@ -2145,6 +2156,7 @@ inline PartDesc partFromJson(const nlohmann::json& j, const PartDesc& base) {
     }
     if (j.contains("socket") && j["socket"].is_string()) p.socket = j["socket"];
     if (j.contains("collide") && j["collide"].is_boolean()) p.collide = j["collide"];
+    if (j.contains("visible") && j["visible"].is_boolean()) p.visible = j["visible"];
     return p;
 }
 // 有限でない値（NaN と ±∞）は既定値（PartDesc の初期値）。
@@ -2475,6 +2487,56 @@ inline ChartDesc chartFromJson(const nlohmann::json& j, ChartDesc base) {
     return clampChart(base);
 }
 
+// 時系列の表（文書の <control><table name file rate time loop outside/>）。CSV の
+// 列を、制御器のセンサ table:<名前>.<列名> で読む（地震波形・走行ログ・目標値の
+// 軌道など。読み手は control/TableData）。値は再生時刻で線形補間する。
+//   file    … assets/ 相対の .csv / .tsv / .txt
+//   rate    … サンプリング周波数 (Hz)。0 = 自動（前置きの "SAMPLING RATE= 100Hz" か
+//             時刻の列から。どちらも無ければ 100 Hz）
+//   time    … 時刻の列の名前。空 = 自動（time / t / sec / s という列があればそれ）
+//   loop    … 終わりまで行ったら頭へ戻る
+//   outside … 範囲の外の値。"hold" = 端の値、"zero" = 0
+inline constexpr std::size_t kMaxTables = 32;
+struct TableDesc {
+    std::string name;
+    std::string file;
+    double rate = 0.0;
+    std::string time;
+    bool loop = false;
+    std::string outside = "hold";
+};
+// 表のファイルとして受ける拡張子（小文字にして比べる）。
+inline bool tableFileExtension(const std::string& file) {
+    const std::size_t dot = file.rfind('.');
+    if (dot == std::string::npos) return false;
+    std::string ext = file.substr(dot);
+    for (char& c : ext) {
+        if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
+    }
+    return ext == ".csv" || ext == ".tsv" || ext == ".txt";
+}
+inline bool tableFileAllowed(const std::string& file) {
+    return assetFileAllowed(file) && tableFileExtension(file);
+}
+inline TableDesc clampTable(TableDesc t) {
+    t.name = sanitizeEventName(t.name);
+    if (t.file.size() > 260 || !tableFileAllowed(t.file)) t.file.clear();
+    t.rate = clampOrFallback(t.rate, 0.0, 1.0e6, 0.0);
+    t.time = sanitizeLabel(t.time, 64);
+    if (t.outside != "zero") t.outside = "hold";
+    return t;
+}
+inline nlohmann::json toJson(const TableDesc& t) {
+    nlohmann::json j;
+    j["name"] = t.name;
+    j["file"] = t.file;
+    j["rate"] = t.rate;
+    j["time"] = t.time;
+    j["loop"] = t.loop;
+    j["outside"] = t.outside;
+    return j;
+}
+
 inline nlohmann::json toJson(const GroundDesc& g) {
     nlohmann::json j;
     j["enabled"] = g.enabled;
@@ -2524,6 +2586,8 @@ inline nlohmann::json toJson(const EnvironmentDesc& e) {
     j["hdr"] = e.hdr;
     j["intensity"] = e.intensity;
     j["skybox"] = e.skybox;
+    j["sky"] = e.sky;
+    j["skyIntensity"] = e.skyIntensity;
     return j;
 }
 
@@ -2540,6 +2604,11 @@ inline EnvironmentDesc environmentFromJson(const nlohmann::json& j,
     if (j.contains("skybox") && j["skybox"].is_boolean()) {
         e.skybox = j["skybox"].get<bool>();
     }
+    if (j.contains("sky") && j["sky"].is_string()) {
+        const std::string s = j["sky"];
+        if (s.empty() || assetFileAllowed(s)) e.sky = s;
+    }
+    e.skyIntensity = jsonNumber(j, "skyIntensity", e.skyIntensity);
     return e;
 }
 
@@ -2963,6 +3032,7 @@ inline GroundDesc clampGround(GroundDesc g) {
 // 有限でない値（NaN と ±∞）は既定値（EnvironmentDesc の初期値）。
 inline EnvironmentDesc clampEnvironment(EnvironmentDesc e) {
     e.intensity = clampOrFallback(e.intensity, 0.0, 10000000.0, EnvironmentDesc().intensity);
+    e.skyIntensity = clampOrFallback(e.skyIntensity, 0.0, 10000000.0, 0.0);
     return e;
 }
 

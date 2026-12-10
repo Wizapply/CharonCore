@@ -38,6 +38,20 @@
       const ks = isIn ? (t.sensors || q.trans || []) : (q.trans || []);
       for (const k of ks) out.push('trans:' + t.name + '.' + k);
     }
+    // 時系列の表（<control> の <table>。CSV）。読めるのは列（読み込んだ結果 =
+    // control.tables の columns）と time / duration、書けるのは time（再生時刻）だけ。
+    {
+      const loaded = (sceneData.control && sceneData.control.tables) || [];
+      for (const t of sceneData.formulas.tables || []) {
+        if (!t.name) continue;
+        if (isIn) {
+          const hit = loaded.find((x) => x.name === t.name);
+          for (const c of (hit && hit.columns) || []) out.push('table:' + t.name + '.' + c);
+          out.push('table:' + t.name + '.duration');
+        }
+        out.push('table:' + t.name + '.time');
+      }
+    }
     // 空気（シーン全体。air:<量>）。読める量と書ける量はサーバーの一覧どおり。
     for (const k of q.air || []) out.push('air:' + k);
     // パラメータは読むのも書くのもできる。変数（var:）も同じで、今ある名前を候補に。

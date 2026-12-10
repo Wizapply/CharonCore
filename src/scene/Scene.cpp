@@ -2053,6 +2053,19 @@ void Scene::applyToRenderer() {
                      e.what());
             }
         }
+        // 背景だけ別のパノラマ（<environment sky>）。背景を出さないなら読まない。
+        // 明るさは画素の倍率で持つ（Renderer::loadSky の注記）: 環境光の強さとの比。
+        const std::string sky = envPending.skybox ? envPending.sky : std::string();
+        const double lightIntensity = envPending.hdr.empty() ? 30000.0 : envPending.intensity;
+        const double skyIntensity =
+            envPending.skyIntensity > 0.0 ? envPending.skyIntensity : lightIntensity;
+        const float skyScale =
+            lightIntensity > 1e-6 ? float(skyIntensity / lightIntensity) : 1.0f;
+        try {
+            renderer_.loadSky(sky, skyScale);
+        } catch (const wizengine::AssetError& e) {
+            LOGW("scene", "environment sky '%s': %s", sky.c_str(), e.what());
+        }
     }
     // ロックを外した後の口（重い描画側の仕事。登録の順）。
     for (auto& c : components_) c->onRenderUnlocked(*this);

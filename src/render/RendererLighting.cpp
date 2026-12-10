@@ -32,6 +32,8 @@ void Renderer::installFlatAmbient() {
         iblTexture_ = nullptr;
     }
     ibl_ = flat;
+    envIntensity_ = 30000.0f;
+    refreshSkybox();  // 背景だけ別のパノラマ（<environment sky>）があれば張り直す
 }
 
 void Renderer::clearEnvironment() {
@@ -135,11 +137,40 @@ void Renderer::setSkyboxEnabled(bool enabled) {
     refreshSkybox();
 }
 
+void Renderer::loadSky(const std::string& name, float scale) {
+    if (name == skyName_ && (name.empty() || scale == skyScale_)) return;
+    // 古い背景は消えるテクスチャを参照しているので、先に外す。
+    if (skybox_) {
+        scene_->setSkybox(nullptr);
+        engine_->destroy(skybox_);
+        skybox_ = nullptr;
+    }
+    if (skyTexture_) {
+        engine_->destroy(skyTexture_);
+        skyTexture_ = nullptr;
+    }
+    skyName_.clear();
+    skyScale_ = 1.0f;
+    if (!name.empty()) {
+        try {
+            skyTexture_ = loadSkyCubemap(*engine_, name, scale);
+        } catch (...) {
+            refreshSkybox();  // 環境マップの背景へ戻してから知らせる
+            throw;
+        }
+        skyName_ = name;
+        skyScale_ = scale;
+    }
+    refreshSkybox();
+}
+
 // いまの環境マップから背景を作り直す（無効・環境マップ無しなら外す）。
 // プリフィルタ済みのキューブマップをそのまま使う: mip 0 は元のパノラマ
 // そのものなので、映り込みと背景が必ず一致する（別々に持つとずれる）。
+// 背景だけ別のパノラマ（skyTexture_）があればそちらを使う。
 void Renderer::refreshSkybox() {
-    const bool want = skyboxWanted_ && iblTexture_ != nullptr;
+    filament::Texture* source = skyTexture_ ? skyTexture_ : iblTexture_;
+    const bool want = skyboxWanted_ && source != nullptr;
     if (!want) {
         if (skybox_) {
             scene_->setSkybox(nullptr);
@@ -149,7 +180,7 @@ void Renderer::refreshSkybox() {
         return;
     }
     Skybox* next = Skybox::Builder()
-                       .environment(iblTexture_)
+                       .environment(source)
                        .intensity(envIntensity_)
                        .build(*engine_);
     if (!next) {

@@ -361,6 +361,11 @@ public:
     // 光の設定ではないので HDR を読み直さずに切り替えられる。環境マップが
     // 無いとき（一様アンビエント）は無地の背景のまま。RENDER スレッド。
     void setSkyboxEnabled(bool enabled);
+    // 背景だけ別のパノラマにする（シーン文書の <environment sky>）。name が空なら外す
+    // （= 環境マップをそのまま背景に出す）。scale = 背景の明るさ ÷ 環境光の強さ。
+    // 同じ name と scale なら読み直さない。読めなければ AssetError（前の背景は外れる）。
+    // RENDER スレッド。
+    void loadSky(const std::string& name, float scale);
     // 環境マップを外して、起動時と同じ一様な弱いアンビエントへ戻す
     // （シーン文書の <environment hdr=""> に対応）。RENDER スレッド。
     void clearEnvironment();
@@ -1065,6 +1070,10 @@ private:
     // 実体。iblTexture_ を共有するので、環境を張り替えるたびに作り直す。
     filament::Skybox* skybox_ = nullptr;
     bool skyboxWanted_ = false;
+    // 背景だけ別のパノラマ（<environment sky>）のキューブマップ。あればこちらを背景に使う。
+    filament::Texture* skyTexture_ = nullptr;
+    std::string skyName_;
+    float skyScale_ = 1.0f;
     float envIntensity_ = 30000.0f;  // 背景の明るさを光と揃えるため覚える
 
     // いまの描画設定（シーン文書の <visual>）と、そこから焼いた色作り。

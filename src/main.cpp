@@ -48,6 +48,7 @@
 #include "components/StreamControlComponent.h"
 #include "components/TerrainComponent.h"
 #include "components/ControlComponent.h"
+#include "components/ClothComponent.h"
 #include "components/EffectsComponent.h"
 #include "components/FluidComponent.h"
 #include "components/SoftCarComponent.h"
@@ -659,6 +660,11 @@ int run(int argc, char** argv) {
     scene.addComponent(std::move(effectsOwner));
     // 流体: 水面の浮力・抗力（物理）と、水面・流体粒子の描画。
     scene.addComponent(std::make_unique<FluidComponent>());
+    // 布（<cloth> = カーテン・旗。見た目だけ）。Chrono の FEA のシェルを、布ごとの別の系で
+    // ワーカースレッドに解かせる。/stats へ計測値を出すため生ポインタも持つ。
+    auto clothOwner = std::make_unique<ClothComponent>();
+    ClothComponent* clothComp = clothOwner.get();
+    scene.addComponent(std::move(clothOwner));
     // ソフトボディ車（<softcar> を持つオブジェクト = BeamNG 風のノード＆ビームの車）。
     // "drive" は消費しないので VehicleComponent より前でも後でもよいが、空気の上書き
     // （制御器）を読むので制御器より後に置く。/stats へ計測値を出すため生ポインタも持つ。
@@ -772,6 +778,8 @@ int run(int argc, char** argv) {
                                     {"speed", v.speed}, {"clutch", v.clutch},
                                     {"count", v.count}};
                 }
+                // 布（枚数・1 回の時間・飛ばした回数）。
+                if (const auto c = clothComp->statsJson(); c.value("count", 0) > 0) j["cloth"] = c;
                 // ソフトボディ車（最初の 1 台）。剛体の車両が無ければ「car」欄にも出す。
                 if (const auto c = softCarComp->snapshot(); c.present) {
                     j["softcar"] = {{"rpm", c.rpm},         {"gear", c.gear},

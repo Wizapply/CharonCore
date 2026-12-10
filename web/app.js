@@ -1492,7 +1492,8 @@
             '"><span class="link" onclick="selectPart(' + i + ')">' +
             (KI[p.type] || '📦') + ' ' + ndEsc(p.name || (p.type + ' ' + i)) + '</span>' +
             '<span class="sub">' + [p.socket ? ndEsc(p.socket) : '',
-                                    p.collide ? '当たり判定' : ''].filter(Boolean).join(' · ') +
+                                    p.collide ? '当たり判定' : '',
+                                    p.visible === false ? '非表示' : ''].filter(Boolean).join(' · ') +
             '</span>' +
             '<span class="x" title="部品を削除" onclick="removePartAt(' + i + ')">✕</span>' +
             '</div>').join('')
@@ -1546,6 +1547,7 @@
     const canCollide = !part.socket && (part.type === 'box' || part.type === 'sphere');
     setField('edPartCollide', !!part.collide);
     document.getElementById('edPartCollide').disabled = !canCollide;
+    setField('edPartVisible', part.visible !== false);
   }
 
   function renderHierarchy() {
@@ -2473,7 +2475,7 @@
   const UPLOAD_KIND_LABEL = {
     model: 'モデル', texture: 'テクスチャ', hdr: '環境光', audio: '音', font: 'フォント',
     robot: 'ロボット', scene: 'シーン', event: 'イベント', formula: '計算式',
-    prefab: 'プレハブ', ui: 'UI'
+    prefab: 'プレハブ', ui: 'UI', table: '表（CSV）'
   };
   let uploadBusy = false;
   function pickAssetFiles() {
@@ -2663,7 +2665,9 @@
     send('edit.environment', {
       hdr: document.getElementById('edEnvHdr').value.trim(),
       intensity: num('edEnvIntensity', 30000),
-      skybox: document.getElementById('edEnvSkybox').checked
+      skybox: document.getElementById('edEnvSkybox').checked,
+      sky: document.getElementById('edEnvSky').value.trim(),
+      skyIntensity: num('edEnvSkyIntensity', 0)
     });
   }
   // 描画設定（XML の <visual>）。欄の値をまとめて送る＝サーバー側は部分更新
@@ -3105,6 +3109,8 @@
       setField('edEnvHdr', sceneData.environment.hdr);
       setField('edEnvIntensity', Math.round(sceneData.environment.intensity));
       setField('edEnvSkybox', sceneData.environment.skybox);
+      setField('edEnvSky', sceneData.environment.sky || '');
+      setField('edEnvSkyIntensity', Math.round(sceneData.environment.skyIntensity || 0));
     }
     // テレイン（secTerrain 節）。hasTerrain / terrain が無い古いサーバーでも落ちない。
     renderTerrainSection();

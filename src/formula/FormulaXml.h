@@ -21,6 +21,14 @@
 //     <wire from="4" fromPort="0" to="5"/>
 //   </formula>
 //
+// 数式のテキストだけでも書ける（<node> を 1 つも書かず <source line="…"/> を並べる。
+// 読み込みが formulaFromText でグラフに起こす。書式は FormulaText.h）:
+//
+//   <formula name="hover">
+//     <source line="e = 1.5 - body:box.y"/>
+//     <source line="body:box.fy = pid(e, 40, 10, 8, -50, 50)"/>
+//   </formula>
+//
 // 読み取りは失敗しない（無い属性は既定値）。おかしな内容は warnings に文で。
 // シーン文書の中から読むときは、文書全体で上限が 1 つになるよう親の xml::Warn
 // （から作った子の Warn）を渡す口を使う。

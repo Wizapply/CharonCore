@@ -12,6 +12,7 @@
 #include <nlohmann/json.hpp>
 
 #include "document/EditorTypes.h"
+#include "document/ClothTypes.h"
 #include "document/FluidTypes.h"
 #include "document/AudioTypes.h"
 #include "transmission/AtTypes.h"
@@ -141,6 +142,13 @@ public:
     std::vector<wizengine::editor::EmitterDesc> emitters() const;
     void setEmitters(std::vector<wizengine::editor::EmitterDesc> emitters);
     std::uint64_t emitterVersion() const { return emitterVersion_.load(); }
+
+    // ---- 布（見た目だけ。<worldbody> の <cloth>。document/ClothTypes.h）------
+    // 書き換えるたびに clothVersion が進む（ClothComponent が Chrono の系と
+    // 描画のメッシュを作り直す合図）。
+    std::vector<wizengine::editor::ClothDesc> cloths() const;
+    void setCloths(std::vector<wizengine::editor::ClothDesc> cloths);
+    std::uint64_t clothVersion() const { return clothVersion_.load(); }
 
     // ---- オーディオ（<worldbody> の <audiosource> / <audiolistener>）-----------
     // 音源の一覧と耳（Unity の AudioSource / AudioListener）。鳴らすのはブラウザで、
@@ -326,6 +334,12 @@ public:
     // 送られたキーだけ上書き（title / signals / span）。move で並びを入れ替える。
     bool updateChart(int index, const nlohmann::json& patch);
 
+    // 時系列の表（文書の <table>。式からは table:<名前>.<列名>）。ファイルを読むのは
+    // ControlComponent（tableVersion が変わったときと、シミュレートの開始）。
+    std::vector<wizengine::editor::TableDesc> tables() const;
+    void setTables(std::vector<wizengine::editor::TableDesc> list);
+    std::uint64_t tableVersion() const { return tableVersion_.load(); }
+
     // 遊星歯車式 AT（文書の <transmission>）。書くのは物理スレッド（読込・XML の適用）、
     // 読むのは物理スレッド（ControlComponent。transmissionVersion が変わったときだけ
     // 取り、AT のモデルを作り直す）と HTTP スレッド（JSON）。
@@ -438,6 +452,8 @@ private:
     std::vector<wizengine::editor::CableDesc> cables_;  // 同上（mutex_ の下）
     std::vector<wizengine::editor::EmitterDesc> emitters_;  // 同上
     std::atomic<std::uint64_t> emitterVersion_{0};
+    std::vector<wizengine::editor::ClothDesc> cloths_;  // mutex_ の下
+    std::atomic<std::uint64_t> clothVersion_{0};
     std::vector<wizengine::editor::AudioSourceDesc> audioSources_;  // mutex_ の下
     wizengine::editor::AudioListenerDesc audioListener_;            // mutex_ の下
     bool hasAudioListener_ = false;
@@ -474,6 +490,8 @@ private:
     std::vector<wizengine::editor::ParamDesc> params_;
     std::atomic<std::uint64_t> paramVersion_{0};
     std::vector<wizengine::editor::ChartDesc> charts_;
+    std::vector<wizengine::editor::TableDesc> tables_;
+    std::atomic<std::uint64_t> tableVersion_{0};
     std::vector<wizengine::transmission::AtDesc> transmissions_;
     std::atomic<std::uint64_t> transmissionVersion_{0};
     // プレハブ（mutex_ の下）。

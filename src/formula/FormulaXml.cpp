@@ -2,6 +2,8 @@
 
 #include <set>
 
+#include "formula/FormulaText.h"
+
 namespace wizengine {
 namespace formula {
 
@@ -120,6 +122,23 @@ FormulaGraphDesc formulaFromXml(const xml::Element& e, xml::Warn& warn) {
             g.wires.push_back(w);
         } else {
             warn(label + ": unsupported <" + c.name() + "> - ignored");
+        }
+    }
+    // 数式のテキストだけを書いた式（<source> はあるが <node> が無い）は、ここで
+    // グラフに起こす = 手で書く文書・スクリプトが作る文書はテキストだけでよい
+    // （保存すると <node> / <wire> も書かれ、次からはそちらを読む）。
+    if (g.nodes.empty() && !g.source.empty()) {
+        FormulaGraphDesc built;
+        std::string error;
+        std::vector<std::string> textWarnings;
+        if (formulaFromText(g.source, g.name, built, error, &textWarnings)) {
+            built.name = g.name;
+            built.source = g.source;
+            g = std::move(built);
+            for (const auto& w : textWarnings) warn(label + ": " + w);
+        } else {
+            warn(label + ": the <source> text does not compile (" + error +
+                 ") - the formula is empty");
         }
     }
     return g;

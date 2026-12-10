@@ -1,0 +1,44 @@
+<wizengine model="cloth" version="4">
+  <!-- 布（<cloth>）の見本: 斜めに揺れるレールに吊ったカーテン 2 枚（厚手とレース）。
+       布は Chrono の FEA のシェル（ChElementShellBST）で、レールの座標系で解く
+       （レールの加速度が慣性力として布を揺らす）。見た目だけの物で、剛体とは当たらない。
+       制御盤の amp / freq で揺れを変えられる。 -->
+  <option gravity="0 -9.81 0" rate="100" substeps="1" iterations="30"/>
+  <asset>
+    <formula name="shake">
+      <source line="w = 2 * pi * param:freq"/>
+      <source line="joint:rail_slide.target = param:amp * w * cos(w * time)"/>
+      <source line="scope:rail_cm = 100 * param:amp * sin(w * time)"/>
+    </formula>
+  </asset>
+  <worldbody>
+    <camera name="cam0" target="0 1.5 0" azimuth="25" elevation="8" radius="6.5"/>
+    <camera name="cam1" target="0 1.5 0" azimuth="80" elevation="5" radius="5"/>
+    <body name="wall" pos="0 1.5 -0.9" fixed="true">
+      <geom type="box" size="2.6 1.5 0.05" mass="100" rgba="0.82 0.8 0.76 1"/>
+    </body>
+    <body name="rail" pos="0 2.7 0">
+      <geom type="box" size="1.7 0.03 0.03" mass="20" rgba="0.25 0.25 0.27 1" metallic="1"
+            roughness="0.4" gravity="false"/>
+    </body>
+    <cloth name="curtain" body="rail" pos="-0.8 -0.03 0" size="1.5 2.3" segments="8 14"
+           pleats="7" pleatdepth="0.05" rgba="0.55 0.12 0.1 1" roughness="0.95">
+      <plane pos="0 0 -0.75" normal="0 0 1"/>
+    </cloth>
+    <cloth name="lace" body="rail" pos="0.8 -0.03 0" size="1.5 2.3" segments="8 14"
+           density="0.08" stretch="300" bend="0.00002" pleats="10" pleatdepth="0.03"
+           rgba="0.9 0.9 0.86 1" roughness="0.8">
+      <plane pos="0 0 -0.75" normal="0 0 1"/>
+    </cloth>
+  </worldbody>
+  <equality>
+    <joint name="rail_slide" type="slide" body1="rail" body2="world" anchor="0 2.7 0"
+           axis="0.707 0 0.707" motor="speed" target="0"/>
+  </equality>
+  <control>
+    <param name="amp" label="振幅 (m)" value="0.25" min="0" max="0.6"/>
+    <param name="freq" label="周波数 (Hz)" value="0.8" min="0.1" max="3"/>
+    <controller formula="shake" period="0"/>
+    <chart title="レールの変位 (cm)" signals="shake/scope:rail_cm" span="10"/>
+  </control>
+</wizengine>

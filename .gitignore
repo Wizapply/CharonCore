@@ -32,3 +32,12 @@ tests/
 
 # Python のキャッシュ（tools/ のスクリプト）
 __pycache__/
+
+# 購入したライセンス付きのデータ（コミット・公開しない）。
+# ConfidentialAssets/ = 元のファイル、assets/confidential/ = そこから変換して
+# エンジンが読む形にしたもの（.glb・テクスチャ）。どちらもリポジトリに入れない。
+/ConfidentialAssets/
+/assets/confidential/
+# 地震体験のシーン文書は上のデータのレイアウト（家具の配置）を含む生成物なので入れない
+# （samples/earthquake/build_scene.py が作り直す）。
+/assets/scenes/earthquake.xml

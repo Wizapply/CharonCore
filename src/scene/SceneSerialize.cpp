@@ -340,6 +340,16 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
             j["emitters"].push_back(e);
         }
     }
+    // 布（見た目だけ。編集は 📄 XML）。
+    j["cloths"] = nlohmann::json::array();
+    {
+        const auto cloths = editor_.cloths();
+        for (std::size_t i = 0; i < cloths.size(); ++i) {
+            nlohmann::json c = ed::toJson(cloths[i]);
+            c["index"] = int(i);
+            j["cloths"].push_back(c);
+        }
+    }
 
     // オーディオ（Inspector の「オーディオソース」節・World タブの「オーディオ」節・
     // 制御器の audio:<名前> の候補）。
@@ -445,6 +455,9 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
         for (const auto& p : editor_.params()) f["params"].push_back(ed::toJson(p));
         f["charts"] = nlohmann::json::array();
         for (const auto& c : editor_.charts()) f["charts"].push_back(ed::toJson(c));
+        // 表（CSV）。読み込んだ結果（行数・列名・エラー）は control.tables。
+        f["tables"] = nlohmann::json::array();
+        for (const auto& t : editor_.tables()) f["tables"].push_back(ed::toJson(t));
         {
             namespace ctl = wizengine::control;
             nlohmann::json q;
@@ -647,6 +660,16 @@ ed::SceneDocument Scene::document() {
         }
         doc.emitters.push_back(m);
     }
+    // 布も同じ（付け先が消えていたらワールドへ）。
+    for (const auto& cIn : editor_.cloths()) {
+        ed::ClothDesc c = cIn;
+        if (c.body >= 0) {
+            c.body = (std::size_t(c.body) < remap.size() && remap[std::size_t(c.body)] >= 0)
+                         ? remap[std::size_t(c.body)]
+                         : -1;
+        }
+        doc.cloths.push_back(c);
+    }
     // オーディオ: 音源の付け先・耳の付け先が消えていたらワールド / カメラ（-1）にする。
     {
         auto remapBody = [&](int b) {
@@ -716,6 +739,7 @@ ed::SceneDocument Scene::document() {
     doc.controllers = editor_.controllers();
     doc.params = editor_.params();
     doc.charts = editor_.charts();
+    doc.tables = editor_.tables();
     doc.transmissions = editor_.transmissions();
     return doc;
 }
@@ -750,6 +774,7 @@ void Scene::loadDocument(const ed::SceneDocument& doc, bool keepSameTerrain) {
     editor_.setJoints({});
     editor_.setCables({});
     editor_.setEmitters({});
+    editor_.setCloths({});
     editor_.setAudioSources({});
     for (std::size_t i = 0; i < boxes_.size(); ++i) destroyObject(i);
     for (auto& c : controllers_) c->setSelected(BoxController::kNone);
@@ -839,6 +864,7 @@ void Scene::loadDocument(const ed::SceneDocument& doc, bool keepSameTerrain) {
     editor_.setControllers(doc.controllers);
     editor_.setParams(doc.params);
     editor_.setCharts(doc.charts);
+    editor_.setTables(doc.tables);
     editor_.setTransmissions(doc.transmissions);
     editor_.setPrefabEditObject(-1);
     for (const auto& bIn : doc.bodies) createObject(ed::clampBody(bIn));
@@ -871,6 +897,15 @@ void Scene::loadDocument(const ed::SceneDocument& doc, bool keepSameTerrain) {
             emitters.push_back(m);
         }
         editor_.setEmitters(std::move(emitters));
+    }
+    {
+        std::vector<ed::ClothDesc> cloths;
+        for (const auto& cIn : doc.cloths) {
+            ed::ClothDesc c = cIn;
+            if (c.body >= 0) c.body += int(base);
+            cloths.push_back(c);
+        }
+        editor_.setCloths(std::move(cloths));
     }
     {
         std::vector<ed::AudioSourceDesc> sources;
@@ -1025,6 +1060,16 @@ std::string Scene::appendDocument(const ed::SceneDocument& doc) {
         auto charts = editor_.charts();
         charts.insert(charts.end(), doc.charts.begin(), doc.charts.end());
         editor_.setCharts(std::move(charts));
+        // 表も足す（同名は今のシーンのものを残す。無ければ版を進めない）。
+        if (!doc.tables.empty()) {
+            auto tables = editor_.tables();
+            for (const auto& t : doc.tables) {
+                bool dup = false;
+                for (const auto& have : tables) dup = dup || have.name == t.name;
+                if (!dup) tables.push_back(t);
+            }
+            editor_.setTables(std::move(tables));
+        }
         // AT も足す（同名は今のシーンのものを残す）。
         auto trans = editor_.transmissions();
         bool addedTrans = false;
@@ -1069,6 +1114,16 @@ std::string Scene::appendDocument(const ed::SceneDocument& doc) {
             emitters.push_back(m);
         }
         editor_.setEmitters(std::move(emitters));
+    }
+    {
+        auto cloths = editor_.cloths();
+        for (const auto& cIn : doc.cloths) {
+            if (cloths.size() >= ed::kMaxCloths) break;
+            ed::ClothDesc c = cIn;
+            if (c.body >= 0) c.body += int(base);
+            cloths.push_back(c);
+        }
+        editor_.setCloths(std::move(cloths));
     }
     {
         // 足す文書の音源は後ろへ。耳は足す文書が持っていればそれに置き換える。

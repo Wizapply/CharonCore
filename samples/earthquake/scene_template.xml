@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 地震体験: 分譲マンションの 1 室を、CSV の地震波形（加速度）どおりに揺らす。
+
+     **このファイルは samples/earthquake/build_scene.py が作る**（手で直さず、スクリプトか
+     scene_template.xml / quake.txt を直して作り直す）。モデルは購入したアセットパック
+     （ConfidentialAssets/）から変換した assets/confidential/ の .glb で、どちらも
+     リポジトリには入れない（.gitignore）。
+
+     起動: build フォルダで  .\Release\CharonCore.exe  → ブラウザで Scene タブからこのシーンを読む
+           （窓だけで見るなら  .\Release\CharonCore.exe window earthquake）
+
+     しくみ:
+       * 部屋（room）= 動かない物（躯体・建具・設備）を 1 つに焼いたモデル + 当たり判定の箱。
+         重力を切った 100 t の剛体で、制御器 quake が毎ステップ「波形の加速度 × 質量」の力
+         （+ 位置と向きを保つ PD）を掛けて揺らす。ジョイントは使わない。
+       * 家具・小物は 1 個ずつ剛体（質量は実物の目安）。固定していないので、揺れが強ければ
+         滑る・倒れる・棚から落ちる。マウス（HMD なら握りボタン）で掴める。
+       * 波形は <control><table name="quake"> の CSV（列 NS / EW / UD、gal、100 Hz。気象庁の
+         強震波形 CSV と同じ書式）。file を差し替えれば別の地震になる。同梱の
+         data/quake_sample.csv は samples/earthquake/gen_wave.py が作った**合成波**
+         （計測震度 6.2 = 震度 6 強。観測記録ではない）。
+       * 制御盤（Scene タブの 🎛）: 「地震を始める」スイッチ（切って入れ直すと最初から）、
+         「揺れの倍率」（震度は 2 log10(倍率) だけ変わる: 0.5 倍 = −0.6、0.25 倍 = −1.2）、
+         「上下動」。グラフは床の加速度・変位・速度。
+     カメラ: cam0 = 編集用（リビングを見下ろす。世界に固定 = 部屋が動いて見える）、
+             cam1 = 部屋に乗った一人称（XR カメラ。HMD はこれ。W / S / A / D で歩ける）、
+             cam2 = 外から（部屋ごと揺れるのが見える）。
+     絵: 光と映り込みは室内の環境マップ（probe_env.py）、窓の外は別の空（sky_hdr.py）。
+         露出は室内に合わせてあるので窓の外は白く飛ぶ。
+     物理: 100 Hz（波形と同じ刻み）× 反復 30 回で、接触 約 900 点が実時間で回る。 -->
+<wizengine model="earthquake" version="4">
+  <option gravity="0 -9.81 0" rate="100" substeps="1" iterations="30" envelope="0.002"
+          recovery="0.3" friction="0.45" restitution="0" lineardamping="0.02"
+          angulardamping="0.15" sleeping="false" combine="average"/>
+
+  <!-- 絵作りは室内の写真に合わせる（アセットパックの作者の後処理の設定に寄せた:
+       ACES・AO・ブルーム・床の映り込み・周辺光量落ち・少し暖かい色）。露出は室内
+       （f/4・1/60・ISO 400 = EV 7.9）なので、窓の外は白く飛ぶ。 -->
+  <visual>
+    <quality shadowMap="4096" cascades="3" shadow="pcss" contactShadows="true" msaa="4"
+             taa="false" fxaa="true"/>
+    <postprocess enabled="true" ssao="true" ssaoIntensity="1.6" bloom="0.12" ssr="true"
+                 dof="0" dofBlur="1" vignette="0.3"/>
+    <exposure aperture="4" shutter="60" sensitivity="400"/>
+    <grading tonemap="aces" contrast="1.08" saturation="1.02" temperature="0.05" tint="0.02"/>
+  </visual>
+
+  <asset>
+{{ASSETS}}
+
+    <!-- 床を揺らす制御器（samples/earthquake/quake.txt の数式。読み込みがグラフに起こす）。 -->
+    <formula name="quake">
+{{FORMULA_SOURCE}}
+    </formula>
+
+    <event name="pickup">
+      <node id="1" type="onGrab" pos="40 40" target="-1"/>
+      <node id="2" type="grabPull" pos="300 40" target="-1" value="1"/>
+      <wire from="1" to="2"/>
+    </event>
+    <event name="camera_control" file="events/camera_control.xml"/>
+  </asset>
+
+  <worldbody>
+    <!-- 光と映り込みは室内の環境マップ（作者が焼いたリビングの反射プローブを
+         samples/earthquake/probe_env.py がパノラマにした物）、窓の外に見えるのは別の空
+         （sky。samples/earthquake/sky_hdr.py）。屋外の空をそのまま光に使うと、壁に遮られずに
+         部屋の中まで空の色で照らしてしまう。 -->
+    <environment hdr="{{ENV_FILE}}" intensity="1500" skybox="true"
+                 sky="env/haze_sky.hdr" skyintensity="1600"/>
+    <!-- 地面は無し（高い階の部屋。窓の外は空）。 -->
+    <ground enabled="false"/>
+    <!-- 太陽は掃き出し窓（-Z の面）から差し込む低い日（向きは Unity のシーンの太陽）。
+         室内の露出に合わせて弱めてある（60000 lx の直射は床も壁も真っ白に飛ぶ）。 -->
+{{SUN}}
+{{LIGHTS}}
+    <camera name="cam0" target="0.3 1.0 -3.0" azimuth="299" elevation="17" radius="3.4"/>
+    <camera name="cam1" type="xr" body="room" pos="-1.2 0 -2.0" yaw="115" height="1.55"/>
+    <camera name="cam2" target="0 1.2 0" azimuth="200" elevation="35" radius="16"/>
+
+    <!-- 部屋: 重力を切った重い剛体（質量は上限の 100 t = 家具の重さや反力でほとんど
+         動じない）。制御器 quake が力で揺らすので、質量を変えたら quake.txt の M も直す。
+         ジョイント（直動モータ 3 本の鎖）で動かす方式は、反復ソルバが重い鎖を解ききれず
+         開始直後に発散したのでやめた。 -->
+    <body name="room" pos="0 0 0" mass="100000" gravity="false">
+      <prefab name="room"/>
+    </body>
+
+{{BODIES}}
+
+    <!-- カーテン（布）。部屋に留めてあり、部屋の加速度が慣性力として揺らす。Chrono の FEA の
+         シェルで解く見た目だけの物で、家具とは当たらない（越えないのは <plane> の面だけ）。 -->
+{{CLOTHS}}
+
+    <!-- 揺れの音（地鳴りとがたつき）。音量は制御器が床の加速度から決める。 -->
+    <audiosource name="rumble" body="world" clip="audio/quake_rumble.wav" volume="0" loop="true"/>
+  </worldbody>
+
+
+  <control>
+    <!-- 地震波形（加速度の CSV）。列は見出しの名前（NS / EW / UD）で引く。 -->
+    <table name="quake" file="{{WAVE_FILE}}" outside="zero"/>
+    <controller formula="quake" period="0"/>
+    <param name="start" value="1" min="0" max="1" step="1" label="地震を始める（切って入れ直すと最初から）"/>
+    <param name="gain" value="1" min="0" max="2" step="0.05" label="揺れの倍率（1 = 波形のまま）"/>
+    <param name="vertical" value="1" min="0" max="1" step="1" label="上下動"/>
+    <chart title="床の加速度 (gal): 南北・東西・上下" signals="quake/scope:acc_ns_gal quake/scope:acc_ew_gal quake/scope:acc_ud_gal" span="30"/>
+    <chart title="床の加速度の大きさ (gal)" signals="quake/scope:acc_gal" span="0"/>
+    <chart title="床の変位 (cm): X・Z・Y" signals="quake/scope:disp_x_cm quake/scope:disp_z_cm quake/scope:disp_y_cm" span="30"/>
+    <chart title="床の速度の大きさ (cm/s)" signals="quake/scope:vel_kine" span="0"/>
+  </control>
+
+  <events>
+    <event name="pickup"/>
+    <event name="camera_control"/>
+  </events>
+</wizengine>

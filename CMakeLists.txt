@@ -381,6 +381,7 @@ set(WIZ_PHYSICS_SOURCES
     src/physics/PhysicsWorldRegistry.cpp
     src/physics/PhysicsWorldSystem.cpp
     src/physics/ShaftNetworks.cpp
+    src/physics/ClothSim.cpp
     src/physics/Sleeping.cpp
     src/physics/SoftBodies.cpp
     src/physics/StaticPairs.cpp
@@ -462,6 +463,7 @@ set(WIZ_COMPONENT_SOURCES
     src/components/AutoGenComponent.cpp
     src/components/EditorComponent.cpp
     src/components/EffectsComponent.cpp
+    src/components/ClothComponent.cpp
     src/components/FluidComponent.cpp
     src/components/GizmoComponent.cpp
     src/components/PrefabComponent.cpp
@@ -481,7 +483,8 @@ set(WIZ_FORMULA_SOURCES
     src/formula/LuaFormula.cpp)
 set(WIZ_CONTROL_SOURCES
     src/control/ControlSignals.cpp
-    src/control/ControlTemplates.cpp)
+    src/control/ControlTemplates.cpp
+    src/control/TableData.cpp)
 set(WIZ_TRANSMISSION_SOURCES
     src/transmission/AtControl.cpp
     src/transmission/AtKinematics.cpp

@@ -180,6 +180,20 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
         out = SignalRef{Source::Transmission, target, Quantity::Trans, qty};
         return true;
     }
+    if (kind == "table") {
+        // 列名は CSV の中身で決まるので、ここでは形だけ見る。本当にあるかは制御器を
+        // 組むとき（ControlComponent が control/TableData で引く）。書けるのは time だけ。
+        if (target.empty() || qty.empty()) {
+            error = "\"" + name + "\": needs table:<name>.<column> (or .time / .duration)";
+            return false;
+        }
+        if (!sensor && qty != "time") {
+            error = "\"" + name + "\": only table:<name>.time can be written";
+            return false;
+        }
+        out = SignalRef{Source::Table, target, Quantity::Table, qty};
+        return true;
+    }
     const std::vector<Entry>* table = nullptr;
     Source src = Source::Body;
     if (kind == "body") {
@@ -199,8 +213,9 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
         table = &audioActuators();
     } else {
         error = "\"" + name + "\": unknown signal kind \"" + kind + "\" (" +
-                (sensor ? "time, body:, joint:, vehicle:, trans:, air:, param:, var:"
-                        : "body:, joint:, vehicle:, trans:, air:, emitter:, audio:, param:, var:, scope:") +
+                (sensor ? "time, body:, joint:, vehicle:, trans:, table:, air:, param:, var:"
+                        : "body:, joint:, vehicle:, trans:, table:, air:, emitter:, audio:, param:, "
+                          "var:, scope:") +
                 ")";
         return false;
     }

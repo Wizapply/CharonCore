@@ -1,0 +1,81 @@
+# 地震波形（CSV の加速度）で部屋を揺らす。
+#
+# 波形は <control><table name="quake"> が読む CSV（列 NS / EW / UD、単位 gal = cm/s²、
+# 気象庁の強震波形と同じ並び）。向きの対応: 東西 EW → X、南北 NS → −Z（北 = −Z）、
+# 上下 UD → Y。
+#
+# 加速度をそのまま 2 回積分すると変位が流れていくので、2 次のハイパス（ウォッシュ
+# アウト）を通して変位を作る:  x'' + 2 ζ ω0 x' + ω0² x = a
+#   = 床の加速度は「入力の加速度のうち f0 より速い成分」。f0 = 0.08 Hz。
+#
+# 部屋（room）は重力を切った重い剛体で、力で直接揺らす:
+#   F = M ×（床の加速度 + kd ×（速度の目標 − 速度）+ kp ×（変位の目標 − 変位））
+# 加速度の項が波形そのもの、PD は家具の重さ・反力で目標からずれないように保つだけ
+# （固有角振動数 25 rad/s・減衰比 1。家具 1.5 t ぶんの沈みは 0.3 mm 程度）。向きも
+# 同じく PD のトルクで保つ（部屋は回らない）。
+
+on = param:start > 0.5
+amp = param:gain * on
+
+# 再生の時計: スイッチを入れると 0 から進み、切ると 0 に戻る（入れ直すと最初から）。
+t = select(on, delay(t) + dt, 0)
+table:quake.time = t
+
+ax = 0.01 * amp * table:quake.EW
+az = -0.01 * amp * table:quake.NS
+ay = 0.01 * amp * param:vertical * table:quake.UD
+
+# ω0 = 2 π × 0.08 Hz = 0.5027 rad/s、ζ = 0.7
+c0 = 0.7037      # 2 ζ ω0
+k0 = 0.2527      # ω0²
+
+# 床の加速度（ウォッシュアウト後）。±3 G で頭打ち（壊れた波形の安全弁）。
+axr = saturate(ax - c0 * vx - k0 * px, -30, 30)
+azr = saturate(az - c0 * vz - k0 * pz, -30, 30)
+ayr = saturate(ay - c0 * vy - k0 * py, -30, 30)
+vx = integrate(axr)
+px = integrate(vx)
+vz = integrate(azr)
+pz = integrate(vz)
+vy = integrate(ayr)
+py = integrate(vy)
+
+# 部屋の変位（シミュレートを始めたときの位置から）。
+x0 = select(time > 0, delay(x0), body:room.x)
+y0 = select(time > 0, delay(y0), body:room.y)
+z0 = select(time > 0, delay(z0), body:room.z)
+dx = body:room.x - x0
+dy = body:room.y - y0
+dz = body:room.z - z0
+
+M = 100000       # 部屋の質量 (kg)。シーンの <body name="room" mass> と同じ値にする
+kp = 625         # 25² (1/s²)
+kd = 50          # 2 × 25 (1/s)
+# 物理は「速度を進めてから位置を進める」ので、位置の目標は 1 刻み先（px + vx dt）。
+body:room.fx = M * (axr + kd * (vx - body:room.vx) + kp * (px + vx * dt - dx))
+body:room.fz = M * (azr + kd * (vz - body:room.vz) + kp * (pz + vz * dt - dz))
+body:room.fy = M * (ayr + kd * (vy - body:room.vy) + kp * (py + vy * dt - dy))
+
+# 向きを保つ（rx ry rz = オイラー角 rad。小さい角なので軸ごとに独立）。慣性の目安は
+# 当たり判定の外接箱（7 × 2.8 × 10.6 m）のいちばん小さい軸で M × 5 → 余裕を見て M × 4。
+Ir = M * 4
+body:room.tx = -Ir * (400 * body:room.rx + 40 * body:room.wx)
+body:room.ty = -Ir * (400 * body:room.ry + 40 * body:room.wy)
+body:room.tz = -Ir * (400 * body:room.rz + 40 * body:room.wz)
+
+# ---- 計測（スコープ・制御盤のグラフ）---------------------------------------------
+scope:time_s = t
+scope:acc_ew_gal = 100 * ax
+scope:acc_ns_gal = -100 * az
+scope:acc_ud_gal = 100 * ay
+scope:acc_gal = 100 * sqrt(ax * ax + ay * ay + az * az)
+scope:disp_x_cm = 100 * dx
+scope:disp_z_cm = 100 * dz
+scope:disp_y_cm = 100 * dy
+scope:vel_kine = 100 * sqrt(vx * vx + vy * vy + vz * vz)
+# 目標からのずれ (mm) と傾き (1/1000 度)。どちらもほぼ 0 のはず（PD が保てているかの確認用）。
+scope:err_mm = 1000 * sqrt((px + vx * dt - dx) * (px + vx * dt - dx) + (py + vy * dt - dy) * (py + vy * dt - dy) + (pz + vz * dt - dz) * (pz + vz * dt - dz))
+scope:tilt_mdeg = 57296 * sqrt(body:room.rx * body:room.rx + body:room.ry * body:room.ry + body:room.rz * body:room.rz)
+
+# 揺れの音: 床の加速度が大きいほど大きく（350 gal で最大）。
+audio:rumble.volume = lag(min(1, 100 * sqrt(ax * ax + ay * ay + az * az) / 350), 0.25)

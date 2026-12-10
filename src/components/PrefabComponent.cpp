@@ -56,6 +56,7 @@ bool softTirePart(const ed::BodyDesc& desc, const ed::PartDesc& p, int& axle, in
 void PrefabComponent::release(Scene& scene, Instance& inst) {
     wizengine::Renderer& r = scene.renderer();
     for (const Slot& s : inst.slots) {
+        if (s.hidden) continue;
         if (s.model) r.releaseModelInstance(s.id);
         else r.removeShape(s.id);
     }
@@ -129,6 +130,10 @@ void PrefabComponent::onRender(Scene& scene) {
             }
             continue;
         }
+        // 見えない部品（visible="false"）は、このオブジェクトのプレハブを編集して
+        // いる間だけ描く（選んで動かせるように）。切り替わったら作り直す。
+        const bool showHidden = ed_.prefabEditObject() == int(i);
+        if (showHidden) key += ";edit";
         BodyTransform pose;
         if (!scene.latestPose(i, pose)) continue;  // 置いた直後のフレーム
 
@@ -138,6 +143,11 @@ void PrefabComponent::onRender(Scene& scene) {
             release(scene, inst);
             for (const ed::PartDesc& p : prefab->parts) {
                 Slot s;
+                if (!p.visible && !showHidden) {
+                    s.hidden = true;
+                    inst.slots.push_back(s);
+                    continue;
+                }
                 int axle = 0, side = 0;
                 if (softTirePart(desc, p, axle, side)) {
                     // ソフトタイヤ: 円柱の代わりに変形メッシュ。部品の寸法・位置は
@@ -193,6 +203,7 @@ void PrefabComponent::onRender(Scene& scene) {
         const mat4f chassis = toFilament(pose);
         for (std::size_t k = 0; k < prefab->parts.size() && k < inst.slots.size(); ++k) {
             const ed::PartDesc& p = prefab->parts[k];
+            if (inst.slots[k].hidden) continue;
             if (inst.slots[k].soft) {
                 // ソフトタイヤ: 物理スレッドのスナップショット（粒子のワールド
                 // 位置）から表面を組む。走らせていない（エディタ中・作った直後）

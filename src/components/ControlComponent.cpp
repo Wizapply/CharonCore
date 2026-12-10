@@ -4,11 +4,15 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <set>
+#include <system_error>
 #include <utility>
 
 #include "components/VehicleComponent.h"
 #include "components/EffectsComponent.h"
+#include "core/AssetError.h"
+#include "core/FileBytes.h"
 #include "core/Log.h"
 #include "core/MathConstants.h"
 #include "scene/Scene.h"
@@ -39,6 +43,7 @@ const char* sourceName(ctl::Source s) {
         case ctl::Source::Transmission: return "trans";
         case ctl::Source::Air: return "air";
         case ctl::Source::Audio: return "audio";
+        case ctl::Source::Table: return "table";
     }
     return "?";
 }
@@ -100,7 +105,17 @@ ControlComponent::~ControlComponent() = default;
 
 void ControlComponent::onEditorStep(Scene& scene, double dt) {
     (void)dt;
-    if (runtimes_.empty() && joints_.empty() && trans_.empty()) return;
+    // 表はエディタ中も読んでおく（列名を /scene の control.tables に出す = 信号名の候補）。
+    const std::uint64_t tbv = scene.editor().tableVersion();
+    const bool tablesChanged = tbv != tableVersion_;
+    if (tablesChanged) {
+        tableVersion_ = tbv;
+        syncTables(scene);
+    }
+    if (runtimes_.empty() && joints_.empty() && trans_.empty()) {
+        if (tablesChanged) publishStatus();
+        return;
+    }
     runtimes_.clear();
     joints_.clear();
     // AT の Chrono のシャフト網は止めたら外す（次のシミュレート開始で作り直す）。
@@ -129,9 +144,25 @@ void ControlComponent::onPhysicsStep(Scene& scene, double dt) {
         vars_.clear();
         time_ = 0.0;
         controlVersion_ = ~std::uint64_t(0);
+        // 表: 再生時刻は「書いていない」に戻し、ファイルが替わっていれば読み直す。
+        for (auto& t : tables_) {
+            t.playTime = 0.0;
+            t.written = false;
+        }
+        tableVersion_ = ~std::uint64_t(0);
         std::lock_guard<std::mutex> lk(mutex_);
         series_.clear();
         ++run_;
+    }
+    // 表（CSV）。一覧かファイルが変わったら、制御器の結び付き（表と列の番号）も
+    // 変わるのでコンパイルし直す。
+    const std::uint64_t tbv = scene.editor().tableVersion();
+    if (tbv != tableVersion_) {
+        tableVersion_ = tbv;
+        if (syncTables(scene)) {
+            runtimes_.clear();
+            controlVersion_ = ~std::uint64_t(0);
+        }
     }
     // パラメータの値（スライダー）。変わったときだけ写す = 毎ステップ
     // EditorState のロックを取らない。式は作り直さない。
@@ -200,6 +231,11 @@ void ControlComponent::onPhysicsStep(Scene& scene, double dt) {
     jointStatsFetched_ = false;
     airFetched_ = false;
     airWrites_ = wizengine::fluid::AirOverride{};
+    // 表の再生時刻: 前のステップにどの制御器も書かなかった表はシミュレートの時間。
+    for (auto& t : tables_) {
+        if (!t.written) t.playTime = time_;
+        t.written = false;
+    }
 
     bool executed = false;
     for (std::size_t r = 0; r < runtimes_.size(); ++r) {
@@ -270,6 +306,84 @@ void ControlComponent::onPhysicsStep(Scene& scene, double dt) {
             publishStatus();
         }
     }
+}
+
+// ---- 時系列の表（CSV）----------------------------------------------------------
+bool ControlComponent::syncTables(Scene& scene) {
+    const std::vector<ed::TableDesc> list = scene.editor().tables();
+    bool changed = list.size() != tables_.size();
+    std::vector<TableRuntime> next;
+    next.reserve(list.size());
+    for (std::size_t i = 0; i < list.size(); ++i) {
+        const ed::TableDesc& d = list[i];
+        // ファイルの今の更新時刻と大きさ（読めなければ 0 = 毎回読み直して理由を出す）。
+        std::int64_t stamp = 0;
+        std::uintmax_t bytes = 0;
+        std::filesystem::path path;
+        if (!d.file.empty()) {
+            path = wizengine::utf8Path(wizengine::assetPath(d.file));
+            std::error_code ec;
+            const auto when = std::filesystem::last_write_time(path, ec);
+            if (!ec) stamp = std::int64_t(when.time_since_epoch().count());
+            const std::uintmax_t size = std::filesystem::file_size(path, ec);
+            if (!ec) bytes = size;
+        }
+        // 設計値もファイルも同じなら読み直さない（再生時刻も続ける）。
+        auto same = std::find_if(tables_.begin(), tables_.end(), [&](const TableRuntime& t) {
+            return t.desc.name == d.name && t.desc.file == d.file && t.desc.rate == d.rate &&
+                   t.desc.time == d.time && t.desc.loop == d.loop &&
+                   t.desc.outside == d.outside && t.error.empty() && stamp != 0 &&
+                   t.stamp == stamp && t.bytes == bytes;
+        });
+        if (same != tables_.end()) {
+            if (std::size_t(same - tables_.begin()) != i) changed = true;  // 並びが変わった
+            next.push_back(std::move(*same));
+            // 抜いた跡は二度と一致させない（同じ名前は 1 つだけなので名前を消せば足りる）。
+            same->desc.name.clear();
+            continue;
+        }
+        changed = true;
+        TableRuntime t;
+        t.desc = d;
+        t.stamp = stamp;
+        t.bytes = bytes;
+        t.playTime = time_;
+        if (d.file.empty()) {
+            t.error = "no file (file must be a .csv / .tsv / .txt path relative to assets/)";
+        } else {
+            std::vector<std::uint8_t> raw;
+            std::string reason;
+            if (!wizengine::readFileBytes(path, ctl::TableData::kMaxBytes, raw, reason)) {
+                t.error = reason;
+            } else {
+                ctl::TableOptions opt;
+                opt.rate = d.rate;
+                opt.timeColumn = d.time;
+                opt.loop = d.loop;
+                opt.zeroOutside = d.outside == "zero";
+                if (!t.data.parse(reinterpret_cast<const char*>(raw.data()), raw.size(), opt,
+                                  t.error, t.warnings)) {
+                    t.data = ctl::TableData{};
+                }
+            }
+        }
+        if (!t.error.empty()) {
+            LOGW("control", "table '%s' (%s): %s - its signals read 0", d.name.c_str(),
+                 d.file.c_str(), t.error.c_str());
+        } else {
+            std::string cols;
+            for (const auto& n : t.data.columns()) cols += (cols.empty() ? "" : " ") + n;
+            LOGI("control", "table '%s' (%s): %zu rows, %.3f s at %.4g Hz, columns: %s",
+                 d.name.c_str(), d.file.c_str(), t.data.rows(), t.data.duration(),
+                 t.data.rate(), cols.c_str());
+        }
+        for (const auto& w : t.warnings) {
+            LOGW("control", "table '%s': %s", d.name.c_str(), w.c_str());
+        }
+        next.push_back(std::move(t));
+    }
+    tables_ = std::move(next);
+    return changed;
 }
 
 // ---- 作り直し -----------------------------------------------------------------
@@ -426,6 +540,43 @@ void ControlComponent::bind(Scene& scene, Runtime& rt, Binding& b, bool sensor) 
         case ctl::Source::Air:
             b.ok = true;  // シーンに 1 つ（量の名前は parse で確かめ済み）
             return;
+        case ctl::Source::Table: {
+            for (std::size_t i = 0; i < tables_.size(); ++i) {
+                const TableRuntime& t = tables_[i];
+                if (t.desc.name != r.target) continue;
+                b.table = int(i);
+                if (!sensor || r.sub == "time") {
+                    b.tableCol = kTableTime;  // 再生時刻は表が読めていなくても持つ
+                    b.ok = true;
+                    return;
+                }
+                if (!t.error.empty()) {
+                    rt.warnings.push_back(label + ": the table could not be loaded (" + t.error +
+                                          ") - reads 0");
+                    return;
+                }
+                if (r.sub == "duration") {
+                    b.tableCol = kTableDuration;
+                    b.ok = true;
+                    return;
+                }
+                const int col = t.data.column(r.sub);
+                if (col < 0) {
+                    std::string list;
+                    for (const auto& n : t.data.columns()) list += (list.empty() ? "" : " ") + n;
+                    rt.warnings.push_back(label + "." + r.sub + ": no such column - reads 0 "
+                                          "(columns: " + list + " time duration)");
+                    return;
+                }
+                b.tableCol = col;
+                b.ok = true;
+                return;
+            }
+            rt.warnings.push_back(label + ": no table with that name - " +
+                                  (sensor ? "reads 0" : "ignored") +
+                                  " (add <table name=\"" + r.target + "\" file=\"...csv\"> in <control>)");
+            return;
+        }
         case ctl::Source::Transmission: {
             for (std::size_t i = 0; i < trans_.size(); ++i) {
                 if (trans_[i].name != r.target) continue;
@@ -610,6 +761,13 @@ double ControlComponent::readSensor(Scene& scene, const Binding& b) {
             const auto it = vars_.find(r.target);
             return it == vars_.end() ? 0.0 : it->second;
         }
+        case ctl::Source::Table: {
+            if (std::size_t(b.table) >= tables_.size()) return 0.0;
+            const TableRuntime& t = tables_[std::size_t(b.table)];
+            if (b.tableCol == kTableTime) return t.playTime;
+            if (b.tableCol == kTableDuration) return t.data.duration();
+            return t.data.sample(b.tableCol, t.playTime);
+        }
         case ctl::Source::Air:
             // ステップの始めの空気（前のステップに書いた上書き込み）。
             if (!airFetched_) {
@@ -726,6 +884,13 @@ void ControlComponent::applyOutputs(Scene& scene, Runtime& rt, double dt) {
             case ctl::Source::Var:
                 // 表へすぐ書く = 後の制御器が同じステップで読む。
                 vars_[b.ref.target] = v;
+                break;
+            case ctl::Source::Table:
+                // 再生時刻。すぐ入れる = 後の制御器が同じステップで読む（var: と同じ）。
+                if (std::size_t(b.table) < tables_.size()) {
+                    tables_[std::size_t(b.table)].playTime = v;
+                    tables_[std::size_t(b.table)].written = true;
+                }
                 break;
             case ctl::Source::Air: {
                 // ステップの終わりにまとめて Scene へ（後の制御器が勝つ）。範囲は
@@ -939,12 +1104,27 @@ void ControlComponent::publishStatus() {
         }
         trans.push_back(std::move(e));
     }
+    nlohmann::json tables = nlohmann::json::array();
+    for (const auto& t : tables_) {
+        nlohmann::json e;
+        e["name"] = t.desc.name;
+        e["file"] = t.desc.file;
+        e["rows"] = t.data.rows();
+        e["duration"] = t.data.duration();
+        e["rate"] = t.data.rate();
+        e["columns"] = t.data.columns();
+        e["error"] = t.error;
+        e["warnings"] = t.warnings;
+        e["time"] = std::isfinite(t.playTime) ? t.playTime : 0.0;
+        tables.push_back(std::move(e));
+    }
     std::lock_guard<std::mutex> lk(mutex_);
     status_ = nlohmann::json::object();
     status_["running"] = !runtimes_.empty();
     status_["controllers"] = std::move(list);
     status_["vars"] = std::move(vars);
     status_["transmissions"] = std::move(trans);
+    status_["tables"] = std::move(tables);
 }
 
 nlohmann::json ControlComponent::statusJson() const {

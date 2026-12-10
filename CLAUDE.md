@@ -747,6 +747,19 @@ Scene（Chrono / Filament の実体） <-> SceneDocument <-> XML テキスト
   一致するので、金属や光沢のある物が「そこにある」ように見える。写真らしさが
   いちばん安く上がるスイッチ。HDR を読み直さずに切り替えられる
   （`Renderer::setSkyboxEnabled`）。
+- **背景だけ別のパノラマ（`<environment sky="env/x.hdr" skyintensity>`）**: 室内のシーン向け。
+  屋外の空の環境マップをそのまま光に使うと、IBL は壁に遮られないので部屋の中まで空の色で
+  照らしてしまう（天井まで青い）。光と映り込みは室内の環境マップ（`hdr`）、窓の外に見えるのは
+  空（`sky`）と分ける。`skybox="true"` のときだけ使い、空 = 従来どおり hdr を背景に出す。
+  `skyintensity` は背景の明るさ（intensity と同じ単位、0 = intensity と同じ）。Filament の
+  スカイボックスは IndirectLight があるとその intensity で描かれるので、**明るさは画素の倍率で
+  持つ**（`loadSkyCubemap` が 背景の明るさ ÷ 環境光の強さ を掛けて上げる = どちらかを変えると
+  読み直す）。キューブマップは環境光と同じ変換（`EquirectangularToCubemap`、256 px）= 向きの
+  約束が同じ。`Renderer::loadSky`（同じ名前と倍率なら読み直さない）、読めなければ警告して
+  環境マップの背景へ戻す。JSON は `sky` / `skyIntensity`、World タブの「背景の HDR」
+  「背景の明るさ」。**正距円筒の向きの約束**: 中央の列が +Z、上の行が +Y、右へ行くほど −X
+  （+Z を向いて内側から見た絵がそのまま）。確認: Windows 実機の web モードで地震の見本
+  （下の章）、無いファイル・不正なパス・sky の付け外し・skybox の切り替え・hdr 無し + sky。
 - **地面も材質を持つ**（`<ground roughness metallic>`）。既定は従来どおりの
   艶消し（0.9）。0.2 くらいにすると濡れた路面のようになり、SSR と組み合わせ
   ると物が映り込む。
@@ -1005,6 +1018,9 @@ WheelController**。`<body>` に `<vehicle>` 節を書いたオブジェクト�
   `<node id type name params pos>` と `<wire from fromPort to port>`）で、
   制御器（`<control><controller formula>`）が名前で参照する。本体は
   `EditorState::formulaAssets()`（`formulaVersion()` は式が変わるたびに進む）。
+  **`<node>` を 1 つも書かず `<source line="…"/>` だけを並べた `<formula>` は、読み込みで
+  数式のテキストからグラフに起こす**（`FormulaXml.cpp`。手書き・スクリプト生成のシーン向け。
+  起こせなければ行番号付きの警告を出して空の式。保存するとノードも書かれる）。
 - **雛形**（`control/ControlTemplates.{h,cpp}`、車に限らない）: 空・PID で
   ジョイントの角度を目標へ・PD + 重力補償で物体の高さを保つ・一次遅れ系の
   応答・質量-ばね-ダンパ・PI 制御 + 一次遅れプラント・信号発生器。中身は
@@ -1047,7 +1063,8 @@ Simulink の置き換えを目指す仕組みの第 1 段。**ノード式（�
   センサ: `time`、`body:<名前>.x y z vx vy vz wx wy wz rx ry rz speed vfwd vlat`、
   `joint:<名前>.angle rate pos vel force torque`、`vehicle:<名前>.speed rpm gear`、
   `trans:<名前>.<量>`（遊星歯車式 AT。下の「遊星歯車式 AT」の章）、
-  `param:<名前>`（下のパラメータ）、`var:<名前>`（下の変数）、`air:<量>`（空気。
+  `param:<名前>`（下のパラメータ）、`var:<名前>`（下の変数）、`table:<名前>.<列名>`
+  （CSV の時系列。下の「時系列の表」）、`air:<量>`（空気。
   下の「流体」の章の空気の項）。
   アクチュエータ: `joint:<名前>.target`（モータの目標値）、`body:<名前>.fx fy fz
   tx ty tz`（ワールド）/ `lfx lfy lfz ltx lty ltz`（ローカル）、
@@ -1055,7 +1072,7 @@ Simulink の置き換えを目指す仕組みの第 1 段。**ノード式（�
   `trans:<名前>.engine_torque engine_rpm throttle brake select manual output_rpm grade couple`、パーティクルの量
   `emitter:<名前>.rate`（下の「パーティクル」の章）、音の `audio:<名前>.play trigger
   volume pitch`（下の「オーディオ」の章）、パラメータの書き換え
-  `param:<名前>`・変数への書き込み `var:<名前>`（下記）、空気の書き換え `air:<量>`、記録だけの `scope:<ラベル>`。
+  `param:<名前>`・変数への書き込み `var:<名前>`（下記）、表の再生時刻 `table:<名前>.time`、空気の書き換え `air:<量>`、記録だけの `scope:<ラベル>`。
   **単位は SI で角度は rad**（文書の度とは違う。ジョイントの目標値も換算しない）。
   名前はオブジェクト / ジョイントの name で引く（無い・重複は警告）。ポート名に
   `: . -` を通すため `sanitizePortName` を広げた（96 文字まで）。
@@ -1092,6 +1109,29 @@ Simulink の置き換えを目指す仕組みの第 1 段。**ノード式（�
   ステップの終わりに `EditorState::setParamValues` でまとめて書く（min / max と
   選択肢の番号へ丸め、変わったら paramVersion を 1 回進める = 制御盤のスライダーが
   動く・保存すると残る）。右クリックの「🎛 パラメータを書き換える」。
+- **時系列の表（`<control><table name file rate time loop outside/>`、`ed::TableDesc`、
+  `EditorState::tables()` / `tableVersion()`、最大 32 個）**: CSV の列を制御器のセンサ
+  `table:<名前>.<列名>` で読む（地震波形・走行ログ・目標値の軌道）。file は assets/
+  相対の .csv / .tsv / .txt（`tableFileAllowed`）、rate = サンプリング周波数 Hz
+  （0 = 自動）、time = 時刻の列の名前（空 = 自動）、loop、outside = `hold`（端の値）/
+  `zero`。既定値と同じ属性は書かない。**読み手は `control/TableData`（純粋）**: BOM 可、
+  区切りはカンマ / セミコロン / タブ（無ければ空白）、`#` の行は無視、先頭の数値でない
+  行は前置きで、最初の数値の行の直前が同じ列数なら見出し（無ければ c1, c2, …。列名は
+  英数字と _ 以外を _ に、引くときは大文字小文字を区別しない）。前置きの
+  `SAMPLING RATE= 100Hz`（気象庁の強震波形の CSV）をサンプリング周波数に読む
+  （優先は rate 属性 > 前置き > 100 Hz）。時刻の列（time / t / sec / s か指定の名前）が
+  あればその値（単調増加でなければ警告して等間隔）。値は再生時刻で線形補間。上限
+  64 MB・200 万行・64 列、読めない行は警告して飛ばす。**再生時刻（最初の行 = 0）は、
+  どの制御器も `table:<名前>.time` を書いていないステップはシミュレート開始からの時間
+  （`time` と同じ）**。書いた値はすぐ入り（var: と同じ = 一覧の下の制御器は同じステップで
+  読む）、書くのをやめた次のステップから元へ戻る。センサ `table:<名前>.time` /
+  `.duration` は再生時刻と長さ（同じ名前の列より優先）。ファイルを読むのは
+  ControlComponent（PHYSICS。`tableVersion` が変わったときとシミュレートの開始・Reset。
+  設計値とファイルの更新時刻・大きさが同じなら読み直さない = CSV を差し替えたら始め直せば
+  効く。エディタ中も読む = 列名が候補に出る）。読めない・無い列は LOGW と制御器の
+  warnings でセンサは 0。`/scene` の `formulas.tables`（文書の値）と `control.tables`
+  （rows・duration・rate・columns・error・warnings・今の再生時刻）。編集は 📄 XML
+  （UI は信号名の候補だけ）。アセットの取込は .csv / .tsv → `data/`。
 - **制御盤**（`web/panel.js`、Scene タブの Events の下の「🎛 制御盤（コントローラ）」）:
   別ウィンドウに**制御器の一覧**（有効・周期・評価回数 / エラー・警告、🧮 ノード
   エディタ / 📝 数式 / 📈 スコープは元のページに開く）・パラメータ（スライダー /
@@ -2206,6 +2246,135 @@ Chrono の「中規模」の機能（新モジュールのリンクか設計変�
   とほぼ一致）。13 Hz・30 mm の正弦ではタイヤ力が負まで振れる（ホイールホップ = 実車なら
   浮く）。NaN なし、実時間の約 10 倍の速さ。**エンジン本体（Scene・ブラウザ）での実行は未確認**。
 
+## 地震体験シーン（見本 `assets/scenes/earthquake.xml`。`samples/earthquake/`）
+
+マンションの 1 室を CSV の地震波形（加速度、気象庁の強震波形の書式）どおりに揺らし、家具が
+滑る・倒れる・落ちるのを室内（部屋に載った XR カメラ cam1）から体験する見本。**エンジンへの
+追加は `<part visible="false">`・`<control><table>`・`<source>` だけの `<formula>`・布
+（`<cloth>`）・背景だけ別のパノラマ（`<environment sky>`）の 5 つ**（それぞれプレハブ・制御器・計算式・布・フォトリアル描画の章）で、残りはシーン文書。作り方・しくみの詳細は
+`samples/earthquake/README.md`。
+
+- **モデルは購入したアセットパックで、リポジトリに入れない**: 元データ `ConfidentialAssets/`、
+  変換した `assets/confidential/`（.glb）、配置を含む `assets/scenes/earthquake.xml` は
+  どれも `.gitignore` 済み（コミットも公開も外部サービスへの送信もしない）。入れてよいのは
+  `samples/earthquake/` のスクリプトと、合成した波形 `assets/data/quake_sample.csv`
+  （`gen_wave.py`。計測震度 6.2 の合成波で観測記録ではない）・音 `assets/audio/quake_rumble.wav`。
+  シーンは `build_scene.py` が Unity のシーン（YAML）と FBX を自前で読んで作る。
+- **部屋は重力を切った 100 t の剛体で、制御器 `quake`（`quake.txt`）が力で揺らす**:
+  加速度を 2 次のハイパス（ウォッシュアウト 0.08 Hz）に通して速度・変位の目標を作り、
+  `body:room.fx fy fz = M ×（加速度 + PD）`、向きは `tx ty tz` の PD で保つ。**ジョイントは
+  使わない**: 世界 → 台 → 台 → 部屋を直動の速度モータ 3 本でつなぐ方式は、Core / NSC の
+  反復ソルバ（bb、30〜80 回）が重い鎖を解ききれず、開始から約 1 秒で発散した（モータの
+  目標が 0 でも起きる）。**`<body mass>` の上限は 100000 kg**（`clampBody`）= それより重く
+  書いても丸められる。
+- **家具の当たり判定は見えない collide 部品の箱**（部屋 525 個・動く物 99 体）。躯体は面の
+  向きごとの板（格子の箱は角で両側へ膨らんで壁ぎわの家具にめり込む）。置いた姿勢の
+  めり込みは `build_scene.py --report` で点検する。
+- **カーテンは布（`<cloth>`）**: パックのカーテン（窓の脇へ寄せて束ねた形が 8 枚、幅
+  0.3〜0.4 m）は `room.glb` に焼かず、`build_scene.py` が外接箱から `<cloth body="room">` を
+  書く（上の辺の中央・幅・高さ・材質の色、束の厚みをひだの深さに、後ろの面 = 窓の側と床の
+  `<plane>`）。部屋の加速度が慣性力として揺らす（下の「布」の章）。元のメッシュとテクスチャは
+  使わない。
+- **絵作りは室内の写真に合わせる**: 光と映り込みは**室内の環境マップ**
+  （`samples/earthquake/probe_env.py` が、パックに入っている作者の焼いたリビングの反射
+  プローブ = 6 面の帯の EXR を、Filament 付属の mipgen で読んで正距円筒の
+  `assets/confidential/jp_apartment/room_env.hdr` にする。コミットしない）、窓の外は**別の空**
+  （`<environment sky>`。`sky_hdr.py` が手続きで作る `assets/env/haze_sky.hdr`）。プローブの
+  ままだと天井が壁の半分以下の明るさの黄土色になる（天井を照らすのは環境マップの下半分 =
+  木の床だけ）ので、平均の色を無彩色へ寄せ・下半分を 1.8 倍に明るく彩度を半分にしてある
+  （下から光るライトで補う方法は家具を素通りするのでやめた）。太陽は Unity のシーンの平行光の
+  向き（窓から差す仰角 約 18° の日）で 8000 lx、露出は f/4・1/60・ISO 400（EV 7.9）= 窓の外は
+  白く飛ぶ。`<visual>` は作者の Post Processing Stack のプロファイルに寄せた（ACES・AO・
+  ブルーム・SSR・ビネット・少し暖かい色）+ PCSS の影（4096）。Unity のシーンのライトは全部
+  焼き込み（ライトマップ）で、ライトマップは使えない（UV2 と割り当てが `LightingData.asset` の
+  中）。ライト・露出だけを直すときは `build_scene.py --no-glb`。
+- **確認（Windows 実機・web モード）**: 警告 0 件で読める、開始直後から安定、70 秒の波形を
+  通して実時間 1.00 倍（100 Hz × 反復 30 回、ソルバ 約 7 ms）、床の最大加速度 822 gal・
+  変位 25.6 / 18.9 / 6.1 cm が波形から計算した値と一致、目標とのずれ 0.09 mm 以下・傾き
+  0.004° 以下、揺れの最中の Reset と「地震を始める」の入れ直しで最初から、家具は 99 体中
+  55 体が 5 cm 以上動き 9 体が落ちる。**未確認**: HMD（OpenXR モード）・Window モード・
+  制御盤の窓の表示・音の聞こえ方。
+
+## 布（`<cloth>`。`document/ClothTypes.h` + `physics/ClothSim` + `components/ClothComponent`）
+
+カーテン・旗のような**一辺を留めて垂らす布**。**見た目だけの物**（剛体とは力をやり取りしない。
+越えないのは `<plane>` で書いた面だけ）で、動力学は **Chrono の FEA**: 三角形の薄板シェル
+`ChElementShellBST` + Kirchhoff 材料（`ChMaterialShellKirchhoff`）の格子を、線形化した陰的
+オイラー + `ChSolverSparseLU` で解く。見本は `assets/scenes/cloth.xml`（斜めに揺れるレールに
+吊ったカーテン 2 枚）と地震体験シーンのカーテン 8 枚。
+
+```
+シーン文書 <cloth>（document/ClothTypes.h、XML は SceneDocument.cpp）
+  -> EditorState::cloths()（版 clothVersion）
+  -> ClothComponent（PHYSICS）: 付け先の加速度 → 実効重力（布のローカル）→ 仕事をワーカーへ
+  -> ワーカースレッド: physics::ClothSim::step（布 1 枚 = ChSystemSMC 1 つ。主の物理と並行）
+  -> ClothComponent（RENDER）: 節点を補間 → 描画の格子（Catmull-Rom + ひだ）→ addSoftShape
+```
+
+- **文書**: `<worldbody>` の `<cloth name body pos euler size="幅 高さ" segments="横 縦"
+  pin="top|corners|none" density stretch bend damping drag pleats pleatdepth rate margin rgba
+  roughness…>` と子の `<plane pos normal/>`（8 個まで）。布のローカルは原点 = 上の辺の中央・
+  +X = 幅・-Y = 垂れる向き・+Z = 表。pos / euler と plane は**付け先（body、world = -1）の
+  ローカル**。density = 面密度 kg/m²（厚手 0.3・レース 0.08）、stretch = 伸びの剛性 N/m
+  （ヤング率 × 厚み）、bend = 曲げの剛性 N·m（この 2 つから等価な厚みとヤング率を出す）、
+  drag = 空気抵抗の倍率、pleats / pleatdepth = **見た目だけのひだ**（解く格子は平らなまま）、
+  rate = 布を解く周波数（既定 50 Hz）。既定値と同じ属性は書かない。上限 32 枚、segments は
+  24 × 32 まで。付け先を消すとワールドへ付け替え、保存は番号を詰めて付け替える（エミッタと
+  同じ）。`/scene` の `cloths`（読むだけ）。**編集は 📄 XML**（Inspector の欄・追加の UI は無い）。
+- **主の物理の系には入れない（布 1 枚 = 別の `ChSystemSMC`）**: 剛性行列のある FEA を主の系に
+  入れるとソルバを ADMM に替える必要があり（bb は例外、apgd / psor は剛性を黙って無視 =
+  ケーブルの項）、接触の多いシーン（地震の部屋 = 接触 約 900 点 × bb 30 回）の速さが崩れる。
+  布は剛体へ力を返さないので、別の系にして**ワーカースレッド**（布の数まで、最大 8 本）が
+  主の `DoStepDynamics` と並行に解く。物理スレッドは待たない: 前の仕事が終わっていない布は
+  そのステップを飛ばし、次に経過をまとめて進める（`/stats` の `cloth.skipped`）。バックエンド
+  （Core / Multicore）の選択にも関わらない。布の系の `SetNumThreads` は (1, 1, 今の Eigen の
+  スレッド数): Chrono は `Initialize` で `Eigen::setNbThreads` を呼ぶ = プロセス全体の設定
+  なので、1 を渡すと主の系の値まで変わる。
+- **付け先の座標系で解く**: 留めた節点は `SetFixed` のまま動かさず、付け先の留めた点の加速度
+  （仕事を渡すたびの速度の差 ÷ 経過。60 m/s² で頭打ち）を重力から引いた「実効重力」を
+  `SetGravitationalAcceleration` に渡す（付け先の向きの変化は重力の向きとして入る。
+  コリオリ・遠心の相対項は入れない）。留めた節点を毎ステップ動かす方式は、線形化した陰解法
+  （ニュートン 1 回）が留めた辺の要素の大きなひずみを解ききれず、20 ms 刻みで暴れた
+  （単体のベンチマーク）。空気は付け先と一緒に動く（室内の空気）と見て、ローカルの速度に
+  抗力（面に垂直な速度の 2 乗 + 面に沿った分 + 線形の少し。陽に掛けるので速度を反転
+  させない大きさで頭打ち）。**空気抵抗は安定にも効く**（無いと揺れが止まらず暴れやすい）。
+  シーンの風（`<option wind>`）は見ない。
+- **刻みの分割（`ClothSim::substeps`）は 2 つの条件の厳しい方**: ①布を伝わる波
+  （√(stretch / density)）が 1 刻みに進む格子の数 ≤ 10、②**圧縮で不安定にならない条件**
+  刻み ≤ 0.2 × 格子の間隔 ÷ √(揺れの加速度 × 布の広がり)。布は圧縮されると幾何剛性が負に
+  なり、線形化した陰解法の行列（M + h² K）が正定値でなくなる（負の剛性は 面密度 × 加速度 ×
+  広がり、慣性の項は 面密度 × 間隔² ÷ h² に比例 = 面密度にも伸びの剛性にもよらない）。
+  地震波形（最大 8.5 m/s²）で係数 0.22 は安定・0.44 は節点が 100 m/s で暴れた。揺れが強い
+  間だけ細かくなる（最大 8 分割）。さらに節点の速さを 12 m/s で頭打ちにし、それでも壊れたら
+  （有限でない・飛び散った）静止形状へ戻す（`cloth.failed`）。
+- **面との当たりは速度の段階**（積分の前に、面へ向かう速度を「この刻みで面に届く」分までに
+  抑え、越えている節点は外へ戻る速度 = 最大 1 m/s にする）。**位置は直接動かさない**:
+  越えた節点の位置だけを面へ戻すと、伸びにくい膜にひずみが入り、その弾性エネルギーが次の
+  刻みで速度になって布が暴れた（地震波形で節点が 80 m/s・旗のように跳ね上がった。実機と
+  単体テストで確認）。布どうし・家具・自分自身とは当たらない。
+- **重さ**: BST 要素の剛性行列は Chrono が数値微分で作るので、時間は要素の数にほぼ比例
+  （1 要素 約 20〜30 µs）。8 × 14 分割（224 要素）で 1 回 約 5 ms、3 × 14（84 要素）で
+  約 1.5〜2.5 ms（1 コア。分割が入ればその倍数）。陽解法（Chrono の Heun など）は刻み
+  0.1 ms 級が要るので使わない。
+- **描画**（RENDER）: 結果の「前回 / 今回」を描くフレームのシミュレーション時刻
+  （`renderSimTime`）で補間し、解く格子より細かい描画の格子（横 = max(分割 × 3, ひだ × 8)、
+  縦 = 分割 × 2）へ Catmull-Rom で写し、面の法線の向きへひだの正弦波を足して、**付け先の
+  描くフレームの姿勢**でワールドへ置く（留めた辺は付け先から遅れない）。`Renderer::addSoftShape`
+  の変形メッシュ（位置と法線だけ = **色 1 つ + 材質、テクスチャは無い**）。エディタ中は
+  静止形状、シミュレートの開始・Reset（世代）で静止形状からやり直す。色・材質・ひだだけの
+  変更は解いている状態を引き継ぐ（`sameClothPhysics`）。
+- **計測**: `/stats` の `cloth`（count・steps・stepMs・skipped・failed・substeps・sway =
+  静止形状からのずれの最大 m）。
+- **確認（Windows 実機・web モード）**: `cloth.xml` で 2 枚が揺れて壁の面を越えない（失敗 0）。
+  地震シーンで 8 枚（3 × 14 分割）が 70 秒の波形の本震を通して失敗 0・飛ばし 0、振れの最大
+  約 0.42〜0.47 m、布 1 回 3.4〜6.8 ms、主の物理は実時間 0.97〜1.02 倍のまま、Reset と
+  エディタへ戻すと静止形状、`/scene.xml` の往復。`ClothSim` 単体に同じ波形を与えるテスト
+  （スクラッチ）で 1 倍・2 倍とも失敗 0・節点の速さ 2〜11 m/s。**未確認**: HMD・Window モード、
+  回転する付け先、Chrono の FEA の無いビルド（静止形状で描くだけになる）。
+- **未**: 生地のテクスチャ（UV の口）・透ける布、布どうし / 家具 / 自分自身との当たり、風、
+  Inspector での編集と追加の UI、元のメッシュを布に結び付ける描画、留める点の自由な指定
+  （リングごと・片側）、カーテンを開け閉めする操作、圧縮に強い解き方（張力だけの材料）。
+
 ## パーティクル（`<emitter>` + `components/EffectsComponent` + `Renderer::setParticles`）
 
 炎・火花のような**見た目だけの粒子**（物理には何も返さない）。文書は `<worldbody>` の
@@ -3031,6 +3200,10 @@ collide 部品の外接箱、当たり判定は collide 部品だけ）が実体
   崩れる）。Inspector は他の節を隠して部品の一覧と数値（`secPrefab`）に
   なり、映像ヘッダーに「◀ 戻る」（`edit.prefab.close`、Esc でも）。
   シミュレートに入る・持ち主が消える・プレハブが消えると自動で抜ける。
+- **見えない部品 `visible="false"`**（文書は `<part visible="false"/>`、Inspector の部品の
+  「表示」チェック、`PartDesc::visible`）: 形状スロットを作らず描かない = 見た目のメッシュに
+  重ねる当たり判定だけの箱（部屋の壁・床）。collide とクリックの当たり（`pickBoxAt`）は
+  今までどおりで、そのオブジェクトのプレハブ編集中だけは見せる（選んで動かせるように）。
 - **当たり判定 `collide`**（文書は `<part collide="true"/>`、Inspector の部品
   の「当たり判定」チェック。箱 / 球で socket が空の部品だけ - `clampPart` が
   他を false に落とし、読み込みは警告する）。`Scene::collisionShapes` が
@@ -3427,7 +3600,8 @@ src/
                  GravityOverride, VelocityDamping, StaticPairs, TerrainContact, ModalAnalysis,
                  Diagnostics。入れ物は PhysicsParts.h、Chrono の版の差は ChronoCompat.h）,
                  MeshCollision（glTF 凸包）, ModelImport（URDF 等の取込）, PhysicsTuning,
-                 ShaftNetworks（1D シャフト網 = AT の駆動系）, FluidParticles（Multicore の流体粒子）
+                 ShaftNetworks（1D シャフト網 = AT の駆動系）, FluidParticles（Multicore の流体粒子）,
+                 ClothSim（布 1 枚を Chrono の FEA のシェルで解く。主の系とは別の系）
   render/        Renderer（Filament）, GltfLoader, EnvironmentLoader, ImageLoader
   streaming/     HttpServer, WebRtcStreamer（映像 + Opus の音声）, VideoStreamer（GStreamer）,
                  X11Window（Linux の Window モードの窓をモニターへ動かす・全画面にする）,
@@ -3440,7 +3614,7 @@ src/
   audio/         オーディオの純粋な計算（AudioFrame・AudioClip = PCM と WAV・別スレッドの
                  読み込み、AudioMixer = 2D / 3D の混ぜ合わせ、AudioOutput = 音声のスレッド。
                  Chrono も Filament も GStreamer も知らない）
-  document/      EditorTypes, SceneDocument, XmlValues, AudioTypes, FluidTypes / FluidXml
+  document/      EditorTypes, SceneDocument, XmlValues, AudioTypes, ClothTypes, FluidTypes / FluidXml
                  （シーン文書。エンジン非依存。XML の DOM そのものは core/Xml）
   scene/         Scene（Scene.cpp / SceneEdit.cpp / SceneEvents.cpp /
                  SceneSerialize.cpp / SceneFluid.cpp / SceneAudio.cpp / SceneXr.cpp / SceneXrHands.cpp /
@@ -3458,6 +3632,7 @@ src/
   components/    EditorComponent, GizmoComponent, PhysicsControlComponent,
                  StreamControlComponent, VehicleComponent, PrefabComponent,
                  AutoGenComponent, ControlComponent, EffectsComponent（パーティクル）,
+                 ClothComponent（布をワーカースレッドで解いて描く）,
                  AtDriveline（AT を Chrono のシャフト網として組む係）,
                  SoftCarComponent（ソフトボディ車の積分・反力・描画）,
                  FluidComponent（水面の浮力・抗力と、水面・流体粒子の描画）,
@@ -3489,6 +3664,9 @@ samples/         見本シーンの素材を作るもの（エンジンのビル
                  v6_engine/ = V6 の部品メッシュと環境光を作る Python（manifold3d + trimesh）
                  planetary_gear/ = 遊星歯車のインボリュート歯形の .glb を作る Python
                  double_wishbone/ = ダブルウィッシュボーンの見本シーン（XML）と部品の .glb を作る Python
+                 earthquake/ = 地震体験の見本（Unity のアセットパック → .glb とシーン文書、合成の
+                 地震波形と揺れの音、室内の環境マップと窓の外の空を作る Python。モデルとシーンは
+                 ライセンス品なので .gitignore）
                  ocean/ = 海の見本の空の環境マップ（assets/env/ocean_sky.hdr）を作る Python
                  audio/ = オーディオの見本クリップ（assets/audio/*.wav）を作る Python
                  xr_gallery/ = XR の見本（xr_gallery.xml）の床のテクスチャを作る Python
@@ -3945,6 +4123,8 @@ tune=zerolatency ! rtph264pay ! udpsink host=127.0.0.1 port=5000` に置き換�
   段差・壁・物に載る。ブラウザ / 窓の操作）と OpenXR モード（HMD に目ごとに描く・頭の
   向き・コントローラで歩く・握りボタンで掴む（pickup の XR 版）・トリガーでテレポート。
   HMD の実機確認待ち）。上の「XR カメラ」の章。
+- 済（Windows 実機で確認）: 布（`<cloth>` = カーテン・旗。Chrono の FEA のシェルを布ごとの別の系で
+  ワーカースレッドに解かせる見た目だけの物。上の「布」の章）。
 - 済（Linux で実行を確認・Windows 実機待ち）: ソフトボディ車（BeamNG 風のノード＆ビームの車。衝突でへこみ・
   ちぎれ・車輪が外れる。上の「ソフトボディ車」の章）。
 - 済: ステップ3（姿勢反映）〜6（UDP配信）。

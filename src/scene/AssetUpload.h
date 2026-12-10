@@ -15,6 +15,7 @@
 //   .wav .ogg .mp3 .flac .m4a .aac .opus .webm -> audio/  音
 //   .ttf .otf                     -> fonts/       UI のフォント
 //   .urdf .osim .adm（<robot> の .xml も）-> robots/  取込（今のシーンに足す）
+//   .csv .tsv                     -> data/        時系列の表（<control><table file>）
 //   .xml <wizengine> -> scenes/、<event> -> events/、<formula> -> formulas/、
 //        <prefab> -> prefabs/、<ui> -> ui/
 // ファイル名の語幹は英数字と _ - だけに直す（sanitizeSafeName。ライブラリの参照名 =
@@ -28,7 +29,7 @@ inline constexpr std::uintmax_t kMaxUploadBytes = 256ull * 1024 * 1024;
 
 // 置き場の判定の結果。
 struct Plan {
-    std::string kind;    // model texture hdr audio font robot scene event formula prefab ui
+    std::string kind;    // model texture hdr audio font robot table scene event formula prefab ui
     std::string dir;     // assets/ 相対のフォルダ
     std::string stem;    // 直した語幹（空 = 採番する）
     std::string ext;     // 小文字の拡張子（"." 付き）

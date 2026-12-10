@@ -16,6 +16,7 @@
 
 #include "control/ControlMath.h"
 #include "control/ControlSignals.h"
+#include "control/TableData.h"
 #include "document/EditorTypes.h"
 #include "scene/SceneComponent.h"
 #include "formula/Formula.h"
@@ -102,6 +103,8 @@ private:
         int audio = -1;   // オーディオソースの番号（audio:<名前>）
         int trans = -1;   // AT の番号（trans:<名前>）
         int transQty = -1;  // AT の量の番号（センサ = atSensorId、出力 = atInputId。transmission/AtSignals）
+        int table = -1;     // 表の番号（table:<名前>）
+        int tableCol = -1;  // 表の列の番号。kTableTime / kTableDuration = 再生時刻 / 長さ
         double lastApplied = 0.0;  // joint target: 前回渡した値（同じなら渡さない）
         bool applied = false;
     };
@@ -131,6 +134,9 @@ private:
     void rebuildTransmissions(Scene& scene);
     bool transmissionsStale(Scene& scene) const;
     void applyTransmissions(Scene& scene, double dt);
+    // 表（<control><table>）の一覧を文書に合わせ、ファイルを読む。設計値もファイルの
+    // 更新時刻・大きさも同じ表は読み直さない。1 つでも変わったら true。
+    bool syncTables(Scene& scene);
 
     VehicleComponent* vehicles_;
     EffectsComponent* effects_ = nullptr;
@@ -159,6 +165,23 @@ private:
     std::vector<TransRuntime> trans_;
     std::uint64_t transVersion_ = ~std::uint64_t(0);
     std::uint64_t transSerial_ = ~std::uint64_t(0);  // 網を作ったときの PhysicsWorld::systemSerial
+    // 時系列の表（table:<名前>.<列名>）。再生時刻は、どの制御器も table:<名前>.time を
+    // 書いていなければシミュレート開始からの時間。書いた値はすぐ入り（後の制御器が
+    // 同じステップで読む）、書くのをやめた次のステップからシミュレートの時間に戻る。
+    static constexpr int kTableTime = -2;
+    static constexpr int kTableDuration = -3;
+    struct TableRuntime {
+        wizengine::editor::TableDesc desc;
+        wizengine::control::TableData data;
+        std::string error;                  // 読めなかった理由（英語）。空 = 読めた
+        std::vector<std::string> warnings;  // 読み飛ばした行など（英語）
+        std::int64_t stamp = 0;             // ファイルの更新時刻
+        std::uintmax_t bytes = 0;           // ファイルの大きさ
+        double playTime = 0.0;              // 再生時刻 (s)
+        bool written = false;               // このステップに制御器が時刻を書いた
+    };
+    std::vector<TableRuntime> tables_;
+    std::uint64_t tableVersion_ = ~std::uint64_t(0);
     std::vector<Runtime> runtimes_;
     std::uint64_t generation_ = ~std::uint64_t(0);
     std::uint64_t controlVersion_ = ~std::uint64_t(0);

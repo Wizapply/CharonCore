@@ -41,6 +41,9 @@ private:
         bool soft = false;
         std::shared_ptr<const wizengine::vehicle::SoftTireTopology> topology;
         double softRadius = 0.0;
+        // 描かない部品（<part visible="false">。当たり判定だけ）。レンダラの実体を
+        // 持たないので、破棄と姿勢の更新で飛ばす。
+        bool hidden = false;
     };
     struct Instance {
         std::string key;  // 何を描いているか（プレハブ名 + 版、または組み込みの寸法）

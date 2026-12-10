@@ -1117,6 +1117,98 @@ EmitterDesc emitterFromXml(const xml::Element& e, const std::vector<BodyDesc>& b
     return clampEmitter(m);
 }
 
+// ---- 布（WizEngine の拡張。見た目だけ。document/ClothTypes.h）--------------------
+// 付け先は body（名前・番号・world）。既定と同じ値は書かない。
+xml::Element clothElement(const ClothDesc& c, const std::vector<BodyDesc>& bodies) {
+    xml::Element e("cloth");
+    const ClothDesc d;
+    if (!c.name.empty()) e.set("name", c.name);
+    e.set("body", bodyRefText(bodies, c.body));
+    setVec3(e, "pos", c.position);
+    if (!isZero(c.rotation)) setVec3(e, "euler", c.rotation);
+    e.set("size", xml::formatNumber(c.width) + " " + xml::formatNumber(c.height));
+    e.set("segments", std::to_string(c.segmentsX) + " " + std::to_string(c.segmentsY));
+    if (c.pin != d.pin) e.set("pin", clothPinName(c.pin));
+    if (c.density != d.density) e.setNumber("density", c.density);
+    if (c.stretch != d.stretch) e.setNumber("stretch", c.stretch);
+    if (c.bend != d.bend) e.setNumber("bend", c.bend);
+    if (c.damping != d.damping) e.setNumber("damping", c.damping);
+    if (c.drag != d.drag) e.setNumber("drag", c.drag);
+    if (c.pleats != d.pleats) e.setInt("pleats", c.pleats);
+    if (c.pleatDepth != d.pleatDepth) e.setNumber("pleatdepth", c.pleatDepth);
+    if (c.rate != d.rate) e.setNumber("rate", c.rate);
+    if (c.margin != d.margin) e.setNumber("margin", c.margin);
+    setColor(e, "rgba", c.color);
+    setMaterial(e, c.material);
+    for (const auto& p : c.planes) {
+        xml::Element pe("plane");
+        setVec3(pe, "pos", p.position);
+        setVec3(pe, "normal", p.normal);
+        e.append(pe);
+    }
+    return e;
+}
+// "a b" の 2 つの数。読めなければ false（out は触らない）。
+bool twoNumbers(const std::string& text, double& a, double& b) {
+    std::istringstream in(text);
+    double x = 0.0, y = 0.0;
+    if (!(in >> x >> y)) return false;
+    a = x;
+    b = y;
+    return true;
+}
+ClothDesc clothFromXml(const xml::Element& e, const std::vector<BodyDesc>& bodies,
+                       Warn& warn) {
+    ClothDesc c;
+    c.name = e.attr("name");
+    const std::string label = "<cloth" + (c.name.empty() ? std::string() : " name=\"" + c.name + "\"") + ">";
+    warnUnknownChildren(e, {"plane"}, label.c_str(), warn);
+    c.body = bodyRefIndex(bodies, e.attr("body", "world"), "body", warn);
+    c.position = getVec3(e, "pos", c.position);
+    c.rotation = getVec3(e, "euler", c.rotation);
+    if (e.has("size") && !twoNumbers(e.attr("size"), c.width, c.height)) {
+        warn(label + ": size needs two numbers (\"width height\" in metres) - using the default");
+    }
+    if (e.has("segments")) {
+        double sx = c.segmentsX, sy = c.segmentsY;
+        if (twoNumbers(e.attr("segments"), sx, sy)) {
+            c.segmentsX = int(sx);
+            c.segmentsY = int(sy);
+        } else {
+            warn(label + ": segments needs two numbers (\"across down\") - using the default");
+        }
+    }
+    if (e.has("pin") && !clothPinFromName(e.attr("pin"), c.pin)) {
+        warn(label + ": unknown pin \"" + e.attr("pin") + "\" (top, corners or none) - using top");
+    }
+    c.density = e.number("density", c.density);
+    c.stretch = e.number("stretch", c.stretch);
+    c.bend = e.number("bend", c.bend);
+    c.damping = e.number("damping", c.damping);
+    c.drag = e.number("drag", c.drag);
+    c.pleats = e.integer("pleats", c.pleats);
+    c.pleatDepth = e.number("pleatdepth", c.pleatDepth);
+    c.rate = e.number("rate", c.rate);
+    c.margin = e.number("margin", c.margin);
+    c.color = getColor(e, "rgba", c.color);
+    c.material = getMaterial(e, c.material);
+    for (const xml::Element* p : e.all("plane")) {
+        if (c.planes.size() >= kMaxClothPlanes) {
+            warn(label + ": more than " + std::to_string(kMaxClothPlanes) +
+                 " <plane> - the rest are ignored");
+            break;
+        }
+        ClothPlaneDesc pd;
+        pd.position = getVec3(*p, "pos", pd.position);
+        pd.normal = getVec3(*p, "normal", pd.normal);
+        if (pd.normal.x == 0.0 && pd.normal.y == 0.0 && pd.normal.z == 0.0) {
+            warn(label + ": <plane> with a zero normal - using 0 0 1");
+        }
+        c.planes.push_back(pd);
+    }
+    return clampCloth(c);
+}
+
 // ---- オーディオ（WizEngine の拡張。Unity の AudioSource / AudioListener）-----------
 // 付け先は body（名前・番号・world）。既定と同じ値は書かない（clip は常に書く）。
 xml::Element audioSourceElement(const AudioSourceDesc& a, const std::vector<BodyDesc>& bodies) {
@@ -1593,6 +1685,7 @@ xml::Element partElement(const PartDesc& p) {
     setMaterial(e, p.material);
     if (!p.socket.empty()) e.set("socket", p.socket);
     if (p.collide) e.setBool("collide", true);
+    if (!p.visible) e.setBool("visible", false);
     return e;
 }
 PartDesc partFromXml(const xml::Element& e, const std::vector<MeshAssetDesc>& meshes,
@@ -1634,6 +1727,7 @@ PartDesc partFromXml(const xml::Element& e, const std::vector<MeshAssetDesc>& me
                      "to the body - ignored");
         p.collide = false;
     }
+    p.visible = e.boolean("visible", p.visible);
     return clampPart(p);
 }
 // プレハブを書き出す（<asset> の中）。グローバル（file あり）は参照だけ。
@@ -1818,6 +1912,11 @@ xml::Element toXml(const SceneDocument& doc) {
         e.setNumber("intensity", doc.environment.intensity);
         // 背景としても出すか（光としてだけ使うのが既定）。
         e.setBool("skybox", doc.environment.skybox);
+        // 背景だけ別のパノラマ（既定 = 無し = 書かない）。
+        if (!doc.environment.sky.empty()) e.set("sky", doc.environment.sky);
+        if (doc.environment.skyIntensity > 0.0) {
+            e.setNumber("skyintensity", doc.environment.skyIntensity);
+        }
         world.append(std::move(e));
     }
     if (doc.hasGround) {
@@ -1845,6 +1944,7 @@ xml::Element toXml(const SceneDocument& doc) {
     for (const auto& b : doc.bodies) world.append(bodyElement(b));
     for (const auto& c : doc.cables) world.append(cableElement(c, doc.bodies));
     for (const auto& m : doc.emitters) world.append(emitterElement(m, doc.bodies));
+    for (const auto& c : doc.cloths) world.append(clothElement(c, doc.bodies));
     for (const auto& a : doc.audioSources) world.append(audioSourceElement(a, doc.bodies));
     if (doc.hasAudioListener) world.append(audioListenerElement(doc.audioListener, doc.bodies));
     // 水面と流体粒子（持っているときだけ = 無い文書の保存ファイルを太らせない）。
@@ -1875,7 +1975,7 @@ xml::Element toXml(const SceneDocument& doc) {
 
     // 制御器。持っているときだけ書く（無い文書を太らせない）。
     if (!doc.controllers.empty() || !doc.params.empty() || !doc.charts.empty() ||
-        !doc.transmissions.empty()) {
+        !doc.tables.empty() || !doc.transmissions.empty()) {
         xml::Element ctl("control");
         for (const auto& c : doc.controllers) {
             xml::Element e("controller");
@@ -1902,6 +2002,18 @@ xml::Element toXml(const SceneDocument& doc) {
             for (const auto& x : c.signals) sig += (sig.empty() ? "" : " ") + x;
             e.set("signals", sig);
             e.setNumber("span", c.span);
+            ctl.append(std::move(e));
+        }
+        // 表（CSV）。既定値と同じ属性は書かない。
+        for (const auto& t : doc.tables) {
+            const TableDesc d;
+            xml::Element e("table");
+            e.set("name", t.name);
+            e.set("file", t.file);
+            if (t.rate != d.rate) e.setNumber("rate", t.rate);
+            if (!t.time.empty()) e.set("time", t.time);
+            if (t.loop != d.loop) e.setBool("loop", t.loop);
+            if (t.outside != d.outside) e.set("outside", t.outside);
             ctl.append(std::move(e));
         }
         for (const auto& t : doc.transmissions) {
@@ -2055,7 +2167,7 @@ SceneDocument fromXml(const xml::Element& root,
     if (const xml::Element* world = root.first("worldbody")) {
         warnUnknownChildren(*world,
                             {"environment", "ground", "terrain", "light", "camera",
-                             "body", "cable", "emitter", "audiosource", "audiolistener", "water",
+                             "body", "cable", "emitter", "cloth", "audiosource", "audiolistener", "water",
                              "fluid", ui::kCanvasTag},
                             "<worldbody>", warn);
 
@@ -2079,6 +2191,19 @@ SceneDocument fromXml(const xml::Element& root,
                 e.number("intensity", doc.environment.intensity);
             doc.environment.skybox =
                 e.boolean("skybox", doc.environment.skybox);
+            if (e.has("sky")) {
+                const std::string sky = e.attr("sky");
+                if (sky.empty() || assetFileAllowed(sky)) {
+                    doc.environment.sky = sky;
+                } else {
+                    warn("<environment> sky=\"" + sky +
+                         "\" is not allowed (assets-relative paths only) - "
+                         "using the environment map as the background");
+                    doc.environment.sky.clear();
+                }
+            }
+            doc.environment.skyIntensity =
+                e.number("skyintensity", doc.environment.skyIntensity);
             doc.environment = clampEnvironment(doc.environment);
             if (envs.size() > 1) {
                 warn("multiple <environment> elements - using the first");
@@ -2147,6 +2272,14 @@ SceneDocument fromXml(const xml::Element& root,
         // パーティクルのエミッタ（見た目だけ）。付け先も body を全部読んだ後で解く。
         for (const xml::Element* m : world->all("emitter")) {
             doc.emitters.push_back(emitterFromXml(*m, doc.bodies, warn));
+        }
+        // 布（見た目だけ。document/ClothTypes.h）。付け先も body を全部読んだ後で解く。
+        for (const xml::Element* c : world->all("cloth")) {
+            if (doc.cloths.size() >= kMaxCloths) {
+                warn("more than " + std::to_string(kMaxCloths) + " <cloth> - the rest are ignored");
+                break;
+            }
+            doc.cloths.push_back(clothFromXml(*c, doc.bodies, warn));
         }
         // オーディオ（document/AudioTypes.h）。付け先も body を全部読んだ後で解く。
         for (const xml::Element* a : world->all("audiosource")) {
@@ -2324,8 +2457,8 @@ SceneDocument fromXml(const xml::Element& root,
     // 制御器。参照する計算式が <asset> に無いものは残す（警告だけ）: 式を
     // 後から足せば動き出す。センサ名の検査は実行時（ControlComponent）。
     if (const xml::Element* ctl = root.first("control")) {
-        warnUnknownChildren(*ctl, {"controller", "param", "chart", "transmission"}, "<control>",
-                            warn);
+        warnUnknownChildren(*ctl, {"controller", "param", "chart", "table", "transmission"},
+                            "<control>", warn);
         for (const xml::Element* e : ctl->all("controller")) {
             ControllerDesc c;
             c.formula = e->attr("formula");
@@ -2390,6 +2523,44 @@ SceneDocument fromXml(const xml::Element& root,
                 c.signals.push_back(tok);
             }
             doc.charts.push_back(clampChart(c));
+        }
+        // 表（CSV の時系列）。ファイルは読まない（読むのは実行時 = ControlComponent）。
+        for (const xml::Element* e : ctl->all("table")) {
+            TableDesc t;
+            t.name = e->attr("name");
+            t.file = e->attr("file");
+            t.rate = e->number("rate", t.rate);
+            t.time = e->attr("time");
+            t.loop = e->boolean("loop", t.loop);
+            if (e->has("outside")) t.outside = e->attr("outside");
+            const std::string label = "<table name=\"" + t.name + "\">";
+            if (sanitizeEventName(t.name) != t.name || t.name.empty()) {
+                warn(label + ": the name must be letters, digits, _ and - - ignored");
+                continue;
+            }
+            bool dup = false;
+            for (const auto& q : doc.tables) dup = dup || q.name == t.name;
+            if (dup) {
+                warn(label + ": duplicate name - ignored");
+                continue;
+            }
+            if (doc.tables.size() >= kMaxTables) {
+                warn(label + ": too many tables (max " + std::to_string(kMaxTables) +
+                     ") - ignored");
+                continue;
+            }
+            if (!tableFileAllowed(t.file)) {
+                warn(label + ": file=\"" + t.file + "\" must be a .csv / .tsv / .txt path "
+                     "relative to assets/ (no \"..\", no absolute path) - the table is empty");
+            }
+            if (t.outside != "hold" && t.outside != "zero") {
+                warn(label + ": outside=\"" + t.outside +
+                     "\" is unknown (hold, zero) - using hold");
+            }
+            if (e->has("rate") && !(t.rate >= 0.0)) {
+                warn(label + ": rate must be >= 0 (0 = automatic) - using automatic");
+            }
+            doc.tables.push_back(clampTable(t));
         }
         for (const xml::Element* e : ctl->all("transmission")) {
             wizengine::transmission::AtDesc t = wizengine::transmission::transmissionFromXml(*e, warn);

@@ -255,6 +255,15 @@ void Scene::destroyObject(std::size_t index) {
         }
         if (changed) editor_.setEmitters(std::move(emitters));
     }
+    // 布も同じ（付け先が消えたらワールドに付け替える）。
+    {
+        auto cloths = editor_.cloths();
+        bool changed = false;
+        for (auto& c : cloths) {
+            if (c.body == idx) { c.body = -1; changed = true; }
+        }
+        if (changed) editor_.setCloths(std::move(cloths));
+    }
 
     // この物に付いていた音源は一緒に消す（Unity で GameObject を消すと AudioSource も
     // 消えるのと同じ。ワールドへ移すと原点で鳴り続けて紛らわしい）。耳が付いていたら
@@ -579,7 +588,8 @@ void Scene::setGroundAndEnvironment(const ed::GroundDesc& ground,
         // 実際に変わったときだけ dirty を立てる。
         if (env.hdr != environment_.hdr ||
             env.intensity != environment_.intensity ||
-            env.skybox != environment_.skybox) {
+            env.skybox != environment_.skybox || env.sky != environment_.sky ||
+            env.skyIntensity != environment_.skyIntensity) {
             environment_ = env;
             envDirty_ = true;
         }
@@ -1752,6 +1762,7 @@ void Scene::applyEditorOp(const EditorState::Op& op) {
         editor_.setControllers({});
         editor_.setParams({});
         editor_.setCharts({});
+        editor_.setTables({});
         editor_.setTransmissions({});
         editor_.setPrefabAssets({});
         ui_.clear();  // UI（Canvas・共用 UI・フォント）もシーンの一部

@@ -107,6 +107,19 @@ void EditorState::setEmitters(std::vector<wizengine::editor::EmitterDesc> emitte
     emitterVersion_.fetch_add(1);
 }
 
+std::vector<wizengine::editor::ClothDesc> EditorState::cloths() const {
+    std::lock_guard<std::mutex> lk(mutex_);
+    return cloths_;
+}
+
+void EditorState::setCloths(std::vector<wizengine::editor::ClothDesc> cloths) {
+    {
+        std::lock_guard<std::mutex> lk(mutex_);
+        cloths_ = std::move(cloths);
+    }
+    clothVersion_.fetch_add(1);
+}
+
 // ---- オーディオ -------------------------------------------------------------------
 
 std::vector<wizengine::editor::AudioSourceDesc> EditorState::audioSources() const {
@@ -785,6 +798,26 @@ void EditorState::setParamValues(const std::map<std::string, double>& values) {
         }
     }
     if (changed) paramVersion_.fetch_add(1);
+}
+
+// ---- 時系列の表（CSV）----------------------------------------------------------
+std::vector<wizengine::editor::TableDesc> EditorState::tables() const {
+    std::lock_guard<std::mutex> lk(mutex_);
+    return tables_;
+}
+
+void EditorState::setTables(std::vector<wizengine::editor::TableDesc> list) {
+    std::lock_guard<std::mutex> lk(mutex_);
+    tables_.clear();
+    for (auto& t : list) {
+        t = wizengine::editor::clampTable(t);
+        bool dup = false;
+        for (const auto& have : tables_) dup = dup || have.name == t.name;
+        if (dup || t.name.empty()) continue;
+        if (tables_.size() >= wizengine::editor::kMaxTables) break;
+        tables_.push_back(std::move(t));
+    }
+    tableVersion_.fetch_add(1);
 }
 
 // ---- 遊星歯車式 AT ---------------------------------------------------------------
