@@ -62,6 +62,11 @@ public:
                               const std::vector<ExtraShape>& extras,
                               chrono::ChVector3d* hullCenter);
 
+    // 追加した直後に BodyOptions のうちプラグインが受けるもの（いまは重力のオン / オフ）を
+    // 当てて、番号をそのまま返す。
+    std::size_t withOptions(std::size_t id, const BodyOptions& options);
+    void setBodyGravity(std::size_t id, bool enabled);
+
     std::size_t bodyCount() const;
     bool bodyActive(std::size_t id) const;
     void disableBody(std::size_t id);
@@ -83,6 +88,15 @@ public:
 
     std::vector<std::pair<std::size_t, std::size_t>> activeContactPairs() const;
     std::vector<ContactInfo> activeContacts() const;
+
+    // ジョイント（約束 v2）。意味は PhysicsWorld の同名メソッドと同じ。
+    std::size_t addJoint(const JointSpec& spec);
+    void removeAllJoints();
+    std::size_t jointCount() const;
+    bool setJointMotorTarget(std::size_t joint, double target);
+    bool jointReaction(std::size_t joint, double& force, double& torque) const;
+    bool jointBroken(std::size_t joint) const;
+    std::vector<std::size_t> takeBrokenJoints();
 
 private:
     explicit PluginWorld(plugin::World* world);

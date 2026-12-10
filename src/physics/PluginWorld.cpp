@@ -276,6 +276,72 @@ std::vector<ContactInfo> PluginWorld::activeContacts() const {
     return out;
 }
 
+std::size_t PluginWorld::withOptions(std::size_t id, const BodyOptions& options) {
+    if (id != kInvalidId && !options.gravity) w_->setBodyGravity(id, false);
+    return id;
+}
+
+void PluginWorld::setBodyGravity(std::size_t id, bool enabled) { w_->setBodyGravity(id, enabled); }
+
+// ---- ジョイント ----
+
+std::size_t PluginWorld::addJoint(const JointSpec& spec) {
+    auto v = [](const chrono::ChVector3d& c) { return pl::Vec3{c.x(), c.y(), c.z()}; };
+    pl::JointDesc d;
+    d.kind = static_cast<pl::JointKind>(static_cast<int>(spec.type));
+    d.a = spec.bodyA;
+    d.b = spec.bodyB;
+    d.anchor = v(spec.anchor);
+    d.axis = v(spec.axis);
+    d.distance = spec.distance;
+    d.limited = spec.limited;
+    d.limitLo = spec.limitLo;
+    d.limitHi = spec.limitHi;
+    d.motor = static_cast<pl::MotorKind>(static_cast<int>(spec.motor));
+    d.motorTarget = spec.motorTarget;
+    d.stiffness = spec.stiffness;
+    d.damping = spec.damping;
+    d.breakForce = spec.breakForce;
+    d.ratio = spec.ratio;
+    d.pitch = spec.pitch;
+    d.epicyclic = spec.epicyclic;
+    d.hasAnchor2 = spec.hasAnchor2;
+    d.hasAxis2 = spec.hasAxis2;
+    d.anchor2 = v(spec.anchor2);
+    d.axis2 = v(spec.axis2);
+    d.rotStiffness = spec.rotStiffness;
+    d.rotDamping = spec.rotDamping;
+    const std::size_t id = w_->addJoint(d);
+    return id == pl::kInvalidJoint ? kInvalidJoint : id;
+}
+
+void PluginWorld::removeAllJoints() { w_->removeAllJoints(); }
+
+std::size_t PluginWorld::jointCount() const { return w_->jointCount(); }
+
+bool PluginWorld::setJointMotorTarget(std::size_t joint, double target) {
+    return w_->setJointMotorTarget(joint, target);
+}
+
+bool PluginWorld::jointReaction(std::size_t joint, double& force, double& torque) const {
+    force = 0.0;
+    torque = 0.0;
+    return w_->jointReaction(joint, force, torque);
+}
+
+bool PluginWorld::jointBroken(std::size_t joint) const { return w_->jointBroken(joint); }
+
+std::vector<std::size_t> PluginWorld::takeBrokenJoints() {
+    std::vector<std::size_t> out;
+    std::size_t buf[64];
+    for (;;) {
+        const std::size_t n = std::min<std::size_t>(w_->takeBrokenJoints(buf, 64), 64);
+        out.insert(out.end(), buf, buf + n);
+        if (n < 64) break;
+    }
+    return out;
+}
+
 std::vector<std::pair<std::size_t, std::size_t>> PluginWorld::activeContactPairs() const {
     std::set<std::pair<std::size_t, std::size_t>> pairs;
     for (const ContactInfo& c : activeContacts()) pairs.insert({c.a, c.b});

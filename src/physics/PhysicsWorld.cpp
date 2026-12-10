@@ -81,7 +81,6 @@ void PhysicsWorld::step(double dt) {
 std::size_t PhysicsWorld::addJoint(JointType type, std::size_t bodyA,
                                    std::size_t bodyB, const chrono::ChVector3d& anchor,
                                    const chrono::ChVector3d& axis, double distance) {
-    if (plugin_) return kInvalidJoint;  // プラグインはジョイントを持たない（約束 v1）
     JointSpec spec;
     spec.type = type;
     spec.bodyA = bodyA;
@@ -93,28 +92,38 @@ std::size_t PhysicsWorld::addJoint(JointType type, std::size_t bodyA,
 }
 
 std::size_t PhysicsWorld::addJoint(const JointSpec& spec) {
-    if (plugin_) return kInvalidJoint;
+    if (plugin_) return plugin_->addJoint(spec);
     return p_->joints.add(spec);
 }
 
 void PhysicsWorld::removeAllJoints() {
     p_->diag.restart();  // 次のシミュレート開始で診断行を出し直す
+    if (plugin_) { plugin_->removeAllJoints(); return; }
     p_->joints.removeAll();
 }
 
-std::size_t PhysicsWorld::jointCount() const { return p_->joints.count(); }
+std::size_t PhysicsWorld::jointCount() const {
+    return plugin_ ? plugin_->jointCount() : p_->joints.count();
+}
 
 bool PhysicsWorld::setJointMotorTarget(std::size_t joint, double target) {
+    if (plugin_) return plugin_->setJointMotorTarget(joint, target);
     return p_->joints.setMotorTarget(joint, target);
 }
 
 bool PhysicsWorld::jointReaction(std::size_t joint, double& force, double& torque) const {
+    if (plugin_) return plugin_->jointReaction(joint, force, torque);
     return p_->joints.reaction(joint, force, torque);
 }
 
-bool PhysicsWorld::jointBroken(std::size_t joint) const { return p_->joints.broken(joint); }
+bool PhysicsWorld::jointBroken(std::size_t joint) const {
+    return plugin_ ? plugin_->jointBroken(joint) : p_->joints.broken(joint);
+}
 
-std::vector<std::size_t> PhysicsWorld::takeBrokenJoints() { return p_->joints.takeBroken(); }
+std::vector<std::size_t> PhysicsWorld::takeBrokenJoints() {
+    if (plugin_) return plugin_->takeBrokenJoints();
+    return p_->joints.takeBroken();
+}
 
 // ---- ケーブル（本体は Cables）-----------------------------------------------
 
@@ -271,7 +280,7 @@ PhysicsWorld::TerrainContactShape PhysicsWorld::terrainContactShape(std::size_t 
 // ---- 重力オフ・減衰・接触の報告 ----------------------------------------------
 
 void PhysicsWorld::setBodyGravity(std::size_t id, bool enabled) {
-    if (plugin_) return;
+    if (plugin_) { plugin_->setBodyGravity(id, enabled); return; }
     p_->gravity.setEnabled(id, enabled);
 }
 

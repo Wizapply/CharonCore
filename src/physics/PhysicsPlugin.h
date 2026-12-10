@@ -21,8 +21,12 @@
 //   HTTP のスレッドからも来る。エンジンにスレッドの制約があればプラグインの中で吸収する。
 // - 壊すのは World::destroy（プラグインの中で delete する = 割り当てと解放を同じ
 //   モジュールで行う）。DLL は読んだら外さない（プロセスの終わりまで残す）。
-// - 足りない機能（ジョイント・ソフトボディ・ケーブル・テレイン・流体など）は
-//   Charon の側で作らずに断る。約束を広げたら kApiVersion を上げる。
+// - 足りない機能（ソフトボディ・ケーブル・テレイン・流体など）は Charon の側で作らずに
+//   断る。ジョイントは種類ごとにプラグインが受けるか決める（受けない種類は
+//   kInvalidJoint を返す = Charon はそのジョイントを張らずに続ける）。
+//   約束を広げたら kApiVersion を上げる。
+//
+// 版の履歴: 1 = 剛体と接触、2 = ジョイント（addJoint など）とボディごとの重力。
 
 #include <cstddef>
 
@@ -36,7 +40,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 1;
+constexpr int kApiVersion = 2;
 
 struct Vec3 {
     double x = 0, y = 0, z = 0;
@@ -70,6 +74,60 @@ struct Contact {
 };
 
 constexpr std::size_t kInvalidBody = static_cast<std::size_t>(-1);
+constexpr std::size_t kInvalidJoint = static_cast<std::size_t>(-1);
+
+// ジョイントの種類（値は固定。Charon の JointType と同じ並び）。意味は Charon の
+// physics/PhysicsTypes.h の JointType と JointSpec が正で、要点だけここに書く。
+enum class JointKind : int {
+    Fixed = 0,        // 溶接
+    Revolute = 1,     // 軸まわりの回転だけ
+    Spherical = 2,    // 位置だけ拘束
+    Prismatic = 3,    // 軸方向のスライドだけ
+    Distance = 4,     // 2 体の中心の距離を保つ（distance 0 = 張ったときの距離）
+    Universal = 5,    // 自在継手（axis = シャフト）
+    Cylindrical = 6,  // 軸まわりの回転 + 軸方向のスライド
+    Planar = 7,       // axis = 面の法線
+    PointLine = 8,    // axis = 線
+    PointPlane = 9,   // axis = 面の法線
+    Gear = 10,        // ratio・anchor2 / axis2・epicyclic
+    Screw = 11,       // pitch m / 回転
+    Spring = 12,      // 2 点間のばね・ダンパ（拘束ではなく力）
+    Bushing = 13,     // 並進・回転の剛性と減衰
+};
+enum class MotorKind : int { None = 0, Speed = 1, Position = 2, Force = 3 };
+
+// 張るときの約束（Charon の Chrono 版と同じ意味）:
+// - anchor / axis はワールド座標（張る瞬間のボディの姿勢で各ボディのローカルへ直す）。
+// - 回転の符号: 軸まわりの角度・速度・トルクは「b から見た a の回転」が axis まわりに
+//   右ねじで正。直動も「b から見た a の変位」が axis の向きで正。
+// - 角度・位置の 0 は張った瞬間の姿勢（range も position モータの目標もそこから）。
+// - Spring の端は各ボディの中心、固定のボディなら anchor。distance 0 = 張ったときの距離。
+//   Revolute の stiffness / damping は軸まわりの回転ばね（0 = 張った角度）、Prismatic は
+//   両体の中心間の直線ばね。
+// - モータは Revolute / Prismatic だけ。target は rad/s・rad・N·m（直動は m/s・m・N）。
+//   モータと range は併用しない（Charon が range を落として渡す）。
+// - breakForce > 0 なら、反力の大きさ (N) がそれを超えたステップで外す（張った直後の
+//   数ステップは反力が落ち着かないので見なくてよい）。外したものは takeBrokenJoints で返す。
+struct JointDesc {
+    JointKind kind = JointKind::Revolute;
+    std::size_t a = 0, b = 0;  // b は地面（固定のボディ）のこともある
+    Vec3 anchor;
+    Vec3 axis{0.0, 1.0, 0.0};
+    double distance = 0.0;
+    bool limited = false;
+    double limitLo = 0.0, limitHi = 0.0;
+    MotorKind motor = MotorKind::None;
+    double motorTarget = 0.0;
+    double stiffness = 0.0, damping = 0.0;
+    double breakForce = 0.0;
+    double ratio = 1.0;
+    double pitch = 0.01;
+    bool epicyclic = false;
+    bool hasAnchor2 = false, hasAxis2 = false;
+    Vec3 anchor2;
+    Vec3 axis2{0.0, 0.0, 1.0};
+    double rotStiffness = 0.0, rotDamping = 0.0;
+};
 
 class World {
 public:
@@ -123,10 +181,26 @@ public:
     // 力を次の 1 ステップのあいだ掛ける（固定の物には掛けない）。
     virtual void applyForce(std::size_t id, const Vec3& force) = 0;
     virtual void applyForceAtPoint(std::size_t id, const Vec3& force, const Vec3& worldPoint) = 0;
+    // このボディだけ重力を切る / 戻す（v2。既定はオン）。
+    virtual void setBodyGravity(std::size_t id, bool enabled) = 0;
 
     // ---- 接触（直前の step の）----
     // 全部の数を返し、out に max 個まで書く。
     virtual std::size_t contacts(Contact* out, std::size_t max) const = 0;
+
+    // ---- ジョイント（v2）。番号は 0 から張った順、removeAllJoints で全部外す ----
+    // 受けない種類・張れないときは kInvalidJoint（理由はプラグインがログへ）。
+    virtual std::size_t addJoint(const JointDesc& desc) = 0;
+    virtual void removeAllJoints() = 0;
+    virtual std::size_t jointCount() const = 0;
+    // モータの目標値を書き換える（モータの無いジョイントは false）。
+    virtual bool setJointMotorTarget(std::size_t joint, double target) = 0;
+    // 直前の step の反力の大きさ（N と N·m。Spring はばね力）。外れた・無いなら false。
+    virtual bool jointReaction(std::size_t joint, double& force, double& torque) const = 0;
+    virtual bool jointBroken(std::size_t joint) const = 0;
+    // 前回の呼び出しから外れたジョイントの番号。全部の数を返し、out に max 個まで書く
+    // （書けなかったぶんは次の呼び出しで返す）。
+    virtual std::size_t takeBrokenJoints(std::size_t* out, std::size_t max) = 0;
 
 protected:
     ~World() = default;  // destroy を通す

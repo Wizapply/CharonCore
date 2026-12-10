@@ -11,7 +11,7 @@ std::size_t PhysicsWorld::addSphere(double radius, double density,
                                     const chrono::ChQuaternion<>& rot, bool fixed,
                                     const std::vector<ExtraShape>& extras,
                                     const BodyOptions& options) {
-    if (plugin_) return plugin_->addSphere(radius, density, pos, rot, fixed, extras);
+    if (plugin_) return plugin_->withOptions(plugin_->addSphere(radius, density, pos, rot, fixed, extras), options);
     return p_->factory.addSphere(radius, density, pos, rot, fixed, extras, options);
 }
 
@@ -20,7 +20,7 @@ std::size_t PhysicsWorld::addBox(double sx, double sy, double sz, double density
                                  const chrono::ChQuaternion<>& rot, bool fixed,
                                  const std::vector<ExtraShape>& extras,
                                  const BodyOptions& options) {
-    if (plugin_) return plugin_->addBox(sx, sy, sz, density, pos, rot, fixed, extras);
+    if (plugin_) return plugin_->withOptions(plugin_->addBox(sx, sy, sz, density, pos, rot, fixed, extras), options);
     return p_->factory.addBox(sx, sy, sz, density, pos, rot, fixed, extras, options);
 }
 
@@ -30,7 +30,7 @@ std::size_t PhysicsWorld::addTriangleMesh(const std::vector<chrono::ChVector3d>&
                                           const chrono::ChQuaternion<>& rot, bool fixed,
                                           const std::vector<ExtraShape>& extras,
                                           const BodyOptions& options) {
-    if (plugin_) return plugin_->addConvexHull(vertices, mass, pos, rot, extras, nullptr);  // PoC: 凸包で代用
+    if (plugin_) return plugin_->withOptions(plugin_->addConvexHull(vertices, mass, pos, rot, extras, nullptr), options);  // PoC: 凸包で代用
     return p_->factory.addTriangleMesh(vertices, triangles, mass, pos, rot, fixed, extras, options);
 }
 
@@ -38,7 +38,7 @@ std::size_t PhysicsWorld::addFrame(double mass, const chrono::ChVector3d& pos,
                                    const chrono::ChQuaternion<>& rot, bool fixed,
                                    const std::vector<ExtraShape>& extras,
                                    const BodyOptions& options, bool terrainContact) {
-    if (plugin_) return plugin_->addFrame(mass, pos, rot, fixed, extras);
+    if (plugin_) return plugin_->withOptions(plugin_->addFrame(mass, pos, rot, fixed, extras), options);
     return p_->factory.addFrame(mass, pos, rot, fixed, extras, options, terrainContact);
 }
 
@@ -48,7 +48,7 @@ std::size_t PhysicsWorld::addConvexHull(const std::vector<chrono::ChVector3d>& p
                                         const std::vector<ExtraShape>& extras,
                                         chrono::ChVector3d* hullCenter,
                                         const BodyOptions& options) {
-    if (plugin_) return plugin_->addConvexHull(points, mass, pos, rot, extras, hullCenter);
+    if (plugin_) return plugin_->withOptions(plugin_->addConvexHull(points, mass, pos, rot, extras, hullCenter), options);
     return p_->factory.addConvexHull(points, mass, pos, rot, extras, hullCenter, options);
 }
 
