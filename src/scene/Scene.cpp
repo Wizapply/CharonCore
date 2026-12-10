@@ -834,6 +834,9 @@ void Scene::stepEditor(double dt) {
 // Put everything back where it was placed. Called from the browser (Reset) and
 // whenever the simulation is stopped.
 void Scene::reset() {
+    // /scene の poseTime は「置き直してから何秒」で返す（/stats の simTime と同じ
+    // 数え方。simClock_ 自体はフェードの予定に使うので戻さない）。
+    poseTimeBase_ = simClock_;
     // 切り替えのフェードの途中なら、暗転ごと捨てる（Reset はその場で最初から）。
     cancelSceneTransition();
     // イベントの実行状態と、アクションが加えた上書き（色・ライト・固定）も
@@ -1363,6 +1366,7 @@ void Scene::snapshot(bool cut) {
     fade.level = float(sceneFadeLevel(simClock_));
     std::lock_guard<std::mutex> lk(poseMutex_);
     latestPoses_.swap(poses);
+    latestPoseTime_ = simClock_ - poseTimeBase_;
     latestSoft_.swap(soft);
     latestCables_.swap(cables);
     latestFade_ = fade;

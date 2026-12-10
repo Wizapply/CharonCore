@@ -1611,6 +1611,13 @@ private:
     std::atomic<std::size_t> hmdCamera_{0};
     std::mutex poseMutex_;
     std::vector<BodyTransform> latestPoses_;  // one per box, in box order
+    // latestPoses_ がどの時刻のものか（シミュレーション時刻 s）。snapshot() が
+    // 姿勢と一緒に書く。外から測るとき、姿勢と時刻を別々に読むと 1 往復ぶん
+    // ずれる（落下中は数 cm になる）ので、/scene の JSON に添えて返す。
+    double latestPoseTime_ = 0.0;  // poseMutex_
+    // 置き直し（reset）のときの simClock_。poseTime をそこからの秒数にするため
+    // （/stats の simTime と同じ数え方。PHYSICS スレッドだけが触る）。
+    double poseTimeBase_ = 0.0;
     // ソフトボディの粒子位置（3 個で 1 粒子、オブジェクト番号ごと。剛体は
     // 空）。latestPoses_ と同じく snapshot() が書き、RENDER スレッドが
     // 表面メッシュを組むのに読む。poseMutex_ の下。
