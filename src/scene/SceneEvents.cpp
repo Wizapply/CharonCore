@@ -801,6 +801,11 @@ void Scene::runGraphAction(const ed::NodeDesc& n, const GraphContext& ctx,
             }
             return;
         }
+        case ed::NodeKind::LoadScene:
+            // 頼むだけ。読み込みはこのステップのイベントを全部終えてから（stepPhysics の
+            // 終わり = switchSceneNow）。同じステップに何度来ても最後の 1 つ。
+            requestSceneSwitch(n.element);
+            return;
         default:
             runUiAction(n, ctx);  // UI のアクション（SceneUiEvents.cpp）
             return;  // トリガーに in は無い（EditorState が張らせない）

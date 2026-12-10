@@ -1315,6 +1315,8 @@ xml::Element nodeElement(const NodeDesc& n) {
     if (nodeIsAudio(n.kind) && !n.element.empty()) e.set("source", n.element);
     // メッセージのトリガー: 受ける名前（空 = どの名前でも）。
     if (nodeIsMessage(n.kind) && !n.element.empty()) e.set("message", n.element);
+    // シーンの切り替え: 切り替え先の名前（空 = 今のシーンを読み直す）。
+    if (nodeIsScene(n.kind) && !n.element.empty()) e.set("scene", n.element);
     // マウスの入力のトリガー: ボタンと修飾キー（空 = 問わない = 書かない）。
     if (nodeIsInput(n.kind)) {
         if (!n.element.empty()) e.set("button", n.element);
@@ -1363,6 +1365,20 @@ NodeDesc nodeFromXml(const xml::Element& e, Warn& warn) {
         n.element = e.attr("source");
     } else if (nodeIsMessage(n.kind)) {
         n.element = e.attr("message");
+    } else if (nodeIsScene(n.kind)) {
+        n.element = e.attr("scene");
+        // 名前はファイル名の決まり（英数字と _ -）。拡張子やフォルダを書いたら黙って別の
+        // 名前になるので知らせる（.xml だけは落として読む）。
+        std::string name = n.element;
+        if (name.size() > 4 && name.compare(name.size() - 4, 4, ".xml") == 0) {
+            name.resize(name.size() - 4);
+        }
+        if (sanitizeSafeName(name) != name) {
+            warn("<node type=\"loadScene\"> scene=\"" + n.element +
+                 "\" is not a scene name (letters, digits, _ and - only) - reading as \"" +
+                 sanitizeSafeName(name) + "\"");
+        }
+        n.element = name;
     } else if (nodeIsInput(n.kind)) {
         n.element = e.attr("button");
         n.text = e.attr("keys");

@@ -81,6 +81,10 @@ public:
     // シンクのプロパティを触るので、窓のスレッド（navigation の受け手）からではなく
     // 描画スレッドから呼ぶ。
     bool toggleFullscreen();
+    // Window モードの窓のタイトルを付け直す（イベントでシーンを切り替えたとき。描画
+    // スレッドから）。タイトルのタグを流れへ送り（シンクが窓に付ける）、Windows は次の
+    // maintainWindow が WindowOptions::title と同じく書き直す。Window モード以外は何もしない。
+    void setTitle(const std::string& title);
     bool fullscreenSupported() const { return fullscreenProp_ || x11_ != nullptr; }
     // 窓の世話（Windows。描画スレッドが毎フレーム呼ぶ。中で間引く）:
     //  ・この窓を探す（このプロセスの見えている窓のうち、文字列がタイトルそのものか

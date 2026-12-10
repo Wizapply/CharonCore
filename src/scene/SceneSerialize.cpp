@@ -53,11 +53,14 @@ std::vector<Desc> newNamesOnly(const std::vector<Desc>& incoming, const std::vec
 // canvasBase = 文書の Canvas 0 番が入った番号（Canvas を番号で指すノードをずらす = lightBase）。
 std::string loadUiFromDocument(wizengine::UiState& ui, const ed::SceneDocument& doc,
                                wizengine::UiState::LoadMode mode,
-                               wizengine::LibraryBaseline& baseline, std::size_t& canvasBase) {
+                               wizengine::LibraryBaseline& baseline, std::size_t& canvasBase,
+                               bool readFiles = true) {
     // 書き換える（ファイルの中身を入れる）のは共用 UI だけなので、それだけを写す。
+    // readFiles = false は文書に入っている中身をそのまま使う（イベントでシーンを切り替えた
+    // 後に元のシーンへ戻すとき。保存の目印 baseline は呼び手が入れ直す）。
     std::vector<wizengine::ui::UiAssetDesc> uiAssets = doc.uiAssets;
     std::vector<bool> readOk(uiAssets.size(), true);
-    for (std::size_t i = 0; i < uiAssets.size(); ++i) {
+    for (std::size_t i = 0; readFiles && i < uiAssets.size(); ++i) {
         auto& a = uiAssets[i];
         if (a.file.empty()) continue;
         std::string reason;
@@ -71,7 +74,7 @@ std::string loadUiFromDocument(wizengine::UiState& ui, const ed::SceneDocument& 
         ui.fromDocument(doc.canvases, uiAssets, doc.fonts, mode);
     canvasBase = got.base;
     std::size_t missing = 0;  // 入ったうちの読めなかった物
-    for (std::size_t i = 0; i < uiAssets.size(); ++i) {
+    for (std::size_t i = 0; readFiles && i < uiAssets.size(); ++i) {
         const auto& a = uiAssets[i];
         const bool entered = i < got.enteredUi.size() && got.enteredUi[i];
         if (a.file.empty() || !entered) continue;
@@ -733,6 +736,9 @@ void Scene::loadDocument(const ed::SceneDocument& doc, bool keepSameTerrain) {
     // 読込の注意の箱を空にするのはここだけ（書く側 = 計算式 / プレハブ・テレイン・
     // 共通イベント・共用 UI は足すだけ）。
     loadCaveat_.clear();
+    // 利用者が別の中身を読んだ（読込・XML の適用）= イベントで切り替える前のシーンへは
+    // もう戻らない。切り替え / 戻しそのもの（SceneSwitch.cpp）は戻り先を保つ。
+    if (!sceneSwitching_) switchReturn_.reset();
     // いま在るものを全部畳んでから作り直す。番号は 0 から振り直されるので、
     // 掴んでいる選択も落とす。
     removeAllCables();
@@ -813,11 +819,15 @@ void Scene::loadDocument(const ed::SceneDocument& doc, bool keepSameTerrain) {
     {
         // グローバル（ライブラリ）の計算式・プレハブは中身をファイルから入れる
         // （読めなければ空のまま参照を残す。イベントの共通化と同じ扱い）。
-        libBaseline_.clear();
+        // 切り替える前のシーンへ戻すとき（loadKeepsLibraries_）は文書の中身をそのまま
+        // 使う = 保存していない編集を失わない（目印は restoreSwitchedScene が入れ直す）。
         auto formulas = doc.formulas;
         auto prefabs = doc.prefabs;
         std::size_t missing = 0;
-        resolveLibraryAssets(formulas, prefabs, missing);
+        if (!loadKeepsLibraries_) {
+            libBaseline_.clear();
+            resolveLibraryAssets(formulas, prefabs, missing);
+        }
         loadCaveat_ += unreadableFilesCaveat("グローバルの計算式 / プレハブ", missing);
         editor_.setFormulaAssets(std::move(formulas));
         editor_.setPrefabAssets(std::move(prefabs));
@@ -885,8 +895,9 @@ void Scene::loadDocument(const ed::SceneDocument& doc, bool keepSameTerrain) {
     // UI（Canvas・共用 UI・フォント）。節の無い文書は UI 無し。イベントより先に入れる:
     // Canvas を番号で指すノードは、入った先頭の番号（canvasBase）だけずらす。
     std::size_t canvasBase = 0;
-    const std::string uiCaveat = loadUiFromDocument(
-        ui_, doc, wizengine::UiState::LoadMode::Replace, libBaseline_, canvasBase);
+    const std::string uiCaveat =
+        loadUiFromDocument(ui_, doc, wizengine::UiState::LoadMode::Replace, libBaseline_,
+                           canvasBase, !loadKeepsLibraries_);
     if (doc.hasEvents) {
         std::vector<ed::EventAssetDesc> assets;
         for (const auto& assetDoc : doc.eventAssets) {
@@ -895,7 +906,7 @@ void Scene::loadDocument(const ed::SceneDocument& doc, bool keepSameTerrain) {
             // 読み直せば元に戻る。保存しても空で上書きはしない - 変更の目印が
             // 立たないため）。
             ed::EventAssetDesc assetIn = assetDoc;
-            if (!assetIn.file.empty()) {
+            if (!assetIn.file.empty() && !loadKeepsLibraries_) {
                 std::string reason;
                 if (!readSharedEvent(assetIn, reason)) {
                     LOGW("scene", "shared event '%s': %s - it does nothing until the file "

@@ -3932,6 +3932,9 @@
     cameraRotate:   { icon: '🔃', label: 'カメラを回す', trigger: false, target: 'camera' },
     cameraPan:      { icon: '✋', label: 'カメラを平行移動', trigger: false, target: 'camera' },
     cameraZoom:     { icon: '🔍', label: 'カメラを寄せる', trigger: false, target: 'camera' },
+    // シーンの切り替え（Unity の SceneManager.LoadScene）。シミュレート中に発火したら
+    // assets/scenes/<名前>.xml でシミュレートを始め直す。止めると切り替える前のシーンへ戻る。
+    loadScene:      { icon: '🎬', label: 'シーンを切り替える', trigger: false, target: 'none' },
   };
   let nodeEdOpen = false;
   let ndGraphKey = '';   // 前回組み立てたグラフ+選択肢のキー（変化検知）
@@ -4479,7 +4482,7 @@
   const NODE_MENU_ACTIONS = ['setColor', 'impulse', 'setVelocity', 'setFixed', 'grabPull',
                              'setMotor', 'lightColor', 'lightIntensity', 'cameraLookAt',
                              'cameraBehind', 'cameraOrbit', 'cameraRotate', 'cameraPan',
-                             'cameraZoom', 'setUiProp', 'playAudio', 'stopAudio'];
+                             'cameraZoom', 'setUiProp', 'playAudio', 'stopAudio', 'loadScene'];
   function nodeMenuItems(x, y) {
     const item = (kind) => {
       const def = NODE_DEF[kind];
@@ -5040,6 +5043,23 @@
         o += '<option value="' + ndEsc(n.element) + '" selected>? ' + ndEsc(n.element) + '</option>';
       }
       h += ndRow('音源', '<select class="strSel" title="鳴らす / 止める音源（Inspector の「オーディオソース」）" ' +
+                 'onchange="ndPatch(' + n.id + ',{element:this.value})">' + o + '</select>');
+    }
+    if (n.kind === 'loadScene') {
+      // 切り替え先（assets/scenes の保存済みシーン。空 = 今のシーンを読み直して最初から）。
+      const files = (sceneData && sceneData.files) || [];
+      let o = '<option value=""' + (!n.element ? ' selected' : '') +
+              '>(今のシーン)</option>';
+      for (const f of files) {
+        o += '<option value="' + ndEsc(f) + '"' + (n.element === f ? ' selected' : '') +
+             '>' + ndEsc(f) + '</option>';
+      }
+      if (n.element && !files.includes(n.element)) {
+        o += '<option value="' + ndEsc(n.element) + '" selected>? ' + ndEsc(n.element) + '</option>';
+      }
+      h += ndRow('シーン', '<select class="strSel" title="切り替え先のシーン（assets/scenes）。' +
+                 '(今のシーン) = 今のシーンを読み直して最初から。' +
+                 'シミュレートを止める・Reset すると、切り替える前のシーンへ戻ります" ' +
                  'onchange="ndPatch(' + n.id + ',{element:this.value})">' + o + '</select>');
     }
     if (n.kind === 'onMessage') {

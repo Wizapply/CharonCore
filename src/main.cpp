@@ -514,34 +514,16 @@ int run(int argc, char** argv) {
         }
     }
     if (xrOn) {
-        bool found = false;
-        for (std::size_t i = 0; i < scene.cameraCount(); ++i) {
-            if (scene.cameraActive(i) && scene.camera(i).isXr()) {
-                xrCam = i;
-                found = true;
-                break;
-            }
-        }
-        if (!found) {
-            scene.editXrCamera(0, nlohmann::json{{"enabled", true}});
-            xrCam = 0;
-            // 足元はオービットの視点の真下（宙のことがある）。HMD のカメラは当たり判定も
-            // 重力も使わないので、地面の高さへ下ろしておく（地面が無ければ y = 0）。
-            CameraObject::XrDesign d = scene.camera(0).xrDesign();
-            if (d.body < 0) {
-                d.y = scene.groundEnabled() ? scene.groundPosition().y : 0.0;
-                scene.camera(0).setXrDesign(d, true);
-            }
-            LOGI("xr", "the scene has no XR camera - camera 0 became one");
-        }
+        // 見るカメラ（最初の有効な XR カメラ、無ければカメラ 0 を XR カメラにする）と、その
+        // カメラだけ当たり判定を切る（床・段差・壁を見ずに自由に動く。頭は実際に動くので、
+        // リグだけが段差を登る・壁で止まると体の感覚と食い違う）。規則は Scene が持ち、
+        // イベントでシーンを切り替えたら Scene が選び直す（ループは毎フレーム hmdCamera を読む）。
+        // TODO（Phase 3）: コントローラ（手）と物の当たり判定はここではなく別に持つ。
+        xrCam = scene.ensureHmdCamera();
         for (int e = 0; e < xrSession.eyeCount(); ++e) {
             renderer.addXrEye(xrSession.eyeSwapChainToken(e), xrSession.eyeWidth(),
                               xrSession.eyeHeight());
         }
-        // HMD のカメラは当たり判定を使わない（床・段差・壁を見ずに自由に動く）。頭は実際に
-        // 動くので、リグだけが段差を登る・壁で止まると体の感覚と食い違う。
-        // TODO（Phase 3）: コントローラ（手）と物の当たり判定はここではなく別に持つ。
-        scene.camera(xrCam).setXrCollision(false);
         LOGI("xr", "HMD view: camera %zu, %d x %d per eye (no collision for the rig)", xrCam,
              xrSession.eyeWidth(), xrSession.eyeHeight());
     }
@@ -614,6 +596,9 @@ int run(int argc, char** argv) {
         std::chrono::steady_clock::time_point lastHover{};
         // 全画面の切り替えの頼み（窓のスレッド = F11 が立て、描画ループが下ろす）。
         std::atomic<bool> fullscreenToggle{false};
+        // この窓のカメラ（窓のスレッドが読む。XR モードのミラーは、イベントでシーンを
+        // 切り替えて HMD のカメラが変わったら描画ループが書き換える）。
+        std::atomic<std::size_t> camera{0};
     };
     struct CameraWindow {
         std::size_t cam = 0;   // カメラの番号
@@ -622,6 +607,16 @@ int run(int argc, char** argv) {
         std::shared_ptr<WindowInput> input;
     };
     std::vector<CameraWindow> windows;
+    // 窓のタイトル（「Charon Core - シーン名」、窓が 2 つ以上なら「 - Camera N」を足す = 窓を
+    // タイトルで探すので別々の文字列にする）。イベントでシーンを切り替えたら付け直す
+    // （描画ループが windowScene と今のシーン名を比べる）。
+    std::string windowScene;
+    bool windowTitleMulti = false;
+    auto windowTitle = [](const std::string& sceneName, std::size_t cam, bool multi) {
+        const std::string base =
+            sceneName.empty() ? std::string("Charon Core") : "Charon Core - " + sceneName;
+        return multi ? base + " - Camera " + std::to_string(cam) : base;
+    };
 
     // Live-tunable physics knobs, driven from any camera's browser page.
     // The commands land in PhysicsControlComponent (via dispatchCommand);
@@ -940,22 +935,21 @@ int run(int argc, char** argv) {
             LOGI("video", "monitor %zu: %dx%d at (%d, %d)%s %s", m + 1, mi.width, mi.height,
                  mi.x, mi.y, mi.primary ? " primary" : "", mi.name.c_str());
         }
-        const std::string sceneName = scene.editor().sceneFile();
-        const std::string baseTitle =
-            sceneName.empty() ? std::string("Charon Core") : "Charon Core - " + sceneName;
+        windowScene = scene.editor().sceneFile();
+        windowTitleMulti = cams.size() > 1;
         for (const std::size_t cam : cams) {
             CameraWindow w;
             w.cam = cam;
             // カメラ 0 は Renderer が最初から持つビュー 0。
             w.view = cam == 0 ? 0 : renderer.addView();
             WindowOptions winOpts;
-            winOpts.title = cams.size() > 1 ? baseTitle + " - Camera " + std::to_string(cam)
-                                            : baseTitle;
+            winOpts.title = windowTitle(windowScene, cam, windowTitleMulti);
             winOpts.fullscreen = cfg.window.fullscreen;
             if (cam < cfg.window.monitors.size()) winOpts.monitor = cfg.window.monitors[cam];
             w.streamer = std::make_unique<VideoStreamer>(outputMode, kWidth, kHeight, kFps,
                                                          std::string(), 0, winOpts);
             w.input = std::make_shared<WindowInput>();
+            w.input->camera.store(cam);
             windows.push_back(std::move(w));
         }
         std::string camList;
@@ -1038,10 +1032,11 @@ int run(int argc, char** argv) {
         // 運転（drive）はどの窓から送っても同じ車が走る。掴み・hover・カメラはその窓のカメラ。
         const double videoW = double(kWidth), videoH = double(kHeight);
         for (auto& cw : windows) {
-        const std::size_t cam = cw.cam;
         const auto win = cw.input;
-        cw.streamer->setNavigationHandler([&scene, &tuning, cam, win, videoW,
+        cw.streamer->setNavigationHandler([&scene, &tuning, win, videoW,
                                            videoH](const NavEvent& e) {
+            // この窓のカメラ（XR モードのミラーはシーンの切り替えで変わることがある）。
+            const std::size_t cam = win->camera.load();
             auto post = [&scene, cam](nlohmann::json msg) {
                 scene.postCommand(cam, std::move(msg));
             };
@@ -1668,9 +1663,14 @@ int run(int argc, char** argv) {
         // Window モード: 窓の世話（全画面の頼み・タイトル・モニターへの移動）。窓を閉じたら
         // （シンクがエラーで止まる）その窓だけ畳み、最後の 1 つを閉じたらアプリも終える。
         if (!windows.empty()) {
+            // イベントでシーンを切り替えたら、窓のタイトルのシーン名を付け直す。
+            const std::string nowScene = scene.editor().sceneFile();
+            const bool retitle = nowScene != windowScene;
+            if (retitle) windowScene = nowScene;
             std::size_t open = 0;
             for (auto& w : windows) {
                 if (!w.streamer) continue;
+                if (retitle) w.streamer->setTitle(windowTitle(windowScene, w.cam, windowTitleMulti));
                 if (w.input->fullscreenToggle.exchange(false) && !w.streamer->toggleFullscreen()) {
                     LOGW("video", "this video sink has no fullscreen mode");
                 }
@@ -1722,6 +1722,17 @@ int run(int argc, char** argv) {
         wizengine::openxr::EyeView xrViews[2];
         bool xrFloor = true;
         if (xrOn) {
+            // イベントでシーンを切り替えると、HMD のカメラは新しいシーンの XR カメラになる
+            // （Scene::ensureHmdCamera）。ミラーの窓も同じカメラへ。
+            const std::size_t hmd = scene.hmdCamera();
+            if (hmd != xrCam) {
+                LOGI("xr", "HMD view: camera %zu (the scene changed)", hmd);
+                xrCam = hmd;
+                for (auto& w : windows) {
+                    w.cam = hmd;
+                    w.input->camera.store(hmd);
+                }
+            }
             xrFrame = xrSession.beginFrame(xrViews, xrFloor);
             if (xrFrame == XrFrame::Quit) {
                 LOGI("app", "the OpenXR session ended - shutting down");

@@ -285,6 +285,11 @@ void EditorState::clearEventAssetDirty(const std::string& name) {
     if (EventAssetState* a = findAsset(events_, name)) a->dirty = false;
 }
 
+void EditorState::markEventAssetDirty(const std::string& name) {
+    std::lock_guard<std::mutex> lk(mutex_);
+    if (EventAssetState* a = findAsset(events_, name)) a->dirty = true;
+}
+
 bool EditorState::removeEventAsset(const std::string& name) {
     std::lock_guard<std::mutex> lk(mutex_);
     const std::size_t before = events_.size();

@@ -232,6 +232,15 @@ void VideoStreamer::applyFullscreen() {
     }
 }
 
+void VideoStreamer::setTitle(const std::string& title) {
+    if (!videosink_ || !appsrc_ || title.empty() || title == title_) return;
+    title_ = title;
+    // 次の maintainWindow ですぐ書き直す（間引きの数え待ちをしない）。
+    titleTick_ = 1 << 20;
+    GstTagList* tags = gst_tag_list_new(GST_TAG_TITLE, title.c_str(), nullptr);
+    gst_element_send_event(appsrc_, gst_event_new_tag(tags));
+}
+
 bool VideoStreamer::toggleFullscreen() {
 #if !defined(_WIN32)
     if (x11_ && xwin_ && x11_->exists(xwin_)) {

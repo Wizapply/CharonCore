@@ -970,6 +970,12 @@ enum class NodeKind {
     CameraRotate,  // 注視点のまわりに回す（1 px = 0.005 rad。組み込みの操作と同じ）
     CameraPan,     // 平行移動（px のまま = 組み込みの操作と同じ）
     CameraZoom,    // 寄る / 離れる（1 刻み = 距離 ×e^0.12。手前へ回すと離れる）
+    // ---- シーン（Unity の SceneManager.LoadScene）。element = 切り替え先のシーンの名前
+    // （assets/scenes/<名前>.xml。空 = 今のシーンを読み直して最初から）。シミュレート中に
+    // 発火したら、そのステップの終わりに読み込んでシミュレートを新しいシーンで始め直す
+    // （Scene::switchSceneNow）。シミュレートを止める（エディタへ戻る）と、切り替える前の
+    // シーンへ戻る = Unity の Play モードと同じ。XML では scene 属性。
+    LoadScene,
 };
 
 // マウスの入力のトリガーか（INPUT スレッドで評価する種類。物理のステップでは見ない）。
@@ -1062,6 +1068,7 @@ inline const char* nodeKindName(NodeKind k) {
         case NodeKind::CameraRotate: return "cameraRotate";
         case NodeKind::CameraPan: return "cameraPan";
         case NodeKind::CameraZoom: return "cameraZoom";
+        case NodeKind::LoadScene: return "loadScene";
         case NodeKind::OnCollision: break;
     }
     return "onCollision";
@@ -1094,6 +1101,7 @@ inline NodeKind nodeKindFromName(const std::string& s, NodeKind fallback) {
     if (s == "cameraZoom") return NodeKind::CameraZoom;
     if (s == "playAudio" || s == "playSound" || s == "play") return NodeKind::PlayAudio;
     if (s == "stopAudio" || s == "stopSound" || s == "stop") return NodeKind::StopAudio;
+    if (s == "loadScene" || s == "switchScene") return NodeKind::LoadScene;
     return fallback;
 }
 
@@ -1140,7 +1148,8 @@ inline NodeTargetKind nodeTargetKind(NodeKind k) {
         case NodeKind::OnUpdate:
         case NodeKind::OnMessage:
         case NodeKind::OnMouseDrag:
-        case NodeKind::OnWheel: break;
+        case NodeKind::OnWheel:
+        case NodeKind::LoadScene: break;
     }
     return NodeTargetKind::None;
 }
@@ -1152,6 +1161,8 @@ inline bool nodeIsUi(NodeKind k) { return nodeTargetKind(k) == NodeTargetKind::C
 inline bool nodeIsAudio(NodeKind k) { return k == NodeKind::PlayAudio || k == NodeKind::StopAudio; }
 // メッセージのトリガーか（element = 受けるメッセージの名前を使う。XML では message 属性）。
 inline bool nodeIsMessage(NodeKind k) { return k == NodeKind::OnMessage; }
+// シーンの切り替えか（element = 切り替え先のシーンの名前を使う。XML では scene 属性）。
+inline bool nodeIsScene(NodeKind k) { return k == NodeKind::LoadScene; }
 
 // other 欄がオブジェクト番号を指すか（OnCollision の相手フィルタと
 // CameraLookAt / CameraBehind の相手）。削除時の掃除と保存時の詰め替えに使う。

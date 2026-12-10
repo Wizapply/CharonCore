@@ -205,6 +205,36 @@ void Scene::editXrCamera(std::size_t index, const nlohmann::json& x) {
     c.setXrDesign(d, resetRuntime);
 }
 
+std::size_t Scene::ensureHmdCamera() {
+    hmdMode_ = true;
+    std::size_t found = cameras_.size();
+    for (std::size_t i = 0; i < cameras_.size(); ++i) {
+        if (cameraActive(i) && cameras_[i]->isXr()) {
+            found = i;
+            break;
+        }
+    }
+    if (found == cameras_.size()) {
+        editXrCamera(0, nlohmann::json{{"enabled", true}});
+        // 足元はオービットの視点の真下（宙のことがある）。HMD のカメラは当たり判定も
+        // 重力も使わないので、地面の高さへ下ろしておく（地面が無ければ y = 0）。
+        CameraObject::XrDesign d = cameras_[0]->xrDesign();
+        if (d.body < 0) {
+            d.y = groundEnabled() ? groundPosition().y : 0.0;
+            cameras_[0]->setXrDesign(d, true);
+        }
+        LOGI("xr", "the scene has no XR camera - camera 0 became one");
+        found = 0;
+    }
+    // HMD のカメラだけ当たり判定を切る（頭は実際に動くので、リグだけが段差を登る・壁で
+    // 止まると体の感覚と食い違う）。前のシーンで HMD だったスロットは既定（当たる）へ。
+    for (std::size_t i = 0; i < cameras_.size(); ++i) {
+        cameras_[i]->setXrCollision(i != found);
+    }
+    hmdCamera_.store(found);
+    return found;
+}
+
 // ---- RENDER: リグを 1 フレーム進める -------------------------------------------
 
 void Scene::updateXrRigs(const std::vector<BodyTransform>& poses, std::uint64_t generation) {

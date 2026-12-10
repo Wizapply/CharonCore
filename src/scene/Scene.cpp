@@ -13,6 +13,11 @@ using namespace scene_detail;
 
 namespace {
 
+// ステータスに出すシーンの名前（無題はブラウザの見出しと同じ表記）。
+std::string sceneLabel(const std::string& sceneFile) {
+    return sceneFile.empty() ? std::string("(無題のシーン)") : sceneFile;
+}
+
 // ページのカメラ操作。ブラウザと Window の窓はマウスの生の入力（`mouse`）を送るだけで、
 // それを何に使うかはモードで決まる:
 //   * エディタ … 組み込みの操作（左ドラッグ = 回す、右 / 中 = 平行移動、ホイール = 寄る）。
@@ -701,6 +706,9 @@ void Scene::stepPhysics(double dt) {
     runEventGraph(dt);
     simClock_ += dt;
     snapshot(false);  // 物理の連続した動き（描画が補間でつないでよい）
+    // イベントが頼んだシーンの切り替え（LoadScene）。イベントの実行を終えてから
+    // 一覧を作り直す。読み込んだシーンで走らせ直す（SceneSwitch.cpp）。
+    if (sceneSwitchPending_) switchSceneNow();
 }
 
 void Scene::endPhysicsPass() {
@@ -770,6 +778,16 @@ void Scene::reset() {
     // イベントの実行状態と、アクションが加えた上書き（色・ライト・固定）も
     // やり直しにする - Reset は「シミュレートを最初から」の意味なので。
     resetGraphRuntime();
+    // イベントでシーンを切り替えていたら、切り替える前のシーンから始め直す（Reset は
+    // 「シミュレートを最初から」= 止めて始め直したのと同じ）。
+    if (restoreSwitchedScene()) {
+        endSimulationRun();
+        beginSimulationRun();
+        snapshot();
+        editor_.setStatus("切り替える前のシーン " + sceneLabel(editor_.sceneFile()) +
+                          " から始め直しました");
+        return;
+    }
     // 流体粒子も最初の並びへ（設計が変わっていれば系ごと作り直す = 下の置き直し・
     // wakeAll・snapshot もそこで済んでいる）。
     if (resetFluid()) return;
@@ -880,6 +898,54 @@ void Scene::buildJoints() {
     updateJointStats();
 }
 
+void Scene::beginSimulationRun() {
+    // 文書が Core 専用の機能を使っていれば、まず系を切り替える（全部
+    // 作り直すので、下の physDirty の反映もそこで済む）。
+    syncBackend();
+    // 前の開始で作った流体粒子が系に残っていれば、系ごと作り直す（Multicore の
+    // データマネージャは粒子を外せない = 足すと二重になる。FluidParticles.h）。
+    // エディタから始めるときは作り直しがジョイントを張らない。シミュレート中のまま
+    // 始め直すとき（イベントのシーンの切り替え・Reset で戻すとき）は、作り直しが
+    // ジョイント・ケーブル・流体粒子まで作る（下の build* が張り直す / 粒子は二重に
+    // 足さない）。
+    if (physics_.hasFluid()) {
+        rebuildPhysicsWorld(physics_.backend(), physics_.contactMethod());
+    }
+    // エディタ中に形や大きさを変えたぶんを、ここでまとめて実体に反映する。
+    for (std::size_t i = 0; i < boxes_.size(); ++i) {
+        if (boxes_[i].alive && boxes_[i].physDirty) rebuildBody(i);
+    }
+    // テレインに安全網（外接箱）で粗く当たる物を
+    // 知らせる（同じ顔ぶれなら繰り返さない）。
+    warnTerrainPassThrough();
+    // 設計どおりの姿勢から始める。ジョイントはここで作り直す:
+    // エディタで物を動かしたあとも、拘束が今の位置に合った状態で張られる。
+    restoreAuthoredPoses();
+    applySimSettings();
+    buildJoints();
+    buildCables();  // FEA のケーブルもジョイントと同じタイミング
+    // 流体粒子（Multicore。文書にあるときだけ）。シミュレート中の系の作り直しが
+    // もう作っていれば足さない（上の注記）。
+    if (!physics_.hasFluid()) buildFluid();
+    physics_.wakeAll();
+    runModalAnalysis();  // <option modal="N"> のときだけ
+}
+
+void Scene::endSimulationRun() {
+    // 止める = 設計状態へ巻き戻す。拘束を先に外さないと、置き直した
+    // 姿勢と食い違ったまま次のステップで暴れる。
+    removeAllCables();
+    physics_.removeAllJoints();
+    jointPhysIds_.clear();
+    updateJointStats();  // 計測値も空に（破断表示を消す）
+    // 流体粒子は系に残る（外せない）が、もう写さない = 描画は文書の配置に戻る。
+    // 次の開始で系ごと作り直す。
+    fluidLive_ = false;
+    restoreAuthoredPoses();
+    std::lock_guard<std::mutex> lk(poseMutex_);
+    modalHz_.clear();
+}
+
 void Scene::enterMode(ed::AppMode target) {
     if (target == editor_.mode()) return;
     // 筆のストロークはエディタだけのもの。途中で切り替えたら、そこまでを
@@ -889,45 +955,16 @@ void Scene::enterMode(ed::AppMode target) {
     // （タイマー・発火カウントのリセット）、停止は実行時の上書き（色・
     // ライト・固定）を設計値へ戻すため。
     resetGraphRuntime();
+    bool restored = false;  // イベントで切り替えたシーンから戻した
     if (target == ed::AppMode::Simulate) {
-        // 文書が Core 専用の機能を使っていれば、まず系を切り替える（全部
-        // 作り直すので、下の physDirty の反映もそこで済む）。
-        syncBackend();
-        // 前の開始で作った流体粒子が系に残っていれば、系ごと作り直す（Multicore の
-        // データマネージャは粒子を外せない = 足すと二重になる。FluidParticles.h）。
-        // モードはまだエディタなので、作り直しはジョイントを張らない。
-        if (physics_.hasFluid()) {
-            rebuildPhysicsWorld(physics_.backend(), physics_.contactMethod());
-        }
-        // エディタ中に形や大きさを変えたぶんを、ここでまとめて実体に反映する。
-        for (std::size_t i = 0; i < boxes_.size(); ++i) {
-            if (boxes_[i].alive && boxes_[i].physDirty) rebuildBody(i);
-        }
-        // テレインに安全網（外接箱）で粗く当たる物を
-        // 知らせる（同じ顔ぶれなら繰り返さない）。
-        warnTerrainPassThrough();
-        // 設計どおりの姿勢から始める。ジョイントはここで作り直す:
-        // エディタで物を動かしたあとも、拘束が今の位置に合った状態で張られる。
-        restoreAuthoredPoses();
-        applySimSettings();
-        buildJoints();
-        buildCables();  // FEA のケーブルもジョイントと同じタイミング
-        buildFluid();   // 流体粒子（Multicore。文書にあるときだけ）
-        physics_.wakeAll();
-        runModalAnalysis();  // <option modal="N"> のときだけ
+        switchReturn_.reset();  // 新しい走行 = 前の走行の戻り先は要らない
+        beginSimulationRun();
     } else {
-        // 止める = 設計状態へ巻き戻す。拘束を先に外さないと、置き直した
-        // 姿勢と食い違ったまま次のステップで暴れる。
-        removeAllCables();
-        physics_.removeAllJoints();
-        jointPhysIds_.clear();
-        updateJointStats();  // 計測値も空に（破断表示を消す）
-        // 流体粒子は系に残る（外せない）が、もう写さない = 描画は文書の配置に戻る。
-        // 次の開始で系ごと作り直す。
-        fluidLive_ = false;
-        restoreAuthoredPoses();
-        std::lock_guard<std::mutex> lk(poseMutex_);
-        modalHz_.clear();
+        // イベントでシーンを切り替えていたら、切り替える前のシーンへ戻す（Unity の
+        // Play モードを止めたのと同じ）。読込はシミュレート中のまま行うのでジョイントを
+        // 張るが、すぐ下の endSimulationRun が外す。
+        restored = restoreSwitchedScene();
+        endSimulationRun();
     }
     snapshot();
     editor_.setMode(target);
@@ -938,7 +975,9 @@ void Scene::enterMode(ed::AppMode target) {
         editor_.setPrefabEditObject(-1);  // プレハブ編集はエディタの仕事
     }
     editor_.setStatus(target == ed::AppMode::Simulate ? "シミュレート開始"
-                                                      : "エディタに戻りました");
+                      : restored ? "エディタに戻りました（切り替える前のシーン " +
+                                       sceneLabel(editor_.sceneFile()) + " へ戻しました）"
+                                 : "エディタに戻りました");
     LOGI("editor", "mode -> %s", ed::modeName(target));
 }
 

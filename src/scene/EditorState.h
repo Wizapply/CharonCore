@@ -195,6 +195,9 @@ public:
     // ワイヤーの編集で立ち、シーンの保存でファイルを書いたら下ろす）。
     bool eventAssetDirty(const std::string& name) const;
     void clearEventAssetDirty(const std::string& name);
+    // 変更の目印を立て直す（イベントでシーンを切り替えた後に元のシーンへ戻すとき =
+    // 保存していない変更を、戻った後の保存でファイルへ書けるように）。
+    void markEventAssetDirty(const std::string& name);
     // assets/events/ にあるイベントの一覧（拡張子を落とした名前。キャッシュ）。
     // 共通化・読み込み・削除・保存と、ブラウザのタブに戻ったとき（refresh）に
     // 取り直す。

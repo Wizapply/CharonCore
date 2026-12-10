@@ -620,6 +620,14 @@ public:
     // 切り替え（今の視点を保つ）、capture で今歩いている位置を設計にする、残りは
     // RigDesc の部分更新と body（載る物）。
     void editXrCamera(std::size_t index, const nlohmann::json& xr);
+    // OpenXR モード（HMD）で見るカメラを決める（SceneXr.cpp）: 最初の有効な XR カメラ、
+    // 無ければカメラ 0 を XR カメラにする（足元を地面の高さへ。文書は書き換えない）。
+    // そのカメラだけリグの当たり判定を切る。main が起動時に 1 回呼び、以後はイベントで
+    // シーンを切り替えたとき（SceneSwitch.cpp）に Scene が呼び直す = HMD は新しいシーンの
+    // XR カメラへ移る。起動時（スレッドの前）と PHYSICS スレッドから。
+    std::size_t ensureHmdCamera();
+    // HMD で見ているカメラの番号（どのスレッドからでも。RENDER が毎フレーム読む）。
+    std::size_t hmdCamera() const { return hmdCamera_.load(); }
 
     // シーン文書（オブジェクト・ジョイント・ライト・カメラ・イベント・設定）。
     // これが保存される中身そのもので、XML と 1 対 1 に対応する
@@ -676,6 +684,22 @@ private:
 
     // ---- エディタの実装（すべて PHYSICS スレッド）------------------------
     void enterMode(wizengine::editor::AppMode target);
+    // enterMode の中身: シミュレートを始める手順（系の切り替え・作り直し・設計の姿勢へ・
+    // ジョイント / ケーブル / 流体粒子）と、止める手順（外して設計の姿勢へ）。モードは
+    // 変えない。イベントのシーンの切り替え（SceneSwitch.cpp）も同じ手順を通す。
+    void beginSimulationRun();
+    void endSimulationRun();
+
+    // ---- イベントでのシーンの切り替え（LoadScene。SceneSwitch.cpp）-------------
+    // Unity の SceneManager.LoadScene + Play モード: シミュレート中に読み込んだシーンで
+    // 走らせ直し、止めた（エディタへ戻った）・Reset したら切り替える前のシーンへ戻る。
+    // 頼む（runGraphAction）。そのステップの終わりに stepPhysics が switchSceneNow で行う
+    // （イベントの実行中に一覧を作り直さない）。空 = 今のシーンを読み直す。
+    void requestSceneSwitch(const std::string& name);
+    void switchSceneNow();
+    // 切り替える前のシーンへ戻す（停止と Reset）。戻ったら true。モードは変えない
+    // （シミュレート中なら読込がジョイントを張る = 呼び手が始め直す / 外す）。
+    bool restoreSwitchedScene();
     void applyEditorOp(const EditorState::Op& op);
     // applyEditorOp の "terrain" 分岐の中身（edit.terrain、SceneTerrainEdit.cpp）。
     // ファイルの分岐（applyTerrainFileOp）のあと、generate / undo / enabled(+name) /
@@ -1472,6 +1496,31 @@ private:
     // 正規化した XML。scene/LibraryFlow）。保存で比べて変わったものだけ書く。全消し・読込で
     // 空にする。PHYSICS。
     wizengine::LibraryBaseline libBaseline_;
+    // ---- イベントでのシーンの切り替え（PHYSICS スレッド専用）---------------------
+    // 頼まれた切り替え先（runGraphAction が書き、stepPhysics の終わりに switchSceneNow が
+    // 取り出す）。has = 頼まれている（名前が空 = 今のシーンを読み直す）。
+    bool sceneSwitchPending_ = false;
+    std::string sceneSwitchName_;
+    // 最初に切り替える直前のシーン（戻り先）。シミュレートの開始・止めた後・利用者が
+    // 読込 / 全消し / XML の適用をしたら捨てる。document() の写し（番号を詰めた文書。
+    // 共通イベント・グローバルの計算式 / プレハブ / 共用 UI は中身ごと入っている）と、
+    // 保存の目印（libBaseline_・変更のある共通イベントの名前）= 戻ったときに未保存の
+    // 編集を失わない（ファイルからは読み直さない）。
+    struct SwitchReturn {
+        wizengine::editor::SceneDocument doc;
+        std::string sceneFile;
+        wizengine::LibraryBaseline baseline;
+        std::vector<std::string> dirtyEvents;
+    };
+    std::unique_ptr<SwitchReturn> switchReturn_;
+    // loadDocument の切り替え: switching = 切り替え / 戻しの中（戻り先を捨てない）、
+    // keepLibraries = 文書に入っている共通 / グローバルの中身をそのまま使う（ファイルを
+    // 読まない・libBaseline_ を空にしない。戻すときだけ）。
+    bool sceneSwitching_ = false;
+    bool loadKeepsLibraries_ = false;
+    // OpenXR モード: ensureHmdCamera を呼んだ（= シーンを切り替えたら選び直す）と、その番号。
+    bool hmdMode_ = false;
+    std::atomic<std::size_t> hmdCamera_{0};
     std::mutex poseMutex_;
     std::vector<BodyTransform> latestPoses_;  // one per box, in box order
     // ソフトボディの粒子位置（3 個で 1 粒子、オブジェクト番号ごと。剛体は

@@ -430,6 +430,7 @@ set(WIZ_SCENE_SOURCES
     src/scene/SceneEvents.cpp
     src/scene/SceneFluid.cpp
     src/scene/SceneAudio.cpp
+    src/scene/SceneSwitch.cpp
     src/scene/SceneLibrary.cpp
     src/scene/SceneSerialize.cpp
     src/scene/SceneTerrain.cpp

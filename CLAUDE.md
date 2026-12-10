@@ -377,7 +377,9 @@ OpenXR の HMD（`server.mode="xr"`、下の「OpenXR モード」の項）が�
   （ランタイムが無い・HMD が無い = `XR_ERROR_FORM_FACTOR_UNAVAILABLE`・セッションを作れない）
   ときは LOGW を出して Window モードとして走る**。見るカメラは最初の有効な XR カメラ、
   無ければカメラ 0 を XR カメラにする（文書は書き換えない。`editXrCamera` の「エディタ
-  カメラは XR にできない」はエディタのある起動だけ）。
+  カメラは XR にできない」はエディタのある起動だけ）。規則は `Scene::ensureHmdCamera` の
+  1 か所で、main が起動時に呼び、イベントでシーンを切り替えたら Scene が呼び直す（main は
+  毎フレーム `Scene::hmdCamera()` を読み、ミラーの窓のカメラも付け替える）。
   * **係は `src/openxr/OpenXrSession.{h,cpp}`**（`wizengine::openxr::Session`、pimpl。
     ヘッダは OpenXR / Vulkan / Filament の型を出さない）。流れ: `createInstance`
     （`XR_KHR_vulkan_enable2` の有無・HMD の system・ブレンドモード = OPAQUE 優先・
@@ -1559,7 +1561,9 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
   タグを流すが、d3d12videosink はそれに " : CharonCore.exe" を足すので、Windows では描画
   ループの `maintainWindow` が直す。**窓はタイトルで探す**（このプロセスの見えている窓の
   うち、文字列がタイトルそのものか「タイトル : 」で始まるもの。見つけた HWND は覚える）
-  ので、窓ごとにタイトルを別々にしてある。
+  ので、窓ごとにタイトルを別々にしてある。イベントでシーンを切り替えたら、描画ループが
+  シーン名の変化を見て `VideoStreamer::setTitle`（タグを流し直し、Windows は次の
+  `maintainWindow` で書き直す）。
   **出すモニター**: config.json の `window.monitors`（`[カメラ 0, カメラ 1, ...]` の順に
   モニターの番号、0 / 書かない = OS 任せ）。番号は `VideoStreamer::monitors()`
   （EnumDisplayMonitors）で **1 = 主モニター、2.. = 残りを左から（同じ左端なら上から）**、
@@ -3107,6 +3111,38 @@ CameraRotate / CameraPan / CameraZoom**（入力の量でカメラを動かす�
   （`rigGeneration_` が進む）と掛かる前の視点へ戻す。見本は
   `assets/scenes/vehicle.xml` の `follow_car`（onUpdate → 3 つ、Camera 1。
   編集の視点 = Camera 0 は取られない）。
+- **シーンの切り替え（アクション LoadScene、🎬「シーンを切り替える」。Unity の
+  SceneManager.LoadScene + Play モード。`scene/SceneSwitch.cpp`）**: 文書は `<node
+  type="loadScene" scene="名前">`（`NodeDesc::element`、assets/scenes/<名前>.xml。**空 = 今の
+  シーンを読み直して最初から** = リトライ。名前の決まりは英数字と _ -、`.xml` は落として
+  読み、他の字を書いたら警告して詰めた名前で読む）。target は持たない。ノードエディタの
+  欄は保存済みシーンの選択（/scene の `files`）。シミュレート中に発火すると
+  `requestSceneSwitch` で頼むだけで、**そのステップのイベントを全部終えてから**
+  （`stepPhysics` の終わり = `switchSceneNow`）読み込む = イベントの実行中に一覧を作り
+  直さない。同じステップで何度来ても最後の 1 つ。読み込んだら**開始の手順をやり直す**
+  （`enterMode` の中身を `beginSimulationRun` / `endSimulationRun` に分けた。設計の姿勢・
+  ジョイント・ケーブル・流体粒子・モーダル。`resetGraphRuntime` も通るので OnSimStart は
+  新しいシーンでもう一度発火し、世代（runGeneration）が進んで制御器・音・車・XR のリグも
+  やり直す）。モードはシミュレートのまま（modeEpoch は進まない）。読めない名前は今の
+  シーンに留まり、ステータスと LOGW に理由。**戻り先**: 最初に切り替える直前の
+  `document()` の写し（`Scene::SwitchReturn`、シーン名と保存の目印 `libBaseline_`・変更の
+  ある共通イベントの名前も）を持ち、**シミュレートを止める（エディタへ戻る）・Reset で
+  その写しへ戻す**（`restoreSwitchedScene`。Reset は戻してから始め直す = 「最初から」）。
+  戻すときは共通イベント・グローバルの計算式 / プレハブ・共用 UI を**ファイルから読み
+  直さず写しの中身を使い**（`loadKeepsLibraries_`）、目印も入れ直す = 走らせる前の未保存の
+  編集は失われず、戻った後の 💾 保存でそれまでどおり書かれる。テレインの格子は写しに
+  入らない（.terrain が持つ）ので、**テレインに未保存の編集があるときは切り替えを断る**
+  （ステータスで知らせる）。戻すとテレインの取り消しの記録は消える（保存済みの形には
+  戻る）。利用者が自分で読込・📄 XML の適用・全消しをしたら戻り先は捨てる
+  （`loadDocument` の先頭。切り替え / 戻しそのものは `sceneSwitching_` で除く）。走らせて
+  いる間の編集（シミュレート中の edit.*）は、戻すと切り替える前のシーンの状態になる
+  （Unity と同じ）。Window / XR モードにはエディタが無いので、Reset だけが戻す。XR モードは
+  切り替えのたびに HMD のカメラを選び直し（`Scene::ensureHmdCamera`）、Window モードの窓の
+  タイトルもシーン名を付け直す（`VideoStreamer::setTitle`）。シミュレートの AI はメッセージ
+  （OnMessage → LoadScene）で切り替えられる。確認: web モードで切り替え・空の名前の読み
+  直し・停止で元のシーン（未保存の追加と共通イベントの未保存の変更込み）へ戻る・Reset で
+  元から始め直す・無い名前で留まる・XML の往復と警告、Window モードで切り替え・Reset・
+  窓のタイトル（Windows 実機）。XR モード（HMD）は未確認。
 - **ノードの見出し行の ✕ はドラッグの始まりにしない**（nodesEl の
   pointerdown で `.ndDel` を先に弾く）。ポインタをキャプチャすると続く click が
   キャプチャ先へ送られ、✕ の onclick が呼ばれなかった。
@@ -3227,6 +3263,7 @@ src/
                  （シーン文書。エンジン非依存。XML の DOM そのものは core/Xml）
   scene/         Scene（Scene.cpp / SceneEdit.cpp / SceneEvents.cpp /
                  SceneSerialize.cpp / SceneFluid.cpp / SceneAudio.cpp / SceneXr.cpp / SceneXrHands.cpp /
+                 SceneSwitch.cpp（イベントでのシーンの切り替え）/
                  SceneLibrary.cpp / SceneTerrain*.cpp / SceneUi*.cpp + 私的ヘッダ
                  SceneInternal.h）, SceneConfig,
                  EditorState, GameObject, CameraObject, BoxController,
@@ -3706,7 +3743,8 @@ tune=zerolatency ! rtph264pay ! udpsink host=127.0.0.1 port=5000` に置き換�
   付けられる。マウスで掴んだ物を動かすのも既定アセット `pickup` の仕事、シミュレート中の
   カメラのマウス操作も既定アセット `camera_control`（ドラッグ・ホイールのトリガーと、入力の
   量でカメラを動かすアクション）の仕事で、エンジンには焼き込んでいない（エディタモードの
-  カメラ操作は組み込み）。上の「イベントアセット」の章を参照）。
+  カメラ操作は組み込み）。シーンの切り替え（LoadScene。止める・Reset で元のシーンへ
+  戻る）もアクションの 1 つ。上の「イベントアセット」の章を参照）。
 - 済: フォトリアル描画（シーン文書の `<visual>` = 影 PCSS / MSAA / TAA /
   AO / ブルーム / スクリーン空間反射 / 被写界深度 / ビネット・物理カメラの
   露出・トーンマップと色調整、`<geom>` / `<part>` の PBR 材質、
