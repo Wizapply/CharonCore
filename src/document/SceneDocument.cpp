@@ -550,6 +550,7 @@ xml::Element bodyElement(const BodyDesc& b) {
     setVec3(body, "pos", b.position);
     setVec3(body, "euler", b.rotation);
     body.setBool("fixed", b.fixed);
+    if (b.kinematic) body.setBool("kinematic", true);
 
     // geom の無いボディ（プレハブの部品だけ）: MJCF と同じく <geom> を書かず、
     // 質量だけ body に付ける。
@@ -593,11 +594,16 @@ BodyDesc bodyFromXml(const xml::Element& e,
     b.position = getVec3(e, "pos", b.position);
     b.rotation = getVec3(e, "euler", b.rotation);
     b.fixed = e.boolean("fixed", b.fixed);
+    b.kinematic = e.boolean("kinematic", b.kinematic);
 
     // 構造の検査。MJCF の入れ子 <body> は親からの相対姿勢なので、姿勢を
     // 合成せずに取り込むと物が別の場所に出る - 黙って捨てず、必ず伝える。
     const std::string label =
         b.name.empty() ? std::string("(unnamed)") : b.name;
+    if (b.kinematic && b.fixed) {
+        warn("<body name=\"" + label + "\">: kinematic and fixed - kinematic wins");
+        b.fixed = false;
+    }
     std::size_t geoms = 0;
     for (const auto& c : e.children()) {
         if (c.name() == "geom") {

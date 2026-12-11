@@ -291,6 +291,14 @@ public:
     // 掴みはこれを見て引っぱり線ごと諦める。
     bool bodyFixed(std::size_t id) const;
 
+    // キネマティックにする / 戻す（物理プラグインの約束 v14）。力・重力・接触では動かず、
+    // setBodyVelocity で書いた速度（世界の座標）で進む。プラグインはそのまま中継する。
+    // 組み込みの Chrono には無いので「固定 + 毎ステップ速度 x dt だけ置き直す」で近似する
+    // （Core は固定の物の速度を接触に入れないので、押す相手はめり込みの戻しで押され、
+    // 摩擦で運ばれない）。ソフトボディ・粒子群は対象外（何もしない）。
+    void setBodyKinematic(std::size_t id, bool kinematic);
+    bool bodyKinematic(std::size_t id) const;
+
     // 削除相当。固定して地面のはるか下へ退避させ、Core では当たり判定も切って
     // 系から外す（RemoveBody）。Multicore は退避だけ（当たり判定のフラグも
     // 触らない）。どちらも番号は詰めず、ChBody のオブジェクトは名簿に残す。

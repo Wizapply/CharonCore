@@ -30,6 +30,7 @@ void PhysicsWorld::recreate(PhysicsBackend backend, ContactMethod contact) {
     // 名簿を空にすると、番号と並ぶ担当の配列（ソフトボディの一覧など）も
     // onBodiesCleared で捨てられる（系を壊す前 = 途中で例外が出ても古い番号が残らない）。
     p_->bodies.clear();
+    p_->kinematic.clear();  // 番号は作り直しで全部無効になる
     // clear がコールバックの持ち主を切り離し、ゴーストの番号は状態ごと捨てる
     // （フレームは残す）。Scene が作り直したあとに setTerrain を呼び直す。
     p_->terrain.clear();

@@ -488,6 +488,9 @@ struct BodyDesc {
     Vec3d rotation{0.0, 0.0, 0.0};  // オイラー角（度, X→Y→Z の順）
     double mass = 1.0;              // kg。密度は体積から逆算する
     bool fixed = false;             // true = 動かない土台
+    // true = キネマティック（力・重力・接触では動かず、速度 velocity / angvel と制御器の
+    // body:<名前>.vx.. で進む。他の物は押す。物理プラグインの約束 v14）。fixed より勝つ。
+    bool kinematic = false;
     Color3 color;
     // 材質（PBR）。色と違って「どう光るか」だけを決める。
     MaterialDesc material;
@@ -1816,6 +1819,7 @@ inline nlohmann::json toJson(const BodyDesc& b) {
     j["rotation"] = toJson(b.rotation);
     j["mass"] = b.mass;
     j["fixed"] = b.fixed;
+    j["kinematic"] = b.kinematic;
     j["color"] = colorToHex(b.color);
     j["material"] = toJson(b.material);  // 材質（PBR）
     j["events"] = b.events;  // 付いているイベントアセット名
@@ -1875,6 +1879,7 @@ inline BodyDesc bodyFromJson(const nlohmann::json& j, const BodyDesc& base) {
     b.rotation = vec3FromJson(j.value("rotation", nlohmann::json()), b.rotation);
     b.mass = j.value("mass", b.mass);
     b.fixed = j.value("fixed", b.fixed);
+    b.kinematic = j.value("kinematic", b.kinematic);
     if (j.contains("color") && j["color"].is_string()) {
         b.color = colorFromHex(j["color"], b.color);
     }
@@ -3028,6 +3033,10 @@ inline BodyDesc clampBody(BodyDesc b) {
     b.position.y = cl(b.position.y, -500.0, 500.0, d.position.y);
     b.position.z = cl(b.position.z, -500.0, 500.0, d.position.z);
     b.soft = clampSoft(b.soft);
+    // キネマティックは固定より勝つ（両方書かれたら固定を外す）。ソフトボディ・ソフトボディ車は
+    // 粒子 / 代理を別の仕組みが動かすので持たない。
+    if (b.kinematic) b.fixed = false;
+    if (b.hasSoft || b.hasSoftCar) b.kinematic = false;
     b.material = clampMaterial(b.material);
     b.surface = clampSurface(b.surface);
     b.layer = int(cl(double(b.layer), 0.0, double(kCollisionLayers - 1), double(d.layer)));

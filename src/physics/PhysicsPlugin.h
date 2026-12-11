@@ -38,6 +38,7 @@
 //           11 = ボディごとの接触の固さ（World::setBodyContactStiffness。ヤング率）、
 //           12 = 破断の判定から軸方向の力を除く（JointDesc の breakLateral）、
 //           13 = 軸の向きだけ別の柔らかさ（JointDesc の linComplianceAxial / rotComplianceAxial）。
+//           14 = キネマティックのボディ（World::setBodyKinematic）。
 
 #include <cstddef>
 
@@ -51,7 +52,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 13;
+constexpr int kApiVersion = 14;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -306,6 +307,16 @@ public:
     // 無視してよい。0 以上のときだけ追加の直後（step の前）に 1 度呼ばれ、実行中の物性の変更では
     // 毎回呼ばれる（負 = 既定に戻す）。
     virtual void setBodyContactStiffness(std::size_t id, float youngsModulus) = 0;
+
+    // ---- キネマティックのボディ（v14）----
+    // kinematic = true: 力・重力・接触・ジョイントの反力では動かず、setBodyVelocity で与えた線速度・
+    // 角速度（世界の座標、角速度は rad/s）で毎ステップ位置と姿勢を進める（速度は次に書かれるまで保つ）。
+    // 他の動くボディとは、その速度で動く相手として当たる（押す・摩擦で運ぶ）。固定のボディとは当たらなくてよい。
+    // false で動くボディ（力で動く）に戻す。固定（setBodyFixed）とは別の状態で、両方が書かれたときは
+    // Charon がキネマティックを優先して固定を外して渡す。文書の <body kinematic="true">。
+    // true のときだけ追加の直後（step の前）に 1 度呼ばれる。持たないエンジンは log で知らせ、
+    // 固定 + 毎ステップの置き直しで近似してよい。
+    virtual void setBodyKinematic(std::size_t id, bool kinematic) = 0;
 
 protected:
     ~World() = default;  // destroy を通す

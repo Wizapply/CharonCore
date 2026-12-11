@@ -533,6 +533,7 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
         e["heldBy"] = heldBy[i];
         e["shape"] = ed::shapeName(boxes_[i].desc.shape);
         if (boxes_[i].desc.fixed) e["fixed"] = true;
+        if (boxes_[i].desc.kinematic) e["kinematic"] = true;
         // 名前は付けた物だけ送る（512個ぶんの既定名を毎回運ぶのは無駄）。
         if (!boxes_[i].desc.name.empty()) e["name"] = boxes_[i].desc.name;
         // 付いているイベントアセット（階層一覧の ⚡ バッジ）。付いていない
