@@ -329,6 +329,10 @@ std::size_t PluginWorld::withOptions(std::size_t id, const BodyOptions& options)
         w_->setBodyMassProperties(id, pl::Vec3{in.x(), in.y(), in.z()},
                                   pl::Vec3{cm.x(), cm.y(), cm.z()});
     }
+    // 衝突レイヤ（v10）は既定（層 0・当たらない層なし）でないときだけ呼ぶ。
+    if (id != kInvalidId && (options.layer != 0 || options.nocollide != 0)) {
+        w_->setBodyCollisionLayer(id, options.layer, options.nocollide);
+    }
     // 面の速度（v8）は零なら呼ばない（既定 = 無し）。
     const auto& v = options.surfaceVelocity;
     if (id != kInvalidId && (v.x() != 0.0 || v.y() != 0.0 || v.z() != 0.0)) {
