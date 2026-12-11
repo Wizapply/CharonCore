@@ -227,7 +227,7 @@ void PhysicsWorld::setSmcDefaults(double young, double poisson) {
 }
 
 bool PhysicsWorld::setBodySurface(std::size_t id, const BodyOptions& options) {
-    if (plugin_) return true;  // PoC: 全ボディ共通の材質
+    if (plugin_) { plugin_->setBodySurface(id, options); return true; }
     return p_->materials.setBodySurface(id, options);
 }
 

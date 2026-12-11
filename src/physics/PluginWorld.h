@@ -47,6 +47,9 @@ public:
     void setNumThreads(int threads);
     void setSurfaceMaterial(float friction, float restitution);
     void setRollingFriction(float rolling, float spinning);
+    // ボディごとの接触材質（v7。負の欄はシーンの値）と 2 体の値の合わせ方（CombineMode の順）。
+    void setBodySurface(std::size_t id, const BodyOptions& options);
+    void setSurfaceCombine(int mode);
     void setDamping(double linearPerSecond, double angularPerSecond);
 
     // 引数の意味は PhysicsWorld の同名メソッドと同じ。
@@ -65,7 +68,8 @@ public:
                               const std::vector<ExtraShape>& extras,
                               chrono::ChVector3d* hullCenter);
 
-    // 追加した直後に BodyOptions のうちプラグインが受けるもの（いまは重力のオン / オフ）を
+    // 追加した直後に BodyOptions のうちプラグインが受けるもの（重力のオン / オフと、
+    // 摩擦・反発・転がり抵抗）を
     // 当てて、番号をそのまま返す。
     std::size_t withOptions(std::size_t id, const BodyOptions& options);
     void setBodyGravity(std::size_t id, bool enabled);

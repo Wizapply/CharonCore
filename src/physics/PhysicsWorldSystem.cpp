@@ -8,6 +8,7 @@
 #include <string>
 
 void PhysicsWorld::setMaterialCombine(CombineMode mode) {
+    if (plugin_) plugin_->setSurfaceCombine(static_cast<int>(mode));
     p_->system.setMaterialCombine(mode);
 }
 
