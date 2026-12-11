@@ -576,6 +576,11 @@ public:
     // 物理とは別に描画用の値を持つ部品（VehicleComponent の車輪）が、車体と
     // 同じ割合で補間するために読む。
     double renderAlpha() const { return renderAlpha_; }
+    // このフレームで描かない物か（RENDER スレッド専用）。シミュレート中に休ませた
+    // 物（約束 v22）。本体の形と同じく、プレハブの部品もこれを見て隠す。
+    bool renderHidden(std::size_t index) const {
+        return index < renderHidden_.size() && renderHidden_[index] != 0;
+    }
     // このフレームが描くシミュレーション時刻（RENDER スレッド専用。補間した
     // 姿勢と同じ時刻 = 前回と今回の物理フレームの間を renderAlpha で分けた値。
     // 補間していないときは最新のフレームの時刻）。見た目だけの粒子の年齢を
