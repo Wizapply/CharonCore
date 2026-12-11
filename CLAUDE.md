@@ -1825,7 +1825,7 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
   減衰・置き直し・固定・力・速度・接触の報告と、**ジョイント**（v2。`JointDesc` は `JointSpec` と
   同じ意味 = ワールドの anchor / axis、b から見た a が axis まわりに右ねじで正、0 = 張った姿勢、
   モータ・範囲・ばね・破断・反力。v3 で拘束の柔らかさ `linCompliance / rotCompliance / complianceDamping`
-  を足した（負 = エンジンの既定）。v4 でモータの力の上限 `motorMaxForce`（負 = 上限なし）、v5 で拘束の遊び `linSlack / rotSlack`（m・rad、負 = 遊びなし）、v6 で重力場 `World::setGravityField`（点へ向かう一定の大きさ / 距離に比例）を足した。v7 でボディごとの接触材質 `World::setBodySurface`（摩擦・反発・転がり抵抗、負 = 共通の値。`<geom friction restitution rolling>` と実行中の `PhysicsWorld::setBodySurface` を中継）と 2 体の合わせ方 `setSurfaceCombine`（`<option combine>`、転がり抵抗はいつも小さいほう）を足した。種類ごとにプラグインが受けるか決め、受けない種類は
+  を足した（負 = エンジンの既定）。v4 でモータの力の上限 `motorMaxForce`（負 = 上限なし）、v5 で拘束の遊び `linSlack / rotSlack`（m・rad、負 = 遊びなし）、v6 で重力場 `World::setGravityField`（点へ向かう一定の大きさ / 距離に比例）を足した。v7 でボディごとの接触材質 `World::setBodySurface`（摩擦・反発・転がり抵抗、負 = 共通の値。`<geom friction restitution rolling>` と実行中の `PhysicsWorld::setBodySurface` を中継）と 2 体の合わせ方 `setSurfaceCombine`（`<option combine>`、転がり抵抗はいつも小さいほう）を足した。v8 で面の速度 `World::setBodySurfaceVelocity`（m/s、ボディの座標 = コンベア。文書は `<geom surfvel="x y z">`、JSON は `surface.velocity`。組み込みの物理には無く、1 度警告して無視）を足した。種類ごとにプラグインが受けるか決め、受けない種類は
   kInvalidJoint = そのジョイントだけ張らない）。ソフトボディ・ケーブル・テレイン・流体・
   シャフト網・モーダルは作らずに断る（三角メッシュの当たり判定は凸包で代用）。読めない・作れないときは LOGW を出して
   Core で走る。**商用エンジンの実装はこのリポジトリに入れない**（利用規約で API の公開が

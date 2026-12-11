@@ -163,6 +163,8 @@ struct BodyOptions {
     // コンテナ）。Core 専用。零 = 無し。
     chrono::ChVector3d force{0.0, 0.0, 0.0};
     chrono::ChVector3d torque{0.0, 0.0, 0.0};
+    // 面の速度（m/s、ボディの座標。コンベア）。物理プラグインだけが効かせる。零 = 無し。
+    chrono::ChVector3d surfaceVelocity{0.0, 0.0, 0.0};
 };
 
 // ---- ケーブル（FEA の ANCF 梁）---------------------------------------------

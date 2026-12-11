@@ -426,6 +426,9 @@ struct SurfaceDesc {
     // （-1 = シーン設定 SimSettings::young / poisson）。NSC では無視。
     float young = -1.0f;
     float poisson = -1.0f;
+    // 面の速度（m/s、ボディの座標）。触れた物を、この面が動いているものとして摩擦で運ぶ
+    // （コンベア）。0 = 無し。物理プラグインだけが効かせ、組み込みの物理は警告して無視する。
+    Vec3d velocity{0.0, 0.0, 0.0};
 };
 // 有限でない値（NaN と ±∞）は既定値（SurfaceDesc の初期値 = シーン設定 / 粘着 0）。
 inline SurfaceDesc clampSurface(SurfaceDesc s) {
@@ -442,12 +445,19 @@ inline SurfaceDesc clampSurface(SurfaceDesc s) {
     else s.young = -1.0f;
     if (s.poisson >= 0.0f) s.poisson = cl(s.poisson, 0.0f, 0.49f, d.poisson);
     else s.poisson = -1.0f;
+    for (double* v : {&s.velocity.x, &s.velocity.y, &s.velocity.z}) {
+        *v = std::isfinite(*v) ? std::clamp(*v, -100.0, 100.0) : 0.0;
+    }
     return s;
 }
 inline bool operator==(const SurfaceDesc& a, const SurfaceDesc& b) {
     return a.friction == b.friction && a.restitution == b.restitution &&
            a.rolling == b.rolling && a.cohesion == b.cohesion &&
-           a.young == b.young && a.poisson == b.poisson;
+           a.young == b.young && a.poisson == b.poisson && a.velocity.x == b.velocity.x &&
+           a.velocity.y == b.velocity.y && a.velocity.z == b.velocity.z;
+}
+inline bool surfaceHasVelocity(const SurfaceDesc& s) {
+    return s.velocity.x != 0.0 || s.velocity.y != 0.0 || s.velocity.z != 0.0;
 }
 inline bool operator!=(const SurfaceDesc& a, const SurfaceDesc& b) { return !(a == b); }
 // 「どれか 1 つでもシーン設定と違う値を持つか」= 専用の接触材質が要るか。
@@ -1803,7 +1813,8 @@ inline nlohmann::json toJson(const BodyDesc& b) {
                     {"rolling", b.surface.rolling},
                     {"cohesion", b.surface.cohesion},
                     {"young", b.surface.young},
-                    {"poisson", b.surface.poisson}};
+                    {"poisson", b.surface.poisson},
+                    {"velocity", toJson(b.surface.velocity)}};
     j["layer"] = b.layer;
     j["nocollide"] = b.nocollide;
     j["gravity"] = b.gravity;
@@ -1823,6 +1834,7 @@ inline SurfaceDesc surfaceFromJson(const nlohmann::json& j, const SurfaceDesc& b
     s.cohesion = float(jsonNumber(j, "cohesion", s.cohesion));
     s.young = float(jsonNumber(j, "young", s.young));
     s.poisson = float(jsonNumber(j, "poisson", s.poisson));
+    s.velocity = vec3FromJson(j.value("velocity", nlohmann::json()), s.velocity);
     return clampSurface(s);
 }
 
