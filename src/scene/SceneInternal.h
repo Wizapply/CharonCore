@@ -165,6 +165,9 @@ inline JointSpec toJointSpec(const ed::JointDesc& j) {
     s.linCompliance = j.linCompliance;
     s.rotCompliance = j.rotCompliance;
     s.complianceDamping = j.complianceDamping;
+    // 遊び: 回転は文書では度。負 = 遊びなし。
+    s.linSlack = j.linSlack;
+    s.rotSlack = j.rotSlack >= 0.0 ? j.rotSlack * toRad : -1.0;
     return s;
 }
 

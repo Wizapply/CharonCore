@@ -603,6 +603,10 @@ struct JointDesc {
     double linCompliance = -1.0;
     double rotCompliance = -1.0;
     double complianceDamping = -1.0;
+    // 拘束の遊び（文書では slack="並進 回転"）。止めている並進 (m)・回転 (度) を、張った
+    // 姿勢から ±この量まで自由に動かす。負 = 遊びなし。
+    double linSlack = -1.0;
+    double rotSlack = -1.0;
 };
 
 // ジョイントの値を常識的な範囲へ。リミットは lo <= hi に並べ替える。有限でない値
@@ -631,6 +635,10 @@ inline JointDesc clampJoint(JointDesc j) {
     j.linCompliance = soft(j.linCompliance, d.linCompliance);
     j.rotCompliance = soft(j.rotCompliance, d.rotCompliance);
     j.complianceDamping = soft(j.complianceDamping, d.complianceDamping);
+    j.linSlack = cl(j.linSlack, -1.0, 1000.0, d.linSlack);
+    if (j.linSlack < 0.0) j.linSlack = -1.0;
+    j.rotSlack = cl(j.rotSlack, -1.0, 180.0, d.rotSlack);
+    if (j.rotSlack < 0.0) j.rotSlack = -1.0;
     if (j.ratio == 0.0) j.ratio = d.ratio;
     j.ratio = cl(j.ratio, -1000.0, 1000.0, d.ratio);
     j.pitch = cl(j.pitch, -10.0, 10.0, d.pitch);
@@ -1911,6 +1919,8 @@ inline nlohmann::json toJson(const JointDesc& jt) {
     j["linCompliance"] = jt.linCompliance;
     j["rotCompliance"] = jt.rotCompliance;
     j["complianceDamping"] = jt.complianceDamping;
+    j["linSlack"] = jt.linSlack;
+    j["rotSlack"] = jt.rotSlack;
     return j;
 }
 
@@ -1947,6 +1957,8 @@ inline JointDesc jointFromJson(const nlohmann::json& j, const JointDesc& base) {
     jt.linCompliance = jsonNumber(j, "linCompliance", jt.linCompliance);
     jt.rotCompliance = jsonNumber(j, "rotCompliance", jt.rotCompliance);
     jt.complianceDamping = jsonNumber(j, "complianceDamping", jt.complianceDamping);
+    jt.linSlack = jsonNumber(j, "linSlack", jt.linSlack);
+    jt.rotSlack = jsonNumber(j, "rotSlack", jt.rotSlack);
     return clampJoint(jt);
 }
 
