@@ -104,6 +104,7 @@ std::size_t PhysicsWorld::retiredBodiesInSystem() const {
 
 void PhysicsWorld::disableBody(std::size_t id) {
     p_->kinematic.erase(id);  // 退避した物を動かし続けない
+    p_->suspended.erase(id);
     if (plugin_) return plugin_->disableBody(id);
     if (id >= p_->bodies.count() || !p_->bodies.active(id)) return;
     // テレインのゴーストは TerrainContact の持ち物: 系から外すと、直前の

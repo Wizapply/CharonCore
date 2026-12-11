@@ -500,6 +500,9 @@ struct BodyDesc {
     // true = キネマティック（力・重力・接触では動かず、速度 velocity / angvel と制御器の
     // body:<名前>.vx.. で進む。他の物は押す。物理プラグインの約束 v14）。fixed より勝つ。
     bool kinematic = false;
+    // false = 休ませて始める（動かず何とも当たらない。制御器の body:<名前>.enabled で戻す。
+    // 物理プラグインの約束 v22）。開始・Reset でこの値に戻る。
+    bool enabled = true;
     Color3 color;
     // 材質（PBR）。色と違って「どう光るか」だけを決める。
     MaterialDesc material;
@@ -1856,6 +1859,7 @@ inline nlohmann::json toJson(const BodyDesc& b) {
     j["mass"] = b.mass;
     j["fixed"] = b.fixed;
     j["kinematic"] = b.kinematic;
+    j["enabled"] = b.enabled;
     j["hullParts"] = b.hullParts;
     j["color"] = colorToHex(b.color);
     j["material"] = toJson(b.material);  // 材質（PBR）
@@ -1917,6 +1921,7 @@ inline BodyDesc bodyFromJson(const nlohmann::json& j, const BodyDesc& base) {
     b.mass = j.value("mass", b.mass);
     b.fixed = j.value("fixed", b.fixed);
     b.kinematic = j.value("kinematic", b.kinematic);
+    b.enabled = j.value("enabled", b.enabled);
     b.hullParts = j.value("hullParts", b.hullParts);
     if (j.contains("color") && j["color"].is_string()) {
         b.color = colorFromHex(j["color"], b.color);

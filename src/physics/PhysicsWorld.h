@@ -311,6 +311,14 @@ public:
     void setBodyKinematic(std::size_t id, bool kinematic);
     bool bodyKinematic(std::size_t id) const;
 
+    // 休ませる / 戻す（物理プラグインの約束 v22）。休ませたボディは動かず何とも当たらない
+    // （姿勢は残す）。戻すと元の固定 / 動くの状態に戻り、次の step から当たる。disableBody と違って
+    // 戻せる。プラグインはそのまま中継する。組み込みの Chrono は「固定 + 当たり判定を切る」
+    // （Multicore は当たり判定のフラグを触れないので固定だけ = 固定でない物とは当たる。警告）。
+    // ソフトボディ・粒子群は対象外（何もしない）。
+    void setBodyEnabled(std::size_t id, bool enabled);
+    bool bodyEnabled(std::size_t id) const;
+
     // 削除相当。固定して地面のはるか下へ退避させ、Core では当たり判定も切って
     // 系から外す（RemoveBody）。Multicore は退避だけ（当たり判定のフラグも
     // 触らない）。どちらも番号は詰めず、ChBody のオブジェクトは名簿に残す。

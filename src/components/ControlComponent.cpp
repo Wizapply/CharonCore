@@ -888,6 +888,17 @@ void ControlComponent::applyOutputs(Scene& scene, Runtime& rt, double dt) {
                         w.v[k] = v;
                         break;
                     }
+                    case ctl::Quantity::Enabled: {
+                        // 0.5 をまたいだときだけ切り替える（最初の評価は今の状態と違うときだけ効く）。
+                        const bool on = v > 0.5;
+                        if (b.applied && (b.lastApplied > 0.5) == on) break;
+                        const GameObject& o = scene.object(std::size_t(b.object));
+                        if (!o.alive || o.physId == GameObject::kInvalidId) break;
+                        physics.setBodyEnabled(o.physId, on);
+                        b.applied = true;
+                        b.lastApplied = v;
+                        break;
+                    }
                     default: break;
                 }
                 break;

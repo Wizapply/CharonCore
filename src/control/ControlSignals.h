@@ -65,6 +65,10 @@
 //   body:<名前>.vx vy vz       … 速度 (m/s、ワールド)を毎ステップ書く（書かない成分は今の速度のまま）。
 //   body:<名前>.wx wy wz       … 角速度 (rad/s、ワールド)。キネマティックのボディ（<body kinematic>）を
 //                                動かすための口。動くボディに書くと力を無視して速度を置き換える
+//   body:<名前>.enabled        … ボディを休ませる / 戻す（0.5 以下 = 休ませる: 動かず何とも当たらない、
+//                                0.5 を超える = 戻す。物理プラグインの約束 v22）。0.5 をまたいだときだけ
+//                                切り替える。最初の状態は文書の <body enabled>、開始・Reset でそれに戻る。
+//                                壊れる物を、最初から休ませておいた部品の組へ入れ替える、など
 //   vehicle:<名前>.throttle brake steer handbrake
 //                              … 運転の入力（0..1、steer は -1..1 で + が左）。
 //                                書いた項目だけブラウザの入力を置き換える
@@ -145,7 +149,7 @@ enum class Quantity {
     // vehicle（センサ）
     VehSpeed, Rpm, Gear,
     // アクチュエータ
-    Target,
+    Target, Enabled,
     Fx, Fy, Fz, Tx, Ty, Tz, LFx, LFy, LFz, LTx, LTy, LTz,
     Throttle, Brake, Steer, Handbrake,
     EmitRate,

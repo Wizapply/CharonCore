@@ -877,6 +877,9 @@ void Scene::reset() {
 void Scene::restoreAuthoredPoses() {
     for (auto& obj : boxes_) {
         if (!obj.alive || obj.physId == GameObject::kInvalidId) continue;
+        // 休ませる / 戻す（約束 v22）: 制御器が変えた状態を文書の値へ戻す。置き直しの前に
+        // 戻す（戻すときに速度を捨てるので、初速は下で与える）。状態が同じなら何もしない。
+        physics_.setBodyEnabled(obj.physId, obj.desc.enabled);
         const ChVector3d p(obj.desc.position.x, obj.desc.position.y,
                            obj.desc.position.z);
         physics_.placeBody(obj.physId, p, quatFromEuler(obj.desc.rotation));
@@ -1333,6 +1336,7 @@ void Scene::buildRenderFrame() {
     const double now = wizengine::steadyNowSeconds();
     const bool simulating = editor_.mode() == ed::AppMode::Simulate;
     std::lock_guard<std::mutex> lk(poseMutex_);
+    renderHidden_ = latestHidden_;
     // 補間するのは「シミュレート中で、2 つのフレームの間にも、最後のフレーム
     // の後にも置き直しが無い」ときだけ。それ以外（エディタ・開始直後・
     // Reset・読込）は最新の姿勢をそのまま描く = 置き直した物が前の場所から
@@ -1386,6 +1390,10 @@ void Scene::snapshot(bool cut) {
     // 全オブジェクトぶんの外側の配列を持つ（剛体のぶんは空のまま = 確保
     // しない）。
     std::vector<std::vector<float>> soft(boxes_.size());
+    // 休ませた物（約束 v22）はシミュレート中だけ描かない（世界にいない物として見せる。
+    // エディタでは置き場所を直せるよう描く）。
+    const bool simulatingNow = editor_.mode() == ed::AppMode::Simulate;
+    std::vector<std::uint8_t> hidden(boxes_.size(), 0);
     for (std::size_t i = 0; i < boxes_.size(); ++i) {
         const GameObject& obj = boxes_[i];
         // 消えたオブジェクトの physId は読まない: 系を作り直したあと
@@ -1397,6 +1405,7 @@ void Scene::snapshot(bool cut) {
         }
         // ソフトボディの代表番号なら、粒子群に当てはめた剛体姿勢が返る。
         poses.push_back(physics_.bodyTransform(obj.physId));
+        if (simulatingNow && !physics_.bodyEnabled(obj.physId)) hidden[i] = 1;
         if (obj.alive && obj.lattice) {
             physics_.softParticlePositions(obj.physId, soft[i]);
         }
@@ -1423,6 +1432,7 @@ void Scene::snapshot(bool cut) {
     fade.level = float(sceneFadeLevel(simClock_));
     std::lock_guard<std::mutex> lk(poseMutex_);
     latestPoses_.swap(poses);
+    latestHidden_.swap(hidden);
     latestPoseTime_ = simClock_ - poseTimeBase_;
     latestSoft_.swap(soft);
     latestCables_.swap(cables);
@@ -2040,6 +2050,8 @@ void Scene::applyToRenderer() {
             s = filament::math::float3{float(d.size.x), float(d.size.y),
                                        float(d.size.z)};
         }
+        // 休ませた物（約束 v22）はごく小さく描く = 見えない（0 は法線の行列が作れないので避ける）。
+        if (k < renderHidden_.size() && renderHidden_[k]) s = filament::math::float3{1e-6f};
         auto m = toFilament(poses[k]) * filament::math::mat4f::scaling(s);
         if (obj.modelDraw) {
             // 凸包で当たる物: ボディの原点は凸包の体積重心（Chrono が寄せる）

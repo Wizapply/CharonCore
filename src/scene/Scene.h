@@ -1624,6 +1624,8 @@ private:
     std::atomic<std::size_t> hmdCamera_{0};
     std::mutex poseMutex_;
     std::vector<BodyTransform> latestPoses_;  // one per box, in box order
+    // 休ませた物（約束 v22、シミュレート中だけ）= 描かない。latestPoses_ と同じ並び（1 = 隠す）。
+    std::vector<std::uint8_t> latestHidden_;
     // latestPoses_ がどの時刻のものか（シミュレーション時刻 s）。snapshot() が
     // 姿勢と一緒に書く。外から測るとき、姿勢と時刻を別々に読むと 1 往復ぶん
     // ずれる（落下中は数 cm になる）ので、/scene の JSON に添えて返す。
@@ -1672,6 +1674,7 @@ private:
     std::atomic<double> timeScale_{1.0};  // setTimeScale（どのスレッドからも読む）
     // RENDER スレッド専用: このフレームに描く姿勢（buildRenderFrame が作る）。
     std::vector<BodyTransform> renderPoses_;
+    std::vector<std::uint8_t> renderHidden_;  // latestHidden_ の写し
     std::vector<std::vector<float>> renderSoft_;
     std::vector<std::vector<float>> renderCables_;
     std::vector<std::vector<float>> renderFluid_;

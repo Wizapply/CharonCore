@@ -288,6 +288,9 @@ void PluginWorld::placeBody(std::size_t id, const chrono::ChVector3d& pos,
 
 void PluginWorld::setBodyFixed(std::size_t id, bool fixed) { w_->setBodyFixed(id, fixed); }
 bool PluginWorld::bodyFixed(std::size_t id) const { return w_->bodyFixed(id); }
+void PluginWorld::setBodyEnabled(std::size_t id, bool enabled) {
+    if (id != kInvalidId) w_->setBodyEnabled(id, enabled);
+}
 void PluginWorld::setBodyKinematic(std::size_t id, bool kinematic) {
     if (id != kInvalidId) w_->setBodyKinematic(id, kinematic);
 }
