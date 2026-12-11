@@ -20,6 +20,14 @@ void warnSurfaceVelocity(const BodyOptions& o) {
     warned = true;
     LOGW("physics", "surface velocity (surfvel) needs a physics plugin - ignored by the built-in physics");
 }
+// 摩擦モデル（frictionmodel など）も組み込みの物理には無い（円錐の摩擦のまま）。1 度だけ知らせる。
+void warnFrictionModel(const BodyOptions& o) {
+    static bool warned = false;
+    if (warned || !o.hasFrictionModel()) return;
+    warned = true;
+    LOGW("physics", "friction model (frictionmodel / frictionsolve / frictionnormal / frictiondir) needs a "
+                    "physics plugin - ignored by the built-in physics");
+}
 }  // namespace
 
 namespace {
@@ -57,6 +65,7 @@ std::shared_ptr<ChContactMaterial> ContactMaterials::make() const {
 
 std::shared_ptr<ChContactMaterial> ContactMaterials::materialFor(const BodyOptions& o) {
     warnSurfaceVelocity(o);
+    warnFrictionModel(o);
     const bool custom = hasCustomContact(o) || o.young >= 0.0f || o.poisson >= 0.0f;
     if (!custom) return mat_;
     auto m = make();
@@ -83,6 +92,7 @@ void ContactMaterials::setSmcDefaults(double young, double poisson) {
 bool ContactMaterials::setBodySurface(std::size_t id, const BodyOptions& options) {
     if (id >= bodies_.count()) return false;
     warnSurfaceVelocity(options);
+    warnFrictionModel(options);
     // materialFor と違って young / poisson を見ない。今の動きを保つためで、見るように
     // するのは別の修正の候補。
     const bool custom = hasCustomContact(options);

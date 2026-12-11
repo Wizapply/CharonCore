@@ -190,6 +190,16 @@ struct BodyOptions {
     chrono::ChVector3d torque{0.0, 0.0, 0.0};
     // 面の速度（m/s、ボディの座標。コンベア）。物理プラグインだけが効かせる。零 = 無し。
     chrono::ChVector3d surfaceVelocity{0.0, 0.0, 0.0};
+    // 摩擦モデル（意味は PhysicsPlugin.h の FrictionModel、値は SurfaceDesc と同じ番号）。
+    // 物理プラグインだけが効かせる。全部 既定 = 無し。
+    int frictionModel = 0;
+    int frictionSolve = 0;
+    float frictionNormal = -1.0f;
+    chrono::ChVector3d frictionDir{0.0, 0.0, 0.0};
+    bool hasFrictionModel() const {
+        return frictionModel != 0 || frictionSolve != 0 || frictionNormal > 0.0f ||
+               frictionDir.Length2() > 0.0;
+    }
     // 主慣性モーメント（kg m^2、ボディの軸）。0 以下の成分 = 形と質量から自動。
     chrono::ChVector3d inertia{0.0, 0.0, 0.0};
     // 重心のずらし（ボディのローカル、m）。物理プラグインだけが効かせる。零 = 無し。

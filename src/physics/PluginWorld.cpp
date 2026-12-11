@@ -106,6 +106,16 @@ std::vector<pl::Shape> toPl(const std::vector<ExtraShape>& extras) {
     return out;
 }
 
+// BodyOptions の摩擦モデルの欄を約束の形へ（番号は FrictionModelKind / FrictionSolve と同じ）。
+pl::FrictionModel frictionModelOf(const BodyOptions& o) {
+    pl::FrictionModel m;
+    m.kind = static_cast<pl::FrictionModelKind>(std::clamp(o.frictionModel, 0, 3));
+    m.solve = static_cast<pl::FrictionSolve>(std::clamp(o.frictionSolve, 0, 3));
+    m.normalForce = o.frictionNormal > 0.0f ? double(o.frictionNormal) : -1.0;
+    m.primaryDir = pl::Vec3{o.frictionDir.x(), o.frictionDir.y(), o.frictionDir.z()};
+    return m;
+}
+
 }  // namespace
 
 void setPhysicsPluginPath(const std::string& path) {
@@ -180,6 +190,7 @@ void PluginWorld::setBodySurface(std::size_t id, const BodyOptions& options) {
     const auto& v = options.surfaceVelocity;
     w_->setBodySurfaceVelocity(id, pl::Vec3{v.x(), v.y(), v.z()});
     w_->setBodyContactStiffness(id, options.young);  // v11。負 = 既定に戻す
+    w_->setBodyFrictionModel(id, frictionModelOf(options));  // v23。既定 = 元に戻す
 }
 
 void PluginWorld::setSurfaceCombine(int mode) { w_->setSurfaceCombine(mode); }
@@ -390,6 +401,10 @@ std::size_t PluginWorld::withOptions(std::size_t id, const BodyOptions& options)
     const auto& v = options.surfaceVelocity;
     if (id != kInvalidId && (v.x() != 0.0 || v.y() != 0.0 || v.z() != 0.0)) {
         w_->setBodySurfaceVelocity(id, pl::Vec3{v.x(), v.y(), v.z()});
+    }
+    // 摩擦モデル（v23）は既定でないときだけ呼ぶ。
+    if (id != kInvalidId && options.hasFrictionModel()) {
+        w_->setBodyFrictionModel(id, frictionModelOf(options));
     }
     return id;
 }

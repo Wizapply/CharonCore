@@ -446,6 +446,14 @@ void setSurfaceAttrs(xml::Element& e, const BodyDesc& b) {
     if (b.surface.young >= 0.0f) e.setNumber("young", b.surface.young);
     if (b.surface.poisson >= 0.0f) e.setNumber("poisson", b.surface.poisson, 4);
     if (surfaceHasVelocity(b.surface)) setVec3(e, "surfvel", b.surface.velocity);
+    // 摩擦モデル（物理プラグインだけが効かせる）。既定は書かない。
+    static const char* const kFrictionModels[] = {"", "cone", "box", "scaledbox"};
+    static const char* const kFrictionSolves[] = {"", "direct", "iterative", "split"};
+    if (b.surface.frictionModel > 0) e.set("frictionmodel", kFrictionModels[b.surface.frictionModel]);
+    if (b.surface.frictionSolve > 0) e.set("frictionsolve", kFrictionSolves[b.surface.frictionSolve]);
+    if (b.surface.frictionNormal > 0.0f) e.setNumber("frictionnormal", b.surface.frictionNormal);
+    const auto& fd = b.surface.frictionDir;
+    if (fd.x != 0.0 || fd.y != 0.0 || fd.z != 0.0) setVec3(e, "frictiondir", fd);
     if (b.layer != 0) e.setInt("layer", b.layer);
     if (!b.nocollide.empty()) {
         std::vector<double> v(b.nocollide.begin(), b.nocollide.end());
@@ -477,6 +485,26 @@ void getSurfaceAttrs(const xml::Element& e, BodyDesc& b, const std::string& labe
     b.surface.young = float(e.number("young", b.surface.young));
     b.surface.poisson = float(e.number("poisson", b.surface.poisson));
     b.surface.velocity = getVec3(e, "surfvel", b.surface.velocity);
+    // 摩擦モデル: frictionmodel="cone|box|scaledbox"、frictionsolve="direct|iterative|split"、
+    // frictionnormal（N）、frictiondir（ボディの座標）。物理プラグインだけが効かせる。
+    if (e.has("frictionmodel")) {
+        const std::string m = e.attr("frictionmodel");
+        if (m == "cone") b.surface.frictionModel = 1;
+        else if (m == "box") b.surface.frictionModel = 2;
+        else if (m == "scaledbox") b.surface.frictionModel = 3;
+        else warn("<body name=\"" + label + "\">: frictionmodel=\"" + m +
+                  "\" is unknown (cone / box / scaledbox) - ignored");
+    }
+    if (e.has("frictionsolve")) {
+        const std::string m = e.attr("frictionsolve");
+        if (m == "direct") b.surface.frictionSolve = 1;
+        else if (m == "iterative") b.surface.frictionSolve = 2;
+        else if (m == "split") b.surface.frictionSolve = 3;
+        else warn("<body name=\"" + label + "\">: frictionsolve=\"" + m +
+                  "\" is unknown (direct / iterative / split) - ignored");
+    }
+    b.surface.frictionNormal = float(e.number("frictionnormal", b.surface.frictionNormal));
+    b.surface.frictionDir = getVec3(e, "frictiondir", b.surface.frictionDir);
     b.layer = e.integer("layer", b.layer);
     if (b.layer < 0 || b.layer >= kCollisionLayers) {
         warn("<body name=\"" + label + "\">: layer=\"" + std::to_string(b.layer) +
