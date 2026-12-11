@@ -597,6 +597,10 @@ struct JointDesc {
     // 破断: 拘束の反力（力の大きさ、N）がこれを超えたステップで外れる。
     // 0 = 切れない。外れると onJointBreak トリガーが発火する。
     double breakForce = 0.0;
+    // 破断の判定から軸（axis）方向の力を除く: 反力のうち軸に垂直な成分の大きさを
+    // breakForce と比べる（ヒンジが軸の向きに重さを支えたまま、横へ引きはがす力で
+    // 切れる）。false = 反力の大きさ全体。文書は breakmode="lateral"。
+    bool breakLateral = false;
     // Gear: 変速比（シャフト 2 の角速度 / シャフト 1 の角速度）。Screw:
     // 1 回転あたりの前進 (m)。
     double ratio = 1.0;
@@ -1939,6 +1943,7 @@ inline nlohmann::json toJson(const JointDesc& jt) {
     j["stiffness"] = jt.stiffness;
     j["damping"] = jt.damping;
     j["breakForce"] = jt.breakForce;
+    j["breakLateral"] = jt.breakLateral;
     j["ratio"] = jt.ratio;
     j["epicyclic"] = jt.epicyclic;
     j["pitch"] = jt.pitch;
@@ -1977,6 +1982,7 @@ inline JointDesc jointFromJson(const nlohmann::json& j, const JointDesc& base) {
     jt.stiffness = jsonNumber(j, "stiffness", jt.stiffness);
     jt.damping = jsonNumber(j, "damping", jt.damping);
     jt.breakForce = jsonNumber(j, "breakForce", jt.breakForce);
+    if (j.contains("breakLateral") && j["breakLateral"].is_boolean()) jt.breakLateral = j["breakLateral"];
     jt.ratio = jsonNumber(j, "ratio", jt.ratio);
     if (j.contains("epicyclic") && j["epicyclic"].is_boolean()) jt.epicyclic = j["epicyclic"];
     jt.pitch = jsonNumber(j, "pitch", jt.pitch);

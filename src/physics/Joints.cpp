@@ -140,6 +140,9 @@ std::size_t Joints::add(const JointSpec& spec) {
     JointRec rec;
     rec.type = spec.type;
     rec.breakForce = spec.breakForce;
+    rec.breakLateral = spec.breakLateral;
+    rec.axisBody = b;
+    rec.axisLocal = b->GetRot().RotateBack(axis);
     std::shared_ptr<chrono::ChLinkBase> link;
     bool wantLimit = spec.limited;
     bool limitDone = false;
@@ -796,6 +799,21 @@ void Joints::checkBreaks() {
         if (j.broken || j.breakForce <= 0.0 || j.load) continue;
         double force = 0.0, torque = 0.0;
         if (!reaction(i, force, torque)) continue;
+        if (j.breakLateral) {
+            // 軸に垂直な成分だけを見る。分けられるのは Chrono の拘束リンクの反力だけ
+            // （手計算・柔らかい Fixed・ばね・荷重は全体の大きさのまま）。
+            ChVector3d f;
+            const bool plain = j.link && j.manual.kind == JointRec::Manual::Kind::None &&
+                               !j.softWeld && j.type != JointType::Spring;
+            if (plain && linkReactionWorld(j.link.get(), f, 0)) {
+                const ChVector3d n = j.axisBody->GetRot().Rotate(j.axisLocal);
+                force = (f - n * f.Dot(n)).Length();
+            } else if (!j.lateralWarned) {
+                j.lateralWarned = true;
+                LOGW("physics", "joint #%zu: breakmode=lateral is not available for this joint "
+                                "here - the whole reaction is compared", i);
+            }
+        }
         if (!std::isfinite(force) || force <= j.breakForce) continue;
         // 外すのではなく無効化する。走行中の RemoveLink + Setup は Multicore の
         // データマネージャを壊し、拘束の付いた物が全部 NaN になった。

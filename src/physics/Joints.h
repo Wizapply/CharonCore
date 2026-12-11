@@ -11,6 +11,7 @@
 #include "physics/PhysicsTypes.h"
 
 namespace chrono {
+class ChBody;
 class ChFunction;
 class ChLinkBase;
 class ChLoadBase;
@@ -74,6 +75,12 @@ private:
         JointType type = JointType::Revolute;
         double breakForce = 0.0;
         bool broken = false;
+        // breakmode="lateral": 反力から軸方向を除いて比べる。軸は body b のローカルで持ち、
+        // b の今の姿勢でワールドへ回す（b が固定ならそのまま）。
+        bool breakLateral = false;
+        bool lateralWarned = false;  // 軸方向を分けられない種類（1 度だけ警告）
+        std::shared_ptr<chrono::ChBody> axisBody;
+        chrono::ChVector3d axisLocal{0, 0, 1};
         // Multicore は ChLinkTSDA / ChLinkRSDA / トルク・力モータの力を積分に
         // 取り込まない（IntLoadResidual_F を使わない）ので、そちらでは毎
         // ステップ手で力積を掛ける。Core では使わない（Chrono のリンクを使う）。

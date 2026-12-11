@@ -35,7 +35,8 @@
 //           8 = 面の速度（World::setBodySurfaceVelocity。コンベア）、
 //           9 = 質量の分布（World::setBodyMassProperties。慣性・重心のずらし）、
 //           10 = 衝突レイヤ（World::setBodyCollisionLayer。当たらない組）、
-//           11 = ボディごとの接触の固さ（World::setBodyContactStiffness。ヤング率）。
+//           11 = ボディごとの接触の固さ（World::setBodyContactStiffness。ヤング率）、
+//           12 = 破断の判定から軸方向の力を除く（JointDesc の breakLateral）。
 
 #include <cstddef>
 
@@ -49,7 +50,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 11;
+constexpr int kApiVersion = 12;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -150,6 +151,10 @@ struct JointDesc {
     double motorMaxForce = -1.0;
     double stiffness = 0.0, damping = 0.0;
     double breakForce = 0.0;
+    // 破断の判定の仕方（v12）。true なら反力から軸方向の成分を除き、軸に垂直な成分の
+    // 大きさを breakForce と比べる（軸 = axis を体と一緒に回した今の向き。ヒンジが軸の
+    // 向きに重さを支えたまま、横へ引きはがす力で切れる）。false = 反力の大きさ全体。
+    bool breakLateral = false;
     double ratio = 1.0;
     double pitch = 0.01;
     bool epicyclic = false;

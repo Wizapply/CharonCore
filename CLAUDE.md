@@ -2153,7 +2153,11 @@ geom の無いボディなので慣性は `addFrame` の既定（m / 24）で、
   中心間の TSDA）。**破断 `breakforce`**（`step()` の末尾 `Joints::checkBreaks`
   が `GetReaction2()` の力の大きさを見て `RemoveLink`。外れた番号は
   `takeBrokenJoints()` → Scene が文書の番号に直して `onJointBreak`
-  トリガーへ。線も消える）。
+  トリガーへ。線も消える）。`breakmode="lateral"`（JSON の breakLateral、約束 v12）は
+  反力から軸（axis を body2 と一緒に回した向き）の成分を除いた大きさで比べる（ヒンジが軸の
+  向きに重さを支えたまま、横へ引きはがす力で切れる）。Chrono で分けられるのは拘束リンクの
+  反力だけ（`linkReactionWorld` = GetFrame2Abs で回した GetReaction2）で、手計算・柔らかい
+  Fixed・ばね・ブッシュは全体の大きさのまま（1 度警告）。
 - **拘束の柔らかさ**（`<joint compliance="並進 回転" compliancedamping="時定数">`。m/N・rad/(N·m)・s、
   1 つだけなら両方に同じ値、書かない = 既定。柔らかさの上限 1、時定数の上限 1000 s）。止めている向きを力に
   比例して譲らせる。外部の物理プラグインへそのまま渡す。Chrono（core）では **Fixed だけ**効く: 柔らかい向きを

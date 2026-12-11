@@ -321,6 +321,20 @@ bool linkReaction(const L*, double&, double&, ...) {
     return false;
 }
 
+// 拘束の反力の力（ボディ 2 側）をワールドの向きで。Chrono 9 の GetReaction2() は
+// フレーム 2 の座標なので GetFrame2Abs() で回す。旧版は取れない（false）。
+template <typename L>
+auto linkReactionWorld(const L* link, chrono::ChVector3d& force, int)
+    -> decltype(link->GetFrame2Abs().TransformDirectionLocalToParent(link->GetReaction2().force),
+                bool()) {
+    force = link->GetFrame2Abs().TransformDirectionLocalToParent(link->GetReaction2().force);
+    return true;
+}
+template <typename L>
+bool linkReactionWorld(const L*, chrono::ChVector3d&, ...) {
+    return false;
+}
+
 // 歯車: 変速比とシャフトの座標系（ボディローカル）。Chrono 9 は
 // SetTransmissionRatio / SetFrameShaft1、旧版は Set_tau / Set_local_shaft1。
 template <typename L>
