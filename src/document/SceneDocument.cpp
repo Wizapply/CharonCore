@@ -913,6 +913,10 @@ xml::Element jointElement(const JointDesc& j,
         e.setNumbers("compliance", c, 2);  // 片方だけ負（= 既定）もそのまま書く
     }
     if (j.complianceDamping >= 0.0) e.setNumber("compliancedamping", j.complianceDamping);
+    if (j.linSlack >= 0.0 || j.rotSlack >= 0.0) {
+        const double sl[2] = {j.linSlack, j.rotSlack};
+        e.setNumbers("slack", sl, 2);  // 片方だけ負（= 遊びなし）もそのまま書く
+    }
     if (j.kind == JointKind::Gear) {
         e.setNumber("ratio", j.ratio);
         if (j.epicyclic) e.setBool("epicyclic", true);
@@ -1021,6 +1025,21 @@ JointDesc jointFromXml(const xml::Element& e,
         }
     }
     j.complianceDamping = e.number("compliancedamping", j.complianceDamping);
+    // 拘束の遊び: slack="並進 回転"（m と度）。1 つだけなら並進だけ（回転は遊びなし）。
+    if (e.has("slack")) {
+        double sl[2] = {-1.0, -1.0};
+        const std::size_t got = e.numbers("slack", sl, 2);
+        if (got == 0) {
+            warn(label + " slack=\"" + e.attr("slack") +
+                 "\" needs one or two numbers (linear m, angular deg) - ignored");
+        } else if (j.kind != JointKind::Fixed && j.kind != JointKind::Revolute &&
+                   j.kind != JointKind::Prismatic && j.kind != JointKind::Cylindrical) {
+            warn(label + " slack= only applies to weld / hinge / slide / cylindrical - ignored");
+        } else {
+            j.linSlack = sl[0];
+            j.rotSlack = sl[1];
+        }
+    }
     j.ratio = e.number("ratio", j.ratio);
     j.epicyclic = e.boolean("epicyclic", j.epicyclic);
     if (j.epicyclic && j.kind != JointKind::Gear) {

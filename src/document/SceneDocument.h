@@ -176,6 +176,9 @@
 //              rotstiffness rotdamping   ... bushing の回転剛性・減衰
 //              compliance="lin rot" compliancedamping=".."  ... 拘束の柔らかさ
 //                                            （m/N・rad/(N·m)、減衰の時定数 s。
+//                                            外部の物理プラグインだけ。Chrono は無視）
+//              slack="lin rot"            ... 拘束の遊び（m・度。張った姿勢から ±この量まで
+//                                            自由。weld / hinge / slide / cylindrical。
 //                                            外部の物理プラグインだけ。Chrono は無視）/>
 //                type は weld / hinge / ball / slide / distance に加えて
 //                universal / cylindrical / planar / pointline / pointplane /

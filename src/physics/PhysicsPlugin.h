@@ -28,7 +28,8 @@
 //
 // 版の履歴: 1 = 剛体と接触、2 = ジョイント（addJoint など）とボディごとの重力、
 //           3 = ジョイントの柔らかさ（JointDesc の linCompliance など）、
-//           4 = モータの力の上限（JointDesc の motorMaxForce）。
+//           4 = モータの力の上限（JointDesc の motorMaxForce）、
+//           5 = 拘束の遊び（JointDesc の linSlack / rotSlack）。
 
 #include <cstddef>
 
@@ -42,7 +43,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 4;
+constexpr int kApiVersion = 5;
 
 struct Vec3 {
     double x = 0, y = 0, z = 0;
@@ -140,6 +141,11 @@ struct JointDesc {
     // 0 = エンジンが許すかぎり固く。持たないエンジンは log で知らせて無視してよい。
     double linCompliance = -1.0, rotCompliance = -1.0;
     double complianceDamping = -1.0;
+    // 拘束の遊び（v5）。ジョイントが止めている向きを、張った姿勢から ±この量までは自由に
+    // 動かし、超えたところで止める。linSlack は並進 (m)、rotSlack は回転 (rad)。各向きに
+    // 同じ値（全幅はその 2 倍）。負 = 遊びなし（いつもの拘束）。weld / hinge / slide /
+    // cylindrical で意味を持つ。持たないエンジンは log で知らせて無視してよい。
+    double linSlack = -1.0, rotSlack = -1.0;
 };
 
 class World {
