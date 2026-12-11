@@ -622,6 +622,10 @@ struct JointDesc {
     // 負 = バックエンドの既定のまま（書かない）。0 = できるだけ固く。
     double linCompliance = -1.0;
     double rotCompliance = -1.0;
+    // 軸の向きだけの柔らかさ（文書では axiscompliance="並進 回転"）。軸に沿った並進と軸まわりの
+    // 回転に、上の値の代わりに掛ける。負 = 上の値と同じ。
+    double linComplianceAxial = -1.0;
+    double rotComplianceAxial = -1.0;
     double complianceDamping = -1.0;
     // 拘束の遊び（文書では slack="並進 回転"）。止めている並進 (m)・回転 (度) を、張った
     // 姿勢から ±この量まで自由に動かす。負 = 遊びなし。
@@ -656,6 +660,8 @@ inline JointDesc clampJoint(JointDesc j) {
     };
     j.linCompliance = soft(j.linCompliance, d.linCompliance, 1.0);
     j.rotCompliance = soft(j.rotCompliance, d.rotCompliance, 1.0);
+    j.linComplianceAxial = soft(j.linComplianceAxial, d.linComplianceAxial, 1.0);
+    j.rotComplianceAxial = soft(j.rotComplianceAxial, d.rotComplianceAxial, 1.0);
     j.complianceDamping = soft(j.complianceDamping, d.complianceDamping, 1000.0);
     j.linSlack = cl(j.linSlack, -1.0, 1000.0, d.linSlack);
     if (j.linSlack < 0.0) j.linSlack = -1.0;
@@ -1953,6 +1959,8 @@ inline nlohmann::json toJson(const JointDesc& jt) {
     j["rotDamping"] = jt.rotDamping;
     j["linCompliance"] = jt.linCompliance;
     j["rotCompliance"] = jt.rotCompliance;
+    j["linComplianceAxial"] = jt.linComplianceAxial;
+    j["rotComplianceAxial"] = jt.rotComplianceAxial;
     j["complianceDamping"] = jt.complianceDamping;
     j["linSlack"] = jt.linSlack;
     j["rotSlack"] = jt.rotSlack;
@@ -1992,6 +2000,8 @@ inline JointDesc jointFromJson(const nlohmann::json& j, const JointDesc& base) {
     jt.rotDamping = jsonNumber(j, "rotDamping", jt.rotDamping);
     jt.linCompliance = jsonNumber(j, "linCompliance", jt.linCompliance);
     jt.rotCompliance = jsonNumber(j, "rotCompliance", jt.rotCompliance);
+    jt.linComplianceAxial = jsonNumber(j, "linComplianceAxial", jt.linComplianceAxial);
+    jt.rotComplianceAxial = jsonNumber(j, "rotComplianceAxial", jt.rotComplianceAxial);
     jt.complianceDamping = jsonNumber(j, "complianceDamping", jt.complianceDamping);
     jt.linSlack = jsonNumber(j, "linSlack", jt.linSlack);
     jt.rotSlack = jsonNumber(j, "rotSlack", jt.rotSlack);

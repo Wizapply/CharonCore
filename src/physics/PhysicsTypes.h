@@ -138,6 +138,10 @@ struct JointSpec {
     // その減衰の時定数 (s)。負 = バックエンドの既定（Chrono は柔らかさを持たない）。
     double linCompliance = -1.0;
     double rotCompliance = -1.0;
+    // 軸の向きだけの柔らかさ: 軸に沿った並進・軸まわりの回転に上の値の代わりに掛ける。
+    // 負 = 上の値と同じ。Chrono で効くのは Fixed だけ（Joints.cpp）。
+    double linComplianceAxial = -1.0;
+    double rotComplianceAxial = -1.0;
     double complianceDamping = -1.0;
     // 拘束の遊び: 止めている並進 (m)・回転 (rad) を張った姿勢から ±この量まで自由に。
     // 負 = 遊びなし。Chrono は遊びの向きを外して片側拘束の可動範囲で止める（Joints.cpp）。

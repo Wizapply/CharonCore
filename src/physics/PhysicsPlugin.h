@@ -36,7 +36,8 @@
 //           9 = 質量の分布（World::setBodyMassProperties。慣性・重心のずらし）、
 //           10 = 衝突レイヤ（World::setBodyCollisionLayer。当たらない組）、
 //           11 = ボディごとの接触の固さ（World::setBodyContactStiffness。ヤング率）、
-//           12 = 破断の判定から軸方向の力を除く（JointDesc の breakLateral）。
+//           12 = 破断の判定から軸方向の力を除く（JointDesc の breakLateral）、
+//           13 = 軸の向きだけ別の柔らかさ（JointDesc の linComplianceAxial / rotComplianceAxial）。
 
 #include <cstddef>
 
@@ -50,7 +51,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 12;
+constexpr int kApiVersion = 13;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -167,6 +168,12 @@ struct JointDesc {
     // complianceDamping はその柔らかさの減衰の時定数 (s)。負 = エンジンの既定のまま、
     // 0 = エンジンが許すかぎり固く。持たないエンジンは log で知らせて無視してよい。
     double linCompliance = -1.0, rotCompliance = -1.0;
+    // 軸の向きだけの柔らかさ（v13）。axis に沿った並進（linComplianceAxial）と axis まわりの
+    // 回転（rotComplianceAxial）に、上の値の代わりに掛ける（軸 = 張ったときの axis を体と一緒に
+    // 回した向き）。負 = 上の値と同じ。軸に垂直な 2 向きは上の値のまま。その向きを止めていない
+    // ジョイント（ヒンジの軸まわりなど）では意味を持たない。減衰の時定数は、柔らかさを書いた
+    // 向き（上の値・軸の値のどちらか）へ掛ける。持たないエンジンは log で知らせて無視してよい。
+    double linComplianceAxial = -1.0, rotComplianceAxial = -1.0;
     double complianceDamping = -1.0;
     // 拘束の遊び（v5）。ジョイントが止めている向きを、張った姿勢から ±この量までは自由に
     // 動かし、超えたところで止める。linSlack は並進 (m)、rotSlack は回転 (rad)。各向きに

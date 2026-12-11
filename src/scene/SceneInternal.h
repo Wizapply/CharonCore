@@ -165,6 +165,8 @@ inline JointSpec toJointSpec(const ed::JointDesc& j) {
     s.motorMaxForce = j.motorMaxForce;
     s.linCompliance = j.linCompliance;
     s.rotCompliance = j.rotCompliance;
+    s.linComplianceAxial = j.linComplianceAxial;
+    s.rotComplianceAxial = j.rotComplianceAxial;
     s.complianceDamping = j.complianceDamping;
     // 遊び: 回転は文書では度。負 = 遊びなし。
     s.linSlack = j.linSlack;

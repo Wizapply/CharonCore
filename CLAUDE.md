@@ -1825,7 +1825,7 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
   減衰・置き直し・固定・力・速度・接触の報告と、**ジョイント**（v2。`JointDesc` は `JointSpec` と
   同じ意味 = ワールドの anchor / axis、b から見た a が axis まわりに右ねじで正、0 = 張った姿勢、
   モータ・範囲・ばね・破断・反力。v3 で拘束の柔らかさ `linCompliance / rotCompliance / complianceDamping`
-  を足した（負 = エンジンの既定）。v4 でモータの力の上限 `motorMaxForce`（負 = 上限なし）、v5 で拘束の遊び `linSlack / rotSlack`（m・rad、負 = 遊びなし）、v6 で重力場 `World::setGravityField`（点へ向かう一定の大きさ / 距離に比例）を足した。v7 でボディごとの接触材質 `World::setBodySurface`（摩擦・反発・転がり抵抗、負 = 共通の値。`<geom friction restitution rolling>` と実行中の `PhysicsWorld::setBodySurface` を中継）と 2 体の合わせ方 `setSurfaceCombine`（`<option combine>`、転がり抵抗はいつも小さいほう）を足した。v8 で面の速度 `World::setBodySurfaceVelocity`（m/s、ボディの座標 = コンベア。文書は `<geom surfvel="x y z">`、JSON は `surface.velocity`。組み込みの物理には無く、1 度警告して無視）を足した。v9 で質量の分布 `World::setBodyMassProperties`（主慣性モーメント kg m^2・重心のずらし m、ボディのローカル。文書は `<geom inertia="ixx iyy izz" com="x y z">`、0 = 自動。ボディの原点 = 読み出す姿勢は動かさない。組み込みの物理は慣性だけ効かせ、com は 1 度警告して無視）を足した。v10 で衝突レイヤ `World::setBodyCollisionLayer`（層 0〜7 と当たらない層のビット。文書の `<geom layer nocollide>` をそのまま渡す。片側が拒めば当たらない。既定でないときだけ呼ぶ）を足した。v11 でボディごとの接触の固さ `World::setBodyContactStiffness`（ヤング率 Pa、負 = エンジンの既定。文書の今までの `<geom young>` を渡す。2 体の合わせ方とばねへの換算はエンジンに任せ、直列を勧める。読み込みでは 0 以上のときだけ、実行中の物性の変更では毎回呼ぶ。組み込みの物理は今までどおり SMC のときだけ効く）を足した。種類ごとにプラグインが受けるか決め、受けない種類は
+  を足した（負 = エンジンの既定）。v4 でモータの力の上限 `motorMaxForce`（負 = 上限なし）、v5 で拘束の遊び `linSlack / rotSlack`（m・rad、負 = 遊びなし）、v6 で重力場 `World::setGravityField`（点へ向かう一定の大きさ / 距離に比例）を足した。v7 でボディごとの接触材質 `World::setBodySurface`（摩擦・反発・転がり抵抗、負 = 共通の値。`<geom friction restitution rolling>` と実行中の `PhysicsWorld::setBodySurface` を中継）と 2 体の合わせ方 `setSurfaceCombine`（`<option combine>`、転がり抵抗はいつも小さいほう）を足した。v8 で面の速度 `World::setBodySurfaceVelocity`（m/s、ボディの座標 = コンベア。文書は `<geom surfvel="x y z">`、JSON は `surface.velocity`。組み込みの物理には無く、1 度警告して無視）を足した。v9 で質量の分布 `World::setBodyMassProperties`（主慣性モーメント kg m^2・重心のずらし m、ボディのローカル。文書は `<geom inertia="ixx iyy izz" com="x y z">`、0 = 自動。ボディの原点 = 読み出す姿勢は動かさない。組み込みの物理は慣性だけ効かせ、com は 1 度警告して無視）を足した。v10 で衝突レイヤ `World::setBodyCollisionLayer`（層 0〜7 と当たらない層のビット。文書の `<geom layer nocollide>` をそのまま渡す。片側が拒めば当たらない。既定でないときだけ呼ぶ）を足した。v11 でボディごとの接触の固さ `World::setBodyContactStiffness`（ヤング率 Pa、負 = エンジンの既定。文書の今までの `<geom young>` を渡す。2 体の合わせ方とばねへの換算はエンジンに任せ、直列を勧める。読み込みでは 0 以上のときだけ、実行中の物性の変更では毎回呼ぶ。組み込みの物理は今までどおり SMC のときだけ効く）を足した。v12 で破断の判定から軸方向の力を除く `breakLateral`、v13 で軸の向きだけ別の柔らかさ `linComplianceAxial / rotComplianceAxial`（負 = linCompliance / rotCompliance と同じ）を足した。種類ごとにプラグインが受けるか決め、受けない種類は
   kInvalidJoint = そのジョイントだけ張らない）。ソフトボディ・ケーブル・テレイン・流体・
   シャフト網・モーダルは作らずに断る（三角メッシュの当たり判定は凸包で代用）。読めない・作れないときは LOGW を出して
   Core で走る。**商用エンジンの実装はこのリポジトリに入れない**（利用規約で API の公開が
@@ -2165,6 +2165,12 @@ geom の無いボディなので慣性は `addFrame` の既定（m / 24）で、
   リンクの ForceX.. / ForceRx..（ばね定数 1/柔らかさ、減衰係数 = ばね定数 x 時定数の線形ダンパ）で引き戻す。
   力は陽に入る（BB ソルバのまま使える代わりに、周期が刻みの数倍より短い固さでは振動が育つ）。反力はばねの力も
   含み、破断も効く。他の種類と Multicore は固いまま（1 度だけ LOGW）。柔らかさ 0 = 固い。
+  **軸の向きだけ別の柔らかさ**（`axiscompliance="並進 回転"`、約束 v13 の `linComplianceAxial / rotComplianceAxial`）:
+  axis に沿った並進と axis まわりの回転に compliance= の代わりに掛ける（負・書かない = compliance= と同じ、
+  1 つだけなら並進だけ）。軸に垂直な 2 向きは compliance= のまま。例: ヒンジの軸方向だけ固く横へは柔らかい
+  （`compliance="1e-3 1e-3" axiscompliance="0"`）、ロックの 1 自由度だけ柔らかい（`compliance="1e-10" axiscompliance="-1 2e-7"`）。
+  減衰の時定数は柔らかさを書いた向きへ。Chrono の Fixed では 6 つの向きを個別に外せるリンク（Joints.cpp の
+  WizLinkLockMasked、Z = axis）にして、柔らかい向き（正の値）だけをばねで引き戻す。
 - **モータの力の上限**（`<joint motor="speed|position" target=".." maxforce="..">`。回転は N·m、直動は N、
   0 = 力を出さない = 自由に動く、書かない = 上限なし）。目標に届くのに要る力が上限を超えると、モータは上限の
   力で押すだけになる。外部の物理プラグインへそのまま渡す。Chrono のモータは拘束型で上限を持たず無制限のまま
