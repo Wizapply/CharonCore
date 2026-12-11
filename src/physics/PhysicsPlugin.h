@@ -38,7 +38,8 @@
 //           11 = ボディごとの接触の固さ（World::setBodyContactStiffness。ヤング率）、
 //           12 = 破断の判定から軸方向の力を除く（JointDesc の breakLateral）、
 //           13 = 軸の向きだけ別の柔らかさ（JointDesc の linComplianceAxial / rotComplianceAxial）。
-//           14 = キネマティックのボディ（World::setBodyKinematic）。
+//           14 = キネマティックのボディ（World::setBodyKinematic）、
+//           15 = 自在継手の十字軸 2 本のモータ（JointDesc の motorTarget2）。
 
 #include <cstddef>
 
@@ -52,7 +53,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 14;
+constexpr int kApiVersion = 15;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -132,7 +133,10 @@ enum class MotorKind : int { None = 0, Speed = 1, Position = 2, Force = 3 };
 // - Spring の端は各ボディの中心、固定のボディなら anchor。distance 0 = 張ったときの距離。
 //   Revolute の stiffness / damping は軸まわりの回転ばね（0 = 張った角度）、Prismatic は
 //   両体の中心間の直線ばね。
-// - モータは Revolute / Prismatic だけ。target は rad/s・rad・N·m（直動は m/s・m・N）。
+// - モータは Revolute / Prismatic と Universal（v15）。target は rad/s・rad・N·m（直動は m/s・m・N）。
+//   Universal は speed / position だけで、十字軸の 2 本に別の目標（motorTarget / motorTarget2）。
+//   十字軸はジョイントのフレーム（Z を axis へ最短の回転で向けたもの。張ったときの姿勢）の
+//   X（1 本目、a に付く）と Y（2 本目、b に付く）。角度・速度の符号は上と同じ「b から見た a」。
 //   モータと range は併用しない（Charon が range を落として渡す）。
 // - breakForce > 0 なら、反力の大きさ (N) がそれを超えたステップで外す（張った直後の
 //   数ステップは反力が落ち着かないので見なくてよい）。外したものは takeBrokenJoints で返す。
@@ -148,6 +152,8 @@ struct JointDesc {
     double limitLo = 0.0, limitHi = 0.0;
     MotorKind motor = MotorKind::None;
     double motorTarget = 0.0;
+    // Universal の 2 本目の十字軸の目標（v15。単位は motorTarget と同じ）。他の種類では使わない。
+    double motorTarget2 = 0.0;
     // Speed / Position モータが出せる力の大きさの上限（v4。回転は N·m、直動は N）。
     // 負 = 上限なし。0 = 力を出さない（自由に動く）。持たないエンジンは log で知らせて無視してよい。
     double motorMaxForce = -1.0;
@@ -247,7 +253,7 @@ public:
     virtual std::size_t addJoint(const JointDesc& desc) = 0;
     virtual void removeAllJoints() = 0;
     virtual std::size_t jointCount() const = 0;
-    // モータの目標値を書き換える（モータの無いジョイントは false）。
+    // モータの目標値を書き換える（モータの無いジョイントは false）。Universal は 1 本目の十字軸だけ。
     virtual bool setJointMotorTarget(std::size_t joint, double target) = 0;
     // 直前の step の反力の大きさ（N と N·m。Spring はばね力）。外れた・無いなら false。
     virtual bool jointReaction(std::size_t joint, double& force, double& torque) const = 0;

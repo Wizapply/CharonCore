@@ -498,6 +498,16 @@ std::size_t Joints::add(const JointSpec& spec) {
                 LOGW("physics", "universal joint: limits are not supported - ignored");
                 wantLimit = false;
             }
+            if (spec.motor != MotorType::None) {
+                // 十字軸 2 本のモータは外部の物理プラグイン向け。ChLinkUniversal にはモータが無いので
+                // 自由な自在継手のまま（1 度だけ知らせる）。
+                static bool warnedMotor = false;
+                if (!warnedMotor) {
+                    warnedMotor = true;
+                    LOGW("physics", "universal joint: motors are not supported by this backend - "
+                                    "the joint stays free");
+                }
+            }
             break;
         }
         case JointType::Cylindrical: {

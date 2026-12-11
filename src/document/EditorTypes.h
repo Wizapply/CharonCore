@@ -589,6 +589,8 @@ struct JointDesc {
     // 速度 m/s・位置 m・力 N。実行中はイベントの setMotor で書き換えられる。
     MotorMode motor = MotorMode::None;
     double motorTarget = 0.0;
+    // Universal の 2 本目の十字軸の目標（文書では target="1 本目 2 本目"。単位は motorTarget と同じ）。
+    double motorTarget2 = 0.0;
     // モータが出せる力の大きさの上限（文書では maxforce。speed / position モータ）。
     // 回転は N·m、直動は N。負 = 上限なし、0 = 力を出さない（自由に動く）。
     double motorMaxForce = -1.0;
@@ -647,6 +649,7 @@ inline JointDesc clampJoint(JointDesc j) {
     j.limitHi = cl(j.limitHi, -100000.0, 100000.0, d.limitHi);
     if (j.limitLo > j.limitHi) std::swap(j.limitLo, j.limitHi);
     j.motorTarget = cl(j.motorTarget, -1000000.0, 1000000.0, d.motorTarget);
+    j.motorTarget2 = cl(j.motorTarget2, -1000000.0, 1000000.0, d.motorTarget2);
     j.motorMaxForce = cl(j.motorMaxForce, -1.0, 1.0e12, d.motorMaxForce);
     if (j.motorMaxForce < 0.0) j.motorMaxForce = -1.0;
     j.stiffness = cl(j.stiffness, 0.0, 1.0e9, d.stiffness);
@@ -676,8 +679,10 @@ inline JointDesc clampJoint(JointDesc j) {
     if (j.pitch == 0.0) j.pitch = d.pitch;
     j.distance = cl(j.distance, 0.0, 1000.0, d.distance);
     if (j.kind != JointKind::Gear) j.epicyclic = false;
-    // モータは回転 / 直動にしか付かない。
-    if (j.kind != JointKind::Revolute && j.kind != JointKind::Prismatic) {
+    // モータは回転 / 直動と、自在継手の十字軸（speed / position）にしか付かない。
+    if (j.kind == JointKind::Universal) {
+        if (j.motor == MotorMode::Force) j.motor = MotorMode::None;
+    } else if (j.kind != JointKind::Revolute && j.kind != JointKind::Prismatic) {
         j.motor = MotorMode::None;
     }
     return j;
@@ -1950,6 +1955,7 @@ inline nlohmann::json toJson(const JointDesc& jt) {
     j["limitHi"] = jt.limitHi;
     j["motor"] = motorModeName(jt.motor);
     j["motorTarget"] = jt.motorTarget;
+    j["motorTarget2"] = jt.motorTarget2;
     j["motorMaxForce"] = jt.motorMaxForce;
     j["stiffness"] = jt.stiffness;
     j["damping"] = jt.damping;
@@ -1991,6 +1997,7 @@ inline JointDesc jointFromJson(const nlohmann::json& j, const JointDesc& base) {
         jt.motor = motorModeFromName(j["motor"], jt.motor);
     }
     jt.motorTarget = jsonNumber(j, "motorTarget", jt.motorTarget);
+    jt.motorTarget2 = jsonNumber(j, "motorTarget2", jt.motorTarget2);
     jt.motorMaxForce = jsonNumber(j, "motorMaxForce", jt.motorMaxForce);
     jt.stiffness = jsonNumber(j, "stiffness", jt.stiffness);
     jt.damping = jsonNumber(j, "damping", jt.damping);
