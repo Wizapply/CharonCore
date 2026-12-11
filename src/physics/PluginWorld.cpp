@@ -156,6 +156,16 @@ StepTimers PluginWorld::timers() const {
 void PluginWorld::setGravity(double gx, double gy, double gz) {
     w_->setGravity(pl::Vec3{gx, gy, gz});
 }
+
+void PluginWorld::setGravityField(int kind, double cx, double cy, double cz, double strength) {
+    pl::GravityField f;
+    f.kind = kind == 1   ? pl::GravityFieldKind::Point
+             : kind == 2 ? pl::GravityFieldKind::Linear
+                         : pl::GravityFieldKind::Uniform;
+    f.center = pl::Vec3{cx, cy, cz};
+    f.strength = strength;
+    w_->setGravityField(f);
+}
 void PluginWorld::setNumThreads(int threads) { w_->setNumThreads(threads); }
 void PluginWorld::setSurfaceMaterial(float friction, float restitution) {
     w_->setSurfaceMaterial(friction, restitution);

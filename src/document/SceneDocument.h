@@ -29,6 +29,11 @@
 // ---- 書式（MJCF に寄せた点・違う点）----------------------------------------
 //   <wizengine model="名前" version="4">
 //     <option gravity="x y z" integrator solver combine contact young poisson modal .../>
+//                                       ... gravityfield="uniform|point|linear" で重力場:
+//                                       point = gravitycenter="x y z" へ向かう大きさ
+//                                       gravitystrength（m/s^2、距離によらず一定）、
+//                                       linear = 加速度 -gravitystrength x (重心 - 中心)
+//                                       （1/s^2）。point / linear のあいだ gravity は掛けない。
 //                                       ... シミュレート設定（MuJoCo の option）。
 //                                       空気抵抗も MuJoCo と同じ density（kg/m³、0 =
 //                                       無し）/ wind="x y z"（m/s）+ airdrag（Cd の倍率）/

@@ -1825,7 +1825,7 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
   減衰・置き直し・固定・力・速度・接触の報告と、**ジョイント**（v2。`JointDesc` は `JointSpec` と
   同じ意味 = ワールドの anchor / axis、b から見た a が axis まわりに右ねじで正、0 = 張った姿勢、
   モータ・範囲・ばね・破断・反力。v3 で拘束の柔らかさ `linCompliance / rotCompliance / complianceDamping`
-  を足した（負 = エンジンの既定）。v4 でモータの力の上限 `motorMaxForce`（負 = 上限なし）、v5 で拘束の遊び `linSlack / rotSlack`（m・rad、負 = 遊びなし）を足した。種類ごとにプラグインが受けるか決め、受けない種類は
+  を足した（負 = エンジンの既定）。v4 でモータの力の上限 `motorMaxForce`（負 = 上限なし）、v5 で拘束の遊び `linSlack / rotSlack`（m・rad、負 = 遊びなし）、v6 で重力場 `World::setGravityField`（点へ向かう一定の大きさ / 距離に比例）を足した。種類ごとにプラグインが受けるか決め、受けない種類は
   kInvalidJoint = そのジョイントだけ張らない）。ソフトボディ・ケーブル・テレイン・流体・
   シャフト網・モーダルは作らずに断る（三角メッシュの当たり判定は凸包で代用）。読めない・作れないときは LOGW を出して
   Core で走る。**商用エンジンの実装はこのリポジトリに入れない**（利用規約で API の公開が
@@ -2198,6 +2198,12 @@ geom の無いボディなので慣性は `addFrame` の既定（m / 24）で、
   `setGravity`）と**ボディ別の重力オフ `<geom gravity="false">`**
   （`SetUseGravity` / `SetNoGravity` を SFINAE。Multicore は自前の積分で
   効かない版がある）。
+- **重力場 `<option gravityfield="uniform|point|linear" gravitycenter="x y z"
+  gravitystrength>`**（`SimSettings::gravityField` ほか、`PhysicsWorld::setGravityField`）。
+  point = 中心へ向かう大きさ strength（m/s^2、距離によらない）、linear = 加速度
+  -strength x (重心 - 中心)。場があるあいだ一様な重力は掛けない。Chrono は
+  `GravityOverride::cancel` が毎ステップ速度に (場 - 一様な重力) x dt を足す（系の一様な
+  重力は残す = 作り直しで当て直されても崩れない）。エディタの画面には欄が無い（文書と JSON だけ）。
 - **積分器 `<option integrator="euler|projected|implicit|trapezoidal">`**
   （NSC で組める 4 つだけ。HHT / Newmark は滑らかな系向け）と**ソルバ
   `solver="bb|apgd|psor|jacobi|minres"`**。どちらも Core のみ（Multicore は

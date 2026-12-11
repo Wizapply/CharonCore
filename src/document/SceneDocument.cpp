@@ -177,6 +177,13 @@ xml::Element optionElement(const SimSettings& s) {
     xml::Element o("option");
     const double gravity[3] = {s.gravityX, s.gravity, s.gravityZ};
     o.setNumbers("gravity", gravity, 3);
+    if (s.gravityField != "uniform") {
+        // 重力場（一様のときは書かない = 前の文書と同じ）。
+        o.set("gravityfield", s.gravityField);
+        const double center[3] = {s.gravityCenterX, s.gravityCenterY, s.gravityCenterZ};
+        o.setNumbers("gravitycenter", center, 3);
+        o.setNumber("gravitystrength", s.gravityStrength);
+    }
     o.setInt("rate", s.hz);  // MuJoCo の timestep に相当（こちらは Hz）
     o.setInt("substeps", s.substeps);
     o.setInt("iterations", s.iterations);
@@ -321,6 +328,28 @@ SimSettings optionFromXml(const xml::Element& o, SimSettings base, Warn& warn) {
     } else if (got == 1) {
         base.gravity = gravity[0];  // スカラー表記（Y だけ）も受ける
     }
+    if (o.has("gravityfield")) {
+        const std::string f = o.attr("gravityfield", "uniform");
+        if (f == "uniform" || f == "point" || f == "linear") {
+            base.gravityField = f;
+        } else {
+            warn("<option gravityfield=\"" + f +
+                 "\"> is not uniform / point / linear - reading as uniform");
+            base.gravityField = "uniform";
+        }
+    }
+    if (o.has("gravitycenter")) {
+        double c[3] = {base.gravityCenterX, base.gravityCenterY, base.gravityCenterZ};
+        if (o.numbers("gravitycenter", c, 3) >= 3) {
+            base.gravityCenterX = c[0];
+            base.gravityCenterY = c[1];
+            base.gravityCenterZ = c[2];
+        } else {
+            warn("<option gravitycenter=\"" + std::string(o.attr("gravitycenter", "")) +
+                 "\"> needs 3 numbers (x y z, m) - reading as the origin");
+        }
+    }
+    base.gravityStrength = o.number("gravitystrength", base.gravityStrength);
     if (o.has("rate")) {
         base.hz = o.integer("rate", base.hz);
     } else if (o.has("timestep")) {

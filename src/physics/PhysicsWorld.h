@@ -248,6 +248,10 @@ public:
     // ---- エディタ用 ------------------------------------------------------
     // 重力の 3 成分（斜面・無重力・横向きの重力）。
     void setGravity(double gx, double gy, double gz);
+    // 重力場（kind: 0 = 一様 = setGravity のまま、1 = center へ向かう大きさ strength の
+    // 加速度、2 = 加速度 -strength x (重心 - center)）。場があるあいだ一様な重力は掛けない。
+    // 重力を切ったボディ・固定の物には掛からない。意味はプラグインの約束（GravityField）と同じ。
+    void setGravityField(int kind, const chrono::ChVector3d& center, double strength);
     // このボディだけ重力を切る / 戻す（ソフトボディなら全粒子）。
     // 印を付けると、そのボディだけ重力ぶんが毎ステップ打ち消される（GravityOverride）。
     void setBodyGravity(std::size_t id, bool enabled);

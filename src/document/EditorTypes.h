@@ -1445,6 +1445,12 @@ struct SimSettings {
     double gravity = -9.81;  // m/s^2（Y 成分。斜面・無重力は X / Z と組む）
     double gravityX = 0.0;   // m/s^2（X 成分）
     double gravityZ = 0.0;   // m/s^2（Z 成分）
+    // 重力場: "uniform"（上の 3 成分の一様な重力）/ "point"（gravityCenter へ向かう
+    // 大きさ gravityStrength m/s^2）/ "linear"（加速度 -gravityStrength x (位置 - gravityCenter)、
+    // 1/s^2）。point / linear のあいだ上の一様な重力は掛けない。
+    std::string gravityField = "uniform";
+    double gravityCenterX = 0.0, gravityCenterY = 0.0, gravityCenterZ = 0.0;  // m
+    double gravityStrength = 9.81;
     int hz = 60;             // 物理更新レート
     int substeps = 2;
     int iterations = 60;
@@ -2792,6 +2798,10 @@ inline nlohmann::json toJson(const SimSettings& s) {
     j["gravity"] = s.gravity;
     j["gravityX"] = s.gravityX;
     j["gravityZ"] = s.gravityZ;
+    j["gravityField"] = s.gravityField;
+    j["gravityCenter"] =
+        nlohmann::json{{"x", s.gravityCenterX}, {"y", s.gravityCenterY}, {"z", s.gravityCenterZ}};
+    j["gravityStrength"] = s.gravityStrength;
     j["hz"] = s.hz;
     j["substeps"] = s.substeps;
     j["iterations"] = s.iterations;
@@ -2828,6 +2838,16 @@ inline SimSettings simFromJson(const nlohmann::json& j, const SimSettings& base)
     s.gravity = jsonNumber(j, "gravity", s.gravity);
     s.gravityX = jsonNumber(j, "gravityX", s.gravityX);
     s.gravityZ = jsonNumber(j, "gravityZ", s.gravityZ);
+    if (j.contains("gravityField") && j["gravityField"].is_string()) {
+        s.gravityField = j["gravityField"].get<std::string>();
+    }
+    if (j.contains("gravityCenter") && j["gravityCenter"].is_object()) {
+        const auto& c = j["gravityCenter"];
+        s.gravityCenterX = jsonNumber(c, "x", s.gravityCenterX);
+        s.gravityCenterY = jsonNumber(c, "y", s.gravityCenterY);
+        s.gravityCenterZ = jsonNumber(c, "z", s.gravityCenterZ);
+    }
+    s.gravityStrength = jsonNumber(j, "gravityStrength", s.gravityStrength);
     s.hz = j.value("hz", s.hz);
     s.substeps = j.value("substeps", s.substeps);
     s.iterations = j.value("iterations", s.iterations);
@@ -2918,6 +2938,11 @@ inline SimSettings clampSim(SimSettings s) {
     s.gravity = cl(s.gravity, -100.0, 100.0, d.gravity);
     s.gravityX = cl(s.gravityX, -100.0, 100.0, d.gravityX);
     s.gravityZ = cl(s.gravityZ, -100.0, 100.0, d.gravityZ);
+    if (s.gravityField != "point" && s.gravityField != "linear") s.gravityField = "uniform";
+    s.gravityCenterX = cl(s.gravityCenterX, -1e5, 1e5, d.gravityCenterX);
+    s.gravityCenterY = cl(s.gravityCenterY, -1e5, 1e5, d.gravityCenterY);
+    s.gravityCenterZ = cl(s.gravityCenterZ, -1e5, 1e5, d.gravityCenterZ);
+    s.gravityStrength = cl(s.gravityStrength, -1000.0, 1000.0, d.gravityStrength);
     s.hz = std::clamp(s.hz, 10, 240);
     // 上限 32: エンジンのように 1 周期が数 ms の機構は 240 Hz × 16〜32 で回す
     // （v6_engine.xml）。重さは substeps × iterations にほぼ比例する。
