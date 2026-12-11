@@ -200,7 +200,11 @@ void PrefabComponent::onRender(Scene& scene) {
             wheels = veh::VehicleModel::designWheelPoses(desc.vehicle, desc.mass);
         }
 
-        const mat4f chassis = toFilament(pose);
+        // 休ませた物（約束 v22）は本体の形と同じくごく小さく描く = 見えない
+        // （0 は法線の行列が作れないので避ける。Scene::applyToRenderer と同じ）。
+        const mat4f chassis = scene.renderHidden(i)
+                                  ? toFilament(pose) * mat4f::scaling(float3{1e-6f})
+                                  : toFilament(pose);
         for (std::size_t k = 0; k < prefab->parts.size() && k < inst.slots.size(); ++k) {
             const ed::PartDesc& p = prefab->parts[k];
             if (inst.slots[k].hidden) continue;
