@@ -4276,8 +4276,11 @@ Filament は `CMakeLists.txt` の FetchContent が OS 別プレビルド `.tgz` 
   `default`（エディタのグリッドとアイコン、シミュレート 60 fps）・`photoreal`・`splat`（スプラットの
   色見本と球、柱の後ろで隠れる、IBL = `env/engine_studio.hdr` の映り込み）・`ui`（overlay・SDF の
   漢字・物に付いた板・ボタンのクリック）・`xr_gallery`（glTF のモデルとテクスチャ・プレハブ）が
-  描け、Filament の警告がログに出ない。**確認していないこと**: OpenXR モード（HMD も、HMD の
-  無いときに Window モードへ落ちる所も）、Window / stream / rtsp モード、Linux / mac の
+  描け、Filament の警告がログに出ない。OpenXR モードは HMD の無い状態（ランタイム = SteamVR）で
+  `CharonCore xr xr_gallery` を起動し、`XR_ERROR_FORM_FACTOR_UNAVAILABLE` → Window モードへ
+  落ちて、2 つの窓（Camera 0 と XR カメラの Camera 1）に絵が出る・60 fps・物理は実時間の 1 倍、
+  まで確認。**確認していないこと**: HMD での OpenXR モード（差し替えた bluevk と platform で
+  Vulkan のインスタンス / デバイスを作る所から先）、stream / rtsp モード、Linux / mac の
   プレビルド、残りの見本シーン、トーンマップの切り替えを繰り返す負荷試験（10 の対策を外して
   よいかの確認）。
 
