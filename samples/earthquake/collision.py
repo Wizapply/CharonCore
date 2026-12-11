@@ -9,6 +9,10 @@
      体積が最大になるもの）
   4. 箱の面を、中に入っている表面の点のぎりぎりまで詰める（格子のぶんの膨らみを消す）
      薄い面（壁や床の 1 枚の面）は、法線の反対側へ厚みを付ける
+  5. 箱は体積の大きい順に max_boxes 個まで。ただし**足（底に接する箱）は別枠で残す**:
+     ベッドや机の脚は体積が小さいので、大きい順だけで切ると 4 本のうち 1 本しか残らず、
+     残りの脚は支えが無い = 動いたとたんに枠の底まで床へ沈む（見た目の脚が床に埋まる）。
+     選んだ箱の接地面の凸包から外へはみ出す足を、遠い順に足していく（_pick_feet）。
 
 座標は呼び手のもの（家具ならその家具のローカル、部屋なら部屋のローカル）。
 """
@@ -111,10 +115,90 @@ def _greedy_boxes(occ: np.ndarray):
     return boxes
 
 
+def _hull(points: np.ndarray) -> np.ndarray:
+    """2D の点の凸包（反時計回り）。"""
+    pts = sorted(set((float(x), float(y)) for x, y in points))
+    if len(pts) <= 2:
+        return np.array(pts, dtype=np.float64).reshape(-1, 2)
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    lower, upper = [], []
+    for q in pts:
+        while len(lower) >= 2 and cross(lower[-2], lower[-1], q) <= 0:
+            lower.pop()
+        lower.append(q)
+    for q in reversed(pts):
+        while len(upper) >= 2 and cross(upper[-2], upper[-1], q) <= 0:
+            upper.pop()
+        upper.append(q)
+    return np.array(lower[:-1] + upper[:-1], dtype=np.float64)
+
+
+def _outside(hull: np.ndarray, q) -> float:
+    """点 q が凸包の外へ出ている距離（中なら 0）。"""
+    q = np.asarray(q, dtype=np.float64)
+    if len(hull) == 0:
+        return np.inf
+    if len(hull) == 1:
+        return float(np.linalg.norm(q - hull[0]))
+    inside = len(hull) >= 3
+    best = np.inf
+    for i in range(len(hull)):
+        a, b = hull[i], hull[(i + 1) % len(hull)]
+        ab = b - a
+        t = float(np.clip((q - a) @ ab / max(float(ab @ ab), 1e-18), 0.0, 1.0))
+        best = min(best, float(np.linalg.norm(q - (a + t * ab))))
+        if inside and ab[0] * (q[1] - a[1]) - ab[1] * (q[0] - a[0]) < 0:
+            inside = False
+    return 0.0 if inside else best
+
+
+def _pick_feet(raw, chosen, dims, down, tolerance: float, limit: int, min_cells: int):
+    """足（底の層に接する箱）のうち、選んだ箱の接地面の凸包から tolerance（セル）より外へ
+    出るものを、遠い順に limit 個まで選ぶ。戻り値: raw の番号のリスト。"""
+    axis, sign = down
+    lateral = [k for k in range(3) if k != axis]
+
+    def grounded(i):
+        blo, bhi = raw[i]
+        return blo[axis] == 0 if sign > 0 else bhi[axis] == dims[axis]
+
+    def corners(i):
+        blo, bhi = raw[i]
+        u0, u1 = blo[lateral[0]], bhi[lateral[0]]
+        v0, v1 = blo[lateral[1]], bhi[lateral[1]]
+        return [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
+
+    def cells(i):
+        blo, bhi = raw[i]
+        return (bhi[0] - blo[0]) * (bhi[1] - blo[1]) * (bhi[2] - blo[2])
+
+    support = [c for i in chosen if grounded(i) for c in corners(i)]
+    rest = [i for i in range(len(raw)) if i not in chosen and grounded(i) and cells(i) >= min_cells]
+    picked = []
+    while rest and len(picked) < limit:
+        hull = _hull(np.array(support, dtype=np.float64).reshape(-1, 2))
+        reach = [max(_outside(hull, c) for c in corners(i)) for i in rest]
+        k = int(np.argmax(reach))
+        if reach[k] <= tolerance:
+            break
+        i = rest.pop(k)
+        picked.append(i)
+        support.extend(corners(i))
+    return picked
+
+
 def boxes_from_points(points, normals, pitch: float, fill: bool, max_boxes: int,
-                      min_thickness: float = 0.0, min_cells: int = 1):
+                      min_thickness: float = 0.0, min_cells: int = 1, down=None,
+                      max_feet: int = 6):
     """戻り値: [(中心 (3,), 大きさ (3,))]（体積の大きい順、max_boxes 個まで）と、
-    埋まったセルのうち箱で覆えた割合。"""
+    埋まったセルのうち箱で覆えた割合。
+
+    down = (軸, 符号): 物の「上」の向き（符号 > 0 ならその軸の + が上 = 底は小さい側）。
+    渡すと、底に接する箱（足）のうち支えを広げるものを max_boxes とは別に max_feet 個まで
+    残す。箱の並びは「体積の大きい順の本体、その後に足」。"""
     lo = points.min(axis=0) - 1e-6
     hi = points.max(axis=0) + 1e-6
     dims = np.maximum(1, np.ceil((hi - lo) / pitch).astype(int))
@@ -126,12 +210,19 @@ def boxes_from_points(points, normals, pitch: float, fill: bool, max_boxes: int,
     raw = _greedy_boxes(solid)
     raw.sort(key=lambda b: -((b[1][0] - b[0][0]) * (b[1][1] - b[0][1]) * (b[1][2] - b[0][2])))
 
+    chosen = []
+    for i, (blo, bhi) in enumerate(raw):
+        cells = (bhi[0] - blo[0]) * (bhi[1] - blo[1]) * (bhi[2] - blo[2])
+        if len(chosen) < max_boxes and cells >= min_cells:
+            chosen.append(i)
+    if down is not None and max_feet > 0:
+        chosen += _pick_feet(raw, chosen, dims, down, 1.5, max_feet, min(min_cells, 2))
+
     out = []
     covered = 0
-    for blo, bhi in raw:
+    for i in chosen:
+        blo, bhi = raw[i]
         cells = (bhi[0] - blo[0]) * (bhi[1] - blo[1]) * (bhi[2] - blo[2])
-        if len(out) >= max_boxes or cells < min_cells:
-            continue
         covered += cells
         blo = np.asarray(blo)
         bhi = np.asarray(bhi)

@@ -481,6 +481,7 @@ def build(args):
                 builder.write(os.path.join(OUT_DIR, asset + ".glb"))
             # 当たり判定の箱（家具のローカル）。
             local_pts = solid_pts
+            feet = 0
             if max_boxes == 1:
                 c, sz = collision.bounding_box(local_pts)
                 if prefix.startswith("pillow"):      # 柔らかい物は少し小さめに
@@ -494,8 +495,14 @@ def build(args):
                 pitch = float(np.clip(extent.max() / 60.0, 0.012, 0.025))
                 tris = local_pts.reshape(-1, 3, 3)
                 pts, nrm = collision.sample_surface(tris, None, pitch * 0.5)
+                # 物の「上」（ワールドの +Y）がローカルのどの軸か。軸に沿って置いた物だけ、
+                # 底に接する箱（脚）を箱の数の上限とは別に残す（collision.py の 5）。
+                up = rot.T @ np.array([0.0, 1.0, 0.0])
+                k = int(np.argmax(np.abs(up)))
+                down = (k, float(np.sign(up[k]))) if abs(up[k]) > 0.9 else None
                 boxes, cover = collision.boxes_from_points(pts, nrm, pitch, True, max_boxes,
-                                                           min_cells=4)
+                                                           min_cells=4, down=down)
+                feet = max(0, len(boxes) - max_boxes)
                 if cover < 0.8:
                     report.append(f"  !! {asset}: boxes cover only {cover * 100:.0f}% of the solid cells")
             asset_boxes[asset] = boxes
@@ -507,7 +514,9 @@ def build(args):
                              f'collide="true" visible="false"/>')
             lines.append("    </prefab>")
             xml_assets.extend(lines)
-            report.append(f"{asset}: extent {fmt(extent, 2)} m, {len(boxes)} boxes ({cover * 100:.0f}%)")
+            feet_note = f" incl. {feet} feet" if max_boxes > 1 and feet > 0 else ""
+            report.append(f"{asset}: extent {fmt(extent, 2)} m, {len(boxes)} boxes{feet_note} "
+                          f"({cover * 100:.0f}%)")
         asset = made[key]
 
         base = re.sub(r"[^A-Za-z0-9_]", "_", prefix)
