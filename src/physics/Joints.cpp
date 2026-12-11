@@ -559,6 +559,21 @@ std::size_t Joints::add(const JointSpec& spec) {
             link = l;
             break;
         }
+        case JointType::SlideUniversal: {
+            // 直動 + 自在継手: リンク座標系の並進 X・Y と回転 Z（= axis まわりのねじれ）を止め、
+            // 並進 Z（axis）と回転 X・Y を自由にする。ChLinkLock は 1 体目のマーカーの動きを 2 体目の
+            // 座標系で測るので、約束どおり滑る線を a に付けるため渡す順を入れ替える（遊びと同じ）。
+            // そのとき測る並進は「a から見た b」になるので、範囲は符号を返して [-hi, -lo] で掛ける。
+            // ねじれは相対の四元数の成分で止める（十字軸の自在継手とは大きく傾いたときの
+            // ねじれの測り方が違う = 等速ジョイント寄り）。
+            auto l = chrono_types::make_shared<WizLinkLockMasked>(true, true, false, false, false, true);
+            initLink(l.get(), b, a, anchor, frameRot, 0);
+            if (spec.limited && !manualMode) {
+                limitDone = setLimitZ(l.get(), -spec.limitHi, -spec.limitLo, 0);
+            }
+            link = l;
+            break;
+        }
         case JointType::Gear: {
 #ifdef WIZ_HAVE_GEAR
             // シャフト 1 = A 上の (anchor, axis)、シャフト 2 = B 上の

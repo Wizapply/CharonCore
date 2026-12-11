@@ -41,7 +41,8 @@
 //           14 = キネマティックのボディ（World::setBodyKinematic）、
 //           15 = 自在継手の十字軸 2 本のモータ（JointDesc の motorTarget2）、
 //           16 = 距離ジョイントの端点（anchor / anchor2）と距離の範囲（片側だけの縄）、
-//           17 = 三角メッシュのボディ（World::addTriangleMesh。凹形状のまま当てる）。
+//           17 = 三角メッシュのボディ（World::addTriangleMesh。凹形状のまま当てる）、
+//           18 = 直動 + 自在継手のジョイント（JointKind::SlideUniversal）。
 
 #include <cstddef>
 
@@ -55,7 +56,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 17;
+constexpr int kApiVersion = 18;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -124,6 +125,7 @@ enum class JointKind : int {
     Screw = 11,       // pitch m / 回転
     Spring = 12,      // 2 点間のばね・ダンパ（拘束ではなく力）
     Bushing = 13,     // 並進・回転の剛性と減衰
+    SlideUniversal = 14,  // 直動 + 自在継手（v18。下の約束）
 };
 enum class MotorKind : int { None = 0, Speed = 1, Position = 2, Force = 3 };
 
@@ -145,6 +147,11 @@ enum class MotorKind : int { None = 0, Speed = 1, Position = 2, Force = 3 };
 //   十字軸はジョイントのフレーム（Z を axis へ最短の回転で向けたもの。張ったときの姿勢）の
 //   X（1 本目、a に付く）と Y（2 本目、b に付く）。角度・速度の符号は上と同じ「b から見た a」。
 //   モータと range は併用しない（Charon が range を落として渡す）。
+// - SlideUniversal（v18）: axis に沿った並進 1 つと、axis に直交する 2 つの回転が自由。axis に
+//   直交する並進 2 つと axis まわりの回転（ねじれ）を止める。並進の軸は a と一緒に回した axis で、
+//   b の anchor の点が「a の anchor を通る a の軸の線」の上を滑る。並進の位置は「b から見た a の
+//   変位」をその軸へ写した長さ（Prismatic と同じ符号、0 = 張った位置）で、range（limited）は
+//   その幅 (m)。モータ・ばね・遊びは無い（受けないエンジンは断ってよい）。
 // - breakForce > 0 なら、反力の大きさ (N) がそれを超えたステップで外す（張った直後の
 //   数ステップは反力が落ち着かないので見なくてよい）。外したものは takeBrokenJoints で返す。
 struct JointDesc {

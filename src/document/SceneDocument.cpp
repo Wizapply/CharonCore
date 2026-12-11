@@ -100,6 +100,7 @@ const char* jointTypeName(JointKind k) {
         case JointKind::Screw: return "screw";
         case JointKind::Spring: return "spring";
         case JointKind::Bushing: return "bushing";
+        case JointKind::SlideUniversal: return "slideuniversal";
         case JointKind::Revolute: break;
     }
     return "hinge";
@@ -1030,10 +1031,11 @@ JointDesc jointFromXml(const xml::Element& e,
                                j.kind == JointKind::Prismatic ||
                                j.kind == JointKind::Cylindrical ||
                                j.kind == JointKind::Universal ||
+                               j.kind == JointKind::SlideUniversal ||
                                j.kind == JointKind::Distance;
         if (j.limited && !limitable) {
             warn(label + " range= only applies to hinge / slide / cylindrical / "
-                 "universal / distance - ignored");
+                 "universal / slideuniversal / distance - ignored");
             j.limited = false;
         }
     }
