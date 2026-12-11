@@ -716,6 +716,16 @@ std::size_t Joints::add(const JointSpec& spec) {
                             "stays unlimited");
         }
     }
+    if (spec.friction > 0.0 || spec.coneFriction > 0.0) {
+        // ジョイントの摩擦は外部の物理プラグイン向けの値。Chrono の拘束リンクには反力に比例する
+        // 摩擦が無いので、摩擦なしのまま（1 度だけ知らせる）。
+        static bool warnedFriction = false;
+        if (!warnedFriction) {
+            warnedFriction = true;
+            LOGW("physics", "joint: friction= / conefriction= are not supported by this backend - "
+                            "the joint stays frictionless");
+        }
+    }
     // 柔らかい Fixed の破断: reaction() がばねの力も返し、破断はリンクごと無効にする（ばねも外れる）。
     if (!rec.softWeld &&
         (spec.linCompliance > 0.0 || spec.rotCompliance > 0.0 || spec.linComplianceAxial > 0.0 ||

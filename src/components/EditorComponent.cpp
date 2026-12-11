@@ -359,7 +359,8 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
                                 "anchor2", "axis2", "rotStiffness", "rotDamping", "linCompliance",
                                 "rotCompliance", "linComplianceAxial", "rotComplianceAxial",
                                 "complianceDamping", "motorMaxForce",
-                                "linSlack", "rotSlack", "coneAngle1", "coneAngle2"}) {
+                                "linSlack", "rotSlack", "coneAngle1", "coneAngle2",
+                                "friction", "coneFriction"}) {
             if (msg.contains(key)) args[key] = msg[key];
         }
         // アンカーと軸: 指定があればそれ、無ければ物理スレッド側で
@@ -412,7 +413,8 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
                                 "anchor2", "axis2", "rotStiffness", "rotDamping", "linCompliance",
                                 "rotCompliance", "linComplianceAxial", "rotComplianceAxial",
                                 "complianceDamping", "motorMaxForce",
-                                "linSlack", "rotSlack", "coneAngle1", "coneAngle2"}) {
+                                "linSlack", "rotSlack", "coneAngle1", "coneAngle2",
+                                "friction", "coneFriction"}) {
             if (msg.contains(key)) args[key] = msg[key];
         }
         EditorState::Op op;
