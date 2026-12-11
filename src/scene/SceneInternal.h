@@ -230,6 +230,11 @@ inline BodyOptions toBodyOptions(const ed::BodyDesc& d) {
     o.poisson = d.surface.poisson;
     o.surfaceVelocity =
         chrono::ChVector3d(d.surface.velocity.x, d.surface.velocity.y, d.surface.velocity.z);
+    o.frictionModel = d.surface.frictionModel;
+    o.frictionSolve = d.surface.frictionSolve;
+    o.frictionNormal = d.surface.frictionNormal;
+    o.frictionDir = chrono::ChVector3d(d.surface.frictionDir.x, d.surface.frictionDir.y,
+                                       d.surface.frictionDir.z);
     o.force = chrono::ChVector3d(d.force.x, d.force.y, d.force.z);
     o.torque = chrono::ChVector3d(d.torque.x, d.torque.y, d.torque.z);
     o.inertia = chrono::ChVector3d(d.inertia.x, d.inertia.y, d.inertia.z);

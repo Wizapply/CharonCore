@@ -46,7 +46,8 @@
 //           19 = 球ジョイントのコーン制限（JointDesc の coneAngle1 / coneAngle2）とねじれの範囲、
 //           20 = ジョイントの摩擦（JointDesc の friction / coneFriction）、
 //           21 = 凸包の部品を複数持つボディ（World::addConvexParts。凸分解した形）、
-//           22 = ボディを休ませる / 戻す（World::setBodyEnabled。disableBody と違って戻せる）。
+//           22 = ボディを休ませる / 戻す（World::setBodyEnabled。disableBody と違って戻せる）、
+//           23 = 摩擦モデル（World::setBodyFrictionModel。円錐 / 箱 / 法線力に合わせる箱・法線力の固定・主方向）。
 
 #include <cstddef>
 
@@ -60,13 +61,35 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 22;
+constexpr int kApiVersion = 23;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
 
 struct Vec3 {
     double x = 0, y = 0, z = 0;
+};
+
+// 摩擦モデル（v23。World::setBodyFrictionModel）。μ は接触の摩擦係数（setBodySurface と合わせ方の後の値）、
+// N は接触の法線力。
+// - Cone: 接平面のどの向きにも摩擦の大きさ <= μ N（クーロンの円錐。多くのエンジンの既定）。
+// - Box: 接平面の直交する 2 軸それぞれで <= μ N（斜めには最大 √2 μ N まで持つ）。N は推定・前の
+//   ステップの値でよい（軽い）。
+// - ScaledBox: Box と同じ 2 軸の上限で、N を同じステップで解いた法線力に合わせる（重いが正しい乾いた摩擦）。
+// - Default: エンジンの既定（他の欄も既定なら呼ばれない）。
+// solve: 摩擦を直接法 / 反復法 / 両方（Split）のどれで解くかのエンジンへの希望（Default = エンジン任せ。
+//        持たないエンジンは無視してよい）。
+// normalForce > 0: 上限に使う N を解いた法線力でなくこの値（N、2 体の接触点ぜんぶで合わせて）に固定する。
+//        Box の上限として使う（kind が Default / Cone でも Box として扱う）。<= 0 = 解いた法線力。
+// primaryDir: Box / ScaledBox の 1 本目の軸（このボディの座標。ボディと一緒に回る）。接平面に投影して使い、
+//        2 本目は法線 x 1 本目。零（または法線に平行）= エンジンが決める（世界の軸にそろえるのを勧める）。
+enum class FrictionModelKind : int { Default = 0, Cone = 1, Box = 2, ScaledBox = 3 };
+enum class FrictionSolve : int { Default = 0, Direct = 1, Iterative = 2, Split = 3 };
+struct FrictionModel {
+    FrictionModelKind kind = FrictionModelKind::Default;
+    FrictionSolve solve = FrictionSolve::Default;
+    double normalForce = -1.0;
+    Vec3 primaryDir;
 };
 
 // 重力場（v6）。Uniform は setGravity の一様な重力（場が無い = 既定）。
@@ -391,6 +414,14 @@ public:
     // 文書の <body enabled="false"> と制御器の body:<名前>.enabled。false のときだけ追加の直後
     // （step の前）に 1 度呼ばれ、実行中は値が変わったときに呼ばれる。持たないエンジンは log で知らせて無視してよい。
     virtual void setBodyEnabled(std::size_t id, bool enabled) = 0;
+
+    // ---- 摩擦モデル（v23）----
+    // このボディが関わる接触の摩擦の上限の形（意味は FrictionModel の宣言）。2 体のうち片方だけが
+    // 既定（kind = Default かつ他の欄も既定）でないならその値、両方なら番号の小さいほうの値を使う。
+    // 文書の <geom frictionmodel frictionsolve frictionnormal frictiondir>。既定でないときだけ
+    // 追加の直後（step の前）に 1 度呼ばれ、実行中の物性の変更では毎回呼ばれる（既定 = 元に戻す）。
+    // 持たないエンジンは log で知らせて自分の摩擦のままでよい。
+    virtual void setBodyFrictionModel(std::size_t id, const FrictionModel& model) = 0;
 
 protected:
     ~World() = default;  // destroy を通す
