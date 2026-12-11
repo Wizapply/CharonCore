@@ -515,6 +515,14 @@ public:
     // /scene の "air"（いまの空気。シミュレート中はスクリプトの上書き込み）。
     nlohmann::json airJson();
 
+    // ---- 重力場の上書き（制御器の gravity:<量>）------------------------------------
+    // PHYSICS スレッド（ControlComponent）: このステップに書いた中心・強さ（v は cx cy cz
+    // strength の順、NaN = 書いていない）。毎ステップ渡す（書く制御器が無くなれば全部 NaN =
+    // 文書の値）。種類は文書の gravityfield のまま。前に物理へ渡した場と同じなら何もしない。
+    void setGravityOverride(const double v[4]);
+    // PHYSICS スレッド: いまの場の値（cx cy cz strength。文書 + 最後に渡した上書き）。
+    double gravityFieldNow(int index) const;
+
     // ---- オーディオ（scene/SceneAudio.cpp。Unity の AudioSource / AudioListener）------
     // 音を作るのはサーバー（audio/AudioMixer、音声のスレッド）。ここは「何を・いつ・どこで」を
     // 持つだけ: 設計値は EditorState（audioSources / audioListener）、実行中の指示
@@ -1726,6 +1734,10 @@ private:
     std::vector<PostedMessage> postedMessages_;
     wizengine::fluid::AirOverride airOverride_;
     std::uint64_t airOverrideGeneration_ = ~std::uint64_t(0);
+    // 物理へ最後に渡した重力場（種類・cx cy cz strength）。PHYSICS スレッドだけ。
+    int gravityKindApplied_ = 0;
+    double gravityApplied_[4] = {0.0, 0.0, 0.0, 0.0};
+    bool gravityOverrideWarned_ = false;  // 一様な重力のシーンで書かれた（1 度だけ警告）
 
     // ---- イベントグラフの実行状態（PHYSICS スレッド専用）------------------
     // グラフ本体は EditorState が持ち、ここにあるのは実行のためのキャッシュと

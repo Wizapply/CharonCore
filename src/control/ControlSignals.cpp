@@ -89,6 +89,12 @@ const std::vector<std::string>& airActuatorNames() {
     return t;
 }
 
+// gravity: の量（読む・書く とも同じ）。
+const std::vector<std::string>& gravityNames() {
+    static const std::vector<std::string> t = {"cx", "cy", "cz", "strength"};
+    return t;
+}
+
 // "kind:target.qty" を 3 つに分ける。kind だけ（"time"）は qty も target も空。
 bool split(const std::string& name, std::string& kind, std::string& target,
            std::string& qty) {
@@ -170,6 +176,17 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
         out = SignalRef{Source::Air, "", Quantity::Air, qname};
         return true;
     }
+    if (kind == "gravity") {
+        // シーンに 1 つなので対象の名前は無い: gravity:<量>。
+        const std::string qname = name.substr(name.find(':') + 1);
+        const auto& list = gravityNames();
+        if (std::find(list.begin(), list.end(), qname) == list.end()) {
+            error = "\"" + name + "\": unknown gravity quantity (gravity:<quantity> - cx cy cz strength)";
+            return false;
+        }
+        out = SignalRef{Source::Gravity, "", Quantity::Gravity, qname};
+        return true;
+    }
     if (kind == "trans") {
         // 量の名前は AT の中身（要素・軸の名前）で決まるので、ここでは形だけ見る。
         // 本当にあるかは制御器を組むとき（ControlComponent が transmission/AtSignals で引く）。
@@ -213,8 +230,8 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
         table = &audioActuators();
     } else {
         error = "\"" + name + "\": unknown signal kind \"" + kind + "\" (" +
-                (sensor ? "time, body:, joint:, vehicle:, trans:, table:, air:, param:, var:"
-                        : "body:, joint:, vehicle:, trans:, table:, air:, emitter:, audio:, param:, "
+                (sensor ? "time, body:, joint:, vehicle:, trans:, table:, air:, gravity:, param:, var:"
+                        : "body:, joint:, vehicle:, trans:, table:, air:, gravity:, emitter:, audio:, param:, "
                           "var:, scope:") +
                 ")";
         return false;
@@ -253,6 +270,7 @@ const std::vector<std::string>& sensorQuantities(Source source) {
     // AT は要素・軸ごとの量を除いた共通の名前（唯一の定義は transmission/AtSignals）。
     if (source == Source::Transmission) return wizengine::transmission::atCommonSensorNames();
     if (source == Source::Air) return airSensorNames();
+    if (source == Source::Gravity) return gravityNames();
     static const std::vector<std::string> body = names(bodySensors());
     static const std::vector<std::string> joint = names(jointSensors());
     static const std::vector<std::string> vehicle = names(vehicleSensors());
@@ -268,6 +286,7 @@ const std::vector<std::string>& sensorQuantities(Source source) {
 const std::vector<std::string>& actuatorQuantities(Source source) {
     if (source == Source::Transmission) return wizengine::transmission::atInputNames();
     if (source == Source::Air) return airActuatorNames();
+    if (source == Source::Gravity) return gravityNames();
     static const std::vector<std::string> body = names(bodyActuators());
     static const std::vector<std::string> joint = names(jointActuators());
     static const std::vector<std::string> vehicle = names(vehicleActuators());

@@ -900,9 +900,12 @@ void Scene::restoreAuthoredPoses() {
 void Scene::applySimSettings() {
     const ed::SimSettings s = editor_.sim();
     physics_.setGravity(s.gravityX, s.gravity, s.gravityZ);
-    physics_.setGravityField(s.gravityField == "point"    ? 1
-                             : s.gravityField == "linear" ? 2
-                                                          : 0,
+    gravityKindApplied_ = s.gravityField == "point" ? 1 : s.gravityField == "linear" ? 2 : 0;
+    gravityApplied_[0] = s.gravityCenterX;
+    gravityApplied_[1] = s.gravityCenterY;
+    gravityApplied_[2] = s.gravityCenterZ;
+    gravityApplied_[3] = s.gravityStrength;
+    physics_.setGravityField(gravityKindApplied_,
                              chrono::ChVector3d(s.gravityCenterX, s.gravityCenterY,
                                                 s.gravityCenterZ),
                              s.gravityStrength);
@@ -945,6 +948,35 @@ void Scene::applySimSettings() {
     physics_.setMaterialCombine(s.combine == "average" ? CombineMode::Average
                                 : s.combine == "max"   ? CombineMode::Max
                                                        : CombineMode::Min);
+}
+
+void Scene::setGravityOverride(const double v[4]) {
+    const ed::SimSettings s = editor_.sim();
+    const int kind = s.gravityField == "point" ? 1 : s.gravityField == "linear" ? 2 : 0;
+    const double doc[4] = {s.gravityCenterX, s.gravityCenterY, s.gravityCenterZ,
+                           s.gravityStrength};
+    double want[4];
+    bool written = false;
+    for (int i = 0; i < 4; ++i) {
+        const bool w = std::isfinite(v[i]);
+        written = written || w;
+        want[i] = w ? v[i] : doc[i];
+    }
+    if (written && kind == 0 && !gravityOverrideWarned_) {
+        gravityOverrideWarned_ = true;
+        LOGW("control", "gravity:<quantity> is written but the scene has a uniform gravity - "
+                        "set <option gravityfield=\"point|linear\"> (ignored)");
+    }
+    bool same = kind == gravityKindApplied_;
+    for (int i = 0; i < 4 && same; ++i) same = want[i] == gravityApplied_[i];
+    if (same) return;
+    gravityKindApplied_ = kind;
+    for (int i = 0; i < 4; ++i) gravityApplied_[i] = want[i];
+    physics_.setGravityField(kind, chrono::ChVector3d(want[0], want[1], want[2]), want[3]);
+}
+
+double Scene::gravityFieldNow(int index) const {
+    return (index >= 0 && index < 4) ? gravityApplied_[index] : 0.0;
 }
 
 std::size_t Scene::jointBodyId(int objectIndex) const {

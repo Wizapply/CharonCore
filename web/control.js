@@ -54,6 +54,8 @@
     }
     // 空気（シーン全体。air:<量>）。読める量と書ける量はサーバーの一覧どおり。
     for (const k of q.air || []) out.push('air:' + k);
+    // 重力場（シーン全体。gravity:<量> = cx cy cz strength）。
+    for (const k of q.gravity || []) out.push('gravity:' + k);
     // パラメータは読むのも書くのもできる。変数（var:）も同じで、今ある名前を候補に。
     for (const p of controlParams()) out.push('param:' + p.name);
     if (typeof fVarNames === 'function') {
