@@ -378,6 +378,8 @@ std::size_t PluginWorld::addJoint(const JointSpec& spec) {
     d.rotDamping = spec.rotDamping;
     d.linCompliance = spec.linCompliance;
     d.rotCompliance = spec.rotCompliance;
+    d.linComplianceAxial = spec.linComplianceAxial;
+    d.rotComplianceAxial = spec.rotComplianceAxial;
     d.complianceDamping = spec.complianceDamping;
     d.linSlack = spec.linSlack;
     d.rotSlack = spec.rotSlack;

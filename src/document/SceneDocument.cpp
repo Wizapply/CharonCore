@@ -951,6 +951,10 @@ xml::Element jointElement(const JointDesc& j,
         const double c[2] = {j.linCompliance, j.rotCompliance};
         e.setNumbers("compliance", c, 2);  // 片方だけ負（= 既定）もそのまま書く
     }
+    if (j.linComplianceAxial >= 0.0 || j.rotComplianceAxial >= 0.0) {
+        const double c[2] = {j.linComplianceAxial, j.rotComplianceAxial};
+        e.setNumbers("axiscompliance", c, 2);  // 片方だけ負（= compliance と同じ）もそのまま書く
+    }
     if (j.complianceDamping >= 0.0) e.setNumber("compliancedamping", j.complianceDamping);
     if (j.linSlack >= 0.0 || j.rotSlack >= 0.0) {
         const double sl[2] = {j.linSlack, j.rotSlack};
@@ -1074,6 +1078,20 @@ JointDesc jointFromXml(const xml::Element& e,
         } else {
             j.linCompliance = c[0];
             j.rotCompliance = c[1];
+        }
+    }
+    // 軸の向きだけの柔らかさ: axiscompliance="並進 回転"。軸に沿った並進・軸まわりの回転に
+    // compliance= の代わりに掛ける（ヒンジの軸方向だけ固い・ロックの 1 自由度だけ柔らかい）。
+    // 負 = compliance= と同じ。1 つだけなら並進だけ。
+    if (e.has("axiscompliance")) {
+        double c[2] = {-1.0, -1.0};
+        const std::size_t got = e.numbers("axiscompliance", c, 2);
+        if (got == 0) {
+            warn(label + " axiscompliance=\"" + e.attr("axiscompliance") +
+                 "\" needs one or two numbers (linear angular) - ignored");
+        } else {
+            j.linComplianceAxial = c[0];
+            j.rotComplianceAxial = c[1];
         }
     }
     j.complianceDamping = e.number("compliancedamping", j.complianceDamping);

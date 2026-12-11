@@ -65,6 +65,15 @@ class WizLinkLockFreeLimited : public ChLinkLockFree {
         m_num_constr = 0;
     }
 };
+
+// 6 つの向き（並進 X Y Z・回転 X Y Z、リンク座標系）のうち、止める向きを個別に選べる ChLinkLock。
+// 柔らかい Fixed の、軸の向きだけ別の柔らかさ（柔らかい向きは外してリンクのばねで引き戻す）に使う。
+class WizLinkLockMasked : public ChLinkLock {
+  public:
+    WizLinkLockMasked(bool x, bool y, bool z, bool rx, bool ry, bool rz) {
+        BuildLink(x, y, z, false, rx, ry, rz);
+    }
+};
 }  // namespace
 
 namespace wizengine {
@@ -189,7 +198,8 @@ std::size_t Joints::add(const JointSpec& spec) {
     bool slackDone = false;
     {
         const bool sLin = spec.linSlack > 0.0, sRot = spec.rotSlack > 0.0;
-        const bool soft = spec.linCompliance > 0.0 || spec.rotCompliance > 0.0;
+        const bool soft = spec.linCompliance > 0.0 || spec.rotCompliance > 0.0 ||
+                          spec.linComplianceAxial > 0.0 || spec.rotComplianceAxial > 0.0;
         const bool kindOk = spec.type == JointType::Fixed || spec.type == JointType::Revolute ||
                             spec.type == JointType::Prismatic ||
                             spec.type == JointType::Cylindrical;
@@ -259,35 +269,35 @@ std::size_t Joints::add(const JointSpec& spec) {
             // 力は陽に入る（剛性の行列を持たない = 既定の BB ソルバでも使える）ので、
             // 固すぎる柔らかさ（周期が刻みの数倍より短い）では振動が育つ。
             // Multicore はリンクの力を積分に取り込まないので固いまま（下で警告）。
-            const bool softLin = spec.linCompliance > 0.0;
-            const bool softRot = spec.rotCompliance > 0.0;
-            if ((softLin || softRot) && !manualMode) {
+            // 軸の向き（リンク座標系の Z = axis）だけ別の柔らかさ（axiscompliance=）を持てる。
+            // 柔らかい向き（正の値）を外し、残りは止めたまま（WizLinkLockMasked）。
+            const double linZ =
+                spec.linComplianceAxial >= 0.0 ? spec.linComplianceAxial : spec.linCompliance;
+            const double rotZ =
+                spec.rotComplianceAxial >= 0.0 ? spec.rotComplianceAxial : spec.rotCompliance;
+            const double cs[6] = {spec.linCompliance, spec.linCompliance, linZ,
+                                  spec.rotCompliance, spec.rotCompliance, rotZ};
+            bool anySoft = false;
+            for (double c : cs) anySoft = anySoft || c > 0.0;
+            if (anySoft && !manualMode) {
                 const double tau = std::max(spec.complianceDamping, 0.0);
-                std::shared_ptr<ChLinkLock> l;
-                if (softLin && softRot) {
-                    l = chrono_types::make_shared<ChLinkLockFree>();
-                } else if (softLin) {
-                    l = chrono_types::make_shared<ChLinkLockAlign>();  // 回転だけ止める
-                } else {
-                    l = chrono_types::make_shared<ChLinkLockSpherical>();  // 並進だけ止める
-                }
+                auto l = chrono_types::make_shared<WizLinkLockMasked>(
+                    !(cs[0] > 0.0), !(cs[1] > 0.0), !(cs[2] > 0.0), !(cs[3] > 0.0),
+                    !(cs[4] > 0.0), !(cs[5] > 0.0));
                 initLink(l.get(), a, b, anchor, frameRot, 0);
                 auto spring = [tau](ChLinkForce& f, double compliance) {
+                    if (compliance <= 0.0) return;
                     const double k = 1.0 / compliance;
                     f.SetActive(true);
                     f.SetSpringCoefficient(k);
                     f.SetDampingCoefficient(k * tau);
                 };
-                if (softLin) {
-                    spring(l->ForceX(), spec.linCompliance);
-                    spring(l->ForceY(), spec.linCompliance);
-                    spring(l->ForceZ(), spec.linCompliance);
-                }
-                if (softRot) {
-                    spring(l->ForceRx(), spec.rotCompliance);
-                    spring(l->ForceRy(), spec.rotCompliance);
-                    spring(l->ForceRz(), spec.rotCompliance);
-                }
+                spring(l->ForceX(), cs[0]);
+                spring(l->ForceY(), cs[1]);
+                spring(l->ForceZ(), cs[2]);
+                spring(l->ForceRx(), cs[3]);
+                spring(l->ForceRy(), cs[4]);
+                spring(l->ForceRz(), cs[5]);
                 link = l;
                 rec.softWeld = true;
                 break;
@@ -638,7 +648,8 @@ std::size_t Joints::add(const JointSpec& spec) {
     }
     // 柔らかい Fixed の破断: reaction() がばねの力も返し、破断はリンクごと無効にする（ばねも外れる）。
     if (!rec.softWeld &&
-        (spec.linCompliance > 0.0 || spec.rotCompliance > 0.0 || spec.complianceDamping >= 0.0)) {
+        (spec.linCompliance > 0.0 || spec.rotCompliance > 0.0 || spec.linComplianceAxial > 0.0 ||
+         spec.rotComplianceAxial > 0.0 || spec.complianceDamping >= 0.0)) {
         // Chrono で柔らかくできるのは Fixed だけ（上のリンクのばね。Multicore はリンクの力を積分しない）。
         // 他の種類の柔らかさは外部の物理プラグイン向けの値で、Chrono の拘束は固いまま（1 度だけ知らせる）。
         // 柔らかさ 0 は「固い」なので Chrono でもそのまま。
