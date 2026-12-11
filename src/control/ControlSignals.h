@@ -62,6 +62,9 @@
 //   body:<名前>.tx ty tz       … トルク (N·m、ワールド)
 //   body:<名前>.lfx lfy lfz    … 力 (N、オブジェクトのローカル軸。推力など)
 //   body:<名前>.ltx lty ltz    … トルク (N·m、ローカル軸)
+//   body:<名前>.vx vy vz       … 速度 (m/s、ワールド)を毎ステップ書く（書かない成分は今の速度のまま）。
+//   body:<名前>.wx wy wz       … 角速度 (rad/s、ワールド)。キネマティックのボディ（<body kinematic>）を
+//                                動かすための口。動くボディに書くと力を無視して速度を置き換える
 //   vehicle:<名前>.throttle brake steer handbrake
 //                              … 運転の入力（0..1、steer は -1..1 で + が左）。
 //                                書いた項目だけブラウザの入力を置き換える

@@ -67,6 +67,7 @@ void PhysicsWorld::step(double dt) {
     // Multicore 用の手計算のモータ・ばね（Core では空）。
     p_->joints.applyManual(dt);
     p_->gravity.cancel(dt);
+    p_->advanceKinematic(dt);
     p_->staticPairs.syncIfPending();
     p_->system.doStep(dt);
     p_->staticPairs.syncIfPending();

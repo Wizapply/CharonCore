@@ -22,6 +22,8 @@
 #include "physics/TerrainContact.h"
 #include "physics/VelocityDamping.h"
 
+#include <unordered_map>
+
 struct PhysicsWorld::Parts {
     // system だけはコンストラクタ引数（系の種類）が要るので初期化子リストに残す。
     // 他の担当の初期化子は宣言の行に書く（初期化は宣言の順 = 下の並び）。
@@ -69,4 +71,13 @@ struct PhysicsWorld::Parts {
     wizengine::physics::ShaftNetworks shafts{system, bodies};
     // 流体粒子（Multicore の流体コンテナ）。系への参照だけを持つ。
     wizengine::physics::FluidParticles fluid{system};
+    // キネマティックのボディ（番号 → 速度。世界の座標、角速度は rad/s）。Core は固定にした
+    // ボディを step の前に速度 x dt だけ置き直す。プラグインのときは印だけ（bodyKinematic 用）。
+    struct KinematicMotion {
+        chrono::ChVector3d linear{0.0, 0.0, 0.0};
+        chrono::ChVector3d angular{0.0, 0.0, 0.0};
+    };
+    std::unordered_map<std::size_t, KinematicMotion> kinematic;
+    // step の前に呼ぶ（Core だけ）。
+    void advanceKinematic(double dt);
 };

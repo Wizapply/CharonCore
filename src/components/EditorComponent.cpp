@@ -324,7 +324,7 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
         // いう作りなので、部分更新がそのまま通る）。
         nlohmann::json args;
         args["index"] = index;
-        for (const char* key : {"name", "shape", "collision", "mass", "fixed",
+        for (const char* key : {"name", "shape", "collision", "mass", "fixed", "kinematic",
                                 "color", "size", "position", "rotation",
                                 "soft", "softcar", "surface", "layer", "nocollide",
                                 "gravity", "velocity", "angularVelocity",

@@ -44,6 +44,8 @@ const std::vector<Entry>& bodyActuators() {
         {"tx", Quantity::Tx},   {"ty", Quantity::Ty},   {"tz", Quantity::Tz},
         {"lfx", Quantity::LFx}, {"lfy", Quantity::LFy}, {"lfz", Quantity::LFz},
         {"ltx", Quantity::LTx}, {"lty", Quantity::LTy}, {"ltz", Quantity::LTz},
+        {"vx", Quantity::Vx},   {"vy", Quantity::Vy},   {"vz", Quantity::Vz},
+        {"wx", Quantity::Wx},   {"wy", Quantity::Wy},   {"wz", Quantity::Wz},
     };
     return t;
 }

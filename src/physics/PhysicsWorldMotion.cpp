@@ -6,13 +6,73 @@
 
 #include <chrono/physics/ChBody.h>
 
+#include <cmath>
+
 using namespace chrono;
 using namespace wizengine::physics::compat;
 
 void PhysicsWorld::setBodyVelocity(std::size_t id, const ChVector3d& linear,
                                    const ChVector3d& angular) {
     if (plugin_) return plugin_->setBodyVelocity(id, linear, angular);
+    // キネマティック（固定で近似）は速度を覚えて step の前に置き直す。固定の物の速度は
+    // Multicore で「動く床」になるので、実際の速度も書く（その速度で動いているのは本当）。
+    const auto k = p_->kinematic.find(id);
+    if (k != p_->kinematic.end()) {
+        k->second.linear = linear;
+        k->second.angular = angular;
+        if (id < p_->bodies.count()) {
+            auto& b = p_->bodies.body(id);
+            setLinVel(b.get(), linear, 0);
+            setAngVel(b.get(), angular, 0);
+        }
+        return;
+    }
     p_->motion.setVelocity(id, linear, angular);
+}
+
+void PhysicsWorld::setBodyKinematic(std::size_t id, bool kinematic) {
+    if (plugin_) {
+        if (kinematic) p_->kinematic[id] = Parts::KinematicMotion{};
+        else p_->kinematic.erase(id);
+        return plugin_->setBodyKinematic(id, kinematic);
+    }
+    if (id >= p_->bodies.count() || p_->bodies.isGroupRoot(id)) return;
+    if (kinematic) {
+        // 固定にする前の速度を引き継ぐ（文書の初速 = 動きの速度）。
+        auto& b = p_->bodies.body(id);
+        Parts::KinematicMotion m;
+        m.linear = getLinVel(b.get(), 0);
+        m.angular = getAngVel(b.get(), 0);
+        setBodyFixed(id, true);
+        setLinVel(b.get(), m.linear, 0);
+        setAngVel(b.get(), m.angular, 0);
+        p_->kinematic[id] = m;
+    } else if (p_->kinematic.erase(id) > 0) {
+        setBodyFixed(id, false);
+    }
+}
+
+bool PhysicsWorld::bodyKinematic(std::size_t id) const {
+    return p_->kinematic.count(id) > 0;
+}
+
+void PhysicsWorld::Parts::advanceKinematic(double dt) {
+    for (const auto& [id, m] : kinematic) {
+        if (id >= bodies.count() || !bodies.active(id)) continue;
+        auto& b = bodies.body(id);
+        b->SetPos(b->GetPos() + m.linear * dt);
+        const double w = m.angular.Length();
+        if (w > 0.0) {
+            const double half = 0.5 * w * dt;
+            const ChVector3d a = m.angular * (std::sin(half) / w);
+            ChQuaternion<> q = ChQuaternion<>(std::cos(half), a.x(), a.y(), a.z()) * b->GetRot();
+            q.Normalize();
+            b->SetRot(q);
+        }
+        // Multicore の接触は固定の物の速度も見る（動く床）。Core は見ない。
+        setLinVel(b.get(), m.linear, 0);
+        setAngVel(b.get(), m.angular, 0);
+    }
 }
 
 void PhysicsWorld::applyForce(std::size_t id, const ChVector3d& force, double dt) {

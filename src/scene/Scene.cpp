@@ -884,8 +884,9 @@ void Scene::restoreAuthoredPoses() {
         // 後に与える。エディタ中は積分しないので残っていても動かない。
         const ed::Vec3d& v = obj.desc.velocity;
         const ed::Vec3d& w = obj.desc.angularVelocity;
-        if (v.x != 0.0 || v.y != 0.0 || v.z != 0.0 || w.x != 0.0 || w.y != 0.0 ||
-            w.z != 0.0) {
+        // キネマティックは 0 も書く（制御器が変えた速度を開始の値へ戻す）。
+        if (obj.desc.kinematic || v.x != 0.0 || v.y != 0.0 || v.z != 0.0 || w.x != 0.0 ||
+            w.y != 0.0 || w.z != 0.0) {
             physics_.setBodyVelocity(
                 obj.physId, ChVector3d(v.x, v.y, v.z),
                 ChVector3d(w.x * kDegToRad, w.y * kDegToRad, w.z * kDegToRad));

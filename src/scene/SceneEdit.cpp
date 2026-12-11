@@ -163,6 +163,9 @@ std::size_t Scene::createBody(
             children.push_back(child);
         }
     }
+    // キネマティック（約束 v14）: 動くボディとして作ってから切り替える（初速は
+    // restoreAuthoredPoses が与え、それが動きの速度になる）。
+    if (desc.kinematic && physId != GameObject::kInvalidId) physics_.setBodyKinematic(physId, true);
     return physId;
 }
 
@@ -812,6 +815,9 @@ void Scene::applyEditorOp(const EditorState::Op& op) {
         if (obj.physDirty && softNow) rebuildBody(std::size_t(index));
         if (next.fixed != before.fixed && obj.physId != GameObject::kInvalidId) {
             physics_.setBodyFixed(obj.physId, next.fixed);
+        }
+        if (next.kinematic != before.kinematic && obj.physId != GameObject::kInvalidId) {
+            physics_.setBodyKinematic(obj.physId, next.kinematic);
         }
         if (poseChanged && obj.physId != GameObject::kInvalidId) {
             physics_.placeBody(obj.physId,

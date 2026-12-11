@@ -833,6 +833,12 @@ void ControlComponent::applyOutputs(Scene& scene, Runtime& rt, double dt) {
         ctl::Vec3 force, torque;
     };
     std::map<int, Load> loads;
+    // 速度の書き込み（body:<名前>.vx.. wz）。書いた成分だけ置き換える。
+    struct VelWrite {
+        bool has[6] = {false, false, false, false, false, false};
+        double v[6] = {0, 0, 0, 0, 0, 0};
+    };
+    std::map<int, VelWrite> velWrites;
     struct Drive {
         int mask = 0;
         veh::VehicleInput in;
@@ -873,6 +879,15 @@ void ControlComponent::applyOutputs(Scene& scene, Runtime& rt, double dt) {
                     case ctl::Quantity::LTx: l.torque = l.torque + local(v, 0, 0); break;
                     case ctl::Quantity::LTy: l.torque = l.torque + local(0, v, 0); break;
                     case ctl::Quantity::LTz: l.torque = l.torque + local(0, 0, v); break;
+                    case ctl::Quantity::Vx: case ctl::Quantity::Vy: case ctl::Quantity::Vz:
+                    case ctl::Quantity::Wx: case ctl::Quantity::Wy: case ctl::Quantity::Wz: {
+                        if (!std::isfinite(v)) break;
+                        const int k = int(b.ref.quantity) - int(ctl::Quantity::Vx);
+                        VelWrite& w = velWrites[b.object];
+                        w.has[k] = true;
+                        w.v[k] = v;
+                        break;
+                    }
                     default: break;
                 }
                 break;
@@ -981,6 +996,18 @@ void ControlComponent::applyOutputs(Scene& scene, Runtime& rt, double dt) {
             physics.applyForceAtPoint(o.physId, toChrono(f), toChrono(s.p + offset), dt);
             physics.applyForceAtPoint(o.physId, toChrono(f * -1.0), toChrono(s.p - offset), dt);
         }
+    }
+    for (const auto& kv : velWrites) {
+        const GameObject& o = scene.object(std::size_t(kv.first));
+        if (!o.alive || o.physId == GameObject::kInvalidId) continue;
+        const chrono::ChVector3d lin0 = physics.bodyVelocity(o.physId);
+        const chrono::ChVector3d ang0 = physics.bodyAngularVelocity(o.physId);
+        const VelWrite& w = kv.second;
+        const double cur[6] = {lin0.x(), lin0.y(), lin0.z(), ang0.x(), ang0.y(), ang0.z()};
+        double nv[6];
+        for (int k = 0; k < 6; ++k) nv[k] = w.has[k] ? w.v[k] : cur[k];
+        physics.setBodyVelocity(o.physId, chrono::ChVector3d(nv[0], nv[1], nv[2]),
+                                chrono::ChVector3d(nv[3], nv[4], nv[5]));
     }
     if (vehicles_) {
         for (const auto& kv : drives) {
