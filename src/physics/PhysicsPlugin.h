@@ -42,7 +42,8 @@
 //           15 = 自在継手の十字軸 2 本のモータ（JointDesc の motorTarget2）、
 //           16 = 距離ジョイントの端点（anchor / anchor2）と距離の範囲（片側だけの縄）、
 //           17 = 三角メッシュのボディ（World::addTriangleMesh。凹形状のまま当てる）、
-//           18 = 直動 + 自在継手のジョイント（JointKind::SlideUniversal）。
+//           18 = 直動 + 自在継手のジョイント（JointKind::SlideUniversal）、
+//           19 = 球ジョイントのコーン制限（JointDesc の coneAngle1 / coneAngle2）とねじれの範囲。
 
 #include <cstddef>
 
@@ -56,7 +57,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 18;
+constexpr int kApiVersion = 19;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -152,6 +153,13 @@ enum class MotorKind : int { None = 0, Speed = 1, Position = 2, Force = 3 };
 //   b の anchor の点が「a の anchor を通る a の軸の線」の上を滑る。並進の位置は「b から見た a の
 //   変位」をその軸へ写した長さ（Prismatic と同じ符号、0 = 張った位置）で、range（limited）は
 //   その幅 (m)。モータ・ばね・遊びは無い（受けないエンジンは断ってよい）。
+// - Spherical のコーン制限とねじれの範囲（v19）: フレーム（Z を axis へ最短の回転で向けたもの。
+//   張ったときの姿勢で a と b の両方に付ける）で、a の Z（a と一緒に回した axis）が b の Z を中心の
+//   楕円のコーンに収まる。coneAngle1 はフレームの X へ倒れる向き（Y まわりの回転）の半角、
+//   coneAngle2 は Y へ倒れる向きの半角 (rad、0 < 角 < pi/2)。負 = コーン無し。片方だけ正なら
+//   もう片方も同じ値（円のコーン）。range（limited）は a の Z まわりのねじれの幅 (rad。
+//   「b から見た a」が右ねじで正、0 = 張った姿勢、-pi < lo <= hi < pi)。ねじれは a の Z が b の Z と
+//   真逆に近いと決まらないので、コーンと一緒に使うのが前提。受けないエンジンは log で知らせて無視してよい。
 // - breakForce > 0 なら、反力の大きさ (N) がそれを超えたステップで外す（張った直後の
 //   数ステップは反力が落ち着かないので見なくてよい）。外したものは takeBrokenJoints で返す。
 struct JointDesc {
@@ -201,6 +209,8 @@ struct JointDesc {
     // 同じ値（全幅はその 2 倍）。負 = 遊びなし（いつもの拘束）。weld / hinge / slide /
     // cylindrical で意味を持つ。持たないエンジンは log で知らせて無視してよい。
     double linSlack = -1.0, rotSlack = -1.0;
+    // 球ジョイントのコーン制限の半角（v19。rad、負 = コーン無し）。意味は上の約束。
+    double coneAngle1 = -1.0, coneAngle2 = -1.0;
 };
 
 class World {

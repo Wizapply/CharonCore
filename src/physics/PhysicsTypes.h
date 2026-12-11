@@ -155,6 +155,12 @@ struct JointSpec {
     // 負 = 遊びなし。Chrono は遊びの向きを外して片側拘束の可動範囲で止める（Joints.cpp）。
     double linSlack = -1.0;
     double rotSlack = -1.0;
+    // 球ジョイントのコーン制限の半角 (rad、負 = 無し)。1 = フレームの X へ倒れる向き、2 = Y へ。
+    // Spherical の limited / limitLo / limitHi は axis まわりのねじれの幅 (rad)。Chrono は
+    // ChLinkLock の LimitRy / LimitRx / LimitRz（相対の四元数の成分で測る）で、コーンを
+    // 箱の形（X と Y を別々に止める）で近似する（Joints.cpp）。
+    double coneAngle1 = -1.0;
+    double coneAngle2 = -1.0;
 };
 
 // ボディの追加時に渡す、接触の物性・衝突レイヤ・重力。負の値は「シーンの

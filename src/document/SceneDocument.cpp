@@ -972,6 +972,10 @@ xml::Element jointElement(const JointDesc& j,
         const double sl[2] = {j.linSlack, j.rotSlack};
         e.setNumbers("slack", sl, 2);  // 片方だけ負（= 遊びなし）もそのまま書く
     }
+    if (j.kind == JointKind::Spherical && (j.coneAngle1 > 0.0 || j.coneAngle2 > 0.0)) {
+        const double cn[2] = {j.coneAngle1, j.coneAngle2};
+        e.setNumbers("cone", cn, 2);  // フレームの X へ・Y へ倒れる向きの半角（度）
+    }
     if (j.kind == JointKind::Gear) {
         e.setNumber("ratio", j.ratio);
         if (j.epicyclic) e.setBool("epicyclic", true);
@@ -1032,10 +1036,11 @@ JointDesc jointFromXml(const xml::Element& e,
                                j.kind == JointKind::Cylindrical ||
                                j.kind == JointKind::Universal ||
                                j.kind == JointKind::SlideUniversal ||
+                               j.kind == JointKind::Spherical ||  // ねじれの範囲
                                j.kind == JointKind::Distance;
         if (j.limited && !limitable) {
             warn(label + " range= only applies to hinge / slide / cylindrical / "
-                 "universal / slideuniversal / distance - ignored");
+                 "universal / slideuniversal / ball / distance - ignored");
             j.limited = false;
         }
     }
@@ -1132,6 +1137,25 @@ JointDesc jointFromXml(const xml::Element& e,
     }
     j.complianceDamping = e.number("compliancedamping", j.complianceDamping);
     // 拘束の遊び: slack="並進 回転"（m と度）。1 つだけなら並進だけ（回転は遊びなし）。
+    if (e.has("cone")) {
+        // 球ジョイントのコーン制限: cone="半角 1 半角 2"（度、1 つなら円のコーン）。
+        double cn[2] = {-1.0, -1.0};
+        const std::size_t got = e.numbers("cone", cn, 2);
+        if (got == 0) {
+            warn(label + " cone=\"" + e.attr("cone") +
+                 "\" needs one or two numbers (half angles, deg) - ignored");
+        } else if (j.kind != JointKind::Spherical) {
+            warn(label + " cone= only applies to ball - ignored");
+        } else {
+            j.coneAngle1 = cn[0];
+            j.coneAngle2 = got >= 2 ? cn[1] : cn[0];
+            if (j.coneAngle1 <= 0.0 || j.coneAngle1 >= 90.0 || j.coneAngle2 <= 0.0 ||
+                j.coneAngle2 >= 90.0) {
+                warn(label + " cone= half angles must be between 0 and 90 deg (0 or less = no cone, "
+                     "90 or more = 89.9)");
+            }
+        }
+    }
     if (e.has("slack")) {
         double sl[2] = {-1.0, -1.0};
         const std::size_t got = e.numbers("slack", sl, 2);
