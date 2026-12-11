@@ -152,6 +152,7 @@ inline JointSpec toJointSpec(const ed::JointDesc& j) {
     s.stiffness = j.stiffness;
     s.damping = j.damping;
     s.breakForce = j.breakForce;
+    s.breakLateral = j.breakLateral;
     s.ratio = j.ratio;
     s.epicyclic = j.epicyclic;
     s.pitch = j.pitch;

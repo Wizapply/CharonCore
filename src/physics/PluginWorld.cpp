@@ -366,6 +366,7 @@ std::size_t PluginWorld::addJoint(const JointSpec& spec) {
     d.stiffness = spec.stiffness;
     d.damping = spec.damping;
     d.breakForce = spec.breakForce;
+    d.breakLateral = spec.breakLateral;
     d.ratio = spec.ratio;
     d.pitch = spec.pitch;
     d.epicyclic = spec.epicyclic;

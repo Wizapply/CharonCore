@@ -116,6 +116,8 @@ struct JointSpec {
     double damping = 0.0;
     // 反力の大きさ (N) がこれを超えたステップで外す。0 = 切れない。
     double breakForce = 0.0;
+    // true なら反力から軸（axis を体と一緒に回した向き）方向の成分を除いた大きさで比べる。
+    bool breakLateral = false;
     // Gear: 変速比。Screw: 1 回転あたりの前進 (m)。
     double ratio = 1.0;
     double pitch = 0.01;

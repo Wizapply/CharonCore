@@ -946,6 +946,7 @@ xml::Element jointElement(const JointDesc& j,
         if (j.rotDamping != 0.0) e.setNumber("rotdamping", j.rotDamping);
     }
     if (j.breakForce != 0.0) e.setNumber("breakforce", j.breakForce);
+    if (j.breakLateral) e.set("breakmode", "lateral");
     if (j.linCompliance >= 0.0 || j.rotCompliance >= 0.0) {
         const double c[2] = {j.linCompliance, j.rotCompliance};
         e.setNumbers("compliance", c, 2);  // 片方だけ負（= 既定）もそのまま書く
@@ -1049,6 +1050,19 @@ JointDesc jointFromXml(const xml::Element& e,
              "not hold anything");
     }
     j.breakForce = e.number("breakforce", j.breakForce);
+    // 破断の判定の仕方: breakmode="total"（反力の大きさ全体、既定）/ "lateral"
+    // （軸方向の成分を除いた大きさ）。
+    if (e.has("breakmode")) {
+        const std::string m = e.attr("breakmode");
+        if (m == "lateral") {
+            j.breakLateral = true;
+        } else if (m == "total") {
+            j.breakLateral = false;
+        } else {
+            warn(label + " breakmode=\"" + m + "\" is unknown (total / lateral) - ignored");
+        }
+        if (j.breakForce <= 0.0) warn(label + " breakmode= has no effect without breakforce=");
+    }
     // 拘束の柔らかさ: compliance="並進 回転"（m/N と rad/(N·m)）。1 つだけなら両方に同じ値。
     if (e.has("compliance")) {
         double c[2] = {-1.0, -1.0};
