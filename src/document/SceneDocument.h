@@ -166,6 +166,9 @@
 //       <joint type body1 body2 anchor axis
 //              range="lo hi"             ... 可動範囲（hinge は度、slide は m）
 //              motor="speed|position|force" target=".."  ... 駆動（hinge / slide）
+//              maxforce=".."             ... speed / position モータの力の上限
+//                                            （N·m・N。0 = 力を出さない。外部の
+//                                            物理プラグインだけ。Chrono は無視）
 //              stiffness damping         ... ばね・ダンパ（spring / hinge / slide）
 //              breakforce=".."           ... この反力 (N) を超えたら外れる
 //              ratio anchor2 axis2       ... gear（epicyclic="true" = body2 が内歯車。

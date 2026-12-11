@@ -570,6 +570,9 @@ struct JointDesc {
     // 速度 m/s・位置 m・力 N。実行中はイベントの setMotor で書き換えられる。
     MotorMode motor = MotorMode::None;
     double motorTarget = 0.0;
+    // モータが出せる力の大きさの上限（文書では maxforce。speed / position モータ）。
+    // 回転は N·m、直動は N。負 = 上限なし、0 = 力を出さない（自由に動く）。
+    double motorMaxForce = -1.0;
     // ばね・ダンパ。Spring 種類では 2 点間のばね（k N/m, c N·s/m）。Revolute に
     // 書けば回転ばね（k N·m/rad, c N·m·s/rad、自然角 = 開始姿勢）、Prismatic
     // に書けば軸方向のばね（両体の中心間、自然長 = 開始時の距離）。0 = 無し。
@@ -613,6 +616,8 @@ inline JointDesc clampJoint(JointDesc j) {
     j.limitHi = cl(j.limitHi, -100000.0, 100000.0, d.limitHi);
     if (j.limitLo > j.limitHi) std::swap(j.limitLo, j.limitHi);
     j.motorTarget = cl(j.motorTarget, -1000000.0, 1000000.0, d.motorTarget);
+    j.motorMaxForce = cl(j.motorMaxForce, -1.0, 1.0e12, d.motorMaxForce);
+    if (j.motorMaxForce < 0.0) j.motorMaxForce = -1.0;
     j.stiffness = cl(j.stiffness, 0.0, 1.0e9, d.stiffness);
     j.damping = cl(j.damping, 0.0, 1.0e9, d.damping);
     j.breakForce = cl(j.breakForce, 0.0, 1.0e9, d.breakForce);
@@ -1892,6 +1897,7 @@ inline nlohmann::json toJson(const JointDesc& jt) {
     j["limitHi"] = jt.limitHi;
     j["motor"] = motorModeName(jt.motor);
     j["motorTarget"] = jt.motorTarget;
+    j["motorMaxForce"] = jt.motorMaxForce;
     j["stiffness"] = jt.stiffness;
     j["damping"] = jt.damping;
     j["breakForce"] = jt.breakForce;
@@ -1927,6 +1933,7 @@ inline JointDesc jointFromJson(const nlohmann::json& j, const JointDesc& base) {
         jt.motor = motorModeFromName(j["motor"], jt.motor);
     }
     jt.motorTarget = jsonNumber(j, "motorTarget", jt.motorTarget);
+    jt.motorMaxForce = jsonNumber(j, "motorMaxForce", jt.motorMaxForce);
     jt.stiffness = jsonNumber(j, "stiffness", jt.stiffness);
     jt.damping = jsonNumber(j, "damping", jt.damping);
     jt.breakForce = jsonNumber(j, "breakForce", jt.breakForce);

@@ -492,6 +492,16 @@ std::size_t Joints::add(const JointSpec& spec) {
                         "joint, or this joint type / Chrono version has no limit API) "
                         "- ignored");
     }
+    if (spec.motorMaxForce >= 0.0) {
+        // モータの力の上限は外部の物理プラグイン向けの値。Chrono のモータは拘束型で上限を
+        // 持たないので無制限のまま（1 度だけ知らせる）。
+        static bool warnedMax = false;
+        if (!warnedMax) {
+            warnedMax = true;
+            LOGW("physics", "joint: maxforce= is not supported by this backend - the motor "
+                            "stays unlimited");
+        }
+    }
     if (spec.linCompliance >= 0.0 || spec.rotCompliance >= 0.0 || spec.complianceDamping >= 0.0) {
         // 拘束の柔らかさは外部の物理プラグイン向けの値。Chrono の拘束は固いまま（1 度だけ知らせる）。
         static bool warned = false;

@@ -27,7 +27,8 @@
 //   約束を広げたら kApiVersion を上げる。
 //
 // 版の履歴: 1 = 剛体と接触、2 = ジョイント（addJoint など）とボディごとの重力、
-//           3 = ジョイントの柔らかさ（JointDesc の linCompliance など）。
+//           3 = ジョイントの柔らかさ（JointDesc の linCompliance など）、
+//           4 = モータの力の上限（JointDesc の motorMaxForce）。
 
 #include <cstddef>
 
@@ -41,7 +42,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 3;
+constexpr int kApiVersion = 4;
 
 struct Vec3 {
     double x = 0, y = 0, z = 0;
@@ -121,6 +122,9 @@ struct JointDesc {
     double limitLo = 0.0, limitHi = 0.0;
     MotorKind motor = MotorKind::None;
     double motorTarget = 0.0;
+    // Speed / Position モータが出せる力の大きさの上限（v4。回転は N·m、直動は N）。
+    // 負 = 上限なし。0 = 力を出さない（自由に動く）。持たないエンジンは log で知らせて無視してよい。
+    double motorMaxForce = -1.0;
     double stiffness = 0.0, damping = 0.0;
     double breakForce = 0.0;
     double ratio = 1.0;
