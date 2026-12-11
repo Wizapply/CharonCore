@@ -108,6 +108,8 @@ struct JointSpec {
     // m/s・m・N。
     MotorType motor = MotorType::None;
     double motorTarget = 0.0;
+    // Universal の 2 本目の十字軸の目標（rad/s・rad）。
+    double motorTarget2 = 0.0;
     // speed / position モータの力の大きさの上限（N·m または N）。負 = 上限なし。
     double motorMaxForce = -1.0;
     // ばね・ダンパ。Spring は 2 点間（N/m, N·s/m）。Revolute は回転ばね

@@ -171,6 +171,8 @@
 //       <joint type body1 body2 anchor axis
 //              range="lo hi"             ... 可動範囲（hinge は度、slide は m）
 //              motor="speed|position|force" target=".."  ... 駆動（hinge / slide）
+//                                            universal は speed / position で target="1 本目 2 本目"
+//                                            （十字軸 = フレームの X・Y。外部の物理プラグインだけ）
 //              maxforce=".."             ... speed / position モータの力の上限
 //                                            （N·m・N。0 = 力を出さない。外部の
 //                                            物理プラグインだけ。Chrono は無視）

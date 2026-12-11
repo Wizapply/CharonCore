@@ -942,7 +942,12 @@ xml::Element jointElement(const JointDesc& j,
     }
     if (j.motor != MotorMode::None) {
         e.set("motor", motorTypeName(j.motor));
-        e.setNumber("target", j.motorTarget);
+        if (j.kind == JointKind::Universal) {
+            const double t[2] = {j.motorTarget, j.motorTarget2};
+            e.setNumbers("target", t, 2);  // 十字軸の 1 本目・2 本目
+        } else {
+            e.setNumber("target", j.motorTarget);
+        }
         if (j.motorMaxForce >= 0.0) e.setNumber("maxforce", j.motorMaxForce);
     }
     if (j.stiffness != 0.0) e.setNumber("stiffness", j.stiffness);
@@ -1027,7 +1032,7 @@ JointDesc jointFromXml(const xml::Element& e,
             j.limited = false;
         }
     }
-    // モータ（hinge / slide のみ）。
+    // モータ（hinge / slide、universal は speed / position だけ）。
     if (e.has("motor")) {
         const std::string m = e.attr("motor");
         if (unknownName(motorModeFromName, m, MotorMode::None, MotorMode::Speed)) {
@@ -1036,15 +1041,33 @@ JointDesc jointFromXml(const xml::Element& e,
         }
         j.motor = motorModeFromName(m, MotorMode::None);
         if (j.motor != MotorMode::None && j.kind != JointKind::Revolute &&
-            j.kind != JointKind::Prismatic) {
-            warn(label + " motor= only applies to hinge / slide - ignored");
+            j.kind != JointKind::Prismatic && j.kind != JointKind::Universal) {
+            warn(label + " motor= only applies to hinge / slide / universal - ignored");
+            j.motor = MotorMode::None;
+        }
+        if (j.motor == MotorMode::Force && j.kind == JointKind::Universal) {
+            warn(label + " motor=\"force\" does not apply to universal (speed / position) - "
+                 "ignored");
             j.motor = MotorMode::None;
         }
         // モータと range の併用は文書に残してバックエンドへ渡す。併用できるかは
         // バックエンドしだい（Chrono のモータは拘束ごと置き換わるので範囲を持てず、
         // 物理の側で警告して範囲を捨てる。外部の物理プラグインは両方を掛けられる）。
     }
-    j.motorTarget = e.number("target", j.motorTarget);
+    if (j.kind == JointKind::Universal && e.has("target")) {
+        // 自在継手: target="1 本目 2 本目"（十字軸 = フレームの X・Y、deg/s または deg）。
+        // 1 つだけなら 2 本とも同じ値。
+        double t[2] = {j.motorTarget, j.motorTarget2};
+        const std::size_t got = e.numbers("target", t, 2);
+        if (got == 0) {
+            warn(label + " target=\"" + e.attr("target") + "\" needs one or two numbers - ignored");
+        } else {
+            j.motorTarget = t[0];
+            j.motorTarget2 = got >= 2 ? t[1] : t[0];
+        }
+    } else {
+        j.motorTarget = e.number("target", j.motorTarget);
+    }
     // モータの力の上限（回転は N·m、直動は N）。負 = 上限なし。
     j.motorMaxForce = e.number("maxforce", j.motorMaxForce);
     if (e.has("maxforce") && j.motor != MotorMode::Speed && j.motor != MotorMode::Position) {
