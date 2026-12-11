@@ -471,9 +471,10 @@ std::size_t Joints::add(const JointSpec& spec) {
             break;
         }
         case JointType::Distance: {
-            // 2 点は各ボディの現在位置。distance が 0 なら今の間隔を保つ。
-            const ChVector3d p1 = a->GetPos();
-            const ChVector3d p2 = b->GetPos();
+            // 端点: anchor2 があれば anchor（a の上の点）と anchor2（b の上の点、ワールド座標）、
+            // 無ければ各ボディの現在位置（中心）。distance が 0 なら今の間隔を保つ。
+            const ChVector3d p1 = spec.hasAnchor2 ? anchor : a->GetPos();
+            const ChVector3d p2 = spec.hasAnchor2 ? spec.anchor2 : b->GetPos();
             double len = spec.distance;
             if (len <= 0.0) {
                 const ChVector3d d = p2 - p1;
@@ -485,6 +486,23 @@ std::size_t Joints::add(const JointSpec& spec) {
                      "distance joint: this Chrono version has a different "
                      "ChLinkDistance::Initialize - skipped");
                 return kInvalidJoint;
+            }
+            // 範囲（距離 - 保つ長さ、m）。Chrono の距離は片側だけを持てる: 上限 0 で下限が
+            // 長さ以下なら縄（長くはなれない）、下限 0 で上限が大きい（1e4 以上）なら突っ張り
+            // （短くはなれない）。他の幅は持てないので固いまま（警告）。
+            if (spec.limited) {
+                if (spec.limitHi == 0.0 && spec.limitLo <= -len) {
+                    l->SetMode(ChLinkDistance::Mode::UNILATERAL_MAXDISTANCE);
+                    limitDone = true;
+                } else if (spec.limitLo == 0.0 && spec.limitHi >= 1.0e4) {
+                    l->SetMode(ChLinkDistance::Mode::UNILATERAL_MINDISTANCE);
+                    limitDone = true;
+                } else {
+                    LOGW("physics", "distance joint: only a one-sided range (lo <= -length "
+                                    "hi 0 = rope, or lo 0 hi >= 1e4) is supported with the "
+                                    "core backend - the distance stays fixed");
+                    limitDone = true;
+                }
             }
             link = l;
             break;

@@ -1825,7 +1825,7 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
   減衰・置き直し・固定・力・速度・接触の報告と、**ジョイント**（v2。`JointDesc` は `JointSpec` と
   同じ意味 = ワールドの anchor / axis、b から見た a が axis まわりに右ねじで正、0 = 張った姿勢、
   モータ・範囲・ばね・破断・反力。v3 で拘束の柔らかさ `linCompliance / rotCompliance / complianceDamping`
-  を足した（負 = エンジンの既定）。v4 でモータの力の上限 `motorMaxForce`（負 = 上限なし）、v5 で拘束の遊び `linSlack / rotSlack`（m・rad、負 = 遊びなし）、v6 で重力場 `World::setGravityField`（点へ向かう一定の大きさ / 距離に比例）を足した。v7 でボディごとの接触材質 `World::setBodySurface`（摩擦・反発・転がり抵抗、負 = 共通の値。`<geom friction restitution rolling>` と実行中の `PhysicsWorld::setBodySurface` を中継）と 2 体の合わせ方 `setSurfaceCombine`（`<option combine>`、転がり抵抗はいつも小さいほう）を足した。v8 で面の速度 `World::setBodySurfaceVelocity`（m/s、ボディの座標 = コンベア。文書は `<geom surfvel="x y z">`、JSON は `surface.velocity`。組み込みの物理には無く、1 度警告して無視）を足した。v9 で質量の分布 `World::setBodyMassProperties`（主慣性モーメント kg m^2・重心のずらし m、ボディのローカル。文書は `<geom inertia="ixx iyy izz" com="x y z">`、0 = 自動。ボディの原点 = 読み出す姿勢は動かさない。組み込みの物理は慣性だけ効かせ、com は 1 度警告して無視）を足した。v10 で衝突レイヤ `World::setBodyCollisionLayer`（層 0〜7 と当たらない層のビット。文書の `<geom layer nocollide>` をそのまま渡す。片側が拒めば当たらない。既定でないときだけ呼ぶ）を足した。v11 でボディごとの接触の固さ `World::setBodyContactStiffness`（ヤング率 Pa、負 = エンジンの既定。文書の今までの `<geom young>` を渡す。2 体の合わせ方とばねへの換算はエンジンに任せ、直列を勧める。読み込みでは 0 以上のときだけ、実行中の物性の変更では毎回呼ぶ。組み込みの物理は今までどおり SMC のときだけ効く）を足した。v12 で破断の判定から軸方向の力を除く `breakLateral`、v13 で軸の向きだけ別の柔らかさ `linComplianceAxial / rotComplianceAxial`（負 = linCompliance / rotCompliance と同じ）を足した。v14 でキネマティックのボディ `World::setBodyKinematic`（力・重力・接触では動かず、`setBodyVelocity` の速度で進む。文書は `<body kinematic="true">`（fixed より勝つ）、JSON は `kinematic`、速度は初速 `velocity / angvel` と制御器のアクチュエータ `body:<名前>.vx vy vz wx wy wz`（書いた成分だけ毎ステップ置き換える）。組み込みの物理は「固定 + step の前に速度 x dt だけ置き直す」近似で、Core は固定の物の速度を接触に入れないので摩擦で運べない（Multicore は動く床として見る））を足した。v15 で自在継手の十字軸 2 本のモータ `motorTarget2`（`<joint type="universal" motor="speed|position" target="1 本目 2 本目">`、deg/s・deg。十字軸はフレーム（Z を axis へ最短で回したもの）の X と Y。組み込みの物理には無く、1 度警告して自由なまま）を足した。種類ごとにプラグインが受けるか決め、受けない種類は
+  を足した（負 = エンジンの既定）。v4 でモータの力の上限 `motorMaxForce`（負 = 上限なし）、v5 で拘束の遊び `linSlack / rotSlack`（m・rad、負 = 遊びなし）、v6 で重力場 `World::setGravityField`（点へ向かう一定の大きさ / 距離に比例）を足した。v7 でボディごとの接触材質 `World::setBodySurface`（摩擦・反発・転がり抵抗、負 = 共通の値。`<geom friction restitution rolling>` と実行中の `PhysicsWorld::setBodySurface` を中継）と 2 体の合わせ方 `setSurfaceCombine`（`<option combine>`、転がり抵抗はいつも小さいほう）を足した。v8 で面の速度 `World::setBodySurfaceVelocity`（m/s、ボディの座標 = コンベア。文書は `<geom surfvel="x y z">`、JSON は `surface.velocity`。組み込みの物理には無く、1 度警告して無視）を足した。v9 で質量の分布 `World::setBodyMassProperties`（主慣性モーメント kg m^2・重心のずらし m、ボディのローカル。文書は `<geom inertia="ixx iyy izz" com="x y z">`、0 = 自動。ボディの原点 = 読み出す姿勢は動かさない。組み込みの物理は慣性だけ効かせ、com は 1 度警告して無視）を足した。v10 で衝突レイヤ `World::setBodyCollisionLayer`（層 0〜7 と当たらない層のビット。文書の `<geom layer nocollide>` をそのまま渡す。片側が拒めば当たらない。既定でないときだけ呼ぶ）を足した。v11 でボディごとの接触の固さ `World::setBodyContactStiffness`（ヤング率 Pa、負 = エンジンの既定。文書の今までの `<geom young>` を渡す。2 体の合わせ方とばねへの換算はエンジンに任せ、直列を勧める。読み込みでは 0 以上のときだけ、実行中の物性の変更では毎回呼ぶ。組み込みの物理は今までどおり SMC のときだけ効く）を足した。v12 で破断の判定から軸方向の力を除く `breakLateral`、v13 で軸の向きだけ別の柔らかさ `linComplianceAxial / rotComplianceAxial`（負 = linCompliance / rotCompliance と同じ）を足した。v14 でキネマティックのボディ `World::setBodyKinematic`（力・重力・接触では動かず、`setBodyVelocity` の速度で進む。文書は `<body kinematic="true">`（fixed より勝つ）、JSON は `kinematic`、速度は初速 `velocity / angvel` と制御器のアクチュエータ `body:<名前>.vx vy vz wx wy wz`（書いた成分だけ毎ステップ置き換える）。組み込みの物理は「固定 + step の前に速度 x dt だけ置き直す」近似で、Core は固定の物の速度を接触に入れないので摩擦で運べない（Multicore は動く床として見る））を足した。v15 で自在継手の十字軸 2 本のモータ `motorTarget2`（`<joint type="universal" motor="speed|position" target="1 本目 2 本目">`、deg/s・deg。十字軸はフレーム（Z を axis へ最短で回したもの）の X と Y。組み込みの物理には無く、1 度警告して自由なまま）、v16 で距離ジョイントの端点（`hasAnchor2` なら anchor / anchor2）と距離の範囲（「距離 - 長さ」m、上限 0 で縄）を足した。種類ごとにプラグインが受けるか決め、受けない種類は
   kInvalidJoint = そのジョイントだけ張らない）。ソフトボディ・ケーブル・テレイン・流体・
   シャフト網・モーダルは作らずに断る（三角メッシュの当たり判定は凸包で代用）。読めない・作れないときは LOGW を出して
   Core で走る。**商用エンジンの実装はこのリポジトリに入れない**（利用規約で API の公開が
@@ -2140,6 +2140,12 @@ geom の無いボディなので慣性は `addFrame` の既定（m / 24）で、
   `weld / hinge / ball / slide / distance / universal / cylindrical / planar /
   pointline / pointplane / gear / screw / spring`。歯車とねじはヘッダを
   `__has_include` で見て、無い版では「作らない」で済ませる（Distance と同じ）。
+- **距離ジョイントの端点と縄（約束 v16）**: `<joint type="distance" anchor=".." anchor2="..">` で
+  端点を body1 の上の anchor・body2 の上の anchor2（ワールド座標、張る瞬間の姿勢で固定）にする
+  （anchor2 が無ければ今までどおり中心どうし。body2="world" なら anchor2 はワールドの点）。
+  `range="lo hi"` は「距離 - 保つ長さ」(m) の幅で、`range="-1000 0"` のように上限 0・下限が長さ以下
+  なら縄（短くはなれるが長くはなれない）。組み込みの物理は `ChLinkDistance` の片側の mode
+  （UNILATERAL_MAXDISTANCE、下限 0・上限 1e4 以上なら MINDISTANCE）で、他の幅は固いまま警告。
 - **可動範囲 `range="lo hi"`**（hinge / cylindrical は度、slide は m。
   `ChLinkLock::LimitRz()` / `LimitZ()`）。**モータ `motor="speed|position|
   force" target=".."`**（hinge / slide のみ。`ChLinkMotorRotationSpeed /
@@ -2452,8 +2458,8 @@ Chrono の「中規模」の機能（新モジュールのリンクか設計変�
   ナックル 銀・タイロッド 青・コイル 赤・ボールジョイント 真鍮）。コイルばねは上下の
   ボディに半分ずつ載せてある = 縮むと真ん中で重なり、伸びると開く。カメラは cam0 =
   内側の斜め前（ホイールに隠れない）・front = 真正面・outside = 外側の斜め前。
-- **ばねの端はボディの中心**（`spring` / `distance` の約束: 動くボディは中心、固定なら
-  アンカー）。だからコイルはシリンダとロッドの 2 体の中心の間に張る（軸上に中心を
+- **ばねの端はボディの中心**（`spring` の約束: 動くボディは中心、固定なら
+  アンカー。`distance` は中心どうし、`anchor2` を書けば anchor = body1 の上・anchor2 = body2 の上の点）。だからコイルはシリンダとロッドの 2 体の中心の間に張る（軸上に中心を
   置いたので、中心間の距離の変化 = コイルの長さの変化）。タイヤはホイール中心 ⇄
   加振台の中心の縦ばね（250 kN/m。引っぱりも出る = 浮き上がりは表せない。
   `scope:tire_N` が負なら実車では浮いている）。

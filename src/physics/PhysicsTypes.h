@@ -99,8 +99,10 @@ struct JointSpec {
     chrono::ChVector3d anchor{0.0, 0.0, 0.0};  // ワールド座標
     chrono::ChVector3d axis{0.0, 1.0, 0.0};    // ワールド座標（正規化不要）
     // Distance: 保つ距離。Spring: 自然長。0 = 現在の間隔。
+    // Distance の端点は hasAnchor2 なら anchor（A の上）と anchor2（B の上）、無ければ各中心。
     double distance = 0.0;
     // 可動範囲（Revolute / Cylindrical / Universal は rad、Prismatic は m）。
+    // Distance は「距離 - 保つ長さ」(m)。上限 0・下限 <= -長さ で縄（長くはなれない）。
     bool limited = false;
     double limitLo = 0.0;
     double limitHi = 0.0;

@@ -39,7 +39,8 @@
 //           12 = 破断の判定から軸方向の力を除く（JointDesc の breakLateral）、
 //           13 = 軸の向きだけ別の柔らかさ（JointDesc の linComplianceAxial / rotComplianceAxial）。
 //           14 = キネマティックのボディ（World::setBodyKinematic）、
-//           15 = 自在継手の十字軸 2 本のモータ（JointDesc の motorTarget2）。
+//           15 = 自在継手の十字軸 2 本のモータ（JointDesc の motorTarget2）、
+//           16 = 距離ジョイントの端点（anchor / anchor2）と距離の範囲（片側だけの縄）。
 
 #include <cstddef>
 
@@ -53,7 +54,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 15;
+constexpr int kApiVersion = 16;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -112,7 +113,7 @@ enum class JointKind : int {
     Revolute = 1,     // 軸まわりの回転だけ
     Spherical = 2,    // 位置だけ拘束
     Prismatic = 3,    // 軸方向のスライドだけ
-    Distance = 4,     // 2 体の中心の距離を保つ（distance 0 = 張ったときの距離）
+    Distance = 4,     // 2 点の距離を保つ（distance 0 = 張ったときの距離。端点は下の約束）
     Universal = 5,    // 自在継手（axis = シャフト）
     Cylindrical = 6,  // 軸まわりの回転 + 軸方向のスライド
     Planar = 7,       // axis = 面の法線
@@ -131,6 +132,11 @@ enum class MotorKind : int { None = 0, Speed = 1, Position = 2, Force = 3 };
 //   右ねじで正。直動も「b から見た a の変位」が axis の向きで正。
 // - 角度・位置の 0 は張った瞬間の姿勢（range も position モータの目標もそこから）。
 // - Spring の端は各ボディの中心、固定のボディなら anchor。distance 0 = 張ったときの距離。
+// - Distance の端点（v16）: hasAnchor2 なら anchor（a の上の点）と anchor2（b の上の点）。どちらも
+//   ワールド座標で、張る瞬間の姿勢で各ボディのローカルへ直す（b が地面ならワールドの点）。
+//   hasAnchor2 でなければ各ボディの中心（v15 までと同じ）。
+//   range（limited）は「端点の距離 - 保つ長さ」(m) の幅で、書けば長さを固定せずこの幅に収める。
+//   上限 0・下限 <= -長さ = 縄（短くはなれるが長くはなれない）。
 //   Revolute の stiffness / damping は軸まわりの回転ばね（0 = 張った角度）、Prismatic は
 //   両体の中心間の直線ばね。
 // - モータは Revolute / Prismatic と Universal（v15）。target は rad/s・rad・N·m（直動は m/s・m・N）。
