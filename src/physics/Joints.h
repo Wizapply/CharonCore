@@ -69,6 +69,8 @@ private:
         bool rampLinear = false;
         // Bushing（荷重。jointLoads_ に入っている）。
         std::shared_ptr<chrono::ChLoadBase> load;
+        // 柔らかい Fixed: 柔らかい向きを link のばね・ダンパ（ForceX..）が持ち、残りを link が止める。
+        bool softWeld = false;
         JointType type = JointType::Revolute;
         double breakForce = 0.0;
         bool broken = false;

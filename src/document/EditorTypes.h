@@ -627,14 +627,16 @@ inline JointDesc clampJoint(JointDesc j) {
     j.breakForce = cl(j.breakForce, 0.0, 1.0e9, d.breakForce);
     j.rotStiffness = cl(j.rotStiffness, 0.0, 1.0e9, d.rotStiffness);
     j.rotDamping = cl(j.rotDamping, 0.0, 1.0e9, d.rotDamping);
-    // 柔らかさは負なら「既定」にそろえる（-1）。上限は 1（1 N で 1 m / 1 rad）。
-    auto soft = [&](double v, double def) {
-        v = cl(v, -1.0, 1.0, def);
+    // 柔らかさは負なら「既定」にそろえる（-1）。柔らかさの上限は 1（1 N で 1 m / 1 rad）。
+    // 減衰は時定数（秒）なので別の上限（1000 s）。以前は柔らかさと同じ 1 で切っていて、
+    // 減衰比 1.5 の時定数 1.34 s が黙って 1 s になっていた。
+    auto soft = [&](double v, double def, double hi) {
+        v = cl(v, -1.0, hi, def);
         return v < 0.0 ? -1.0 : v;
     };
-    j.linCompliance = soft(j.linCompliance, d.linCompliance);
-    j.rotCompliance = soft(j.rotCompliance, d.rotCompliance);
-    j.complianceDamping = soft(j.complianceDamping, d.complianceDamping);
+    j.linCompliance = soft(j.linCompliance, d.linCompliance, 1.0);
+    j.rotCompliance = soft(j.rotCompliance, d.rotCompliance, 1.0);
+    j.complianceDamping = soft(j.complianceDamping, d.complianceDamping, 1000.0);
     j.linSlack = cl(j.linSlack, -1.0, 1000.0, d.linSlack);
     if (j.linSlack < 0.0) j.linSlack = -1.0;
     j.rotSlack = cl(j.rotSlack, -1.0, 180.0, d.rotSlack);
