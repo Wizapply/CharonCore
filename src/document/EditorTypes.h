@@ -645,6 +645,11 @@ struct JointDesc {
     // axis まわりのねじれの幅（度）。
     double coneAngle1 = -1.0;
     double coneAngle2 = -1.0;
+    // ジョイントの摩擦の係数（文書では friction= / conefriction=）。自由な向きの摩擦の上限 =
+    // friction x |反力|（回転は m を含めたトルクの上限）。conefriction は球ジョイントのコーンの縁の
+    // 摩擦。負 = 無し。
+    double friction = -1.0;
+    double coneFriction = -1.0;
 };
 
 // ジョイントの値を常識的な範囲へ。リミットは lo <= hi に並べ替える。有限でない値
@@ -689,6 +694,11 @@ inline JointDesc clampJoint(JointDesc j) {
     if (j.coneAngle2 <= 0.0) j.coneAngle2 = -1.0;
     if (j.coneAngle1 < 0.0 && j.coneAngle2 > 0.0) j.coneAngle1 = j.coneAngle2;
     if (j.coneAngle2 < 0.0 && j.coneAngle1 > 0.0) j.coneAngle2 = j.coneAngle1;
+    // 摩擦の係数は 0 < 係数 <= 100（0 以下は無し）。
+    j.friction = cl(j.friction, -1.0, 100.0, d.friction);
+    j.coneFriction = cl(j.coneFriction, -1.0, 100.0, d.coneFriction);
+    if (j.friction <= 0.0) j.friction = -1.0;
+    if (j.coneFriction <= 0.0) j.coneFriction = -1.0;
     if (j.ratio == 0.0) j.ratio = d.ratio;
     j.ratio = cl(j.ratio, -1000.0, 1000.0, d.ratio);
     j.pitch = cl(j.pitch, -10.0, 10.0, d.pitch);
@@ -1993,6 +2003,8 @@ inline nlohmann::json toJson(const JointDesc& jt) {
     j["rotSlack"] = jt.rotSlack;
     j["coneAngle1"] = jt.coneAngle1;
     j["coneAngle2"] = jt.coneAngle2;
+    j["friction"] = jt.friction;
+    j["coneFriction"] = jt.coneFriction;
     return j;
 }
 
@@ -2037,6 +2049,8 @@ inline JointDesc jointFromJson(const nlohmann::json& j, const JointDesc& base) {
     jt.rotSlack = jsonNumber(j, "rotSlack", jt.rotSlack);
     jt.coneAngle1 = jsonNumber(j, "coneAngle1", jt.coneAngle1);
     jt.coneAngle2 = jsonNumber(j, "coneAngle2", jt.coneAngle2);
+    jt.friction = jsonNumber(j, "friction", jt.friction);
+    jt.coneFriction = jsonNumber(j, "coneFriction", jt.coneFriction);
     return clampJoint(jt);
 }
 

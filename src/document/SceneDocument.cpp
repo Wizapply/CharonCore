@@ -976,6 +976,8 @@ xml::Element jointElement(const JointDesc& j,
         const double cn[2] = {j.coneAngle1, j.coneAngle2};
         e.setNumbers("cone", cn, 2);  // フレームの X へ・Y へ倒れる向きの半角（度）
     }
+    if (j.friction > 0.0) e.setNumber("friction", j.friction);
+    if (j.coneFriction > 0.0) e.setNumber("conefriction", j.coneFriction);
     if (j.kind == JointKind::Gear) {
         e.setNumber("ratio", j.ratio);
         if (j.epicyclic) e.setBool("epicyclic", true);
@@ -1153,6 +1155,26 @@ JointDesc jointFromXml(const xml::Element& e,
                 j.coneAngle2 >= 90.0) {
                 warn(label + " cone= half angles must be between 0 and 90 deg (0 or less = no cone, "
                      "90 or more = 89.9)");
+            }
+        }
+    }
+    // ジョイントの摩擦: friction="係数"（自由な向き。回転は m を含む）、conefriction="係数"（コーンの縁）。
+    if (e.has("friction")) {
+        const bool frictionable = j.kind == JointKind::Revolute || j.kind == JointKind::Prismatic ||
+                                  j.kind == JointKind::Cylindrical || j.kind == JointKind::Spherical;
+        if (!frictionable) {
+            warn(label + " friction= only applies to hinge / slide / cylindrical / ball - ignored");
+        } else {
+            j.friction = e.number("friction", j.friction);
+        }
+    }
+    if (e.has("conefriction")) {
+        if (j.kind != JointKind::Spherical) {
+            warn(label + " conefriction= only applies to ball - ignored");
+        } else {
+            j.coneFriction = e.number("conefriction", j.coneFriction);
+            if (j.coneAngle1 <= 0.0 && j.coneAngle2 <= 0.0) {
+                warn(label + " conefriction= has no effect without cone=");
             }
         }
     }

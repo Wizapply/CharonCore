@@ -179,6 +179,9 @@ inline JointSpec toJointSpec(const ed::JointDesc& j) {
     const bool ball = j.kind == ed::JointKind::Spherical;
     s.coneAngle1 = ball && j.coneAngle1 > 0.0 ? j.coneAngle1 * toRad : -1.0;
     s.coneAngle2 = ball && j.coneAngle2 > 0.0 ? j.coneAngle2 * toRad : -1.0;
+    // ジョイントの摩擦の係数（そのまま。回転の自由度は m を含む）。負 = 無し。
+    s.friction = j.friction > 0.0 ? j.friction : -1.0;
+    s.coneFriction = ball && j.coneFriction > 0.0 ? j.coneFriction : -1.0;
     return s;
 }
 

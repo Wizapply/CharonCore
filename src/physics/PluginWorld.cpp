@@ -413,6 +413,8 @@ std::size_t PluginWorld::addJoint(const JointSpec& spec) {
     d.rotSlack = spec.rotSlack;
     d.coneAngle1 = spec.coneAngle1;
     d.coneAngle2 = spec.coneAngle2;
+    d.friction = spec.friction;
+    d.coneFriction = spec.coneFriction;
     const std::size_t id = w_->addJoint(d);
     return id == pl::kInvalidJoint ? kInvalidJoint : id;
 }

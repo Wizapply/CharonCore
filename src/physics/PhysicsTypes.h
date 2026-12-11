@@ -161,6 +161,11 @@ struct JointSpec {
     // 箱の形（X と Y を別々に止める）で近似する（Joints.cpp）。
     double coneAngle1 = -1.0;
     double coneAngle2 = -1.0;
+    // ジョイントの摩擦の係数（負 = 無し）。自由な向きの摩擦の上限 = friction x |反力|（回転は m を
+    // 含めたトルクの上限）、coneFriction はコーンの縁の摩擦。外部の物理プラグイン向けで、
+    // Chrono には無く 1 度警告して無視する（Joints.cpp）。
+    double friction = -1.0;
+    double coneFriction = -1.0;
 };
 
 // ボディの追加時に渡す、接触の物性・衝突レイヤ・重力。負の値は「シーンの

@@ -43,7 +43,8 @@
 //           16 = 距離ジョイントの端点（anchor / anchor2）と距離の範囲（片側だけの縄）、
 //           17 = 三角メッシュのボディ（World::addTriangleMesh。凹形状のまま当てる）、
 //           18 = 直動 + 自在継手のジョイント（JointKind::SlideUniversal）、
-//           19 = 球ジョイントのコーン制限（JointDesc の coneAngle1 / coneAngle2）とねじれの範囲。
+//           19 = 球ジョイントのコーン制限（JointDesc の coneAngle1 / coneAngle2）とねじれの範囲、
+//           20 = ジョイントの摩擦（JointDesc の friction / coneFriction）。
 
 #include <cstddef>
 
@@ -57,7 +58,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 19;
+constexpr int kApiVersion = 20;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -160,6 +161,14 @@ enum class MotorKind : int { None = 0, Speed = 1, Position = 2, Force = 3 };
 //   もう片方も同じ値（円のコーン）。range（limited）は a の Z まわりのねじれの幅 (rad。
 //   「b から見た a」が右ねじで正、0 = 張った姿勢、-pi < lo <= hi < pi)。ねじれは a の Z が b の Z と
 //   真逆に近いと決まらないので、コーンと一緒に使うのが前提。受けないエンジンは log で知らせて無視してよい。
+// - ジョイントの摩擦（v20）: friction > 0 なら、拘束していない自由度（hinge は軸まわりの回転、slide は
+//   軸に沿う並進、cylindrical はその両方、ball は回転の 3 自由度それぞれ）に、動きと逆向きの摩擦を
+//   掛ける。摩擦の大きさの上限 = friction x |ジョイントが位置を保つ反力 (N)|（クーロンの摩擦。止まって
+//   いれば上限まで保つ）。回転の自由度ではトルク (N m) の上限なので、friction は軸の半径を含めた
+//   長さ (m) として読む。coneFriction > 0 なら、球ジョイントの a の Z がコーンの縁に当たっている間、
+//   縁に沿って滑る動きと a の Z まわりの回転に friction = coneFriction x |縁が押し返す力| の摩擦を
+//   掛ける（縁から離れていれば効かない）。どちらも負 = 摩擦なし。持たないエンジンは log で知らせて
+//   無視してよい。
 // - breakForce > 0 なら、反力の大きさ (N) がそれを超えたステップで外す（張った直後の
 //   数ステップは反力が落ち着かないので見なくてよい）。外したものは takeBrokenJoints で返す。
 struct JointDesc {
@@ -211,6 +220,8 @@ struct JointDesc {
     double linSlack = -1.0, rotSlack = -1.0;
     // 球ジョイントのコーン制限の半角（v19。rad、負 = コーン無し）。意味は上の約束。
     double coneAngle1 = -1.0, coneAngle2 = -1.0;
+    // ジョイントの摩擦の係数（v20。負 = 摩擦なし）。意味は上の約束。
+    double friction = -1.0, coneFriction = -1.0;
 };
 
 class World {
