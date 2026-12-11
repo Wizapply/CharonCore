@@ -178,8 +178,8 @@ std::size_t Joints::add(const JointSpec& spec) {
 
     // 拘束の遊び（正の値）: 遊びのある向きを拘束から外し、その向きに片側拘束の可動範囲
     // （ChLinkLock の LimitX.. / LimitRx..、[-遊び, +遊び]）を付ける。遊びの中は自由、
-    // 端で止まる（ばねではなく拘束）。並進の遊びは 2 体目のマーカー（張ったときのリンク座標系）で
-    // 測り、回転の遊びは相対の四元数の成分で測る（sin(遊び/2) と比べる = 小さい角で角そのもの）。
+    // 端で止まる（ばねではなく拘束）。並進の遊びは body1 に付いたリンク座標系（張ったときの向き、
+    // body1 と一緒に回る）で測り、回転の遊びは相対の四元数の成分で測る（sin(遊び/2) と比べる = 小さい角で角そのもの）。
     // 向きは Fixed = 並進 3・回転 3、Revolute（軸 Z）= 並進 3・回転 X Y、
     // Prismatic（軸 Z）= 並進 X Y・回転 3、Cylindrical（軸 Z）= 並進 X Y・回転 X Y。
     // モータ・可動範囲・柔らかさと一緒のとき、Multicore、他の種類は遊びなし（下で警告）。
@@ -219,7 +219,12 @@ std::size_t Joints::add(const JointSpec& spec) {
             } else {
                 l = chrono_types::make_shared<ChLinkLockSpherical>();
             }
-            initLink(l.get(), a, b, anchor, rot, 0);
+            // ChLinkLock は 1 体目のマーカーの動きを 2 体目のマーカーの座標系で測る。遊びの向きは
+            // 外部の物理プラグイン（1 体目 = body1 の座標系で測る）に合わせ、ここだけ渡す順を
+            // 入れ替えて body1 の側を Chrono の 2 体目にする。こうすると傾いた body1 と一緒に
+            // 並進の遊びの向きも傾き、点と線（直動・円筒）の自由な軸も body1 に付く（範囲は ± 対称
+            // なので入れ替えても大きさは同じ。反力も大きさだけを返す）。
+            initLink(l.get(), b, a, anchor, rot, 0);
             auto lim = [](ChLinkLimit& m, double s) {
                 m.SetActive(true);
                 m.SetMin(-s);
