@@ -591,7 +591,8 @@ public:
     // 出してある読み戻しの後始末（Filament の読み戻しスレッド）が済むまで待つ。入れ物は
     // そのまま = 届いた絵は次の renderFrame が配る。描画スレッドが長く止まった直後に、次の
     // フレームを描く前に呼ぶ（main.cpp の間合い。Filament 1.74 の Vulkan の readPixels は
-    // 後始末と次の readPixels を排他しないので、重なると AMD のドライバで落ちる）。
+    // 後始末と次の readPixels を排他しないので、重なると AMD のドライバで落ちた。1.81.2 では
+    // Filament 側で直っている = CLAUDE.md の「既知の詰まりどころ」の 10）。
     void settleReadbacks();
 
     // ---- スクリーンショット（RendererSnapshot.cpp）-----------------------------

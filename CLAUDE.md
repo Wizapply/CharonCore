@@ -412,8 +412,12 @@ OpenXR の HMD（`server.mode="xr"`、下の「OpenXR モード」の項）が�
     false`）。画像は sRGB の形式 + MUTABLE_FORMAT で作り、Filament には同じ並びの UNORM
     として見せる（ColorGrading はそのまま = sRGB の書き込みは表示側）。深度は目ごとに
     自前の D32_SFLOAT。Filament の配布には Vulkan / bluevk のヘッダが無いので
-    `third_parties/filament-bluevk`（Filament v1.74.0 の `libs/bluevk/include`）を同梱。
-    **Filament の版を上げたらここも差し替えて platform の仮想関数を照合する**。
+    `third_parties/filament-bluevk`（Filament v1.81.2 の `libs/bluevk/include`）を同梱。
+    **Filament の版を上げたらここも差し替えて platform の仮想関数を照合する**（1.74.0 → 1.81.2
+    で照合済み: 上書きしている 12 個の仮想関数と、使う構造体 `Customization` /
+    `SwapChainBundle` / `ImageSyncData` の項目は変わっていない。増えたのは
+    `isPresentationTimeSupported` / `setPresentationTime`（既定の実装のままでよい）と
+    非公開の部分、`ExtensionSet` の型 = `FixedCapacityVector<ImmutableCString>` で、どれも使っていない）。
   * **目のビュー**（`src/render/RendererXr.cpp`）は `views_` に入れない（カメラのページの
     番号をずらさない）。描画設定はカメラのビューと同じ（`applyXrEyeSettings` =
     `applyViewSettings` + TAA・SSR・被写界深度・ビネット・ガードバンドを切る）、映すのは
@@ -936,7 +940,7 @@ render/SplatRenderer（RENDER スレッド + ワーカー 1 本）
   **エディタのグリッド・ギズモ・ジョイント線はスプラット越しに透けて見える**（線の材質
   `line.mat` が半透明の扱いなので合成の後に描かれる。スキャンした部屋を床に合わせるときは
   グリッドが見えて都合がよい。気になれば ⚙ でグリッドを切る）。
-  **Filament にガウシアンスプラッティングの機能・ツールは無い**（1.74 の配布物の bin と
+  **Filament にガウシアンスプラッティングの機能・ツールは無い**（1.74 と 1.81.2 の配布物の bin と
   ヘッダで確認。gltfio も `KHR_gaussian_splatting` を読まない）= 全部このエンジンの実装。
 - **確認**: 読み込み・並べ替え・球面調和の色は単体テスト（スクラッチ。標準 / ASCII /
   ビッグエンディアン / 圧縮の PLY を生成元の配列と照合、点群の PLY と切れたファイルを断る、
@@ -4079,7 +4083,7 @@ third_parties/   サブモジュール（Chrono, Eigen, Blaze, Thrust, LuaJIT, j
   gltfio のライブラリ（gltfio_core / uberarchive / dracodec / ktxreader / stb）を検出
   したときだけ有効（`WIZ_HAVE_GLTFIO`）。無いビルドでは loadModel が
   AssetError を投げ、Scene 側が球で描いて警告する。
-  Filament 1.74 Windows 版のライブラリ名は `uberz` ではなく **`uberzlib`**、また
+  Filament 1.74〜1.81 Windows 版のライブラリ名は `uberz` ではなく **`uberzlib`**、また
   `shlwapi` のリンクが必要（`utils::Path`）。
 - `src/render/ImageLoader.{h,cpp}` — stb_image で画像を RGBA8 として読む（PNG/JPEG/TGA/BMP）。
 - `src/scene/Scene.h` + `src/scene/Scene*.cpp` — **シーンの実体管理**。実装は担当ごとに
@@ -4252,6 +4256,31 @@ Filament は `CMakeLists.txt` の FetchContent が OS 別プレビルド `.tgz` 
 ダウンロードして `FILAMENT_ROOT` を設定する（ソースビルドはしない）。ローカル版を
 使うなら `-DFILAMENT_ROOT=...`、版を変えるなら `-DFILAMENT_VERSION=...`。
 
+**Filament の版はいま 1.81.2**（2026-12 に 1.74.0 から上げた。`CMakeLists.txt` の
+`FILAMENT_VERSION`、`CMakePresets.json` の `third_parties/filament-v1.81.2-windows`、
+`third_parties/filament-bluevk`）。版を上げるときに見るもの:
+- リリースノートの **[⚠️ Recompile Materials] / [New Material Version]**: `.filamat` は
+  同じ版の matc で作り直す（`materials` の custom command は `${MATC}` も依存に入れてあるので、
+  `FILAMENT_ROOT` を替えれば次のビルドで全部作り直される）。古い `.filamat` は新しい engine が
+  読まない。
+- **[API Change]**: 1.75〜1.81.2 で効くのは `TransformManager::Instance` を
+  フレームをまたいで持たない（1.78。このエンジンは毎回 `getInstance()` で引くので該当なし）、
+  `IBLPrefilterContext` のフィルタが非 const の `Texture*` を取る（1.78。const 版は非推奨なだけ）、
+  バックエンドの非同期の完了コールバックが `AsyncCallStatus` を取る（1.76。使っていない）。
+- `lib/x86_64/md` のライブラリ名（1.81.2 は 1.74 と同じ名前で、`assimp` と `filamentapp` が
+  増えただけ = `FILAMENT_LIBS` と gltfio の一覧はそのまま）、matc のオプション（`-a all -p desktop`
+  は 1.81.2 でもそのまま）、`VulkanPlatform.h`（OpenXR の項）、`VulkanReadPixels.cpp`（下の
+  「既知の詰まりどころ」の 10）。
+- **1.81.2 で確認したこと**（Windows・VS 2026・Release、AMD Radeon 8060S）: ビルドが警告も
+  エラーも無く通る（Filament のヘッダを含む全 TU とマテリアル 12 個を作り直し）。web モードで
+  `default`（エディタのグリッドとアイコン、シミュレート 60 fps）・`photoreal`・`splat`（スプラットの
+  色見本と球、柱の後ろで隠れる、IBL = `env/engine_studio.hdr` の映り込み）・`ui`（overlay・SDF の
+  漢字・物に付いた板・ボタンのクリック）・`xr_gallery`（glTF のモデルとテクスチャ・プレハブ）が
+  描け、Filament の警告がログに出ない。**確認していないこと**: OpenXR モード（HMD も、HMD の
+  無いときに Window モードへ落ちる所も）、Window / stream / rtsp モード、Linux / mac の
+  プレビルド、残りの見本シーン、トーンマップの切り替えを繰り返す負荷試験（10 の対策を外して
+  よいかの確認）。
+
 Chrono は `-DCHRONO_ROOT=<インストール先>`（`ChronoConfig.cmake` を自動探索）か、
 `-DChrono_DIR=<ChronoConfig.cmake のあるフォルダ>` を指定する。
 
@@ -4361,6 +4390,12 @@ tune=zerolatency ! rtph264pay ! udpsink host=127.0.0.1 port=5000` に置き換�
    読み直し 11 回を回して落ちず 60 fps のまま（回数は少ない）。Filament の版を上げたら
    `VulkanReadPixels.cpp` を見直す。落ちた場所を知るには、起動中のプロセスにデバッガとして
    付いてスタックを書き出す（Windows のイベントログには残らなかった）。
+   **1.81.2 では Filament 側で直っている**（ソースで確認）: 読み戻しスレッドはフェンスを待って
+   `retire()`（ミューテックスの下でフェンスを積むだけ）し、ステージングバッファ・フェンス・
+   コマンドバッファを返すのはドライバのスレッドの `gc()`（次の `run` の先頭と毎ティック）=
+   コマンドプールに触るのはドライバのスレッドだけになった。②の `settleReadbacks` は
+   害が無いので残してある（遅れたフレームの直後だけ `flushAndWait` する）。外すなら、カメラ
+   2 台でトーンマップを繰り返し切り替えて落ちないことを確かめてから。
 
 ## 実装済み / 未実装
 

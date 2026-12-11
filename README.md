@@ -126,7 +126,7 @@ third_parties/   依存ライブラリのサブモジュール
 | C++17 コンパイラ、CMake 3.21 以上 | Windows は Visual Studio 2022 / 2026（x64）、Linux は GCC / Clang + Ninja |
 | Project Chrono 9.0 | ソースからビルドしてインストール（下記）。ソースは `third_parties/chrono` |
 | Eigen 3.4 / Blaze / Thrust | `third_parties/` のサブモジュール（Blaze と Thrust は Multicore を使うときだけ） |
-| Google Filament 1.74 | CMake が公式プレビルドを自動ダウンロード（`-DFILAMENT_ROOT=` でローカル品） |
+| Google Filament 1.81 | CMake が公式プレビルドを自動ダウンロード（`-DFILAMENT_ROOT=` でローカル品） |
 | GStreamer 1.x（1.22 以上推奨） | Windows: 公式 MSVC 64-bit の runtime と development の両方。Linux: `libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev` と plugins-base / good / bad / ugly、`gstreamer1.0-nice` |
 | LuaJIT、nlohmann/json、cpp-httplib、cgltf、stb、OpenXR-SDK | `third_parties/` のサブモジュール |
 | OpenSSL 3 / 4（任意） | AI の接続先が https のとき。Windows は Win64 OpenSSL の**完全版**（Light 版はヘッダが無い） |

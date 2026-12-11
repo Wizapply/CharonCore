@@ -16,7 +16,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 #   -DFILAMENT_ROOT=/path/to/filament
 # and the download is skipped. Override the version with -DFILAMENT_VERSION=...
 # ---------------------------------------------------------------------------
-set(FILAMENT_VERSION "1.74.0" CACHE STRING "Filament prebuilt release to fetch")
+set(FILAMENT_VERSION "1.81.2" CACHE STRING "Filament prebuilt release to fetch")
 set(FILAMENT_ROOT "" CACHE PATH "Use a local Filament release instead of fetching")
 
 # The presets point FILAMENT_ROOT into third_parties/ so a local copy is used
@@ -177,7 +177,9 @@ foreach(_mat IN LISTS MAT_SOURCES)
     add_custom_command(
         OUTPUT ${_mat_out}
         COMMAND ${MATC} -a all -p desktop -o ${_mat_out} ${_mat}
-        DEPENDS ${_mat}
+        # matc も依存に入れる: Filament の版を替えたら（マテリアルの形式が変わる
+        # ことがある = "Recompile Materials"）.filamat を必ず作り直す。
+        DEPENDS ${_mat} ${MATC}
         COMMENT "Compiling Filament material ${_mat_name}.mat (matc, all shader languages)")
     list(APPEND MAT_OUTPUTS ${_mat_out})
 endforeach()
@@ -631,7 +633,7 @@ endif()
 # ローダーは third_parties/openxr（Khronos の OpenXR-SDK、サブモジュール）から一緒に
 # ビルドする（Windows は静的ライブラリ + 動的 CRT = /MD）。Filament の Vulkan の
 # platform を差し替えるので、Filament の配布に入っていない bluevk と Vulkan の
-# ヘッダ（third_parties/filament-bluevk、Filament v1.74.0 の libs/bluevk/include）も使う。
+# ヘッダ（third_parties/filament-bluevk、Filament v1.81.2 の libs/bluevk/include）も使う。
 # -DWIZ_WITH_OPENXR=OFF で外せる（XR モードは「このビルドには無い」で断る）。
 set(_wiz_openxr_default OFF)
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_parties/openxr/CMakeLists.txt"
@@ -735,7 +737,7 @@ endif()
 
 target_link_directories(CharonCore PRIVATE ${FILAMENT_LIBDIR})
 
-# Filament static libs, matched to a 1.74.x release's lib/x86_64/md contents.
+# Filament static libs, matched to a 1.81.x release's lib/x86_64/md contents.
 # bluevk/bluegl are the Vulkan/GL loaders - bluevk provides the VkFormat symbols
 # and must be linked on Windows too. 'shaders' replaced the old 'vkshaders'.
 # If the linker reports a missing/absent .lib, adjust to your release's names.
@@ -761,7 +763,7 @@ set(FILAMENT_LIBS
 # linked when present and skipped when not; missing a required one turns the
 # feature off and the build continues without model loading.
 # ---------------------------------------------------------------------------
-# Names as shipped in the 1.74 Windows release: the uberz library is called
+# Names as shipped in the 1.74-1.81 Windows releases: the uberz library is called
 # uberzlib there (uberz elsewhere), so accept either.
 set(GLTFIO_REQUIRED gltfio_core uberarchive)
 set(GLTFIO_UBERZ_NAMES uberzlib uberz)
