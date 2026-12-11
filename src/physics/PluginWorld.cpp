@@ -228,6 +228,26 @@ std::size_t PluginWorld::addConvexHull(const std::vector<chrono::ChVector3d>& po
     return id == pl::kInvalidBody ? kInvalidId : id;
 }
 
+std::size_t PluginWorld::addConvexParts(const std::vector<std::vector<chrono::ChVector3d>>& parts,
+                                        double mass, const chrono::ChVector3d& pos,
+                                        const chrono::ChQuaternion<>& rot,
+                                        const std::vector<ExtraShape>& extras,
+                                        chrono::ChVector3d* hullCenter) {
+    if (hullCenter) *hullCenter = chrono::ChVector3d(0, 0, 0);
+    std::vector<pl::Vec3> pts;
+    std::vector<std::size_t> sizes;
+    for (const auto& part : parts) {
+        if (part.size() < 4) continue;  // 凸包にならない部品は渡さない
+        for (const auto& p : part) pts.push_back(toPl(p));
+        sizes.push_back(part.size());
+    }
+    if (sizes.empty()) return kInvalidId;
+    const auto ex = toPl(extras);
+    const std::size_t id = w_->addConvexParts(pts.data(), pts.size(), sizes.data(), sizes.size(),
+                                              mass, toPl(pos, rot), ex.data(), ex.size());
+    return id == pl::kInvalidBody ? kInvalidId : id;
+}
+
 std::size_t PluginWorld::addTriangleMesh(const std::vector<chrono::ChVector3d>& vertices,
                                          const std::vector<std::array<int, 3>>& triangles,
                                          double mass, const chrono::ChVector3d& pos,

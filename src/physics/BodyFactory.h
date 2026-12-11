@@ -51,6 +51,11 @@ public:
                               const chrono::ChVector3d& pos, const chrono::ChQuaternion<>& rot,
                               const std::vector<ExtraShape>& extras, chrono::ChVector3d* hullCenter,
                               const BodyOptions& options);
+    std::size_t addConvexParts(const std::vector<std::vector<chrono::ChVector3d>>& parts,
+                               double mass, const chrono::ChVector3d& pos,
+                               const chrono::ChQuaternion<>& rot,
+                               const std::vector<ExtraShape>& extras,
+                               chrono::ChVector3d* hullCenter, const BodyOptions& options);
 
     // 形まで組んだボディを仕上げる: 眠りの設定 → 衝突レイヤと重力オフ → 系へ追加 →
     // 名簿へ登録（受け手へ info が届く）。戻り値は physId。

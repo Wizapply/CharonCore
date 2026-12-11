@@ -76,9 +76,11 @@ ChVector3d transformPoint(const float* m, float x, float y, float z) {
 }
 
 // .glb/.gltf の全三角形を 1 つのつながったメッシュとして読む。いまは凸包
-// （loadCollisionPoints）の入力にだけ使う内部関数。
+// （loadCollisionPoints）の入力にだけ使う内部関数。partStarts があれば
+// プリミティブごとの頂点の始まりの番号を並べる（凸包の部品 = loadCollisionParts）。
 bool loadCollisionMesh(const std::string& name, double scale,
-                       ChTriangleMeshConnected& out) {
+                       ChTriangleMeshConnected& out,
+                       std::vector<std::size_t>* partStarts = nullptr) {
     const std::string path = assetPath(name);
 
     cgltf_options options = {};
@@ -123,6 +125,7 @@ bool loadCollisionMesh(const std::string& name, double scale,
             if (!pos) continue;
 
             const std::size_t base = verts.size();
+            if (partStarts) partStarts->push_back(base);
             for (cgltf_size v = 0; v < pos->count; ++v) {
                 float xyz[3] = {0, 0, 0};
                 cgltf_accessor_read_float(pos, v, xyz, 3);
@@ -235,6 +238,32 @@ std::vector<ChVector3d> loadCollisionPoints(const std::string& name,
     LOGI("collision", "%s: hull points %zu (from %zu vertices)", name.c_str(),
          pts.size(), original);
     return pts;
+}
+
+std::vector<std::vector<ChVector3d>> loadCollisionParts(const std::string& name, double scale,
+                                                      std::size_t maxPointsPerPart) {
+    if (splat::isSplatFileName(name)) {
+        LOGW("collision", "'%s' is a Gaussian splat file and has no primitives - parts=\"true\" "
+                          "falls back to one convex hull", name.c_str());
+        return {};
+    }
+    ChTriangleMeshConnected mesh;
+    std::vector<std::size_t> starts;
+    if (!loadCollisionMesh(name, scale, mesh, &starts)) return {};
+    const auto& verts = mesh.GetCoordsVertices();
+    std::vector<std::vector<ChVector3d>> parts;
+    for (std::size_t k = 0; k < starts.size(); ++k) {
+        const std::size_t b = starts[k];
+        const std::size_t e = k + 1 < starts.size() ? starts[k + 1] : verts.size();
+        // 凸包が作れない（点が 4 個未満）プリミティブは捨てる。
+        if (e < b + 4) continue;
+        parts.push_back(decimatePoints(
+            std::vector<ChVector3d>(verts.begin() + std::ptrdiff_t(b), verts.begin() + std::ptrdiff_t(e)),
+            maxPointsPerPart));
+    }
+    LOGI("collision", "%s: %zu convex parts (from %zu primitives)", name.c_str(), parts.size(),
+         starts.size());
+    return parts;
 }
 
 CollisionTriangles loadCollisionTriangles(const std::string& name, double scale) {

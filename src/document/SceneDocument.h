@@ -108,6 +108,7 @@
 //                                        頭は HMD / マウス。xr/XrTypes.h が属性の一覧）
 //       <body name pos euler fixed>
 //         <geom type size mass rgba collision="trimesh"   ... mesh は "none" も可
+//               parts="true"                           ... mesh: プリミティブごとの凸包を部品に
 //               friction restitution rolling cohesion   ... ボディごとの接触物性
 //               young poisson                          ... SMC のヤング率・ポアソン比
 //               layer nocollide="1 3" gravity="false"  ... 衝突レイヤ・重力オフ

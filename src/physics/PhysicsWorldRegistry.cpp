@@ -56,6 +56,20 @@ std::size_t PhysicsWorld::addConvexHull(const std::vector<chrono::ChVector3d>& p
     return p_->factory.addConvexHull(points, mass, pos, rot, extras, hullCenter, options);
 }
 
+std::size_t PhysicsWorld::addConvexParts(const std::vector<std::vector<chrono::ChVector3d>>& parts,
+                                         double mass, const chrono::ChVector3d& pos,
+                                         const chrono::ChQuaternion<>& rot,
+                                         const std::vector<ExtraShape>& extras,
+                                         chrono::ChVector3d* hullCenter,
+                                         const BodyOptions& options) {
+    // プラグインが断れば kInvalidId のまま返す（呼び手が凸包 1 つへ倒す）。
+    if (plugin_) {
+        const std::size_t id = plugin_->addConvexParts(parts, mass, pos, rot, extras, hullCenter);
+        return id == kInvalidId ? id : plugin_->withOptions(id, options);
+    }
+    return p_->factory.addConvexParts(parts, mass, pos, rot, extras, hullCenter, options);
+}
+
 std::size_t PhysicsWorld::addSoftBody(const SoftBodySpec& spec, const chrono::ChVector3d& pos,
                                       const chrono::ChQuaternion<>& rot) {
     if (plugin_) return kInvalidId;  // プラグインはソフトボディを持たない（約束 v1）

@@ -486,6 +486,11 @@ struct BodyDesc {
     //「見た目は glTF モデル・当たりは球」という組み合わせがあるので分けて
     // 持つ。collision=Model は「モデルの凸包」の意味で、読めなければ球。
     ShapeKind collision = ShapeKind::Box;
+    // true = collision=Model のとき、モデルの凸包 1 つではなく glTF の三角形の
+    // まとまり（プリミティブ）ごとの凸包を部品にした 1 つのボディ（凸分解した形。
+    // 文書の <geom type="mesh" parts="true">。物理プラグインの約束 v21）。
+    // 質量 mass を部品の体積で分け、重心・慣性は部品の和から決める。
+    bool hullParts = false;
     // Box は各辺の長さ、Sphere と Model は size.x を直径として使う。
     Vec3d size{0.5, 0.5, 0.5};
     Vec3d position{0.0, 1.0, 0.0};
@@ -1851,6 +1856,7 @@ inline nlohmann::json toJson(const BodyDesc& b) {
     j["mass"] = b.mass;
     j["fixed"] = b.fixed;
     j["kinematic"] = b.kinematic;
+    j["hullParts"] = b.hullParts;
     j["color"] = colorToHex(b.color);
     j["material"] = toJson(b.material);  // 材質（PBR）
     j["events"] = b.events;  // 付いているイベントアセット名
@@ -1911,6 +1917,7 @@ inline BodyDesc bodyFromJson(const nlohmann::json& j, const BodyDesc& base) {
     b.mass = j.value("mass", b.mass);
     b.fixed = j.value("fixed", b.fixed);
     b.kinematic = j.value("kinematic", b.kinematic);
+    b.hullParts = j.value("hullParts", b.hullParts);
     if (j.contains("color") && j["color"].is_string()) {
         b.color = colorFromHex(j["color"], b.color);
     }
@@ -3125,6 +3132,8 @@ inline BodyDesc clampBody(BodyDesc b) {
     if (b.hasSoft && (b.collision == ShapeKind::Trimesh || b.collision == ShapeKind::Model)) {
         b.collision = ShapeKind::Box;
     }
+    // 凸包の部品はモデルの凸包の当たり判定にだけ付く。
+    if (b.collision != ShapeKind::Model || b.shape != ShapeKind::Model) b.hullParts = false;
     // geom の無いボディ: 当たり判定も無し（部品だけ）。ソフトボディにはできない
     // （格子は箱か球）ので箱へ倒す。
     if (b.hasSoft && b.shape == ShapeKind::None) {

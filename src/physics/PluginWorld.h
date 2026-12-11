@@ -74,6 +74,13 @@ public:
                                 const std::vector<std::array<int, 3>>& triangles, double mass,
                                 const chrono::ChVector3d& pos, const chrono::ChQuaternion<>& rot,
                                 bool fixed, const std::vector<ExtraShape>& extras);
+    // 凸包の部品を複数持つボディ（約束 v21）。ボディの原点 = pos なので hullCenter は 0。
+    // プラグインが断れば kInvalidId（呼び手が凸包 1 つへ倒す）。
+    std::size_t addConvexParts(const std::vector<std::vector<chrono::ChVector3d>>& parts,
+                               double mass, const chrono::ChVector3d& pos,
+                               const chrono::ChQuaternion<>& rot,
+                               const std::vector<ExtraShape>& extras,
+                               chrono::ChVector3d* hullCenter);
 
     // 追加した直後に BodyOptions のうちプラグインが受けるもの（重力のオン / オフと、
     // 摩擦・反発・転がり抵抗）を

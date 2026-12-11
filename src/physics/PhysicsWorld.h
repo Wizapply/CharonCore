@@ -212,6 +212,18 @@ public:
                               const std::vector<ExtraShape>& extras = {},
                               chrono::ChVector3d* hullCenter = nullptr,
                               const BodyOptions& options = BodyOptions{});
+    // 凸包の部品を複数持つ 1 つの動くボディ（凸分解した形。文書の
+    // <geom type="mesh" parts="true">、物理プラグインの約束 v21）。parts は部品ごとの
+    // 点（ボディのローカル、m）。質量 mass を部品の体積で分け、重心・慣性は部品の和
+    // （重なりは数え直さない）から決める。組み込みの物理は addConvexHull と同じく
+    // ボディの原点を重心へ寄せ、寄せた量を hullCenter で返す。作れなければ kInvalidId
+    // （呼び出し側が凸包 1 つへ倒す）。
+    std::size_t addConvexParts(const std::vector<std::vector<chrono::ChVector3d>>& parts,
+                               double mass, const chrono::ChVector3d& pos,
+                               const chrono::ChQuaternion<>& rot,
+                               const std::vector<ExtraShape>& extras = {},
+                               chrono::ChVector3d* hullCenter = nullptr,
+                               const BodyOptions& options = BodyOptions{});
 
     // ---- ソフトボディ（質点ばね）------------------------------------------
     // 小さな球の剛体（粒子）の集合を、ばねで結んで 1 つの柔らかい物にする。

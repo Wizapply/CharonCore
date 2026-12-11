@@ -44,7 +44,8 @@
 //           17 = 三角メッシュのボディ（World::addTriangleMesh。凹形状のまま当てる）、
 //           18 = 直動 + 自在継手のジョイント（JointKind::SlideUniversal）、
 //           19 = 球ジョイントのコーン制限（JointDesc の coneAngle1 / coneAngle2）とねじれの範囲、
-//           20 = ジョイントの摩擦（JointDesc の friction / coneFriction）。
+//           20 = ジョイントの摩擦（JointDesc の friction / coneFriction）、
+//           21 = 凸包の部品を複数持つボディ（World::addConvexParts。凸分解した形）。
 
 #include <cstddef>
 
@@ -58,7 +59,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 20;
+constexpr int kApiVersion = 21;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -267,6 +268,17 @@ public:
                                         const int* indices, std::size_t triangleCount,
                                         double mass, const Pose& pose, bool fixed,
                                         const Shape* extras, std::size_t extraCount) = 0;
+    // 凸包の部品を複数持つ 1 つの動くボディ（v21。凸分解した形。文書の
+    // <geom type="mesh" parts="true">）。points に部品の点を続けて並べ、partSizes[i] が
+    // i 番目の部品の点の数（partCount 個、合計 = pointCount）。点はボディのローカル。
+    // 配列は呼び出しの間だけ有効。部品ごとに点の凸包を当たり形状にする。mass は全体の kg で、
+    // 部品の体積で分ける。重心・慣性は部品の和から決める（重なりは数え直さなくてよい）。
+    // ボディの原点 = pose（重心は原点からずれてよい。読み出す姿勢も原点の姿勢）。
+    // 作れなければ kInvalidBody を返す（Charon は凸包 1 つへ倒す）。
+    virtual std::size_t addConvexParts(const Vec3* points, std::size_t pointCount,
+                                       const std::size_t* partSizes, std::size_t partCount,
+                                       double mass, const Pose& pose, const Shape* extras,
+                                       std::size_t extraCount) = 0;
 
     // ---- ボディ ----
     virtual std::size_t bodyCount() const = 0;

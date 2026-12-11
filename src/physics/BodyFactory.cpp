@@ -15,6 +15,7 @@
 #include <chrono/collision/ChCollisionModel.h>
 #ifdef WIZ_HAVE_COLLISION_SHAPES
 #include <chrono/collision/ChCollisionShapeBox.h>
+#include <chrono/collision/ChCollisionShapeConvexHull.h>
 #include <chrono/collision/ChCollisionShapeSphere.h>
 #endif
 #ifdef WIZ_HAVE_CYLINDER_SHAPE
@@ -450,6 +451,83 @@ std::size_t BodyFactory::addConvexHull(
         proxy.shapes.push_back(pointsShapeProxy(decimatePoints(hullPts, kTerrainMaxProxyPoints)));
     appendExtraProxies(extras, proxy);
     return finish(b, {options, mat, /*allowSleeping*/ true, proxy.shapes.empty() ? nullptr : &proxy});
+}
+
+std::size_t BodyFactory::addConvexParts(
+    const std::vector<std::vector<ChVector3d>>& parts, double mass, const ChVector3d& pos,
+    const ChQuaternion<>& rot, const std::vector<ExtraShape>& extras, ChVector3d* hullCenter,
+    const BodyOptions& options) {
+#ifdef WIZ_HAVE_COLLISION_SHAPES
+    // 部品ごとに凸包を組み、体積・一次モーメント・原点まわりの慣性（密度 1）を足す。
+    // 重なりは数え直さない（凸分解の部品はほぼ重ならない）。
+    struct Hull {
+        std::vector<ChVector3d> pts;  // 凸包の頂点（ボディのローカル、寄せる前）
+    };
+    std::vector<Hull> hulls;
+    double volume = 0.0;
+    ChVector3d moment(0.0, 0.0, 0.0);
+    chrono::ChMatrix33<> inertiaO;  // 原点まわり
+    inertiaO.setZero();
+    for (const auto& p : parts) {
+        if (p.size() < 4) continue;
+        chrono::ChTriangleMeshConnected hull;
+        chrono::bt_utils::ChConvexHullLibraryWrapper wrapper;
+        wrapper.ComputeHull(p, hull);
+        double v = 0.0;
+        ChVector3d c;
+        chrono::ChMatrix33<> io;
+        hull.ComputeMassProperties(/*bodyCoords*/ false, v, c, io);
+        if (!(v > 1e-12) || !std::isfinite(v)) continue;  // 退化した部品は当たりにも使わない
+        volume += v;
+        moment += c * v;
+        inertiaO += io;
+        hulls.push_back({hull.GetCoordsVertices()});
+    }
+    if (hulls.empty() || !(volume > 1e-12)) return kInvalidId;
+    const ChVector3d center = moment / volume;
+    // 原点まわりの慣性を重心まわりへ（平行軸の定理を逆に使う）。
+    chrono::ChMatrix33<> ic = inertiaO;
+    const double cx = center.x(), cy = center.y(), cz = center.z();
+    ic(0, 0) -= volume * (cy * cy + cz * cz);
+    ic(1, 1) -= volume * (cz * cz + cx * cx);
+    ic(2, 2) -= volume * (cx * cx + cy * cy);
+    ic(0, 1) += volume * cx * cy;
+    ic(1, 0) = ic(0, 1);
+    ic(0, 2) += volume * cz * cx;
+    ic(2, 0) = ic(0, 2);
+    ic(1, 2) += volume * cy * cz;
+    ic(2, 1) = ic(1, 2);
+    if (hullCenter) *hullCenter = center;
+
+    const auto mat = materials_.materialFor(options);
+    auto b = chrono_types::make_shared<ChBody>();
+    const double m = std::max(mass, 1e-3);
+    b->SetMass(m);
+    b->SetInertia(ic * (m / volume));
+    // ボディの原点 = 重心（addConvexHull と同じ寄せ方。見た目は hullCenter で合わせる）。
+    std::vector<ChVector3d> proxyPts;
+    for (Hull& h : hulls) {
+        for (auto& q : h.pts) q -= center;
+        auto shape = chrono_types::make_shared<chrono::ChCollisionShapeConvexHull>(mat, h.pts);
+        if (!addShapeImpl(*b, shape, ChFrame<>(), 0)) return kInvalidId;
+        proxyPts.insert(proxyPts.end(), h.pts.begin(), h.pts.end());
+    }
+    attachExtraShapes(*b, extras, mat);
+    b->SetPos(pos);
+    b->SetRot(rot);
+    b->SetFixed(false);
+    b->EnableCollision(true);
+    // テレインの接触: 部品の頂点を合わせて間引いた点の集合（外形の近似）+ 追加の当たり形状。
+    wterrain::BodyProxy proxy;
+    proxy.shapes.push_back(pointsShapeProxy(decimatePoints(proxyPts, kTerrainMaxProxyPoints)));
+    appendExtraProxies(extras, proxy);
+    LOGI("physics", "convex parts body: %zu parts, volume %.6f m^3, center (%.4f, %.4f, %.4f)",
+         hulls.size(), volume, cx, cy, cz);
+    return finish(b, {options, mat, /*allowSleeping*/ true, &proxy});
+#else
+    (void)parts; (void)mass; (void)pos; (void)rot; (void)extras; (void)hullCenter; (void)options;
+    return kInvalidId;
+#endif
 }
 
 }  // namespace physics
