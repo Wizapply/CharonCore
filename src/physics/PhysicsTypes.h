@@ -138,7 +138,7 @@ struct JointSpec {
     double rotCompliance = -1.0;
     double complianceDamping = -1.0;
     // 拘束の遊び: 止めている並進 (m)・回転 (rad) を張った姿勢から ±この量まで自由に。
-    // 負 = 遊びなし（Chrono は遊びを持たない）。
+    // 負 = 遊びなし。Chrono は遊びの向きを外して片側拘束の可動範囲で止める（Joints.cpp）。
     double linSlack = -1.0;
     double rotSlack = -1.0;
 };
