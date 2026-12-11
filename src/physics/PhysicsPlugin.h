@@ -46,7 +46,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 8;
+constexpr int kApiVersion = 9;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -265,6 +265,15 @@ public:
     // 零 = 無し（既定）。実行中に呼んでもよい。
     // 持たないエンジンは log で知らせて無視してよい。
     virtual void setBodySurfaceVelocity(std::size_t id, const Vec3& velocity) = 0;
+
+    // ---- 質量の分布（v9）----
+    // inertia: ボディの軸の主慣性モーメント（kg m^2）。0 以下の成分は形と質量から出した値のまま。
+    // comOffset: 重心のずらし（ボディのローカル、m）。ボディの原点（bodyPose が返す位置、
+    // placeBody で置く位置、形の置き場所）は動かさず、重さの中心だけを動かす。重力・慣性・
+    // 角運動量は重心で効く。applyForce は重心へ掛ける。bodyVelocity は原点の速度ではなく
+    // 重心の速度（今までどおり「ボディの速度」= 重心）。質量は変えない。
+    // 追加の直後（step の前）に 1 度呼ばれる。持たないエンジンは log で知らせて無視してよい。
+    virtual void setBodyMassProperties(std::size_t id, const Vec3& inertia, const Vec3& comOffset) = 0;
 
 protected:
     ~World() = default;  // destroy を通す

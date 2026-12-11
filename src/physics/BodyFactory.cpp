@@ -143,6 +143,23 @@ void prepareBody(ChBody& body, const BodyOptions& options) {
     // 重力オフ: Chrono に per-body の口があれば使う（9.0 には無い）。無くても
     // GravityOverride::cancel が重力ぶんを毎ステップ打ち消すので、どちらでも効く。
     if (!options.gravity) setUseGravity(&body, false, 0);
+    // 慣性の指定（0 以下の成分は形と質量から出した値のまま）。
+    const ChVector3d& in = options.inertia;
+    if (in.x() > 0.0 || in.y() > 0.0 || in.z() > 0.0) {
+        const ChVector3d cur = body.GetInertiaXX();
+        body.SetInertiaXX(ChVector3d(in.x() > 0.0 ? in.x() : cur.x(),
+                                     in.y() > 0.0 ? in.y() : cur.y(),
+                                     in.z() > 0.0 ? in.z() : cur.z()));
+    }
+    // 重心のずらしは組み込みの物理（ChBody の原点 = 重心）には無い。1 度だけ知らせて無視する。
+    if (options.comOffset.Length2() > 0.0) {
+        static bool warned = false;
+        if (!warned) {
+            warned = true;
+            LOGW("physics", "center of mass offset (com) needs a physics plugin - ignored by the "
+                            "built-in physics");
+        }
+    }
 }
 
 // 追加の当たり形状を本体に足す（AddBody の前に呼ぶ）。

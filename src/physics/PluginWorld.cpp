@@ -322,6 +322,13 @@ std::size_t PluginWorld::withOptions(std::size_t id, const BodyOptions& options)
         (options.friction >= 0.0f || options.restitution >= 0.0f || options.rolling >= 0.0f)) {
         w_->setBodySurface(id, options.friction, options.restitution, options.rolling);
     }
+    // 質量の分布（v9）は指定があるときだけ呼ぶ（既定 = 形と質量から自動）。
+    const auto& in = options.inertia;
+    const auto& cm = options.comOffset;
+    if (id != kInvalidId && (in.x() > 0.0 || in.y() > 0.0 || in.z() > 0.0 || cm.Length2() > 0.0)) {
+        w_->setBodyMassProperties(id, pl::Vec3{in.x(), in.y(), in.z()},
+                                  pl::Vec3{cm.x(), cm.y(), cm.z()});
+    }
     // 面の速度（v8）は零なら呼ばない（既定 = 無し）。
     const auto& v = options.surfaceVelocity;
     if (id != kInvalidId && (v.x() != 0.0 || v.y() != 0.0 || v.z() != 0.0)) {

@@ -217,6 +217,8 @@ inline BodyOptions toBodyOptions(const ed::BodyDesc& d) {
         chrono::ChVector3d(d.surface.velocity.x, d.surface.velocity.y, d.surface.velocity.z);
     o.force = chrono::ChVector3d(d.force.x, d.force.y, d.force.z);
     o.torque = chrono::ChVector3d(d.torque.x, d.torque.y, d.torque.z);
+    o.inertia = chrono::ChVector3d(d.inertia.x, d.inertia.y, d.inertia.z);
+    o.comOffset = chrono::ChVector3d(d.com.x, d.com.y, d.com.z);
     return o;
 }
 // 定常荷重を持つか（ChLoad = Core 専用。バックエンドの判定に使う）。

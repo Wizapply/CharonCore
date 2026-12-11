@@ -461,6 +461,11 @@ void setSurfaceAttrs(xml::Element& e, const BodyDesc& b) {
     if (b.torque.x != 0.0 || b.torque.y != 0.0 || b.torque.z != 0.0) {
         setVec3(e, "torque", b.torque);
     }
+    // 質量の分布（慣性・重心のずらし）。0 = 自動なので書かない。
+    if (b.inertia.x > 0.0 || b.inertia.y > 0.0 || b.inertia.z > 0.0) {
+        setVec3(e, "inertia", b.inertia);
+    }
+    if (b.com.x != 0.0 || b.com.y != 0.0 || b.com.z != 0.0) setVec3(e, "com", b.com);
 }
 void getSurfaceAttrs(const xml::Element& e, BodyDesc& b, const std::string& label,
                      Warn& warn) {
@@ -497,6 +502,8 @@ void getSurfaceAttrs(const xml::Element& e, BodyDesc& b, const std::string& labe
     b.angularVelocity = getVec3(e, "angvel", b.angularVelocity);
     b.force = getVec3(e, "force", b.force);
     b.torque = getVec3(e, "torque", b.torque);
+    b.inertia = getVec3(e, "inertia", b.inertia);
+    b.com = getVec3(e, "com", b.com);
 }
 
 // <body> の geom 以外の子（イベント・プレハブ・車両・ソフト）。geom の

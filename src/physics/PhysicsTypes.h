@@ -165,6 +165,10 @@ struct BodyOptions {
     chrono::ChVector3d torque{0.0, 0.0, 0.0};
     // 面の速度（m/s、ボディの座標。コンベア）。物理プラグインだけが効かせる。零 = 無し。
     chrono::ChVector3d surfaceVelocity{0.0, 0.0, 0.0};
+    // 主慣性モーメント（kg m^2、ボディの軸）。0 以下の成分 = 形と質量から自動。
+    chrono::ChVector3d inertia{0.0, 0.0, 0.0};
+    // 重心のずらし（ボディのローカル、m）。物理プラグインだけが効かせる。零 = 無し。
+    chrono::ChVector3d comOffset{0.0, 0.0, 0.0};
 };
 
 // ---- ケーブル（FEA の ANCF 梁）---------------------------------------------
