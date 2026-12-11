@@ -140,7 +140,8 @@ inline JointSpec toJointSpec(const ed::JointDesc& j) {
     s.distance = j.distance;
     const bool angular = j.kind == ed::JointKind::Revolute ||
                          j.kind == ed::JointKind::Cylindrical ||
-                         j.kind == ed::JointKind::Universal;
+                         j.kind == ed::JointKind::Universal ||
+                         j.kind == ed::JointKind::Spherical;  // ball の range = ねじれ
     const double toRad = scenemath::kPi / 180.0;
     s.limited = j.limited;
     s.limitLo = angular ? j.limitLo * toRad : j.limitLo;
@@ -174,6 +175,10 @@ inline JointSpec toJointSpec(const ed::JointDesc& j) {
     // 遊び: 回転は文書では度。負 = 遊びなし。
     s.linSlack = j.linSlack;
     s.rotSlack = j.rotSlack >= 0.0 ? j.rotSlack * toRad : -1.0;
+    // コーン制限: 文書では度。負 = 無し。ball だけ。
+    const bool ball = j.kind == ed::JointKind::Spherical;
+    s.coneAngle1 = ball && j.coneAngle1 > 0.0 ? j.coneAngle1 * toRad : -1.0;
+    s.coneAngle2 = ball && j.coneAngle2 > 0.0 ? j.coneAngle2 * toRad : -1.0;
     return s;
 }
 

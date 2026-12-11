@@ -640,6 +640,11 @@ struct JointDesc {
     // 姿勢から ±この量まで自由に動かす。負 = 遊びなし。
     double linSlack = -1.0;
     double rotSlack = -1.0;
+    // 球ジョイントのコーン制限（文書では cone="半角 1 半角 2"、度）。1 = フレームの X へ倒れる向き、
+    // 2 = Y へ倒れる向き（フレーム = Z を axis へ最短で回したもの）。負 = 無し。ball の range は
+    // axis まわりのねじれの幅（度）。
+    double coneAngle1 = -1.0;
+    double coneAngle2 = -1.0;
 };
 
 // ジョイントの値を常識的な範囲へ。リミットは lo <= hi に並べ替える。有限でない値
@@ -677,6 +682,13 @@ inline JointDesc clampJoint(JointDesc j) {
     if (j.linSlack < 0.0) j.linSlack = -1.0;
     j.rotSlack = cl(j.rotSlack, -1.0, 180.0, d.rotSlack);
     if (j.rotSlack < 0.0) j.rotSlack = -1.0;
+    // コーンの半角は 0 < 角 < 90 度（0 以下は無し）。片方だけ正なら円のコーン。
+    j.coneAngle1 = cl(j.coneAngle1, -1.0, 89.9, d.coneAngle1);
+    j.coneAngle2 = cl(j.coneAngle2, -1.0, 89.9, d.coneAngle2);
+    if (j.coneAngle1 <= 0.0) j.coneAngle1 = -1.0;
+    if (j.coneAngle2 <= 0.0) j.coneAngle2 = -1.0;
+    if (j.coneAngle1 < 0.0 && j.coneAngle2 > 0.0) j.coneAngle1 = j.coneAngle2;
+    if (j.coneAngle2 < 0.0 && j.coneAngle1 > 0.0) j.coneAngle2 = j.coneAngle1;
     if (j.ratio == 0.0) j.ratio = d.ratio;
     j.ratio = cl(j.ratio, -1000.0, 1000.0, d.ratio);
     j.pitch = cl(j.pitch, -10.0, 10.0, d.pitch);
@@ -1979,6 +1991,8 @@ inline nlohmann::json toJson(const JointDesc& jt) {
     j["complianceDamping"] = jt.complianceDamping;
     j["linSlack"] = jt.linSlack;
     j["rotSlack"] = jt.rotSlack;
+    j["coneAngle1"] = jt.coneAngle1;
+    j["coneAngle2"] = jt.coneAngle2;
     return j;
 }
 
@@ -2021,6 +2035,8 @@ inline JointDesc jointFromJson(const nlohmann::json& j, const JointDesc& base) {
     jt.complianceDamping = jsonNumber(j, "complianceDamping", jt.complianceDamping);
     jt.linSlack = jsonNumber(j, "linSlack", jt.linSlack);
     jt.rotSlack = jsonNumber(j, "rotSlack", jt.rotSlack);
+    jt.coneAngle1 = jsonNumber(j, "coneAngle1", jt.coneAngle1);
+    jt.coneAngle2 = jsonNumber(j, "coneAngle2", jt.coneAngle2);
     return clampJoint(jt);
 }
 

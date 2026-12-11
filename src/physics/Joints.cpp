@@ -388,6 +388,33 @@ std::size_t Joints::add(const JointSpec& spec) {
         case JointType::Spherical: {
             auto l = chrono_types::make_shared<ChLinkLockSpherical>();
             initLink(l.get(), a, b, anchor, frameRot, 0);
+            // コーン制限とねじれの範囲（約束 v19 と同じ意味）。ChLinkLock は 1 体目（a）のマーカーの
+            // 回転を 2 体目（b）のマーカーの座標系で測り、回転の範囲は相対の四元数の成分を
+            // sin(角/2) と比べる（1 つの軸だけ回したときは角そのもの）。フレームの X へ倒れる
+            // 向き（Y まわり）= coneAngle1 を LimitRy、Y へ倒れる向き（X まわり）= coneAngle2 を
+            // LimitRx に掛ける = 楕円ではなく箱の形の近似（斜めへはコーンより少し多く倒れる）。
+            // ねじれは LimitRz（大きく倒れたまま捩じると四元数の成分は角とずれる）。
+            // Multicore は片側拘束で NaN になるので掛けない（下で警告）。
+            const bool cone = spec.coneAngle1 > 0.0 || spec.coneAngle2 > 0.0;
+            if ((cone || spec.limited) && !manualMode) {
+                auto lim = [](ChLinkLimit& m, double lo, double hi) {
+                    m.SetActive(true);
+                    m.SetMin(lo);
+                    m.SetMax(hi);
+                };
+                if (cone) {
+                    const double c1 = spec.coneAngle1 > 0.0 ? spec.coneAngle1 : spec.coneAngle2;
+                    const double c2 = spec.coneAngle2 > 0.0 ? spec.coneAngle2 : spec.coneAngle1;
+                    lim(l->LimitRy(), -c1, c1);
+                    lim(l->LimitRx(), -c2, c2);
+                }
+                if (spec.limited) lim(l->LimitRz(), spec.limitLo, spec.limitHi);
+                limitDone = spec.limited;
+            } else if (cone || spec.limited) {
+                LOGW("physics", "ball joint: cone / twist limits are not supported on Multicore - "
+                     "ignored");
+                limitDone = spec.limited;
+            }
             link = l;
             break;
         }
