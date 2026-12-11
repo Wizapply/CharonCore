@@ -47,6 +47,26 @@
 using namespace chrono;
 using namespace wizengine::physics::compat;
 
+namespace {
+// 可動範囲だけを持つ自由なリンク（遊びが並進・回転の両方にある Fixed / Revolute / Prismatic /
+// Cylindrical）。ChLinkLock::LoadConstraintJacobians は止めている向きが 0 個だと先頭で戻り、
+// 可動範囲の片側拘束の行列も作らない（変数の無い拘束がソルバに入り、接触も含めて全部が解けなくなる。
+// 実際に箱が床を抜けて落ちた）。数えるだけの 1 を一時的に入れて範囲の行列を作らせる（止めている
+// 向きの繰り返しは有効な行が無いので何も読まない）。
+class WizLinkLockFreeLimited : public ChLinkLockFree {
+  protected:
+    void LoadConstraintJacobians() override {
+        if (m_num_constr != 0) {
+            ChLinkLockFree::LoadConstraintJacobians();
+            return;
+        }
+        m_num_constr = 1;
+        ChLinkLockFree::LoadConstraintJacobians();
+        m_num_constr = 0;
+    }
+};
+}  // namespace
+
 namespace wizengine {
 namespace physics {
 
@@ -156,7 +176,74 @@ std::size_t Joints::add(const JointSpec& spec) {
         return chrono_types::make_shared<WizRampFunction>(value0 - speed * now, speed);
     };
 
-    switch (spec.type) {
+    // 拘束の遊び（正の値）: 遊びのある向きを拘束から外し、その向きに片側拘束の可動範囲
+    // （ChLinkLock の LimitX.. / LimitRx..、[-遊び, +遊び]）を付ける。遊びの中は自由、
+    // 端で止まる（ばねではなく拘束）。並進の遊びは 2 体目のマーカー（張ったときのリンク座標系）で
+    // 測り、回転の遊びは相対の四元数の成分で測る（sin(遊び/2) と比べる = 小さい角で角そのもの）。
+    // 向きは Fixed = 並進 3・回転 3、Revolute（軸 Z）= 並進 3・回転 X Y、
+    // Prismatic（軸 Z）= 並進 X Y・回転 3、Cylindrical（軸 Z）= 並進 X Y・回転 X Y。
+    // モータ・可動範囲・柔らかさと一緒のとき、Multicore、他の種類は遊びなし（下で警告）。
+    bool slackDone = false;
+    {
+        const bool sLin = spec.linSlack > 0.0, sRot = spec.rotSlack > 0.0;
+        const bool soft = spec.linCompliance > 0.0 || spec.rotCompliance > 0.0;
+        const bool kindOk = spec.type == JointType::Fixed || spec.type == JointType::Revolute ||
+                            spec.type == JointType::Prismatic ||
+                            spec.type == JointType::Cylindrical;
+        if ((sLin || sRot) && kindOk && !manualMode && spec.motor == MotorType::None &&
+            !spec.limited && !soft && spec.stiffness <= 0.0) {
+            const bool slideAxis =
+                spec.type == JointType::Prismatic || spec.type == JointType::Cylindrical;
+            const bool spinAxis =
+                spec.type == JointType::Revolute || spec.type == JointType::Cylindrical;
+            // 遊びの無い側は止めたまま。止める向きの組に合う ChLinkLock を選ぶ。
+            //   遊びの向き\種類   Fixed       Revolute    Prismatic          Cylindrical
+            //   並進だけ          Align       Parallel    Align              Parallel
+            //   回転だけ          Spherical   Spherical   点と線（X = 軸）   点と線（X = 軸）
+            //   両方              Free        Free        Free               Free
+            // 点と線は X 軸に沿って動くので、その 2 つだけリンク座標系の X を軸に向ける。
+            std::shared_ptr<ChLinkLock> l;
+            ChQuaternion<> rot = frameRot;
+            bool axisIsX = false;
+            if (sLin && sRot) {
+                l = chrono_types::make_shared<WizLinkLockFreeLimited>();
+            } else if (sLin) {
+                if (spinAxis)
+                    l = chrono_types::make_shared<ChLinkLockParallel>();
+                else
+                    l = chrono_types::make_shared<ChLinkLockAlign>();
+            } else if (slideAxis) {
+                l = chrono_types::make_shared<ChLinkLockPointLine>();
+                rot = quatFromAxis(Axis::X, axis);
+                axisIsX = true;
+            } else {
+                l = chrono_types::make_shared<ChLinkLockSpherical>();
+            }
+            initLink(l.get(), a, b, anchor, rot, 0);
+            auto lim = [](ChLinkLimit& m, double s) {
+                m.SetActive(true);
+                m.SetMin(-s);
+                m.SetMax(s);
+            };
+            if (sLin) {
+                const double s = spec.linSlack;
+                lim(l->LimitX(), s);
+                lim(l->LimitY(), s);
+                if (!slideAxis) lim(l->LimitZ(), s);  // 直動・円筒の軸の向きは元から自由
+            }
+            if (sRot) {
+                const double s = spec.rotSlack;
+                // 回る軸（Revolute・Cylindrical の軸）は元から自由。点と線では軸が X。
+                if (!(spinAxis && axisIsX)) lim(l->LimitRx(), s);
+                lim(l->LimitRy(), s);
+                if (!(spinAxis && !axisIsX)) lim(l->LimitRz(), s);
+            }
+            link = l;
+            slackDone = true;
+        }
+    }
+
+    if (!slackDone) switch (spec.type) {
         case JointType::Fixed: {
             // 拘束の柔らかさ（正の値）があれば、柔らかい向きを拘束から外し、リンク自身の
             // ばね・ダンパ（ChLinkLock の ForceX.. / ForceRx..、自由な向きに掛かる力）で引き戻す。
@@ -554,13 +641,15 @@ std::size_t Joints::add(const JointSpec& spec) {
                             "fixed joint with the core backend - this joint stays rigid");
         }
     }
-    if (spec.linSlack >= 0.0 || spec.rotSlack >= 0.0) {
-        // 拘束の遊びは外部の物理プラグイン向けの値。Chrono の拘束は遊びなし（1 度だけ知らせる）。
+    if (!slackDone && (spec.linSlack > 0.0 || spec.rotSlack > 0.0)) {
+        // 上の可動範囲で作れない組み合わせ（他の種類・モータ・可動範囲・柔らかさ・ばねと一緒、
+        // Multicore）は遊びなし（1 度だけ知らせる）。遊び 0 は「遊びなし」なのでそのまま。
         static bool warnedSlack = false;
         if (!warnedSlack) {
             warnedSlack = true;
-            LOGW("physics", "joint: slack= is not supported by this backend - the joint has "
-                            "no slack");
+            LOGW("physics", "joint: slack= is supported only on a weld / hinge / slide / "
+                            "cylindrical joint without motor, range, compliance or spring with "
+                            "the core backend - this joint has no slack");
         }
     }
     if (link) system_.sys()->AddLink(link);
