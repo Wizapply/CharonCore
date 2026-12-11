@@ -179,6 +179,7 @@ void PluginWorld::setBodySurface(std::size_t id, const BodyOptions& options) {
     w_->setBodySurface(id, options.friction, options.restitution, options.rolling);
     const auto& v = options.surfaceVelocity;
     w_->setBodySurfaceVelocity(id, pl::Vec3{v.x(), v.y(), v.z()});
+    w_->setBodyContactStiffness(id, options.young);  // v11。負 = 既定に戻す
 }
 
 void PluginWorld::setSurfaceCombine(int mode) { w_->setSurfaceCombine(mode); }
@@ -333,6 +334,8 @@ std::size_t PluginWorld::withOptions(std::size_t id, const BodyOptions& options)
     if (id != kInvalidId && (options.layer != 0 || options.nocollide != 0)) {
         w_->setBodyCollisionLayer(id, options.layer, options.nocollide);
     }
+    // 接触の固さ（v11）は指定があるときだけ呼ぶ（負 = エンジンの既定）。
+    if (id != kInvalidId && options.young >= 0.0f) w_->setBodyContactStiffness(id, options.young);
     // 面の速度（v8）は零なら呼ばない（既定 = 無し）。
     const auto& v = options.surfaceVelocity;
     if (id != kInvalidId && (v.x() != 0.0 || v.y() != 0.0 || v.z() != 0.0)) {
