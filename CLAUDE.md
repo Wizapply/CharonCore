@@ -4193,6 +4193,10 @@ Filament は `CMakeLists.txt` の FetchContent が OS 別プレビルド `.tgz` 
 Chrono は `-DCHRONO_ROOT=<インストール先>`（`ChronoConfig.cmake` を自動探索）か、
 `-DChrono_DIR=<ChronoConfig.cmake のあるフォルダ>` を指定する。
 
+**MSVC は `/MP`（.cpp の並列コンパイル）付き**（CMakeLists.txt の `/utf-8` の隣）。Visual Studio の
+ジェネレータは無いと 1 プロジェクトの .cpp を 1 本ずつ順に回す。28 スレッドの機械で全部の作り直しが
+444 秒 → 60 秒。
+
 **CRT は全体で /MD（動的）に統一**すること。Filament は CRT ごとに別ライブラリ
 （`lib/x86_64/{md,mdd,mt,mtd}`）を同梱し、GStreamer 公式ビルドも /MD 前提。Chrono 側の
 `USE_MSVC_STATIC_RUNTIME` は **必ずOFF**。ここが食い違うと `std::ios_base::good` の重複定義

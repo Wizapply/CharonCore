@@ -603,6 +603,12 @@ if(MSVC)
     # text in log messages and comments (and once broke the HTML that used to
     # be embedded as a string literal).
     target_compile_options(CharonCore PRIVATE /utf-8)
+
+    # .cpp を並列にコンパイルする。Visual Studio のジェネレータは /MP が無いと 1 つの
+    # プロジェクトの .cpp を 1 本ずつ順にコンパイルする（MSBuild の /m が並べるのは
+    # プロジェクトどうしだけ）。CharonCore は .cpp が 180 本を超える 1 プロジェクトなので、
+    # 28 スレッドの機械で全部の作り直しが 444 秒 → 60 秒になった。Ninja では効かないが害もない。
+    target_compile_options(CharonCore PRIVATE /MP)
 endif()
 
 if(WIZ_USE_MULTICORE)
