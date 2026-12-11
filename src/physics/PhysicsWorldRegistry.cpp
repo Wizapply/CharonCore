@@ -30,7 +30,11 @@ std::size_t PhysicsWorld::addTriangleMesh(const std::vector<chrono::ChVector3d>&
                                           const chrono::ChQuaternion<>& rot, bool fixed,
                                           const std::vector<ExtraShape>& extras,
                                           const BodyOptions& options) {
-    if (plugin_) return plugin_->withOptions(plugin_->addConvexHull(vertices, mass, pos, rot, extras, nullptr), options);  // PoC: 凸包で代用
+    // プラグインが断れば kInvalidId のまま返す（呼び手が凸包 + 固定へ倒す）。
+    if (plugin_) {
+        const std::size_t id = plugin_->addTriangleMesh(vertices, triangles, mass, pos, rot, fixed, extras);
+        return id == kInvalidId ? id : plugin_->withOptions(id, options);
+    }
     return p_->factory.addTriangleMesh(vertices, triangles, mass, pos, rot, fixed, extras, options);
 }
 

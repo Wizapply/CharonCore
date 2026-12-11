@@ -40,7 +40,8 @@
 //           13 = 軸の向きだけ別の柔らかさ（JointDesc の linComplianceAxial / rotComplianceAxial）。
 //           14 = キネマティックのボディ（World::setBodyKinematic）、
 //           15 = 自在継手の十字軸 2 本のモータ（JointDesc の motorTarget2）、
-//           16 = 距離ジョイントの端点（anchor / anchor2）と距離の範囲（片側だけの縄）。
+//           16 = 距離ジョイントの端点（anchor / anchor2）と距離の範囲（片側だけの縄）、
+//           17 = 三角メッシュのボディ（World::addTriangleMesh。凹形状のまま当てる）。
 
 #include <cstddef>
 
@@ -54,7 +55,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 16;
+constexpr int kApiVersion = 17;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -228,6 +229,16 @@ public:
     virtual std::size_t addConvexHull(const Vec3* points, std::size_t pointCount, double mass,
                                       const Pose& pose, const Shape* extras,
                                       std::size_t extraCount) = 0;
+    // 三角メッシュ（v17。凹形状のまま当てる。文書の <geom type="mesh" collision="trimesh">）。
+    // vertices はボディのローカル、indices は 3 個ずつで 1 つの三角形（反時計回りが外向き、
+    // triangleCount 個 = 3 x triangleCount 個の添字）。配列は呼び出しの間だけ有効なので
+    // エンジンが写して持つ。ボディの原点 = pose（重心・慣性はエンジンが形から決めてよい。
+    // Charon の組み込みの物理は重心 = 原点・慣性 = 外接箱の均質な箱）。mass は kg。
+    // 作れなければ kInvalidBody を返す（Charon は凸包へ倒す）。
+    virtual std::size_t addTriangleMesh(const Vec3* vertices, std::size_t vertexCount,
+                                        const int* indices, std::size_t triangleCount,
+                                        double mass, const Pose& pose, bool fixed,
+                                        const Shape* extras, std::size_t extraCount) = 0;
 
     // ---- ボディ ----
     virtual std::size_t bodyCount() const = 0;
