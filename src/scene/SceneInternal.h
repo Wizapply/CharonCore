@@ -114,6 +114,7 @@ inline JointType toJointType(ed::JointKind k) {
         case ed::JointKind::Screw: return JointType::Screw;
         case ed::JointKind::Spring: return JointType::Spring;
         case ed::JointKind::Bushing: return JointType::Bushing;
+        case ed::JointKind::SlideUniversal: return JointType::SlideUniversal;
         case ed::JointKind::Revolute: break;
     }
     return JointType::Revolute;
@@ -250,6 +251,7 @@ inline filament::math::float3 jointColor(ed::JointKind k) {
         case ed::JointKind::Screw: return {0.75f, 0.55f, 0.35f};      // 銅
         case ed::JointKind::Spring: return {0.40f, 0.95f, 0.60f};     // 緑
         case ed::JointKind::Bushing: return {0.95f, 0.60f, 0.40f};    // 肌色
+        case ed::JointKind::SlideUniversal: return {0.65f, 0.40f, 0.95f};  // 紫
         case ed::JointKind::Revolute: break;
     }
     return {1.0f, 0.55f, 0.15f};  // 橙

@@ -118,10 +118,12 @@ inline ShapeKind shapeFromName(const std::string& s, ShapeKind fallback) {
 //   Bushing     … ゴムブッシュ（ChLoadBodyBodyBushingMate。並進 3 軸の
 //                  stiffness / damping と回転 3 軸の rotStiffness / rotDamping。
 //                  拘束ではなく荷重 = ChLoad なので Core バックエンド専用）
+//   SlideUniversal … 直動 + 自在継手（axis に沿った並進と axis に直交する 2 つの回転が自由、
+//                  axis まわりのねじれは止める。並進の 0 は張った位置、range は m）
 enum class JointKind {
     Fixed, Revolute, Spherical, Prismatic, Distance,
     Universal, Cylindrical, Planar, PointLine, PointPlane, Gear, Screw, Spring,
-    Bushing
+    Bushing, SlideUniversal
 };
 
 inline const char* jointName(JointKind k) {
@@ -139,6 +141,7 @@ inline const char* jointName(JointKind k) {
         case JointKind::Screw: return "screw";
         case JointKind::Spring: return "spring";
         case JointKind::Bushing: return "bushing";
+        case JointKind::SlideUniversal: return "slideUniversal";
         case JointKind::Revolute: break;
     }
     return "revolute";
@@ -158,6 +161,7 @@ inline JointKind jointFromName(const std::string& s, JointKind fallback) {
     if (s == "screw") return JointKind::Screw;
     if (s == "spring") return JointKind::Spring;
     if (s == "bushing") return JointKind::Bushing;
+    if (s == "slideUniversal" || s == "slideuniversal") return JointKind::SlideUniversal;
     return fallback;
 }
 

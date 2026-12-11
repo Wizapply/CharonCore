@@ -78,10 +78,14 @@ struct BodyTransform {
 //   Bushing    … ゴムブッシュ（ChLoadBodyBodyBushingMate。並進・回転の
 //                剛性と減衰を持つ荷重。Core 専用 - Multicore は荷重
 //                コンテナを積分に取り込まない）
+//   SlideUniversal … 直動 + 自在継手（axis に沿った並進と axis に直交する 2 つの回転が
+//                自由、axis まわりのねじれと軸に直交する並進を止める。並進は「b から見た a」が
+//                a と一緒に回した axis の向きで正、range は m。Chrono は 6 向きを個別に止める
+//                ChLinkLock で並進 X・Y と回転 Z を止める = ねじれは四元数で測る）
 enum class JointType {
     Fixed, Revolute, Spherical, Prismatic, Distance,
     Universal, Cylindrical, Planar, PointLine, PointPlane, Gear, Screw, Spring,
-    Bushing
+    Bushing, SlideUniversal
 };
 
 // ジョイントの駆動。Revolute → ChLinkMotorRotationSpeed / Angle / Torque、
