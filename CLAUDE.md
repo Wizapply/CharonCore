@@ -1232,14 +1232,14 @@ Simulink の置き換えを目指す仕組みの第 1 段。**ノード式（�
   `trans:<名前>.<量>`（遊星歯車式 AT。下の「遊星歯車式 AT」の章）、
   `param:<名前>`（下のパラメータ）、`var:<名前>`（下の変数）、`table:<名前>.<列名>`
   （CSV の時系列。下の「時系列の表」）、`air:<量>`（空気。
-  下の「流体」の章の空気の項）。
+  下の「流体」の章の空気の項）、`gravity:<量>`（重力場の cx cy cz strength）。
   アクチュエータ: `joint:<名前>.target`（モータの目標値）、`body:<名前>.fx fy fz
   tx ty tz`（ワールド）/ `lfx lfy lfz ltx lty ltz`（ローカル）、
   `vehicle:<名前>.throttle brake steer handbrake`、AT への入力
   `trans:<名前>.engine_torque engine_rpm throttle brake select manual output_rpm grade couple`、パーティクルの量
   `emitter:<名前>.rate`（下の「パーティクル」の章）、音の `audio:<名前>.play trigger
   volume pitch`（下の「オーディオ」の章）、パラメータの書き換え
-  `param:<名前>`・変数への書き込み `var:<名前>`（下記）、表の再生時刻 `table:<名前>.time`、空気の書き換え `air:<量>`、記録だけの `scope:<ラベル>`。
+  `param:<名前>`・変数への書き込み `var:<名前>`（下記）、表の再生時刻 `table:<名前>.time`、空気の書き換え `air:<量>`、重力場の中心・強さの書き換え `gravity:cx cy cz strength`、記録だけの `scope:<ラベル>`。
   **単位は SI で角度は rad**（文書の度とは違う。ジョイントの目標値も換算しない）。
   名前はオブジェクト / ジョイントの name で引く（無い・重複は警告）。ポート名に
   `: . -` を通すため `sanitizePortName` を広げた（96 文字まで）。
@@ -2205,6 +2205,11 @@ geom の無いボディなので慣性は `addFrame` の既定（m / 24）で、
   -strength x (重心 - 中心)。場があるあいだ一様な重力は掛けない。Chrono は
   `GravityOverride::cancel` が毎ステップ速度に (場 - 一様な重力) x dt を足す（系の一様な
   重力は残す = 作り直しで当て直されても崩れない）。エディタの画面には欄が無い（文書と JSON だけ）。
+  **制御器から中心・強さを動かせる**: 信号 `gravity:cx cy cz strength`（センサも同じ名前）。
+  書いている間だけ文書の値より勝ち、やめると文書の値へ戻る（空気と同じ。保存しない）。
+  種類は文書のまま（一様な重力のシーンで書くと 1 度警告して無視）。`Scene::setGravityOverride` が
+  前に物理へ渡した値と比べ、変わったステップだけ `PhysicsWorld::setGravityField` を呼ぶ
+  （外部プラグインへも毎ステップ届く）。
 - **積分器 `<option integrator="euler|projected|implicit|trapezoidal">`**
   （NSC で組める 4 つだけ。HHT / Newmark は滑らかな系向け）と**ソルバ
   `solver="bb|apgd|psor|jacobi|minres"`**。どちらも Core のみ（Multicore は

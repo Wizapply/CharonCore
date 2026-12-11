@@ -50,6 +50,10 @@
 //       pressure local_pressure altitude … 海面気圧 / その場の気圧 (Pa) / 標高 (m)
 //       wind_x wind_y wind_z   … 風 (m/s、ワールド)
 //       drag lift magnus       … 抗力・揚力・マグヌスの倍率
+//   gravity:<量>               … いまの重力場（文書の <option gravityfield ...> + 制御器が
+//                                書いた値）
+//       cx cy cz               … 場の中心 (m、ワールド)
+//       strength               … 場の強さ（point = m/s²、linear = 1/s²）
 //
 // ---- アクチュエータ（out ノードの name）-------------------------------------
 //   joint:<名前>.target        … モータの目標値（speed = rad/s or m/s、
@@ -91,6 +95,12 @@
 //                                temperature / humidity / pressure / altitude を書くと密度は
 //                                気象条件から計算し直す（fluid/Atmosphere.h）。density を
 //                                書けばそれが勝つ。後の制御器が勝つ
+//   gravity:<量>               … 重力場の中心・強さを書き換える（cx cy cz strength、意味は
+//                                センサと同じ）。書いている間だけ文書の値より勝ち、止めると
+//                                文書の値へ戻る（保存はされない。空気と同じ）。場の種類は
+//                                文書の gravityfield（point / linear）のまま = 一様な重力の
+//                                シーンでは効かない（警告）。後の制御器が勝つ。動く中心へ
+//                                引く場（中心を時刻の式で動かす）など
 //   trans:<名前>.engine_torque engine_rpm throttle brake select manual output_rpm grade couple
 //                              … AT への入力（エンジントルク N·m / エンジン回転 rpm /
 //                                アクセル・ブレーキ 0..1 / セレクタ 0 P 1 R 2 N 3 D 4 M /
@@ -119,7 +129,8 @@ namespace wizengine {
 namespace control {
 
 enum class Source {
-    Time, Body, Joint, Vehicle, Scope, Param, Emitter, Var, Transmission, Air, Audio, Table
+    Time, Body, Joint, Vehicle, Scope, Param, Emitter, Var, Transmission, Air, Audio, Table,
+    Gravity
 };
 
 enum class Quantity {
@@ -140,6 +151,8 @@ enum class Quantity {
     Trans,
     // air（センサ・アクチュエータとも。量の名前は SignalRef::sub = airSensorNames の 1 つ）
     Air,
+    // gravity（センサ・アクチュエータとも。量の名前は SignalRef::sub = cx cy cz strength）
+    Gravity,
     // table（センサ: SignalRef::sub = 列名か time / duration。アクチュエータ: time だけ）
     Table,
 };
@@ -148,7 +161,7 @@ struct SignalRef {
     Source source = Source::Time;
     std::string target;   // オブジェクト / ジョイント / パラメータの名前、scope のラベル
     Quantity quantity = Quantity::None;
-    std::string sub;      // trans: / air: / table: の量の名前（"engine_rpm"、"temperature"、列名 …）
+    std::string sub;      // trans: / air: / gravity: / table: の量の名前（"engine_rpm"、"temperature"、列名 …）
 };
 
 // 解析。読めなければ false で error に理由（英語、ログ用）。

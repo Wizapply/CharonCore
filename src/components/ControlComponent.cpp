@@ -42,6 +42,7 @@ const char* sourceName(ctl::Source s) {
         case ctl::Source::Var: return "var";
         case ctl::Source::Transmission: return "trans";
         case ctl::Source::Air: return "air";
+        case ctl::Source::Gravity: return "gravity";
         case ctl::Source::Audio: return "audio";
         case ctl::Source::Table: return "table";
     }
@@ -64,6 +65,15 @@ bool airField(const std::string& q, wizengine::fluid::AirOverride::Field& out) {
         }
     }
     return false;
+}
+
+// gravity:<量> → 配列の番号（cx cy cz strength）。知らない名前は -1。
+int gravityIndex(const std::string& q) {
+    if (q == "cx") return 0;
+    if (q == "cy") return 1;
+    if (q == "cz") return 2;
+    if (q == "strength") return 3;
+    return -1;
 }
 
 // air:<量> の今の値（ControlSignals の airSensorNames と同じ名前）。
@@ -208,6 +218,12 @@ void ControlComponent::onPhysicsStep(Scene& scene, double dt) {
             scene.setAirOverride(airWrites_);
             airSent_ = false;
         }
+        // 重力場も同じ（書いていた分を文書の値へ戻す）。
+        if (gravitySent_) {
+            clearGravityWrites();
+            scene.setGravityOverride(gravityWrites_);
+            gravitySent_ = false;
+        }
         applyTransmissions(scene, dt);
         time_ += dt;
         return;
@@ -231,6 +247,7 @@ void ControlComponent::onPhysicsStep(Scene& scene, double dt) {
     jointStatsFetched_ = false;
     airFetched_ = false;
     airWrites_ = wizengine::fluid::AirOverride{};
+    clearGravityWrites();
     // 表の再生時刻: 前のステップにどの制御器も書かなかった表はシミュレートの時間。
     for (auto& t : tables_) {
         if (!t.written) t.playTime = time_;
@@ -285,6 +302,13 @@ void ControlComponent::onPhysicsStep(Scene& scene, double dt) {
     // 回るので、同じステップから効く。
     scene.setAirOverride(airWrites_);
     airSent_ = airWrites_.any();
+    // 重力場: 書いた値（書くのをやめたステップに 1 回だけ文書の値へ戻す）。積分の前。
+    {
+        bool any = false;
+        for (const double g : gravityWrites_) any = any || std::isfinite(g);
+        if (any || gravitySent_) scene.setGravityOverride(gravityWrites_);
+        gravitySent_ = any;
+    }
     // 音源の音量・高さ（このステップに書いた分。書くのをやめた音源は文書の値へ戻す）。
     flushAudioWrites(scene);
     // AT: 制御器が今書いた入力で TCU を回し、このステップの荷重とクラッチの容量を与える
@@ -538,6 +562,7 @@ void ControlComponent::bind(Scene& scene, Runtime& rt, Binding& b, bool sensor) 
             b.ok = true;  // 宣言は要らない（最初に書くまでは 0）
             return;
         case ctl::Source::Air:
+        case ctl::Source::Gravity:
             b.ok = true;  // シーンに 1 つ（量の名前は parse で確かめ済み）
             return;
         case ctl::Source::Table: {
@@ -775,6 +800,9 @@ double ControlComponent::readSensor(Scene& scene, const Binding& b) {
                 airState_ = scene.airNow();
             }
             return airQuantity(airState_, r.sub);
+        case ctl::Source::Gravity:
+            // ステップの始めの場（前のステップに書いた上書き込み）。
+            return scene.gravityFieldNow(gravityIndex(r.sub));
     }
     return 0.0;
 }
@@ -897,6 +925,12 @@ void ControlComponent::applyOutputs(Scene& scene, Runtime& rt, double dt) {
                 // resolveAir が丸める。
                 wizengine::fluid::AirOverride::Field f;
                 if (airField(b.ref.sub, f)) airWrites_.set(f, v);
+                break;
+            }
+            case ctl::Source::Gravity: {
+                // ステップの終わりにまとめて Scene へ（後の制御器が勝つ）。
+                const int gi = gravityIndex(b.ref.sub);
+                if (gi >= 0 && std::isfinite(v)) gravityWrites_[gi] = v;
                 break;
             }
             case ctl::Source::Param:

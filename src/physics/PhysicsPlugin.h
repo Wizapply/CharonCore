@@ -243,6 +243,7 @@ public:
     // ---- 重力場（v6）----
     // 場を入れ替える（意味は GravityField の宣言）。Uniform に戻すと setGravity の重力に戻る。
     // 持たないエンジンは log で知らせて一様な重力のままでよい。
+    // 実行中も呼ばれる（制御器が中心・強さを動かすときは毎ステップ。次の step から効かせる）。
     virtual void setGravityField(const GravityField& field) = 0;
 
     // ---- ボディごとの接触材質（v7）----

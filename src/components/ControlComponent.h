@@ -151,6 +151,9 @@ private:
     std::map<int, AudioWrite> audioWrites_;
     std::set<int> audioOverridden_;
     void flushAudioWrites(Scene& scene);
+    void clearGravityWrites() {
+        for (double& g : gravityWrites_) g = std::numeric_limits<double>::quiet_NaN();
+    }
     std::unique_ptr<wizengine::formula::LuaRuntime> lua_;
 
     // ---- PHYSICS スレッド専用 ----
@@ -206,6 +209,9 @@ private:
     bool airFetched_ = false;
     wizengine::fluid::AirState airState_;
     wizengine::fluid::AirOverride airWrites_;
+    // このステップに書いた重力場（cx cy cz strength、NaN = 書いていない）。
+    double gravityWrites_[4] = {0.0, 0.0, 0.0, 0.0};
+    bool gravitySent_ = false;  // 前に書いた値を渡した（やめたら 1 回だけ文書の値へ戻す）
     bool airSent_ = false;  // 前に空でない上書きを渡した（消すときに 1 回だけ渡し直す）
     std::vector<double> jointForce_, jointTorque_;
 
