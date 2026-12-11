@@ -177,6 +177,8 @@ void PluginWorld::setRollingFriction(float rolling, float spinning) {
 void PluginWorld::setBodySurface(std::size_t id, const BodyOptions& options) {
     if (id == kInvalidId) return;
     w_->setBodySurface(id, options.friction, options.restitution, options.rolling);
+    const auto& v = options.surfaceVelocity;
+    w_->setBodySurfaceVelocity(id, pl::Vec3{v.x(), v.y(), v.z()});
 }
 
 void PluginWorld::setSurfaceCombine(int mode) { w_->setSurfaceCombine(mode); }
@@ -319,6 +321,11 @@ std::size_t PluginWorld::withOptions(std::size_t id, const BodyOptions& options)
     if (id != kInvalidId &&
         (options.friction >= 0.0f || options.restitution >= 0.0f || options.rolling >= 0.0f)) {
         w_->setBodySurface(id, options.friction, options.restitution, options.rolling);
+    }
+    // 面の速度（v8）は零なら呼ばない（既定 = 無し）。
+    const auto& v = options.surfaceVelocity;
+    if (id != kInvalidId && (v.x() != 0.0 || v.y() != 0.0 || v.z() != 0.0)) {
+        w_->setBodySurfaceVelocity(id, pl::Vec3{v.x(), v.y(), v.z()});
     }
     return id;
 }

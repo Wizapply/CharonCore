@@ -213,6 +213,8 @@ inline BodyOptions toBodyOptions(const ed::BodyDesc& d) {
     o.gravity = d.gravity;
     o.young = d.surface.young;
     o.poisson = d.surface.poisson;
+    o.surfaceVelocity =
+        chrono::ChVector3d(d.surface.velocity.x, d.surface.velocity.y, d.surface.velocity.z);
     o.force = chrono::ChVector3d(d.force.x, d.force.y, d.force.z);
     o.torque = chrono::ChVector3d(d.torque.x, d.torque.y, d.torque.z);
     return o;

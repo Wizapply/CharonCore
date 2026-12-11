@@ -48,6 +48,7 @@ public:
     void setSurfaceMaterial(float friction, float restitution);
     void setRollingFriction(float rolling, float spinning);
     // ボディごとの接触材質（v7。負の欄はシーンの値）と 2 体の値の合わせ方（CombineMode の順）。
+    // 面の速度（v8、options.surfaceVelocity）も一緒に渡す。
     void setBodySurface(std::size_t id, const BodyOptions& options);
     void setSurfaceCombine(int mode);
     void setDamping(double linearPerSecond, double angularPerSecond);

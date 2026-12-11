@@ -31,7 +31,8 @@
 //           4 = モータの力の上限（JointDesc の motorMaxForce）、
 //           5 = 拘束の遊び（JointDesc の linSlack / rotSlack）、
 //           6 = 重力場（World::setGravityField。点へ向かう重力・距離に比例する重力）、
-//           7 = ボディごとの接触材質（World::setBodySurface）と 2 体の値の合わせ方（setSurfaceCombine）。
+//           7 = ボディごとの接触材質（World::setBodySurface）と 2 体の値の合わせ方（setSurfaceCombine）、
+//           8 = 面の速度（World::setBodySurfaceVelocity。コンベア）。
 
 #include <cstddef>
 
@@ -45,7 +46,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 7;
+constexpr int kApiVersion = 8;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -253,6 +254,16 @@ public:
     // （Charon の Chrono 版と同じ）。
     // 持たないエンジンは log で知らせて自分の決め方のままでよい。
     virtual void setSurfaceCombine(int mode) = 0;
+
+    // ---- 面の速度（v8）----
+    // このボディの面が velocity（m/s、ボディの座標 = ボディと一緒に回る）で動いているものとして
+    // 接触を解く（コンベア）。接触の接平面に投影した成分だけが効く。摩擦は、2 体それぞれの
+    // 「面の点の速度 = 体の速度 + その体の面の速度」の差を 0 にしようとする（摩擦の上限まで）。
+    // 例: 止まった板に (1,0,0) → 載った物は +x へ 1 m/s で運ばれる。床に置いた物そのものに
+    // (1,0,0) → 物は -x へ 1 m/s で進む（キャタピラと同じ）。2 体とも持てば差で決まる。
+    // 零 = 無し（既定）。実行中に呼んでもよい。
+    // 持たないエンジンは log で知らせて無視してよい。
+    virtual void setBodySurfaceVelocity(std::size_t id, const Vec3& velocity) = 0;
 
 protected:
     ~World() = default;  // destroy を通す

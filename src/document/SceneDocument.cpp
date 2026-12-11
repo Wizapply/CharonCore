@@ -444,6 +444,7 @@ void setSurfaceAttrs(xml::Element& e, const BodyDesc& b) {
     if (b.surface.cohesion != 0.0f) e.setNumber("cohesion", b.surface.cohesion, 4);
     if (b.surface.young >= 0.0f) e.setNumber("young", b.surface.young);
     if (b.surface.poisson >= 0.0f) e.setNumber("poisson", b.surface.poisson, 4);
+    if (surfaceHasVelocity(b.surface)) setVec3(e, "surfvel", b.surface.velocity);
     if (b.layer != 0) e.setInt("layer", b.layer);
     if (!b.nocollide.empty()) {
         std::vector<double> v(b.nocollide.begin(), b.nocollide.end());
@@ -469,6 +470,7 @@ void getSurfaceAttrs(const xml::Element& e, BodyDesc& b, const std::string& labe
     b.surface.cohesion = float(e.number("cohesion", b.surface.cohesion));
     b.surface.young = float(e.number("young", b.surface.young));
     b.surface.poisson = float(e.number("poisson", b.surface.poisson));
+    b.surface.velocity = getVec3(e, "surfvel", b.surface.velocity);
     b.layer = e.integer("layer", b.layer);
     if (b.layer < 0 || b.layer >= kCollisionLayers) {
         warn("<body name=\"" + label + "\">: layer=\"" + std::to_string(b.layer) +
