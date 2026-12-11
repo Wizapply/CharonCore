@@ -228,6 +228,30 @@ std::size_t PluginWorld::addConvexHull(const std::vector<chrono::ChVector3d>& po
     return id == pl::kInvalidBody ? kInvalidId : id;
 }
 
+std::size_t PluginWorld::addTriangleMesh(const std::vector<chrono::ChVector3d>& vertices,
+                                         const std::vector<std::array<int, 3>>& triangles,
+                                         double mass, const chrono::ChVector3d& pos,
+                                         const chrono::ChQuaternion<>& rot, bool fixed,
+                                         const std::vector<ExtraShape>& extras) {
+    if (vertices.empty() || triangles.empty()) return kInvalidId;
+    std::vector<pl::Vec3> pts;
+    pts.reserve(vertices.size());
+    for (const auto& p : vertices) pts.push_back(toPl(p));
+    // 範囲外の添字の三角形は捨てる（組み込みの物理と同じ）。
+    std::vector<int> idx;
+    idx.reserve(triangles.size() * 3);
+    const int n = int(vertices.size());
+    for (const auto& t : triangles) {
+        if (t[0] < 0 || t[1] < 0 || t[2] < 0 || t[0] >= n || t[1] >= n || t[2] >= n) continue;
+        idx.insert(idx.end(), {t[0], t[1], t[2]});
+    }
+    if (idx.empty()) return kInvalidId;
+    const auto ex = toPl(extras);
+    const std::size_t id = w_->addTriangleMesh(pts.data(), pts.size(), idx.data(), idx.size() / 3,
+                                               mass, toPl(pos, rot), fixed, ex.data(), ex.size());
+    return id == pl::kInvalidBody ? kInvalidId : id;
+}
+
 std::size_t PluginWorld::bodyCount() const { return w_->bodyCount(); }
 bool PluginWorld::bodyActive(std::size_t id) const { return w_->bodyActive(id); }
 void PluginWorld::disableBody(std::size_t id) { w_->disableBody(id); }

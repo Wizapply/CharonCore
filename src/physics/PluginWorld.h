@@ -7,6 +7,7 @@
 // DLL は最初に使うときに 1 回だけ読み、外さない（プラグインがスレッドを持っていても
 // プロセスの終わりまで安全に残る）。
 
+#include <array>
 #include <cstddef>
 #include <memory>
 #include <string>
@@ -68,6 +69,11 @@ public:
                               const chrono::ChVector3d& pos, const chrono::ChQuaternion<>& rot,
                               const std::vector<ExtraShape>& extras,
                               chrono::ChVector3d* hullCenter);
+    // 三角メッシュ（約束 v17）。プラグインが断れば kInvalidId（呼び手が凸包へ倒す）。
+    std::size_t addTriangleMesh(const std::vector<chrono::ChVector3d>& vertices,
+                                const std::vector<std::array<int, 3>>& triangles, double mass,
+                                const chrono::ChVector3d& pos, const chrono::ChQuaternion<>& rot,
+                                bool fixed, const std::vector<ExtraShape>& extras);
 
     // 追加した直後に BodyOptions のうちプラグインが受けるもの（重力のオン / オフと、
     // 摩擦・反発・転がり抵抗）を
