@@ -534,6 +534,12 @@ struct BodyDesc {
     // Scene が Core へ自動で切り替える。0 = 無し。
     Vec3d force{0.0, 0.0, 0.0};
     Vec3d torque{0.0, 0.0, 0.0};
+    // 質量の分布（物理プラグインへ渡す。文書では inertia="ixx iyy izz" com="x y z"）。
+    // inertia はボディの軸の主慣性モーメント（kg m^2）。0 以下の成分 = 形と質量から自動。
+    // com は重心のずらし（ボディのローカル、m）。ボディの原点（pos・読み出す姿勢）は
+    // 動かさず、重さの中心だけを動かす。組み込みの物理は慣性だけ効かせ、com は警告して無視。
+    Vec3d inertia{0.0, 0.0, 0.0};
+    Vec3d com{0.0, 0.0, 0.0};
 
     // 形状から体積を出す。箱・球は密度 = mass / volume を Chrono に渡すので、
     // 形や大きさを変えても質量は指定どおりに保たれる。見た目ではなく
@@ -1822,6 +1828,8 @@ inline nlohmann::json toJson(const BodyDesc& b) {
     j["angularVelocity"] = toJson(b.angularVelocity);
     j["force"] = toJson(b.force);
     j["torque"] = toJson(b.torque);
+    j["inertia"] = toJson(b.inertia);
+    j["com"] = toJson(b.com);
     return j;
 }
 
@@ -1908,6 +1916,8 @@ inline BodyDesc bodyFromJson(const nlohmann::json& j, const BodyDesc& base) {
         vec3FromJson(j.value("angularVelocity", nlohmann::json()), b.angularVelocity);
     b.force = vec3FromJson(j.value("force", nlohmann::json()), b.force);
     b.torque = vec3FromJson(j.value("torque", nlohmann::json()), b.torque);
+    b.inertia = vec3FromJson(j.value("inertia", nlohmann::json()), b.inertia);
+    b.com = vec3FromJson(j.value("com", nlohmann::json()), b.com);
     return b;
 }
 
@@ -3027,6 +3037,13 @@ inline BodyDesc clampBody(BodyDesc b) {
     b.torque.x = cl(b.torque.x, -1.0e7, 1.0e7, d.torque.x);
     b.torque.y = cl(b.torque.y, -1.0e7, 1.0e7, d.torque.y);
     b.torque.z = cl(b.torque.z, -1.0e7, 1.0e7, d.torque.z);
+    // 慣性: 0 以下は「自動」の 0 にそろえる。com は寸法の上限（50 m）の 2 倍まで。
+    for (double* v : {&b.inertia.x, &b.inertia.y, &b.inertia.z}) {
+        *v = (std::isfinite(*v) && *v > 0.0) ? std::min(*v, 1.0e9) : 0.0;
+    }
+    b.com.x = cl(b.com.x, -100.0, 100.0, d.com.x);
+    b.com.y = cl(b.com.y, -100.0, 100.0, d.com.y);
+    b.com.z = cl(b.com.z, -100.0, 100.0, d.com.z);
     // Trimesh は当たり判定だけの値。見た目に書かれたらメッシュ（名前が
     // あれば）か箱へ。当たり判定の trimesh はメッシュ形状にしか付かない。
     if (b.shape == ShapeKind::Trimesh) {

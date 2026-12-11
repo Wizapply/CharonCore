@@ -773,7 +773,11 @@ void Scene::applyEditorOp(const EditorState::Op& op) {
         const bool loadsChanged =
             next.force.x != before.force.x || next.force.y != before.force.y ||
             next.force.z != before.force.z || next.torque.x != before.torque.x ||
-            next.torque.y != before.torque.y || next.torque.z != before.torque.z;
+            next.torque.y != before.torque.y || next.torque.z != before.torque.z ||
+            // 質量の分布（慣性・重心のずらし）もボディの作り直しで入れ直す。
+            next.inertia.x != before.inertia.x || next.inertia.y != before.inertia.y ||
+            next.inertia.z != before.inertia.z || next.com.x != before.com.x ||
+            next.com.y != before.com.y || next.com.z != before.com.z;
         const bool velocityChanged =
             next.velocity.x != before.velocity.x || next.velocity.y != before.velocity.y ||
             next.velocity.z != before.velocity.z ||
