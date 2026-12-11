@@ -158,6 +158,45 @@ std::size_t Joints::add(const JointSpec& spec) {
 
     switch (spec.type) {
         case JointType::Fixed: {
+            // 拘束の柔らかさ（正の値）があれば、柔らかい向きを拘束から外し、リンク自身の
+            // ばね・ダンパ（ChLinkLock の ForceX.. / ForceRx..、自由な向きに掛かる力）で引き戻す。
+            // ばね定数 = 1 / 柔らかさ、減衰係数 = ばね定数 x 減衰の時定数（線形のダンパ）。
+            // 力は陽に入る（剛性の行列を持たない = 既定の BB ソルバでも使える）ので、
+            // 固すぎる柔らかさ（周期が刻みの数倍より短い）では振動が育つ。
+            // Multicore はリンクの力を積分に取り込まないので固いまま（下で警告）。
+            const bool softLin = spec.linCompliance > 0.0;
+            const bool softRot = spec.rotCompliance > 0.0;
+            if ((softLin || softRot) && !manualMode) {
+                const double tau = std::max(spec.complianceDamping, 0.0);
+                std::shared_ptr<ChLinkLock> l;
+                if (softLin && softRot) {
+                    l = chrono_types::make_shared<ChLinkLockFree>();
+                } else if (softLin) {
+                    l = chrono_types::make_shared<ChLinkLockAlign>();  // 回転だけ止める
+                } else {
+                    l = chrono_types::make_shared<ChLinkLockSpherical>();  // 並進だけ止める
+                }
+                initLink(l.get(), a, b, anchor, frameRot, 0);
+                auto spring = [tau](ChLinkForce& f, double compliance) {
+                    const double k = 1.0 / compliance;
+                    f.SetActive(true);
+                    f.SetSpringCoefficient(k);
+                    f.SetDampingCoefficient(k * tau);
+                };
+                if (softLin) {
+                    spring(l->ForceX(), spec.linCompliance);
+                    spring(l->ForceY(), spec.linCompliance);
+                    spring(l->ForceZ(), spec.linCompliance);
+                }
+                if (softRot) {
+                    spring(l->ForceRx(), spec.rotCompliance);
+                    spring(l->ForceRy(), spec.rotCompliance);
+                    spring(l->ForceRz(), spec.rotCompliance);
+                }
+                link = l;
+                rec.softWeld = true;
+                break;
+            }
             auto l = chrono_types::make_shared<ChLinkLockLock>();
             initLink(l.get(), a, b, anchor, frameRot, 0);
             link = l;
@@ -502,13 +541,17 @@ std::size_t Joints::add(const JointSpec& spec) {
                             "stays unlimited");
         }
     }
-    if (spec.linCompliance >= 0.0 || spec.rotCompliance >= 0.0 || spec.complianceDamping >= 0.0) {
-        // 拘束の柔らかさは外部の物理プラグイン向けの値。Chrono の拘束は固いまま（1 度だけ知らせる）。
+    // 柔らかい Fixed の破断: reaction() がばねの力も返し、破断はリンクごと無効にする（ばねも外れる）。
+    if (!rec.softWeld &&
+        (spec.linCompliance > 0.0 || spec.rotCompliance > 0.0 || spec.complianceDamping >= 0.0)) {
+        // Chrono で柔らかくできるのは Fixed だけ（上のリンクのばね。Multicore はリンクの力を積分しない）。
+        // 他の種類の柔らかさは外部の物理プラグイン向けの値で、Chrono の拘束は固いまま（1 度だけ知らせる）。
+        // 柔らかさ 0 は「固い」なので Chrono でもそのまま。
         static bool warned = false;
         if (!warned) {
             warned = true;
-            LOGW("physics", "joint: compliance= / compliancedamping= are not supported by this "
-                            "backend - the joint stays rigid");
+            LOGW("physics", "joint: compliance= / compliancedamping= are supported only on a "
+                            "fixed joint with the core backend - this joint stays rigid");
         }
     }
     if (link) system_.sys()->AddLink(link);
@@ -595,6 +638,15 @@ bool Joints::reaction(std::size_t joint, double& force, double& torque) const {
         return bushing && loadReaction(bushing.get(), force, torque, 0);
     }
 #endif
+    if (j.softWeld && j.link) {
+        // 柔らかい Fixed: 止めている向きの反力（拘束）と、ばね・ダンパの力の大きい方。
+        double lf = 0.0, lt = 0.0;
+        linkReaction(j.link.get(), lf, lt, 0);
+        auto lm = std::dynamic_pointer_cast<ChLinkMarkers>(j.link);
+        force = std::max(lf, lm ? lm->GetAccumulatedForce().Length() : 0.0);
+        torque = std::max(lt, lm ? lm->GetAccumulatedTorque().Length() : 0.0);
+        return true;
+    }
     if (!j.link) return false;
     if (j.type == JointType::Spring) {
         // ばねは拘束ではないので反力の口が無い。ばね力を返す。
