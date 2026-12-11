@@ -34,7 +34,8 @@
 //           7 = ボディごとの接触材質（World::setBodySurface）と 2 体の値の合わせ方（setSurfaceCombine）、
 //           8 = 面の速度（World::setBodySurfaceVelocity。コンベア）、
 //           9 = 質量の分布（World::setBodyMassProperties。慣性・重心のずらし）、
-//           10 = 衝突レイヤ（World::setBodyCollisionLayer。当たらない組）。
+//           10 = 衝突レイヤ（World::setBodyCollisionLayer。当たらない組）、
+//           11 = ボディごとの接触の固さ（World::setBodyContactStiffness。ヤング率）。
 
 #include <cstddef>
 
@@ -48,7 +49,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 10;
+constexpr int kApiVersion = 11;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -285,6 +286,14 @@ public:
     // 既定（層 0・mask 0）でないときだけ、追加の直後（step の前）に 1 度呼ばれる。
     // 持たないエンジンは log で知らせて無視してよい。
     virtual void setBodyCollisionLayer(std::size_t id, int layer, unsigned noCollideMask) = 0;
+
+    // ---- 接触の固さ（v11）----
+    // youngsModulus: ボディの形の接触の固さ（ヤング率 Pa。文書の <geom young>）。負 = エンジンの既定に戻す。
+    // 2 体の値の合わせ方と、ヤング率から接触のばねへの換算（接触の面積・形の扱い）はエンジンに任せる
+    // （直列 E1 E2 / (E1 + E2) を勧める）。剛体どうしの接触を固いまま解くエンジンは log で知らせて
+    // 無視してよい。0 以上のときだけ追加の直後（step の前）に 1 度呼ばれ、実行中の物性の変更では
+    // 毎回呼ばれる（負 = 既定に戻す）。
+    virtual void setBodyContactStiffness(std::size_t id, float youngsModulus) = 0;
 
 protected:
     ~World() = default;  // destroy を通す
