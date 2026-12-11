@@ -554,6 +554,15 @@ std::size_t Joints::add(const JointSpec& spec) {
                             "fixed joint with the core backend - this joint stays rigid");
         }
     }
+    if (spec.linSlack >= 0.0 || spec.rotSlack >= 0.0) {
+        // 拘束の遊びは外部の物理プラグイン向けの値。Chrono の拘束は遊びなし（1 度だけ知らせる）。
+        static bool warnedSlack = false;
+        if (!warnedSlack) {
+            warnedSlack = true;
+            LOGW("physics", "joint: slack= is not supported by this backend - the joint has "
+                            "no slack");
+        }
+    }
     if (link) system_.sys()->AddLink(link);
     if (rec.extra) system_.sys()->AddLink(rec.extra);
     rec.link = link;
