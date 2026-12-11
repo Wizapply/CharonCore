@@ -3,6 +3,7 @@
 #include "physics/PhysicsParts.h"
 #include "physics/PluginWorld.h"
 #include "physics/ChronoCompat.h"
+#include "core/Log.h"
 
 #include <chrono/physics/ChBody.h>
 
@@ -56,9 +57,46 @@ bool PhysicsWorld::bodyKinematic(std::size_t id) const {
     return p_->kinematic.count(id) > 0;
 }
 
+void PhysicsWorld::setBodyEnabled(std::size_t id, bool enabled) {
+    if (plugin_) {
+        // 状態が同じなら呼ばない（開始・Reset で全ボディに文書の値を渡すので）。
+        if (enabled == (p_->suspended.count(id) == 0)) return;
+        if (!enabled) p_->suspended[id] = false;
+        else p_->suspended.erase(id);
+        return plugin_->setBodyEnabled(id, enabled);
+    }
+    if (id >= p_->bodies.count() || !p_->bodies.active(id) || p_->bodies.isGroupRoot(id)) return;
+    auto& b = p_->bodies.body(id);
+    const bool multicore = p_->system.backend() == PhysicsBackend::Multicore;
+    if (!enabled) {
+        if (p_->suspended.count(id) > 0) return;
+        p_->suspended[id] = b->IsFixed();
+        b->SetFixed(true);
+        b->ForceToRest();
+        if (!multicore) {
+            b->EnableCollision(false);
+        } else {
+            LOGW("physics", "setBodyEnabled(false) on Multicore keeps collision (body %zu is only fixed)", id);
+        }
+    } else {
+        const auto s = p_->suspended.find(id);
+        if (s == p_->suspended.end()) return;
+        const bool wasFixed = s->second;
+        p_->suspended.erase(s);
+        if (!multicore) b->EnableCollision(true);
+        b->SetFixed(wasFixed);
+        b->ForceToRest();
+        if (!wasFixed) wakeUp(b.get(), 0);
+    }
+}
+
+bool PhysicsWorld::bodyEnabled(std::size_t id) const {
+    return p_->suspended.count(id) == 0;
+}
+
 void PhysicsWorld::Parts::advanceKinematic(double dt) {
     for (const auto& [id, m] : kinematic) {
-        if (id >= bodies.count() || !bodies.active(id)) continue;
+        if (id >= bodies.count() || !bodies.active(id) || suspended.count(id) > 0) continue;
         auto& b = bodies.body(id);
         b->SetPos(b->GetPos() + m.linear * dt);
         const double w = m.angular.Length();

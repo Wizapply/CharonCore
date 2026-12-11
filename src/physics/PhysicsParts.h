@@ -80,4 +80,6 @@ struct PhysicsWorld::Parts {
     std::unordered_map<std::size_t, KinematicMotion> kinematic;
     // step の前に呼ぶ（Core だけ）。
     void advanceKinematic(double dt);
+    // 休ませたボディ（番号 → 休ませる前に固定だったか）。setBodyEnabled（約束 v22）の組み込み版。
+    std::unordered_map<std::size_t, bool> suspended;
 };

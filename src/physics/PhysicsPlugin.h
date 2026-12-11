@@ -45,7 +45,8 @@
 //           18 = 直動 + 自在継手のジョイント（JointKind::SlideUniversal）、
 //           19 = 球ジョイントのコーン制限（JointDesc の coneAngle1 / coneAngle2）とねじれの範囲、
 //           20 = ジョイントの摩擦（JointDesc の friction / coneFriction）、
-//           21 = 凸包の部品を複数持つボディ（World::addConvexParts。凸分解した形）。
+//           21 = 凸包の部品を複数持つボディ（World::addConvexParts。凸分解した形）、
+//           22 = ボディを休ませる / 戻す（World::setBodyEnabled。disableBody と違って戻せる）。
 
 #include <cstddef>
 
@@ -59,7 +60,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 21;
+constexpr int kApiVersion = 22;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -380,6 +381,16 @@ public:
     // true のときだけ追加の直後（step の前）に 1 度呼ばれる。持たないエンジンは log で知らせ、
     // 固定 + 毎ステップの置き直しで近似してよい。
     virtual void setBodyKinematic(std::size_t id, bool kinematic) = 0;
+
+    // ---- ボディを休ませる / 戻す（v22）----
+    // enabled = false: ボディをシミュレーションから一時的に外す（動かない・何とも当たらない・
+    // ジョイントの相手としても力を出さない）。姿勢はそのまま残り、bodyPose は休ませたときの姿勢を返す。
+    // true で元の状態（固定 / 動く / キネマティック、速度は 0）のまま戻し、次の step から当たる。
+    // disableBody（片道の削除）とは別で、bodyActive は true のまま。最初から休ませた物は、
+    // 戻すまで他の物と重なっていてよい（壊れる物を小さな部品の組へ入れ替える、など）。
+    // 文書の <body enabled="false"> と制御器の body:<名前>.enabled。false のときだけ追加の直後
+    // （step の前）に 1 度呼ばれ、実行中は値が変わったときに呼ばれる。持たないエンジンは log で知らせて無視してよい。
+    virtual void setBodyEnabled(std::size_t id, bool enabled) = 0;
 
 protected:
     ~World() = default;  // destroy を通す
