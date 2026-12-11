@@ -979,6 +979,10 @@ xml::Element jointElement(const JointDesc& j,
         if (hasA2) setVec3(e, "anchor2", j.anchor2);
         if (hasX2) setVec3(e, "axis2", j.axis2);
     }
+    if (j.kind == JointKind::Distance &&
+        (j.anchor2.x != 0.0 || j.anchor2.y != 0.0 || j.anchor2.z != 0.0)) {
+        setVec3(e, "anchor2", j.anchor2);  // 距離の 2 つ目の端点（b の上の点）
+    }
     if (j.kind == JointKind::Screw) e.setNumber("pitch", j.pitch);
     return e;
 }
@@ -1025,10 +1029,11 @@ JointDesc jointFromXml(const xml::Element& e,
         const bool limitable = j.kind == JointKind::Revolute ||
                                j.kind == JointKind::Prismatic ||
                                j.kind == JointKind::Cylindrical ||
-                               j.kind == JointKind::Universal;
+                               j.kind == JointKind::Universal ||
+                               j.kind == JointKind::Distance;
         if (j.limited && !limitable) {
             warn(label + " range= only applies to hinge / slide / cylindrical / "
-                 "universal - ignored");
+                 "universal / distance - ignored");
             j.limited = false;
         }
     }
