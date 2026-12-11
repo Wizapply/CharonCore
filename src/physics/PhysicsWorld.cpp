@@ -279,6 +279,12 @@ PhysicsWorld::TerrainContactShape PhysicsWorld::terrainContactShape(std::size_t 
 
 // ---- 重力オフ・減衰・接触の報告 ----------------------------------------------
 
+void PhysicsWorld::setGravityField(int kind, const chrono::ChVector3d& center,
+                                   double strength) {
+    if (plugin_) { plugin_->setGravityField(kind, center.x(), center.y(), center.z(), strength); return; }
+    p_->gravity.setField(kind, center, strength);
+}
+
 void PhysicsWorld::setBodyGravity(std::size_t id, bool enabled) {
     if (plugin_) { plugin_->setBodyGravity(id, enabled); return; }
     p_->gravity.setEnabled(id, enabled);

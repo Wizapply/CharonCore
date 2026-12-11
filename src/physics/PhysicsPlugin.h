@@ -29,7 +29,8 @@
 // 版の履歴: 1 = 剛体と接触、2 = ジョイント（addJoint など）とボディごとの重力、
 //           3 = ジョイントの柔らかさ（JointDesc の linCompliance など）、
 //           4 = モータの力の上限（JointDesc の motorMaxForce）、
-//           5 = 拘束の遊び（JointDesc の linSlack / rotSlack）。
+//           5 = 拘束の遊び（JointDesc の linSlack / rotSlack）、
+//           6 = 重力場（World::setGravityField。点へ向かう重力・距離に比例する重力）。
 
 #include <cstddef>
 
@@ -43,10 +44,23 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 5;
+constexpr int kApiVersion = 6;
 
 struct Vec3 {
     double x = 0, y = 0, z = 0;
+};
+
+// 重力場（v6）。Uniform は setGravity の一様な重力（場が無い = 既定）。
+// Point: 重心から center へ向かう大きさ strength（m/s^2）の加速度。距離によらず一定。
+//        重心が center に重なったら 0。
+// Linear: 加速度 = -strength x (重心 - center)（strength は 1/s^2。中心に引くばねと同じ形）。
+// Point / Linear のあいだ setGravity の一様な重力は掛けない（場で置き換える）。
+// setBodyGravity で切ったボディには場も掛けない。固定の物には掛からない。
+enum class GravityFieldKind : int { Uniform = 0, Point = 1, Linear = 2 };
+struct GravityField {
+    GravityFieldKind kind = GravityFieldKind::Uniform;
+    Vec3 center;
+    double strength = 0.0;
 };
 struct Quat {
     double w = 1, x = 0, y = 0, z = 0;
@@ -220,6 +234,11 @@ public:
     // 前回の呼び出しから外れたジョイントの番号。全部の数を返し、out に max 個まで書く
     // （書けなかったぶんは次の呼び出しで返す）。
     virtual std::size_t takeBrokenJoints(std::size_t* out, std::size_t max) = 0;
+
+    // ---- 重力場（v6）----
+    // 場を入れ替える（意味は GravityField の宣言）。Uniform に戻すと setGravity の重力に戻る。
+    // 持たないエンジンは log で知らせて一様な重力のままでよい。
+    virtual void setGravityField(const GravityField& field) = 0;
 
 protected:
     ~World() = default;  // destroy を通す

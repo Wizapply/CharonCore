@@ -42,6 +42,8 @@ public:
     StepTimers timers() const;
 
     void setGravity(double gx, double gy, double gz);
+    // 重力場（v6。意味は PhysicsWorld::setGravityField）。
+    void setGravityField(int kind, double cx, double cy, double cz, double strength);
     void setNumThreads(int threads);
     void setSurfaceMaterial(float friction, float restitution);
     void setRollingFriction(float rolling, float spinning);

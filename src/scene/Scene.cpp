@@ -900,6 +900,12 @@ void Scene::restoreAuthoredPoses() {
 void Scene::applySimSettings() {
     const ed::SimSettings s = editor_.sim();
     physics_.setGravity(s.gravityX, s.gravity, s.gravityZ);
+    physics_.setGravityField(s.gravityField == "point"    ? 1
+                             : s.gravityField == "linear" ? 2
+                                                          : 0,
+                             chrono::ChVector3d(s.gravityCenterX, s.gravityCenterY,
+                                                s.gravityCenterZ),
+                             s.gravityStrength);
     physics_.setSurfaceMaterial(s.friction, s.restitution);
     physics_.setDamping(s.linearDamping, s.angularDamping);
     physics_.setSleepingEnabled(s.sleeping, kSleepSeconds, kSleepMinLinVel,
