@@ -173,6 +173,13 @@ void PluginWorld::setSurfaceMaterial(float friction, float restitution) {
 void PluginWorld::setRollingFriction(float rolling, float spinning) {
     w_->setRollingFriction(rolling, spinning);
 }
+
+void PluginWorld::setBodySurface(std::size_t id, const BodyOptions& options) {
+    if (id == kInvalidId) return;
+    w_->setBodySurface(id, options.friction, options.restitution, options.rolling);
+}
+
+void PluginWorld::setSurfaceCombine(int mode) { w_->setSurfaceCombine(mode); }
 void PluginWorld::setDamping(double linearPerSecond, double angularPerSecond) {
     w_->setDamping(linearPerSecond, angularPerSecond);
 }
@@ -308,6 +315,11 @@ std::size_t PluginWorld::owner(std::size_t id) const {
 
 std::size_t PluginWorld::withOptions(std::size_t id, const BodyOptions& options) {
     if (id != kInvalidId && !options.gravity) w_->setBodyGravity(id, false);
+    // 3 欄とも負（シーンの値に従う）なら呼ばない = 共通の材質のまま。
+    if (id != kInvalidId &&
+        (options.friction >= 0.0f || options.restitution >= 0.0f || options.rolling >= 0.0f)) {
+        w_->setBodySurface(id, options.friction, options.restitution, options.rolling);
+    }
     return id;
 }
 

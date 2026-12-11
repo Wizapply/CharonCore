@@ -30,7 +30,8 @@
 //           3 = ジョイントの柔らかさ（JointDesc の linCompliance など）、
 //           4 = モータの力の上限（JointDesc の motorMaxForce）、
 //           5 = 拘束の遊び（JointDesc の linSlack / rotSlack）、
-//           6 = 重力場（World::setGravityField。点へ向かう重力・距離に比例する重力）。
+//           6 = 重力場（World::setGravityField。点へ向かう重力・距離に比例する重力）、
+//           7 = ボディごとの接触材質（World::setBodySurface）と 2 体の値の合わせ方（setSurfaceCombine）。
 
 #include <cstddef>
 
@@ -44,7 +45,10 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 6;
+constexpr int kApiVersion = 7;
+
+// 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
+enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
 
 struct Vec3 {
     double x = 0, y = 0, z = 0;
@@ -239,6 +243,16 @@ public:
     // 場を入れ替える（意味は GravityField の宣言）。Uniform に戻すと setGravity の重力に戻る。
     // 持たないエンジンは log で知らせて一様な重力のままでよい。
     virtual void setGravityField(const GravityField& field) = 0;
+
+    // ---- ボディごとの接触材質（v7）----
+    // このボディの摩擦係数・反発係数・転がり抵抗（m、setRollingFriction と同じ意味。回転抵抗にも
+    // 同じ値を使う）。負の欄は「全ボディ共通の値（setSurfaceMaterial / setRollingFriction）に従う」。
+    // 実行中に呼んでもよい（次の step から効く）。
+    virtual void setBodySurface(std::size_t id, float friction, float restitution, float rolling) = 0;
+    // 接触する 2 体の摩擦・反発の合わせ方（SurfaceCombine の値）。転がり抵抗はいつも小さいほう
+    // （Charon の Chrono 版と同じ）。
+    // 持たないエンジンは log で知らせて自分の決め方のままでよい。
+    virtual void setSurfaceCombine(int mode) = 0;
 
 protected:
     ~World() = default;  // destroy を通す
