@@ -32,7 +32,9 @@
 //           5 = 拘束の遊び（JointDesc の linSlack / rotSlack）、
 //           6 = 重力場（World::setGravityField。点へ向かう重力・距離に比例する重力）、
 //           7 = ボディごとの接触材質（World::setBodySurface）と 2 体の値の合わせ方（setSurfaceCombine）、
-//           8 = 面の速度（World::setBodySurfaceVelocity。コンベア）。
+//           8 = 面の速度（World::setBodySurfaceVelocity。コンベア）、
+//           9 = 質量の分布（World::setBodyMassProperties。慣性・重心のずらし）、
+//           10 = 衝突レイヤ（World::setBodyCollisionLayer。当たらない組）。
 
 #include <cstddef>
 
@@ -46,7 +48,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 9;
+constexpr int kApiVersion = 10;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -274,6 +276,15 @@ public:
     // 重心の速度（今までどおり「ボディの速度」= 重心）。質量は変えない。
     // 追加の直後（step の前）に 1 度呼ばれる。持たないエンジンは log で知らせて無視してよい。
     virtual void setBodyMassProperties(std::size_t id, const Vec3& inertia, const Vec3& comOffset) = 0;
+
+    // ---- 衝突レイヤ（v10）----
+    // layer: ボディの層（0〜7。呼ばれないボディは 0）。noCollideMask: このボディが当たらない層の
+    // ビット（bit L = 層 L）。2 体 A・B は「A の mask が B の層を含む」か「B の mask が A の層を含む」
+    // とき当たらない（片側が拒めば当たらない。接触も生まれない）。同じ層の他のボディどうしの当たりは
+    // 変えない（mask を持たないボディどうしは今までどおり当たる）。
+    // 既定（層 0・mask 0）でないときだけ、追加の直後（step の前）に 1 度呼ばれる。
+    // 持たないエンジンは log で知らせて無視してよい。
+    virtual void setBodyCollisionLayer(std::size_t id, int layer, unsigned noCollideMask) = 0;
 
 protected:
     ~World() = default;  // destroy を通す
