@@ -198,6 +198,9 @@ public:
         // 最初に使うときに読む。
         wizengine::CollisionTriangles trimesh;
         bool trimeshTried = false;
+        // プリミティブごとの凸包の点（<geom parts="true">）。同じく最初に使うときに読む。
+        std::vector<std::vector<chrono::ChVector3d>> parts;
+        bool partsTried = false;
         // 当たり判定の点（凸包 / 三角形）の外接箱の半寸法（空気抵抗の面積用）。
         wizengine::editor::Vec3d boundsHalf{0.0, 0.0, 0.0};
         bool boundsDone = false;
@@ -791,6 +794,8 @@ private:
     const std::vector<chrono::ChVector3d>* meshHull(int meshIndex);
     // メッシュの三角形（同上。collision="trimesh" 用）。
     const wizengine::CollisionTriangles* meshTrimesh(int meshIndex);
+    // メッシュのプリミティブごとの凸包の点（同上。parts="true" 用）。
+    const std::vector<std::vector<chrono::ChVector3d>>* meshParts(int meshIndex);
     // 設計値から Chrono のボディを 1 個（createObject / rebuildBody 共通）。
     // ソフトボディ（desc.hasSoft）なら粒子の格子を作り、その設計図を lattice
     // へ返す（剛体なら nullptr）。戻り値は physId（ソフトなら代表番号）。

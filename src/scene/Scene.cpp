@@ -1183,6 +1183,24 @@ const wizengine::CollisionTriangles* Scene::meshTrimesh(int meshIndex) {
     return m.trimesh.triangles.empty() ? nullptr : &m.trimesh;
 }
 
+// メッシュのプリミティブごとの凸包の点（parts="true"）。凸包と同じく最初に使うときに読む。
+const std::vector<std::vector<ChVector3d>>* Scene::meshParts(int meshIndex) {
+    if (meshIndex < 0 || std::size_t(meshIndex) >= meshes_.size()) {
+        return nullptr;
+    }
+    MeshAsset& m = meshes_[std::size_t(meshIndex)];
+    if (!m.partsTried) {
+        m.partsTried = true;
+        m.parts = wizengine::loadCollisionParts(m.desc.file, m.desc.scale);
+        if (m.parts.empty()) {
+            LOGW("scene",
+                 "mesh '%s' (%s): convex parts unavailable - bodies fall back "
+                 "to one convex hull",
+                 m.desc.name.c_str(), m.desc.file.c_str());
+        }
+    }
+    return m.parts.empty() ? nullptr : &m.parts;
+}
 
 // RENDER スレッド（applyToRenderer のロック中）。
 void Scene::syncGround() {

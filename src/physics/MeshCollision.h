@@ -31,6 +31,12 @@ std::vector<chrono::ChVector3d> loadCollisionPoints(
 std::vector<chrono::ChVector3d> decimatePoints(std::vector<chrono::ChVector3d> pts,
                                                std::size_t maxPoints);
 
+// glTF の三角形のまとまり（プリミティブ）ごとの点（各 maxPointsPerPart 以下に
+// 間引く）。凸分解した形を部品ごとの凸包にする（<geom type="mesh" parts="true">、
+// PhysicsWorld::addConvexParts）。点が 4 個未満のプリミティブは捨てる。読めなければ空。
+std::vector<std::vector<chrono::ChVector3d>> loadCollisionParts(
+    const std::string& name, double scale, std::size_t maxPointsPerPart = 256);
+
 // 三角形をそのまま（頂点と 3 つ組の添字）。凹形状の当たり判定
 // （<geom collision="trimesh">、PhysicsWorld::addTriangleMesh）用。
 // 読めなければ両方空。

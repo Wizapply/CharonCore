@@ -126,7 +126,19 @@ std::size_t Scene::createBody(
             }
         }
     } else if (desc.collision == ed::ShapeKind::Model) {
-        if (const auto* hull = meshHull(meshIndex)) {
+        // 凸包の部品（凸分解した形、約束 v21）。読めない・作れないときは凸包 1 つへ倒す。
+        if (desc.hullParts) {
+            if (const auto* parts = meshParts(meshIndex)) {
+                ChVector3d center;
+                physId = physics_.addConvexParts(*parts, desc.mass, pos, rot, extras, &center, opt);
+                if (physId != GameObject::kInvalidId) {
+                    hullCenter = ed::Vec3d{center.x(), center.y(), center.z()};
+                    if (desc.fixed) physics_.setBodyFixed(physId, true);
+                }
+            }
+        }
+        const auto* hull = physId == GameObject::kInvalidId ? meshHull(meshIndex) : nullptr;
+        if (hull) {
             // 質量は文書の値そのもの（密度ではない。PhysicsWorld の注記）。
             ChVector3d center;
             physId = physics_.addConvexHull(*hull, desc.mass, pos, rot, extras,

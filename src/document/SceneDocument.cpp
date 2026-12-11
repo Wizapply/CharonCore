@@ -582,6 +582,7 @@ xml::Element bodyElement(const BodyDesc& b) {
     if (b.collision != b.shape) {
         geom.set("collision", geomTypeName(b.collision));
     }
+    if (b.hullParts) geom.setBool("parts", true);
     setSurfaceAttrs(geom, b);  // 物性・レイヤ・重力・初速（既定は書かない）
     body.append(std::move(geom));
     appendBodyChildren(body, b);
@@ -762,6 +763,14 @@ BodyDesc bodyFromXml(const xml::Element& e,
                  "\">: collision=\"trimesh\" needs geom type=\"mesh\" - using "
                  "the visual shape");
             b.collision = b.shape;
+        }
+        // 凸包の部品（凸分解した形、約束 v21）はモデルの凸包の当たり判定にだけ付く。
+        b.hullParts = g->boolean("parts", false);
+        if (b.hullParts && (b.shape != ShapeKind::Model || b.collision != ShapeKind::Model)) {
+            warn("<body name=\"" + label +
+                 "\">: parts=\"true\" needs geom type=\"mesh\" with the convex-hull "
+                 "collision - ignored");
+            b.hullParts = false;
         }
     } else {
         // geom の無い body = 部品（プレハブ）だけのフレーム。見た目も当たり
