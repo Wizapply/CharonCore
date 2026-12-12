@@ -37,7 +37,7 @@ PhysicsFeatures physicsFeatures();
 //   4. 毎ステップ動くなら step() に 1 行（呼ぶ順番は step() の並びが正）。
 //   5. Scene から呼ぶ口が要るなら、この PhysicsWorld.h に公開メソッドを 1 つ、
 //      PhysicsWorld*.cpp に部品への中継を 1 つ。
-//   6. CMakeLists.txt の物理のソース一覧に 1 行。
+//   6. cmake/CharonSources.cmake の物理のソース一覧に 1 行。
 //   番号ごとの配列は onBodiesCleared で捨て、系に結び付く物は onSystemRecreated で
 //   作り直す。recreate は触らない。
 //   依存は窓口 → 部品の一方向。部品から窓口（PhysicsWorld）を呼ばない。

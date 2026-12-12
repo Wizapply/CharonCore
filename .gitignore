@@ -25,6 +25,9 @@ assets/generated/
 # third_parties/ そのものは Git サブモジュール（cpp-httplib 等）を含むので
 # 無視しない。手動で置くローカルインストール品だけを個別に除外する。
 /third_parties/chrono-install/
+# Android 向けの Chrono（ソースのアーカイブを展開した物と、そのビルド・インストール先）。
+/third_parties/chrono-src-*/
+/third_parties/chrono-android-*/
 /third_parties/filament-*/
 # ただし OpenXR モードのために同梱した Filament の Vulkan / bluevk のヘッダは入れる。
 !/third_parties/filament-bluevk/

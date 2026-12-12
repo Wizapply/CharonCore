@@ -145,6 +145,48 @@ set(XRVIEWER_SOURCES
     ${CHARON_ROOT}/src/ui/UiXml.cpp
     ${CHARON_ROOT}/src/xr/XrRig.cpp)
 
+# ---- エンジン版（Chrono の物理 + CharonCore の Scene）--------------------------------
+# ON = ViewerScene（物理なし）の代わりに本体の Scene を使う（src/xrviewer/EngineApp.cpp）。
+# Chrono（Core + FEA。Multicore・Parsers は無し）の静的ライブラリが CHARON_CHRONO_ROOT に要る。
+# Android 用の Chrono の作り方は android/README.md。PC の XR ビューアは今は物理なしのまま。
+set(CHARON_CHRONO_ROOT "${THIRD_PARTIES_DIR}/chrono-android-install" CACHE PATH
+    "Chrono install (static) for the engine build of the viewer")
+if(ANDROID AND EXISTS "${CHARON_CHRONO_ROOT}/include/chrono/ChConfig.h")
+    set(_wiz_engine_default ON)
+else()
+    set(_wiz_engine_default OFF)
+endif()
+option(CHARON_XRVIEWER_ENGINE "Run the full engine (Scene + Chrono) instead of the viewer"
+       ${_wiz_engine_default})
+if(CHARON_XRVIEWER_ENGINE)
+    include(${CHARON_ROOT}/cmake/CharonSources.cmake)
+    # 本体のソースから、配信（GStreamer）・ブラウザ（HTTP）・AI（autogen）・起動設定（config.json
+    # = autogen を引く）を除いたもの。描画は本体の一覧をそのまま使う。
+    set(XRVIEWER_RENDER_SOURCES ${WIZ_RENDER_SOURCES} ${WIZ_OPENXR_SOURCES})
+    set(XRVIEWER_SOURCES
+        ${CHARON_ROOT}/src/xrviewer/EngineApp.cpp
+        ${WIZ_ENGINE_LOOP_SOURCES}
+        ${WIZ_CORE_SOURCES}
+        ${WIZ_PHYSICS_SOURCES}
+        ${WIZ_AUDIO_SOURCES}
+        ${WIZ_DOCUMENT_SOURCES}
+        ${WIZ_SCENE_SOURCES}
+        ${WIZ_COMPONENT_SOURCES}
+        ${WIZ_VEHICLE_SOURCES}
+        ${WIZ_SOFTCAR_SOURCES}
+        ${WIZ_FLUID_SOURCES}
+        ${WIZ_SPLAT_SOURCES}
+        ${WIZ_XR_SOURCES}
+        ${WIZ_TRANSMISSION_SOURCES}
+        ${WIZ_FORMULA_SOURCES}
+        ${WIZ_CONTROL_SOURCES}
+        ${WIZ_TERRAIN_SOURCES}
+        ${WIZ_UI_SOURCES})
+    message(STATUS "XR viewer: engine build (Scene + Chrono from ${CHARON_CHRONO_ROOT})")
+else()
+    message(STATUS "XR viewer: viewer build (no physics)")
+endif()
+
 if(ANDROID)
     # NativeActivity の入口は android/ 側（android_main.cpp + native_app_glue）。
     if(NOT XRVIEWER_ANDROID_MAIN)
@@ -285,4 +327,28 @@ elseif(WIN32)
     target_link_libraries(${XRVIEWER_TARGET} PRIVATE shlwapi opengl32 gdi32)
 else()
     target_link_libraries(${XRVIEWER_TARGET} PRIVATE dl)
+endif()
+
+if(CHARON_XRVIEWER_ENGINE)
+    # Chrono の chrono-config.cmake はクロスビルドのライブラリの場所を返さない（ホストの
+    # find_library で探すため）ので、インストール先から直接つなぐ。
+    target_include_directories(${XRVIEWER_TARGET} PRIVATE
+        ${CHARON_CHRONO_ROOT}/include
+        ${CHARON_CHRONO_ROOT}/include/chrono
+        ${CHARON_CHRONO_ROOT}/include/chrono/collision/bullet
+        ${CHARON_CHRONO_ROOT}/include/chrono/collision/gimpact
+        ${CHARON_CHRONO_ROOT}/include/chrono_thirdparty/HACD
+        ${CHARON_CHRONO_ROOT}/include/chrono_thirdparty/HACDv2)
+    target_compile_definitions(${XRVIEWER_TARGET} PRIVATE EIGEN_DONT_PARALLELIZE)
+    if(ANDROID)
+        set(_wiz_chrono_lib "${CHARON_CHRONO_ROOT}/lib/libChronoEngine.a")
+    elseif(WIN32)
+        set(_wiz_chrono_lib "${CHARON_CHRONO_ROOT}/lib/ChronoEngine.lib")
+    else()
+        set(_wiz_chrono_lib "${CHARON_CHRONO_ROOT}/lib/libChronoEngine.a")
+    endif()
+    if(NOT EXISTS "${_wiz_chrono_lib}")
+        message(FATAL_ERROR "XR viewer: Chrono library not found: ${_wiz_chrono_lib}")
+    endif()
+    target_link_libraries(${XRVIEWER_TARGET} PRIVATE "${_wiz_chrono_lib}")
 endif()

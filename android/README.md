@@ -1,23 +1,29 @@
 # Charon XR ビューア（Quest / Pico のスタンドアロン）
 
-PC を使わずに、Meta Quest / Pico 4 の上で Charon のシーンを見るための第 1 段です。
-**物理はありません**。シーン文書（`assets/scenes/*.xml`）を設計の姿勢のまま描き、
-コントローラで歩いて見回せます。描画と OpenXR が HMD の上で動くことと、どれだけ
-描けるかを確かめるための殻です（物理・音・UI・エディタは次の段）。
+PC を使わずに、Meta Quest / Pico 4 の上で Charon のシーンを動かすための殻です。
+**Android 版は本体と同じエンジン（Scene + Chrono の物理）で動きます**: シーン文書
+（`assets/scenes/*.xml`）を読み、物理・制御器・イベント・布・パーティクル・プレハブなどの係を
+本体と同じ順番で回し、OpenXR で HMD の両目へ描きます（手で掴む・テレポートも本体の xr モードと
+同じ）。無いのは配信・ブラウザ・エディタ・AI・音です（音は次の段）。
 
 **普通の Android スマホでも動きます（画面モード）**: OpenXR のランタイムが無い機器では、
 HMD の目の代わりにスマホの画面へ 1 枚の絵を描きます。描く経路（Filament の Android 版・
-Vulkan・マテリアル・アセット）は HMD と同じなので、HMD に入れる前の確かめに使えます
+Vulkan・マテリアル・アセット）と物理は HMD と同じなので、HMD に入れる前の確かめに使えます
 （下の「5. スマホで試す」）。
 
-- 本体: `src/xrviewer/`（シーンを置く `ViewerScene`・ループの `XrViewerApp`）
+- 本体: `src/xrviewer/EngineApp.cpp`（エンジン版。Scene・物理のスレッド・OpenXR / 画面モードの
+  ループ）。物理のループと係の登録は本体の main と共用（`src/app/PhysicsLoop.cpp`・
+  `src/app/EngineComponents.cpp`）、ソースの一覧も共用（`cmake/CharonSources.cmake`）。
+- 物理なしの版: `src/xrviewer/ViewerScene.cpp` + `XrViewerApp.cpp`（シーンを設計の姿勢のまま
+  描くだけ）。PC 版（`CharonXrViewer.exe`）はいまもこちら。Android でも CMake の
+  `CHARON_XRVIEWER_ENGINE=OFF`（または Android 用の Chrono が無いとき）はこちらになる。
 - ネイティブのビルド: `xrviewer/CMakeLists.txt`（PC 版と Android 版で同じファイル）
 - Android の入口: `android/app/src/main/cpp/android_main.cpp`（NativeActivity）
 
-描く物: ボディの形（箱・球・glTF / スプラットのメッシュ）・プレハブの部品・地面・
-ライト・環境光と背景・`<visual>`。描かない物（ログに出る）: テレイン・水・流体・布・
-ソフトボディ・車両の組み込みの見た目・ケーブル・パーティクル・UI・音。
-重いシーンはそのまま遅くなります（エンジンは画質を自動で落としません）。
+描かない物（物理なしの版）: テレイン・水・流体・布・ソフトボディ・車両の組み込みの見た目・
+ケーブル・パーティクル・UI・音。エンジン版は音以外を本体と同じく描く。
+重いシーンはそのまま遅くなります（エンジンは画質を自動で落としません。物理が追いつかなければ
+本体と同じくスローモーションになる = 性能はシーン設計の責任）。
 
 ## 操作
 
@@ -91,6 +97,20 @@ build-xrviewer\Release\CharonXrViewer.exe xr_gallery --check
    その直下か、`filament/` の下にある形。どちらでも読める）。`.gitignore` 済み。
 4. サブモジュール（`third_parties/openxr`・`filament-bluevk`・`eigen`・`stb`・`cgltf`・`json`）が
    取れていること。
+5. **Android 用の Chrono 9.0.0** を作る（エンジン版に要る。無ければ物理なしの版でビルドされる）:
+
+   ```powershell
+   .\android\build-chrono-android.ps1 -Download
+   ```
+
+   ソースのアーカイブ（GitHub の projectchrono/chrono のタグ 9.0.0、約 500 MB）を取って
+   `third_parties/chrono-src-9.0.0/` に展開し（data/ と doxygen/ は外す）、NDK で
+   `third_parties/chrono-android-install/`（`lib/libChronoEngine.a`）へ作る。ソースが既にあれば
+   `-Download` は要らない。作るのは本体（Core + FEA）だけで、Multicore（OpenMP）・Parsers は無い
+   = Android のエンジンはいつも Core（流体粒子は作れない）。スクリプトはソースに 3 つ手直しを
+   当てる（空の `data/`、HACD の `__ANDROID__`、内蔵のプロファイラを切る `CH_NO_PROFILE` =
+   プロファイラは大域の状態を持ち、布の別の系をワーカースレッドで解くと主の系と取り合って
+   落ちた）。どれも `.gitignore` 済みのフォルダの中。
 
 ## 3. APK を作る
 
@@ -188,13 +208,19 @@ instead` と出て画面モードになります（HMD で画面モードを試�
 
 確かめたこと:
 - Android 版のビルド（Android Studio 2026.2 の Gradle 9.6・AGP 9.5.0・NDK 30.0.16248370、
-  コマンドラインの `gradlew assembleDebug`）。
+  コマンドラインの `gradlew assembleDebug`）。エンジン版の APK は約 28 MB（libcharonxr.so は
+  strip して約 18 MB）。
 - スマホ（AQUOS A401SH・Android 16・Adreno・Vulkan 1.3）の画面モード: OpenXR のランタイムが
-  無いと画面モードへ切り替わる、assets が無いと理由を出して終わる、xr_gallery が
-  2244 × 1080 で 80〜105 fps で描ける。
+  無いと画面モードへ切り替わる、assets が無いと理由を出して終わる。物理なしの版で xr_gallery が
+  2244 × 1080 で 80〜105 fps。
+- エンジン版で earthquake（ボディ 102・接触 約 700・布 8 枚）: 部屋が地震波形どおりに揺れ、
+  家具が滑る・倒れる（姿見・フロアランプ）、カーテンが揺れる（振れの最大 0.45 m = Windows の
+  0.42〜0.47 m と同じ程度、布の失敗 0）。物理は実時間の 0.45〜1.0 倍（物理のスレッドが 1 コアを
+  使い切る。スマホの温度で変わる）、描画 11〜30 fps。数分回して落ちない。
 
 未確認（HMD で最初に詰まりそうな所）:
 - OpenXR のローダーの初期化（`xrInitializeLoaderKHR`）とインスタンスの作成（ランタイムのある端末）
 - `VulkanPlatformAndroid` を継いだ OpenXR の Vulkan（HMD の GPU でのデバイスの作成）
 - Pico 4 のコントローラのバインディング（`XR_BD_controller_interaction`）
+- エンジン版の手（掴む・テレポート）と UI の板
 - スマホのタッチの操作の感触

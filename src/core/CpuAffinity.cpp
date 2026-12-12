@@ -124,7 +124,12 @@ bool pinCurrentThread(const CoreSet& cores) {
     for (int i = 0; i < 64 && i < CPU_SETSIZE; ++i) {
         if (cores.mask & (1ull << i)) CPU_SET(i, &cpus);
     }
+#ifdef __ANDROID__
+    // bionic には pthread_setaffinity_np が無い。sched_setaffinity の 0 = 呼んだスレッド。
+    return sched_setaffinity(0, sizeof(cpus), &cpus) == 0;
+#else
     return pthread_setaffinity_np(pthread_self(), sizeof(cpus), &cpus) == 0;
+#endif
 #endif
 }
 

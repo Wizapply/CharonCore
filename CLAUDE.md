@@ -526,16 +526,35 @@ OpenXR の HMD（`server.mode="xr"`、下の「OpenXR モード」の項）が�
   （いまは線の印）、手と物の当たり（押す・叩く）、両手で持つ、掴んだ物をスティックで
   近づける / 遠ざける も未。
 
-## XR ビューア（Quest / Pico のスタンドアロンの第 1 段。`src/xrviewer/` + `xrviewer/` + `android/`）
+## XR ビューア（Quest / Pico のスタンドアロン。`src/xrviewer/` + `xrviewer/` + `android/`）
 
-PC 無しで HMD の上で動かすための殻。**物理なし**: シーン文書を設計の姿勢のまま Renderer に
-置き（`ViewerScene`。ボディの形・プレハブの部品・地面・ライト・環境光・`<visual>`。テレイン・
-水・流体・布・ソフトボディ・車両の組み込みの見た目・ケーブル・パーティクル・UI・音は描かず
-ログに件数）、OpenXR のループ（`XrViewerApp`。main.cpp の xr モードから物理・エディタ・
-ミラーの窓・音を除いたもの。リグは当たり判定なし）で両目を描く。Scene も Chrono も使わない
-ので、`scene/SceneMath.h`（PhysicsWorld.h を引く）の式は Filament の行列で書き直してある。
-- **ビルドは本体と別の CMake**（`xrviewer/CMakeLists.txt`。Chrono・GStreamer・LuaJIT・OpenSSL
-  無し）を PC と Android で共用: PC は `CharonXrViewer.exe [シーン] [--check]`（PC の OpenXR
+PC 無しで HMD の上で動かすための殻。2 つの版がある:
+- **エンジン版**（Android の既定。`src/xrviewer/EngineApp.cpp`）: 本体と同じ **Scene + Chrono（Core）**。
+  `addEngineComponents`（`src/app/EngineComponents.{h,cpp}` = 本体の main と共用の係の登録。係を
+  足したらここに 1 行）・`runPhysicsLoop`（`src/app/PhysicsLoop.{h,cpp}` = 本体と共用の物理の
+  スレッド。壁時計駆動の固定タイムステップ・例外の受け皿）で、物理・制御器・イベント・布・
+  パーティクル・流体の水面・プレハブ・車両を本体と同じく回す。`SceneSystemConfig` は
+  エディタ無し・シミュレート固定・休止なし・Core。見るカメラは `Scene::ensureHmdCamera`
+  （OpenXR でも画面モードでも）。OpenXR のループは main.cpp の xr モードから配信・ブラウザ・
+  ミラーの窓・音を除いたもの（頭・コントローラ・手の掴み / テレポート・UI の板の可視 =
+  カメラをビュー 0 へ当てて `setXrUiView(0)`）。INPUT のスレッドは無いので、`postCommand` の
+  コマンドは描画のループが `dispatchCommand` へ流す。5 秒ごとのログに fps・物理の Hz と実時間比・
+  布の振れ。AutoGenComponent（HTTP）・AppConfig（config.json、autogen を引く）・streaming/ は
+  入れない。
+- **物理なしの版**（PC の `CharonXrViewer.exe`、Android でも `CHARON_XRVIEWER_ENGINE=OFF`）:
+  シーン文書を設計の姿勢のまま Renderer に置き（`ViewerScene`。ボディの形・プレハブの部品・
+  地面・ライト・環境光・`<visual>`。テレイン・水・流体・布・ソフトボディ・車両の組み込みの見た目・
+  ケーブル・パーティクル・UI・音は描かずログに件数）、OpenXR のループ（`XrViewerApp`）で
+  両目を描く。Scene も Chrono も使わないので、`scene/SceneMath.h`（PhysicsWorld.h を引く）の式は
+  Filament の行列で書き直してある。どちらの版も入口の口は同じ `xrviewer::run(Options)`
+  （`XrViewerApp.h`）= android_main / main_desktop は版を知らない。
+- **ビルドは本体と別の CMake**（`xrviewer/CMakeLists.txt`。GStreamer・LuaJIT・OpenSSL 無し。
+  エンジン版は本体のソースの一覧 `cmake/CharonSources.cmake` を include して、配信・AI・起動設定を
+  除いた一覧をそのまま使う = ファイルを足したら CharonSources.cmake に 1 行で両方に入る。Chrono は
+  `CHARON_CHRONO_ROOT`（既定 `third_parties/chrono-android-install`）の include と
+  `libChronoEngine.a` を直接つなぐ = Chrono の chrono-config.cmake はクロスビルドでライブラリの
+  場所を返さない。`CHARON_XRVIEWER_ENGINE` の既定は「Android かつ Chrono がある」）を PC と Android で
+  共用: PC は `CharonXrViewer.exe [シーン] [--check]`（PC の OpenXR
   ランタイム = Air Link などで同じ描画を確かめる。`--check` = OpenXR 無しでシーンを読むだけ）、
   Android は `libcharonxr.so`（NativeActivity、`android/app/src/main/cpp/android_main.cpp`、
   Gradle は `android/`）。マテリアルは PC 版が `-a all -p all`（PC + モバイル）で作り、
@@ -549,6 +568,20 @@ PC 無しで HMD の上で動かすための殻。**物理なし**: シーン文
   上げたら合わせる）。Filament 1.81.2 の Android 版の配布物は `utils/api_level.h` が抜けているので
   `xrviewer/CMakeLists.txt` がビルドフォルダに作る。Filament は RTTI 無しで作られているので、
   `VulkanPlatformAndroid` を継ぐ `OpenXrSession.cpp` だけ Android では `-fno-rtti`。
+- **Android 用の Chrono 9.0.0**は `android/build-chrono-android.ps1`（`-Download` でソースのアーカイブを
+  取る）が `third_parties/chrono-src-9.0.0/` → `chrono-android-install/` へ作る（どれも .gitignore）。
+  静的・Ninja・NDK の toolchain・arm64-v8a・android-29・c++_shared、OpenMP / SIMD / MPI / TBB /
+  デモ無し = Core + FEA だけ（Multicore が無い = 流体粒子は作れない）。ソースへの手直し 3 つ:
+  空の `data/`（Chrono の CMake が必ず写す）、HACD の `hacdMicroAllocator.h` に `__ANDROID__`、
+  **内蔵のプロファイラを切る（`ChProfiler.h` の `CH_NO_PROFILE`）** = `ChProfileManager` は大域の
+  状態を持ちスレッドに対して安全でない。布は布ごとの別の `ChSystemSMC` をワーカースレッドで解くので、
+  主の系の衝突判定と同時に `Start_Profile` を呼んで落ちた（スマホの earthquake で約 11 秒後に
+  SIGSEGV）。**Windows の本体の Chrono（`third_parties/chrono-install`）はプロファイラが入ったまま** =
+  同じ競合が潜んでいる（Windows では落ちたことはない）。
+- **Android で clang に合わせた手直し**: `CameraObject::setXr` の既定引数 `XrDesign{}` を別の口に
+  （clang は既定値付きのメンバを持つ入れ子の型を、外側のクラスの定義の中では使わせない）、
+  `core/CpuAffinity.cpp` は bionic に無い `pthread_setaffinity_np` の代わりに `sched_setaffinity(0, …)`、
+  `core/Versions.cpp` は GStreamer / httplib のヘッダが無ければその版を出さない（`__has_include`）。
 - **共通の手直し**: `core/Log.cpp` は Android で logcat（タグ "Charon"）へ。`OpenXrSession` は
   Android でローダーの初期化（`xrInitializeLoaderKHR`、JavaVM / Activity は
   `Session::setAndroidContext`）・`XR_KHR_android_create_instance`・`VulkanPlatformAndroid` を
@@ -576,10 +609,14 @@ PC 無しで HMD の上で動かすための殻。**物理なし**: シーン文
   libc++_shared.so、約 10 MB）がコマンドラインの `gradlew assembleDebug` で作れる。スマホ（AQUOS
   A401SH・Android 16・Adreno・Vulkan 1.3）で、OpenXR のランタイムが無い（XrResult -51）→ 画面モードへ
   切り替わる・assets が無いと理由を出して終わる・xr_gallery が 2244 × 1080 で 80〜105 fps で描ける
-  （モデル・テクスチャ・影・空の HDR）まで確認。**タッチ操作の手触り、PC 版を HMD で見る確認、
-  Quest / Pico の実機は未**。
-- **次の段**: Chrono（Core）を載せて Scene ごと動かす（物理・イベント・掴み・テレポート）、音
-  （AAudio）、assets の APK への同梱、UI の板。
+  （モデル・テクスチャ・影・空の HDR）まで確認。**エンジン版**: APK 約 28 MB。スマホの画面モードで
+  earthquake（ボディ 102・接触 約 700・布 8 枚）の部屋が揺れ、家具が滑る・倒れる、カーテンが揺れる
+  （振れの最大 0.45 m、布の失敗 0）、数分回して落ちない。物理は実時間の 0.45〜1.0 倍（物理の
+  スレッドが 1 コアを使い切る = シーン設計の責任の範囲）、描画 11〜30 fps。共通化の後の Windows の
+  本体も Window モードで earthquake が物理 99 Hz・実時間 1.00 倍・60 fps。**タッチ操作の手触り、
+  PC 版を HMD で見る確認、Quest / Pico の実機（エンジン版の手・UI の板も）は未**。
+- **次の段**: 音（AAudio。ミキサーは `audio/` のまま使える）、assets の APK への同梱、PC 版の
+  エンジン版（Windows の Chrono とリンクする）。
 
 ## ローカルアセットとグローバルアセット（アセットパネル）
 
@@ -3983,7 +4020,8 @@ src/
                  TerrainComponent（テレインの筆の受け口とカーソル）, ScatterComponent（テレインの
                  散布物の描画）, UiInputComponent / UiPointerInput（UI の選択・編集・ボタン）,
                  UiRenderComponent / UiSelectionFrame（Canvas と選択枠の描画）
-  app/           起動設定（config.json の読み込み = AppConfig）
+  app/           起動設定（config.json の読み込み = AppConfig）、物理のスレッドのループ（PhysicsLoop）と
+                 エンジンの係の登録（EngineComponents。どちらも本体の main と XR ビューアが共用）
   autogen/       AI によるシーン自動構築（LLM / Meshy の HTTP クライアント・指示文・
                  配置の後始末と、シミュレート中の操作 AI = SceneOperator。Chrono も
                  Filament も知らない）
@@ -4003,7 +4041,8 @@ src/
                  FontAtlas / UiXml。純粋）
 tests/           単体テスト（vehicle / softbody / softcar / document / terrain / ui。.gitignore 済みで
                  リポジトリには入っていない。置いてあれば -DWIZ_BUILD_TESTS=ON で本体からも回せる）
-cmake/           LuaJIT.cmake（LuaJIT の検出・ビルド）
+cmake/           LuaJIT.cmake（LuaJIT の検出・ビルド）、CharonSources.cmake（ソースの一覧 = 本体と XR
+                 ビューアが include する。ファイルを足したらここに 1 行）
 samples/         見本シーンの素材を作るもの（エンジンのビルド・実行には使わない）。
                  v6_engine/ = V6 の部品メッシュと環境光を作る Python（manifold3d + trimesh）
                  planetary_gear/ = 遊星歯車のインボリュート歯形の .glb を作る Python
