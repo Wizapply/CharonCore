@@ -1,0 +1,254 @@
+# Charon XR ビューア（物理なし）。Quest / Pico のスタンドアロン（Android）の第 1 段。
+#
+# シーン文書を設計の姿勢のまま描いて HMD へ出す（src/xrviewer/ の冒頭が全体）。
+# Chrono・GStreamer・LuaJIT・OpenSSL を使わないので、本体の CMakeLists.txt とは別の
+# プロジェクトにしてある。同じファイルを 2 通りに使う:
+#
+#   * PC（Windows / Linux）: CharonXrViewer.exe。PC の OpenXR ランタイム（SteamVR・
+#     Quest Link / Air Link）で、スタンドアロン版と同じ描画を先に確かめる。
+#       cmake -S xrviewer -B build-xrviewer -G "Visual Studio 18 2026"
+#       cmake --build build-xrviewer --config Release
+#       build-xrviewer\Release\CharonXrViewer.exe xr_gallery
+#   * Android（arm64-v8a）: libcharonxr.so（NativeActivity）。android/ の Gradle が
+#     externalNativeBuild でこのファイルを呼ぶ（ANDROID が立つ）。android/README.md。
+#     assets/（シーン・モデル・マテリアル）は APK に入れず、PC 版のビルドが作った
+#     build-xrviewer/assets を adb push で HMD のアプリの領域へ置く（マテリアルは PC 版が
+#     PC 向けとモバイル向けの両方で作る）= シーンを差し替えても APK を作り直さなくてよい。
+#
+# 必要な物:
+#   FILAMENT_ROOT … Filament のプレビルド（PC は filament-v<版>-windows / linux、
+#                   Android は filament-v<版>-android-native）。
+#   third_parties/openxr（OpenXR-SDK）・third_parties/filament-bluevk・eigen・stb・cgltf・json。
+cmake_minimum_required(VERSION 3.22)
+project(CharonXrViewer LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+get_filename_component(CHARON_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
+set(THIRD_PARTIES_DIR "${CHARON_ROOT}/third_parties")
+set(FILAMENT_VERSION "1.81.2" CACHE STRING "Filament release (must match the prebuilt)")
+
+# ---- Filament ---------------------------------------------------------------
+if(ANDROID)
+    set(_wiz_filament_default "${THIRD_PARTIES_DIR}/filament-v${FILAMENT_VERSION}-android-native")
+elseif(WIN32)
+    set(_wiz_filament_default "${THIRD_PARTIES_DIR}/filament-v${FILAMENT_VERSION}-windows")
+else()
+    set(_wiz_filament_default "${THIRD_PARTIES_DIR}/filament-v${FILAMENT_VERSION}-linux")
+endif()
+set(FILAMENT_ROOT "${_wiz_filament_default}" CACHE PATH "Filament prebuilt for the target")
+# プレビルドの tgz は展開すると filament/ の下に入る版がある。
+if(NOT EXISTS "${FILAMENT_ROOT}/include/filament/Engine.h" AND EXISTS "${FILAMENT_ROOT}/filament/include")
+    set(FILAMENT_ROOT "${FILAMENT_ROOT}/filament")
+endif()
+if(NOT EXISTS "${FILAMENT_ROOT}/include/filament/Engine.h")
+    message(FATAL_ERROR "XR viewer: FILAMENT_ROOT=${FILAMENT_ROOT} is not a Filament release "
+                        "(no include/filament/Engine.h). See android/README.md.")
+endif()
+message(STATUS "XR viewer: Filament -> ${FILAMENT_ROOT}")
+
+# ---- PC: マテリアル（matc。PC 向けとモバイル向けの両方）と assets/ の写し -------------
+# 出力先 = 実行時の assets/ の直下（Renderer は assetPath("<名前>.filamat") で読む）。
+# Android 版はこの assets/ を adb push で使う（上の注記）ので、モバイル向けも作る。
+if(NOT ANDROID)
+    if(WIN32)
+        set(MATC "${FILAMENT_ROOT}/bin/matc.exe" CACHE FILEPATH "Filament material compiler")
+    else()
+        set(MATC "${FILAMENT_ROOT}/bin/matc" CACHE FILEPATH "Filament material compiler")
+    endif()
+    if(NOT EXISTS "${MATC}")
+        message(FATAL_ERROR "XR viewer: matc not found at ${MATC}")
+    endif()
+    set(XRVIEWER_ASSET_OUT "${CMAKE_BINARY_DIR}/assets")
+    file(MAKE_DIRECTORY "${XRVIEWER_ASSET_OUT}")
+    add_custom_target(xrviewer_assets ALL
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CHARON_ROOT}/assets" "${XRVIEWER_ASSET_OUT}"
+        COMMENT "Copying assets/ for the XR viewer")
+    file(GLOB _wiz_mats "${CHARON_ROOT}/assets/materials/*.mat")
+    set(_wiz_mat_outputs "")
+    foreach(_mat IN LISTS _wiz_mats)
+        get_filename_component(_name "${_mat}" NAME_WE)
+        set(_out "${XRVIEWER_ASSET_OUT}/${_name}.filamat")
+        add_custom_command(
+            OUTPUT "${_out}"
+            # -a all: HMD は Vulkan だが、--check（ヘッドレス）は Filament の既定のバック
+            # エンドで読むので全部入れる。-p all: PC の目とモバイル（Quest / Pico）の両方。
+            COMMAND "${MATC}" -a all -p all -o "${_out}" "${_mat}"
+            DEPENDS "${_mat}" "${MATC}"
+            COMMENT "matc ${_name}.mat (all backends, desktop + mobile)")
+        list(APPEND _wiz_mat_outputs "${_out}")
+    endforeach()
+    add_custom_target(xrviewer_materials ALL DEPENDS ${_wiz_mat_outputs})
+    add_dependencies(xrviewer_materials xrviewer_assets)  # 写しの後で .filamat を作る
+endif()
+
+# ---- ソース（本体と同じファイル。物理・配信・エディタは使わない）----------------
+set(XRVIEWER_RENDER_SOURCES
+    ${CHARON_ROOT}/src/render/EnvironmentLoader.cpp
+    ${CHARON_ROOT}/src/render/GltfLoader.cpp
+    ${CHARON_ROOT}/src/render/ImageLoader.cpp
+    ${CHARON_ROOT}/src/render/Renderer.cpp
+    ${CHARON_ROOT}/src/render/RendererSettings.cpp
+    ${CHARON_ROOT}/src/render/RendererLighting.cpp
+    ${CHARON_ROOT}/src/render/RendererShapes.cpp
+    ${CHARON_ROOT}/src/render/RendererMeshes.cpp
+    ${CHARON_ROOT}/src/render/RendererLines.cpp
+    ${CHARON_ROOT}/src/render/RendererOverlays.cpp
+    ${CHARON_ROOT}/src/render/RendererParticles.cpp
+    ${CHARON_ROOT}/src/render/RendererLiquid.cpp
+    ${CHARON_ROOT}/src/render/RendererWater.cpp
+    ${CHARON_ROOT}/src/render/RendererGround.cpp
+    ${CHARON_ROOT}/src/render/RendererTerrain.cpp
+    ${CHARON_ROOT}/src/render/RendererTerrainSurface.cpp
+    ${CHARON_ROOT}/src/render/RendererTextures.cpp
+    ${CHARON_ROOT}/src/render/RendererUiMeshes.cpp
+    ${CHARON_ROOT}/src/render/RendererUiTextures.cpp
+    ${CHARON_ROOT}/src/render/RendererUiViews.cpp
+    ${CHARON_ROOT}/src/render/RendererFade.cpp
+    ${CHARON_ROOT}/src/render/RendererSnapshot.cpp
+    ${CHARON_ROOT}/src/render/RendererXr.cpp
+    ${CHARON_ROOT}/src/render/SplatRenderer.cpp
+    ${CHARON_ROOT}/src/openxr/OpenXrSession.cpp)
+set(XRVIEWER_SOURCES
+    ${CHARON_ROOT}/src/xrviewer/ViewerScene.cpp
+    ${CHARON_ROOT}/src/xrviewer/XrViewerApp.cpp
+    ${CHARON_ROOT}/src/core/AssetError.cpp
+    ${CHARON_ROOT}/src/core/FileBytes.cpp
+    ${CHARON_ROOT}/src/core/Log.cpp
+    ${CHARON_ROOT}/src/core/Xml.cpp
+    ${CHARON_ROOT}/src/document/SceneDocument.cpp
+    ${CHARON_ROOT}/src/formula/Formula.cpp
+    ${CHARON_ROOT}/src/formula/FormulaText.cpp
+    ${CHARON_ROOT}/src/formula/FormulaXml.cpp
+    ${CHARON_ROOT}/src/transmission/AtKinematics.cpp
+    ${CHARON_ROOT}/src/transmission/AtTypes.cpp
+    ${CHARON_ROOT}/src/transmission/AtXml.cpp
+    ${CHARON_ROOT}/src/vehicle/VehicleTypes.cpp
+    ${CHARON_ROOT}/src/vehicle/VehicleXml.cpp
+    ${CHARON_ROOT}/src/splat/SplatCloud.cpp
+    ${CHARON_ROOT}/src/splat/SplatSort.cpp
+    ${CHARON_ROOT}/src/terrain/HeightField.cpp
+    ${CHARON_ROOT}/src/terrain/HeightFieldOps.cpp
+    ${CHARON_ROOT}/src/terrain/Heightmap.cpp
+    ${CHARON_ROOT}/src/terrain/TerrainFile.cpp
+    ${CHARON_ROOT}/src/ui/FontAtlas.cpp
+    ${CHARON_ROOT}/src/ui/UiButton.cpp
+    ${CHARON_ROOT}/src/ui/UiImage.cpp
+    ${CHARON_ROOT}/src/ui/UiKinds.cpp
+    ${CHARON_ROOT}/src/ui/UiLayout.cpp
+    ${CHARON_ROOT}/src/ui/UiMesh.cpp
+    ${CHARON_ROOT}/src/ui/UiProps.cpp
+    ${CHARON_ROOT}/src/ui/UiSdf.cpp
+    ${CHARON_ROOT}/src/ui/UiText.cpp
+    ${CHARON_ROOT}/src/ui/UiValue.cpp
+    ${CHARON_ROOT}/src/ui/UiXml.cpp
+    ${CHARON_ROOT}/src/xr/XrRig.cpp)
+
+if(ANDROID)
+    # NativeActivity の入口は android/ 側（android_main.cpp + native_app_glue）。
+    if(NOT XRVIEWER_ANDROID_MAIN)
+        message(FATAL_ERROR "XR viewer: XRVIEWER_ANDROID_MAIN (android_main.cpp) is not set")
+    endif()
+    add_library(native_app_glue STATIC
+        ${ANDROID_NDK}/sources/android/native_app_glue/android_native_app_glue.c)
+    target_include_directories(native_app_glue PUBLIC
+        ${ANDROID_NDK}/sources/android/native_app_glue)
+    add_library(charonxr SHARED ${XRVIEWER_ANDROID_MAIN} ${XRVIEWER_SOURCES}
+                                ${XRVIEWER_RENDER_SOURCES})
+    # ANativeActivity_onCreate を外から見えるように残す（native_app_glue の約束）。
+    target_link_options(charonxr PRIVATE "SHELL:-u ANativeActivity_onCreate")
+    set(XRVIEWER_TARGET charonxr)
+else()
+    add_executable(CharonXrViewer ${CHARON_ROOT}/src/xrviewer/main_desktop.cpp
+                                  ${XRVIEWER_SOURCES} ${XRVIEWER_RENDER_SOURCES})
+    set(XRVIEWER_TARGET CharonXrViewer)
+endif()
+if(NOT ANDROID)
+    add_dependencies(${XRVIEWER_TARGET} xrviewer_materials)
+endif()
+
+target_compile_definitions(${XRVIEWER_TARGET} PRIVATE
+    WIZ_HAVE_GLTFIO WIZ_HAVE_OPENXR
+    WIZ_FILAMENT_VERSION="${FILAMENT_VERSION}")
+target_include_directories(${XRVIEWER_TARGET} PRIVATE
+    ${CHARON_ROOT}/src
+    ${FILAMENT_ROOT}/include
+    ${THIRD_PARTIES_DIR}/filament-bluevk/include
+    ${THIRD_PARTIES_DIR}/openxr/include
+    ${THIRD_PARTIES_DIR}/eigen
+    ${THIRD_PARTIES_DIR}/stb
+    ${THIRD_PARTIES_DIR}/cgltf
+    ${THIRD_PARTIES_DIR}/json/single_include)
+
+if(MSVC)
+    # Filament のヘッダは designated initializer を使う = MSVC では C++20（本体と同じ）。
+    set_source_files_properties(${XRVIEWER_RENDER_SOURCES} PROPERTIES COMPILE_OPTIONS "/std:c++20")
+    target_compile_options(${XRVIEWER_TARGET} PRIVATE /utf-8 /MP)
+    # Chrono を使わないので CRT は自由 = GStreamer・Filament の md に合わせて /MD。
+    set_property(TARGET ${XRVIEWER_TARGET} PROPERTY
+        MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
+endif()
+
+# ---- OpenXR のローダー（Khronos の OpenXR-SDK。Android でも同じローダーで Quest / Pico を引く）--
+set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(BUILD_API_LAYERS OFF CACHE BOOL "" FORCE)
+set(BUILD_CONFORMANCE_TESTS OFF CACHE BOOL "" FORCE)
+set(BUILD_SDK_TESTS OFF CACHE BOOL "" FORCE)
+set(BUILD_CONFORMANCE_CLI OFF CACHE BOOL "" FORCE)
+set(BUILD_ALL_EXTENSIONS OFF CACHE BOOL "" FORCE)
+set(INSTALL_SYMBOLS OFF CACHE BOOL "" FORCE)
+if(ANDROID)
+    set(DYNAMIC_LOADER ON CACHE BOOL "" FORCE)  # Android の OpenXR ローダーは共有ライブラリ
+else()
+    set(DYNAMIC_LOADER OFF CACHE BOOL "" FORCE)
+endif()
+add_subdirectory(${THIRD_PARTIES_DIR}/openxr ${CMAKE_BINARY_DIR}/openxr EXCLUDE_FROM_ALL)
+target_link_libraries(${XRVIEWER_TARGET} PRIVATE openxr_loader)
+
+# ---- Filament のライブラリ ------------------------------------------------------
+if(ANDROID)
+    set(_wiz_libdir "${FILAMENT_ROOT}/lib/${ANDROID_ABI}")
+elseif(WIN32)
+    set(_wiz_libdir "${FILAMENT_ROOT}/lib/x86_64/$<IF:$<CONFIG:Debug>,mdd,md>")
+else()
+    set(_wiz_libdir "${FILAMENT_ROOT}/lib/x86_64")
+endif()
+target_link_directories(${XRVIEWER_TARGET} PRIVATE "${_wiz_libdir}")
+# 本体の FILAMENT_LIBS と gltfio の一覧と同じ（bluegl は PC だけ = Android は EGL / GLES）。
+set(_wiz_filament_libs
+    gltfio_core uberarchive uberzlib dracodec ktxreader image stb meshoptimizer mikktspace
+    filament-iblprefilter filament-generatePrefilterMipmap
+    filament backend bluevk filabridge filaflat utils geometry smol-v shaders ibl
+    basis_transcoder zstd)
+if(NOT ANDROID)
+    list(APPEND _wiz_filament_libs bluegl)
+endif()
+# 配布物に無いライブラリ（版で増減する物）はリンクしない（configure で名前を出す）。
+set(_wiz_present "")
+foreach(_lib IN LISTS _wiz_filament_libs)
+    if(ANDROID)
+        set(_probe "${FILAMENT_ROOT}/lib/${ANDROID_ABI}/lib${_lib}.a")
+    elseif(WIN32)
+        set(_probe "${FILAMENT_ROOT}/lib/x86_64/md/${_lib}.lib")
+    else()
+        set(_probe "${FILAMENT_ROOT}/lib/x86_64/lib${_lib}.a")
+    endif()
+    if(EXISTS "${_probe}")
+        list(APPEND _wiz_present ${_lib})
+    else()
+        message(STATUS "XR viewer: Filament library '${_lib}' not in this release - skipped")
+    endif()
+endforeach()
+target_link_libraries(${XRVIEWER_TARGET} PRIVATE ${_wiz_present})
+
+find_package(Threads REQUIRED)
+target_link_libraries(${XRVIEWER_TARGET} PRIVATE Threads::Threads)
+if(ANDROID)
+    target_link_libraries(${XRVIEWER_TARGET} PRIVATE native_app_glue android log EGL GLESv3)
+elseif(WIN32)
+    # backend に入っている OpenGL の platform（使わないがリンクされる）が opengl32 / gdi32 を引く。
+    target_link_libraries(${XRVIEWER_TARGET} PRIVATE shlwapi opengl32 gdi32)
+else()
+    target_link_libraries(${XRVIEWER_TARGET} PRIVATE dl)
+endif()

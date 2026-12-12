@@ -526,6 +526,35 @@ OpenXR の HMD（`server.mode="xr"`、下の「OpenXR モード」の項）が�
   （いまは線の印）、手と物の当たり（押す・叩く）、両手で持つ、掴んだ物をスティックで
   近づける / 遠ざける も未。
 
+## XR ビューア（Quest / Pico のスタンドアロンの第 1 段。`src/xrviewer/` + `xrviewer/` + `android/`）
+
+PC 無しで HMD の上で動かすための殻。**物理なし**: シーン文書を設計の姿勢のまま Renderer に
+置き（`ViewerScene`。ボディの形・プレハブの部品・地面・ライト・環境光・`<visual>`。テレイン・
+水・流体・布・ソフトボディ・車両の組み込みの見た目・ケーブル・パーティクル・UI・音は描かず
+ログに件数）、OpenXR のループ（`XrViewerApp`。main.cpp の xr モードから物理・エディタ・
+ミラーの窓・音を除いたもの。リグは当たり判定なし）で両目を描く。Scene も Chrono も使わない
+ので、`scene/SceneMath.h`（PhysicsWorld.h を引く）の式は Filament の行列で書き直してある。
+- **ビルドは本体と別の CMake**（`xrviewer/CMakeLists.txt`。Chrono・GStreamer・LuaJIT・OpenSSL
+  無し）を PC と Android で共用: PC は `CharonXrViewer.exe [シーン] [--check]`（PC の OpenXR
+  ランタイム = Air Link などで同じ描画を確かめる。`--check` = OpenXR 無しでシーンを読むだけ）、
+  Android は `libcharonxr.so`（NativeActivity、`android/app/src/main/cpp/android_main.cpp`、
+  Gradle は `android/`）。マテリアルは PC 版が `-a all -p all`（PC + モバイル）で作り、
+  Android 版は assets/ を APK に入れず PC 版の `build-xrviewer/assets` を adb push で
+  アプリの外部ファイル領域へ置く。手順は `android/README.md`。
+- **共通の手直し**: `core/Log.cpp` は Android で logcat（タグ "Charon"）へ。`OpenXrSession` は
+  Android でローダーの初期化（`xrInitializeLoaderKHR`、JavaVM / Activity は
+  `Session::setAndroidContext`）・`XR_KHR_android_create_instance`・`VulkanPlatformAndroid` を
+  継いだ platform、任意の拡張 `XR_BD_controller_interaction` があれば Pico 4 のコントローラの
+  バインディング（本体の xr モードにも効く）。
+- **方針**: 重いシーンはそのまま遅くなる（エンジンが画質を自動で落とさない = 性能はシーン設計
+  の責任）。ただし Android のイベント処理は止めない（`Options::pump` を毎フレーム）。
+- **確認**: PC 版のビルド・`--check` で xr_gallery（74 ボディ・形 48・モデル 55）/ default /
+  photoreal / splat が読める・HMD 無しで `XR_ERROR_FORM_FACTOR_UNAVAILABLE` まで。本体の
+  CharonCore も同じ変更でビルドが通る。**PC 版を HMD で見る確認、Android 版のビルドと実機
+  （Quest / Pico）は未**。
+- **次の段**: Chrono（Core）を載せて Scene ごと動かす（物理・イベント・掴み・テレポート）、音
+  （AAudio）、assets の APK への同梱、UI の板。
+
 ## ローカルアセットとグローバルアセット（アセットパネル）
 
 アセットパネル（`renderAssets`）は **🧱 作成 / 📍 ローカル / 🌐 グローバル** の 3 区分
@@ -3897,6 +3926,9 @@ src/
                  手の値型（XrHand）
   openxr/        OpenXR モードの係（OpenXrSession: ランタイム・HMD・セッション・目の
                  スワップチェーン・コントローラと、Filament の Vulkan の platform の差し替え）
+  xrviewer/      XR ビューア（物理なしでシーン文書を描いて HMD へ。Quest / Pico の
+                 スタンドアロンの第 1 段。ビルドはリポジトリ直下の xrviewer/CMakeLists.txt、
+                 Android の殻は android/）
   audio/         オーディオの純粋な計算（AudioFrame・AudioClip = PCM と WAV・別スレッドの
                  読み込み、AudioMixer = 2D / 3D の混ぜ合わせ、AudioOutput = 音声のスレッド。
                  Chrono も Filament も GStreamer も知らない）
