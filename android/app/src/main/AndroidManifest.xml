@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Charon XR ビューア（Quest / Pico のスタンドアロン）。NativeActivity だけの APK
      （Java / Kotlin のコードは無い）。OpenXR のローダーは Khronos の物を同梱し、
-     Quest（Meta）と Pico のランタイムを同じ APK から引く。 -->
+     Quest（Meta）と Pico のランタイムを同じ APK から引く。OpenXR の無いスマホでは画面
+     モード（Activity の窓に描く）で動く。 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 頭の位置を追う VR の機器でだけ入る（Quest / Pico）。 -->
-    <uses-feature android:name="android.hardware.vr.headtracking" android:required="true"
+    <!-- 頭の位置を追う VR の機器向け。スマホにも入るように required は false
+         （Quest のストアに出すときは true に戻す）。 -->
+    <uses-feature android:name="android.hardware.vr.headtracking" android:required="false"
                   android:version="1" />
     <uses-feature android:name="android.hardware.vulkan.version" android:required="true"
                   android:version="0x401000" />
@@ -37,6 +39,7 @@
             android:name="android.app.NativeActivity"
             android:exported="true"
             android:launchMode="singleTask"
+            android:theme="@style/CharonFullscreen"
             android:screenOrientation="landscape"
             android:resizeableActivity="false"
             android:configChanges="density|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|uiMode">

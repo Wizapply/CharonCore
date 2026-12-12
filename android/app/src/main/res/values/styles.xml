@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 画面モード（スマホ）の窓の見た目。HMD（Quest / Pico）では使われない。 -->
+<resources>
+    <!-- 全画面（ステータスバーを出さない）で、カメラの切り欠きの側まで描く。
+         既定（default）だと横向きの窓は切り欠きの外に置かれ、片側に黒い帯が出る。 -->
+    <style name="CharonFullscreen" parent="android:Theme.DeviceDefault.NoActionBar.Fullscreen">
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+</resources>

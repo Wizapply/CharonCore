@@ -9,9 +9,11 @@ val charonRoot: File = rootProject.projectDir.parentFile
 
 android {
     namespace = "com.wizapply.charon.xrviewer"
-    compileSdk = 34
-    // NDK r27 系（Android Studio の SDK Manager の「NDK (Side by side)」で入れる）。
-    ndkVersion = "27.2.12479018"
+    // Java のコードは無い（NativeActivity だけ）ので、手元の SDK にある版でよい。
+    compileSdk = 37
+    // Filament 1.81.2 の Android 版を作った NDK と同じ r30（Filament の build/common/versions の
+    // GITHUB_NDK_VERSION）。古い NDK の libc++ には Filament が呼ぶ関数（__hash_memory）が無い。
+    ndkVersion = "30.0.16248370"
 
     defaultConfig {
         applicationId = "com.wizapply.charon.xrviewer"

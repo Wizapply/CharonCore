@@ -60,7 +60,17 @@ Renderer::Renderer(int width, int height, const std::string& materialPath,
             throw std::runtime_error("could not create the Vulkan engine for OpenXR");
         }
     } else {
+#ifdef __ANDROID__
+        // Android（XR ビューアの画面モード）: 既定は OpenGL ES なので Vulkan を指定する
+        // （Quest / Pico の OpenXR と同じバックエンドで確かめる）。
+        engine_ = Engine::Builder()
+                      .backend(Engine::Backend::VULKAN)
+                      .config(&engineConfig)
+                      .build();
+        if (!engine_) throw std::runtime_error("could not create the Vulkan engine");
+#else
         engine_ = Engine::Builder().config(&engineConfig).build();
+#endif
     }
 
     renderer_ = engine_->createRenderer();

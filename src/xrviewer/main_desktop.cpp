@@ -2,8 +2,13 @@
 // android_main.cpp）と同じ xrviewer::run を、PC の OpenXR ランタイム（SteamVR・Quest Link /
 // Air Link・Pico Connect）で回す = スタンドアロン版と同じ描画を PC で先に確かめる。
 //
-//   CharonXrViewer [シーン名] [--root <assets/ のある場所>] [--check]
+//   CharonXrViewer [シーン名] [--root <assets/ のある場所>] [--check] [--screen]
 //   （--check = OpenXR を使わずにシーンを読み込んで終わる。HMD の無い PC での確かめ）
+//   （--screen = OpenXR を試さずに画面モード = 窓に描く。スマホと同じ経路を PC で確かめる）
+//
+// OpenXR が使えない（HMD が無い）ときも画面モードの窓で開く（Windows だけ。Linux は窓を
+// 持たないので終わる）。窓の操作: 左ドラッグ = 見回す、W / A / S / D = 歩く、
+// Space / C = 上下（fly のシーン）、Shift = 走る、Esc = 閉じる。
 //
 // assets/ はカレントディレクトリから読む（CharonCore と同じ）。カレントの assets/ に
 // マテリアル（shaded.filamat）が無く、exe の 1 つ上（build-xrviewer/Release/ から見た
@@ -17,6 +22,116 @@
 #include "core/Log.h"
 #include "xrviewer/XrViewerApp.h"
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <windowsx.h>
+
+namespace {
+
+// 画面モードの窓（1 つだけ。xrviewer::run と同じスレッドで作り、メッセージも pump で回す）。
+struct DesktopWindow {
+    HWND hwnd = nullptr;
+    bool closed = false;
+    bool dragging = false;
+    POINT lastMouse{};
+    wizengine::xrviewer::ScreenInput acc;  // 前回の input() から溜めた見回し
+    std::string title;
+};
+DesktopWindow g_win;
+
+LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+        case WM_LBUTTONDOWN:
+            g_win.dragging = true;
+            g_win.lastMouse = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+            SetCapture(hwnd);
+            return 0;
+        case WM_LBUTTONUP:
+            g_win.dragging = false;
+            ReleaseCapture();
+            return 0;
+        case WM_MOUSEMOVE:
+            if (g_win.dragging) {
+                const POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+                g_win.acc.lookDx += p.x - g_win.lastMouse.x;
+                g_win.acc.lookDy += p.y - g_win.lastMouse.y;
+                g_win.lastMouse = p;
+            }
+            return 0;
+        case WM_KEYDOWN:
+            if (wp == VK_ESCAPE) DestroyWindow(hwnd);
+            return 0;
+        case WM_CLOSE:
+            DestroyWindow(hwnd);
+            return 0;
+        case WM_DESTROY:
+            g_win.closed = true;
+            return 0;
+        default:
+            return DefWindowProcW(hwnd, msg, wp, lp);
+    }
+}
+
+// 初めて呼ばれたときに窓を作る（OpenXR で走るときは作らない）。
+HWND ensureWindow() {
+    if (g_win.hwnd || g_win.closed) return g_win.hwnd;
+    const HINSTANCE inst = GetModuleHandleW(nullptr);
+    WNDCLASSW wc{};
+    wc.lpfnWndProc = windowProc;
+    wc.hInstance = inst;
+    wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    wc.lpszClassName = L"CharonXrViewer";
+    RegisterClassW(&wc);
+    RECT r{0, 0, 1280, 720};
+    AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
+    const std::wstring title(g_win.title.begin(), g_win.title.end());  // ASCII だけ
+    g_win.hwnd = CreateWindowExW(0, wc.lpszClassName, title.c_str(), WS_OVERLAPPEDWINDOW,
+                                 CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left,
+                                 r.bottom - r.top, nullptr, nullptr, inst, nullptr);
+    if (g_win.hwnd) ShowWindow(g_win.hwnd, SW_SHOW);
+    return g_win.hwnd;
+}
+
+bool keyDown(int vk) { return (GetKeyState(vk) & 0x8000) != 0; }
+
+void setupScreen(wizengine::xrviewer::Options& options) {
+    g_win.title = "Charon XR Viewer - " + options.scene;
+    options.screen.window = [](int& w, int& h) -> void* {
+        const HWND hwnd = ensureWindow();
+        if (!hwnd || g_win.closed || IsIconic(hwnd)) return nullptr;
+        RECT rc{};
+        GetClientRect(hwnd, &rc);
+        w = rc.right - rc.left;
+        h = rc.bottom - rc.top;
+        return hwnd;
+    };
+    options.screen.input = []() {
+        wizengine::xrviewer::ScreenInput in = g_win.acc;
+        g_win.acc = {};
+        if (GetForegroundWindow() == g_win.hwnd) {
+            in.moveZ = (keyDown('W') ? 1.0 : 0.0) - (keyDown('S') ? 1.0 : 0.0);
+            in.moveX = (keyDown('D') ? 1.0 : 0.0) - (keyDown('A') ? 1.0 : 0.0);
+            in.moveY = (keyDown(VK_SPACE) ? 1.0 : 0.0) - (keyDown('C') ? 1.0 : 0.0);
+            in.run = keyDown(VK_SHIFT);
+        }
+        return in;
+    };
+    options.pump = []() {
+        MSG msg;
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        return !g_win.closed;  // 窓を閉じたら終わる
+    };
+}
+
+}  // namespace
+#endif  // _WIN32
+
 int main(int argc, char** argv) {
     namespace fs = std::filesystem;
     wizengine::logging::init();
@@ -29,9 +144,14 @@ int main(int argc, char** argv) {
             root = argv[++i];
         } else if (a == "--check") {
             options.check = true;
+        } else if (a == "--screen") {
+            options.forceScreen = true;
         } else if (a == "--help" || a == "-h") {
-            std::puts("usage: CharonXrViewer [scene] [--root <folder that has assets/>] [--check]\n"
-                      "  --check  load the scene headless (no OpenXR) and exit");
+            std::puts(
+                "usage: CharonXrViewer [scene] [--root <folder that has assets/>] [--check] "
+                "[--screen]\n"
+                "  --check   load the scene headless (no OpenXR) and exit\n"
+                "  --screen  skip OpenXR and draw to a window (the phone path)");
             return 0;
         } else {
             options.scene = a;
@@ -49,5 +169,8 @@ int main(int argc, char** argv) {
     }
     if (ec) LOGW("viewer", "could not change the working directory: %s", ec.message().c_str());
 
+#ifdef _WIN32
+    setupScreen(options);
+#endif
     return wizengine::xrviewer::run(options);
 }

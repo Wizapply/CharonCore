@@ -685,14 +685,20 @@ public:
     // ---- OpenXR の目（RendererXr.cpp。RENDER スレッド）----------------------
     // 目 1 つぶんのビュー。nativeSwapChain は openxr::Session::eyeSwapChainToken（platform が
     // OpenXR のスワップチェーンとして扱う印）。カメラのビュー（views_）とは別の番号。
+    // 既定の platform では窓（ANativeWindow* / HWND）も渡せる = XR ビューアの画面モードは
+    // これで画面へ直接描く（読み戻し無し。投影は画面の画角を視野の角度にして渡す）。
     std::size_t addXrEye(void* nativeSwapChain, int width, int height);
     std::size_t xrEyeCount() const { return xrEyes_.size(); }
     // 1 つの目を描く。worldFromEye は目の姿勢（列優先の 4x4、-Z が前・+Y が上）、視野は
     // OpenXR の角度（ラジアン。左と下は負）。false = Filament がフレームを飛ばした
     // （その目は描けていない）。TAA・スクリーン空間反射・被写界深度・ビネットは切る
     // （前のフレームや画面の外を使う・目ごとに食い違う・HMD では不快）。
+    // honorSkip = true（XR ビューアの画面モード）は Filament の「飛ばせ」に従い、描かずに
+    // false を返す（画面のスワップチェーンは HMD と違い xrWaitFrame の間合いが無いので、
+    // 従わないとフレームの予定表があふれる）。
     bool renderXrEye(std::size_t eye, const double worldFromEye[16], double angleLeft,
-                     double angleRight, double angleUp, double angleDown);
+                     double angleRight, double angleUp, double angleDown,
+                     bool honorSkip = false);
     // 目に出す UI の板（camera / world の Canvas）を、どのカメラのビューの板にするか
     // （HMD で見ているカメラのビュー番号。板の姿勢と可視はビューごとなので、目はその
     // ビューの値で描く）。-1 = 当て直さない（最後に描いたビューのまま）。overlay の Canvas は

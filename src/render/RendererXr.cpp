@@ -72,7 +72,7 @@ std::size_t Renderer::addXrEye(void* nativeSwapChain, int width, int height) {
 
 bool Renderer::renderXrEye(std::size_t eye, const double worldFromEye[16],
                            double angleLeft, double angleRight, double angleUp,
-                           double angleDown) {
+                           double angleDown, bool honorSkip) {
     if (eye >= xrEyes_.size()) return false;
     ViewSlot& slot = xrEyes_[eye];
 
@@ -118,7 +118,8 @@ bool Renderer::renderXrEye(std::size_t eye, const double worldFromEye[16],
     // ちらついた（実機）。Filament は false を無視して描いてよいと約束している（スワップ
     // チェーンの acquire = xrAcquireSwapchainImage は beginFrame の中で済んでいて、飛ばすと
     // 返さないまま残る）。
-    renderer_->beginFrame(slot.swapChain);
+    // 画面モード（honorSkip）は普通の窓と同じく合図に従う。
+    if (!renderer_->beginFrame(slot.swapChain) && honorSkip) return false;
     if (splats) splat_->beforeView(*renderer_, *slot.view);
     renderer_->render(slot.view);
     if (splats) splat_->afterView(*slot.view);

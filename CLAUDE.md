@@ -541,17 +541,43 @@ PC 無しで HMD の上で動かすための殻。**物理なし**: シーン文
   Gradle は `android/`）。マテリアルは PC 版が `-a all -p all`（PC + モバイル）で作り、
   Android 版は assets/ を APK に入れず PC 版の `build-xrviewer/assets` を adb push で
   アプリの外部ファイル領域へ置く。手順は `android/README.md`。
+- **Android のビルドの約束**: Android Gradle Plugin 9.5.0（Android Studio 2026.2 の Gradle 9.6。
+  8.x は同期が `Project.exec` の NoSuchMethodError で止まる）・compileSdk 37（Java のコードは
+  無いので手元の版）・targetSdk 32（Quest の要件）・**NDK は Filament の Android 版を作った版と
+  同じ 30.0.16248370**（Filament のソースの `build/common/versions` の GITHUB_NDK_VERSION。古い
+  NDK の libc++ には Filament が呼ぶ `__hash_memory` が無くリンクで止まる。Filament の版を
+  上げたら合わせる）。Filament 1.81.2 の Android 版の配布物は `utils/api_level.h` が抜けているので
+  `xrviewer/CMakeLists.txt` がビルドフォルダに作る。Filament は RTTI 無しで作られているので、
+  `VulkanPlatformAndroid` を継ぐ `OpenXrSession.cpp` だけ Android では `-fno-rtti`。
 - **共通の手直し**: `core/Log.cpp` は Android で logcat（タグ "Charon"）へ。`OpenXrSession` は
   Android でローダーの初期化（`xrInitializeLoaderKHR`、JavaVM / Activity は
   `Session::setAndroidContext`）・`XR_KHR_android_create_instance`・`VulkanPlatformAndroid` を
   継いだ platform、任意の拡張 `XR_BD_controller_interaction` があれば Pico 4 のコントローラの
   バインディング（本体の xr モードにも効く）。
+- **画面モード**（`runScreen`）: OpenXR が使えない（スマホ・HMD の無い PC）か `forceScreen`
+  （PC は `--screen`、Android は intent の `-e screen 1`）なら、呼び手の窓（`Options::screen`。
+  Android は ANativeWindow、Windows は HWND）へ 1 枚描く。描く口は目と同じ `addXrEye`（既定の
+  platform なら窓を渡せる）+ `renderXrEye`（画角を視野の角度にして渡す。`honorSkip = true` で
+  Filament の「飛ばせ」に従う = 従わないと FrameInfo の予定表があふれた）。窓が替わる・大きさが
+  変わると作り直し、Android の `APP_CMD_TERM_WINDOW` は `Screen::releaseNow` でその場で壊す
+  （戻ると窓が消える）。操作はスマホ = 左半分の仮想スティック・右半分のドラッグで見回す、PC の
+  窓 = 左ドラッグ・WASD。Android では Renderer が既定の GLES ではなく Vulkan を選ぶ
+  （`Renderer.cpp` の `__ANDROID__`）。スマホの窓は全画面でカメラの切り欠きの側まで使う（テーマ
+  `CharonFullscreen` = `res/values/styles.xml` の `windowLayoutInDisplayCutoutMode=shortEdges`。既定では
+  横向きの窓が切り欠きの外に置かれて片側に黒い帯が出た）、動いている間は画面を消さない
+  （`AWINDOW_FLAG_KEEP_SCREEN_ON`）。スマホで HMD より先に Filament の Android 版・Vulkan・
+  マテリアル・アセットを確かめるため。
 - **方針**: 重いシーンはそのまま遅くなる（エンジンが画質を自動で落とさない = 性能はシーン設計
   の責任）。ただし Android のイベント処理は止めない（`Options::pump` を毎フレーム）。
 - **確認**: PC 版のビルド・`--check` で xr_gallery（74 ボディ・形 48・モデル 55）/ default /
-  photoreal / splat が読める・HMD 無しで `XR_ERROR_FORM_FACTOR_UNAVAILABLE` まで。本体の
-  CharonCore も同じ変更でビルドが通る。**PC 版を HMD で見る確認、Android 版のビルドと実機
-  （Quest / Pico）は未**。
+  photoreal / splat が読める・HMD 無しで `XR_ERROR_FORM_FACTOR_UNAVAILABLE` → 画面モードの窓に
+  xr_gallery が描ける・`--screen` で splat が 145〜164 fps・窓を閉じて正常に終わる。本体の
+  CharonCore も同じ変更でビルドが通る。Android 版の APK（libcharonxr.so・libopenxr_loader.so・
+  libc++_shared.so、約 10 MB）がコマンドラインの `gradlew assembleDebug` で作れる。スマホ（AQUOS
+  A401SH・Android 16・Adreno・Vulkan 1.3）で、OpenXR のランタイムが無い（XrResult -51）→ 画面モードへ
+  切り替わる・assets が無いと理由を出して終わる・xr_gallery が 2244 × 1080 で 80〜105 fps で描ける
+  （モデル・テクスチャ・影・空の HDR）まで確認。**タッチ操作の手触り、PC 版を HMD で見る確認、
+  Quest / Pico の実機は未**。
 - **次の段**: Chrono（Core）を載せて Scene ごと動かす（物理・イベント・掴み・テレポート）、音
   （AAudio）、assets の APK への同梱、UI の板。
 

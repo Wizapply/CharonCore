@@ -1,20 +1,31 @@
-// Charon XR ビューアの Android の入口（Quest / Pico のスタンドアロン）。
+// Charon XR ビューアの Android の入口（Quest / Pico のスタンドアロン。スマホでは画面モード）。
 //
 // NativeActivity + android_native_app_glue。android_main はアプリのスレッドで呼ばれ、
 // そのまま xrviewer::run（OpenXR のフレームループ）を回す。Android のイベント（一時停止・
-// 再開・終了）は毎フレーム pump で処理する（止めると OS に「応答なし」とされる）。
+// 再開・終了・窓・タッチ）は毎フレーム pump で処理する（止めると OS に「応答なし」とされる）。
+//
+// OpenXR のランタイムが無い（スマホ）ときは画面モード: Activity の窓（ANativeWindow）へ
+// 描く。タッチ: 画面の左半分 = 仮想スティック（触れた所からずらした向きへ歩く）、右半分 =
+// ドラッグで見回す。
 //
 // assets/ は APK に入れない: PC 版のビルド（build-xrviewer/assets）を adb push で
 // アプリの外部ファイル領域（/sdcard/Android/data/<パッケージ>/files/assets）へ置き、
 // そこをカレントディレクトリにする（CharonCore と同じく assets/ は相対で読む）。
 //
-// 開くシーンは起動の intent の文字列 "scene"（無ければ xr_gallery）:
+// 起動の intent の文字列:
+//   scene  … 開くシーン（無ければ xr_gallery）
+//   screen … 何か入っていれば OpenXR を試さずに画面モード
 //   adb shell am start -n com.wizapply.charon.xrviewer/android.app.NativeActivity -e scene splat
 #include <android/log.h>
+#include <android/native_activity.h>
+#include <android/native_window.h>
+#include <android/window.h>
 #include <android_native_app_glue.h>
 #include <jni.h>
 #include <unistd.h>
 
+#include <algorithm>
+#include <cmath>
 #include <string>
 
 #include "core/Log.h"
@@ -51,14 +62,103 @@ std::string intentString(JNIEnv* env, jobject activity, const char* name) {
     return out;
 }
 
+// 画面モードのタッチの状態（アプリのスレッドだけが触る）。
+struct Touch {
+    static constexpr int kMax = 10;
+    struct Finger {
+        int id = -1;          // AMotionEvent のポインタ id（-1 = 空き）
+        bool stick = false;   // true = 左半分の仮想スティック、false = 見回し
+        float x0 = 0, y0 = 0; // 触れた所（スティックの中心）
+        float x = 0, y = 0;   // いまの所
+    };
+    Finger fingers[kMax];
+    wizengine::xrviewer::ScreenInput acc;  // 前回の input() から溜めた見回し
+
+    Finger* find(int id) {
+        for (auto& f : fingers) {
+            if (f.id == id) return &f;
+        }
+        return nullptr;
+    }
+    void down(int id, float x, float y, float width) {
+        for (auto& f : fingers) {
+            if (f.id < 0) {
+                f = Finger{id, x < width * 0.5f, x, y, x, y};
+                return;
+            }
+        }
+    }
+    void move(int id, float x, float y) {
+        Finger* f = find(id);
+        if (!f) return;
+        if (!f->stick) {
+            acc.lookDx += x - f->x;
+            acc.lookDy += y - f->y;
+        }
+        f->x = x;
+        f->y = y;
+    }
+    void up(int id) {
+        if (Finger* f = find(id)) f->id = -1;
+    }
+    void clear() {
+        for (auto& f : fingers) f.id = -1;
+    }
+};
+
+struct AppState {
+    wizengine::xrviewer::Options* options = nullptr;
+    Touch touch;
+};
+
 void onAppCmd(android_app* app, int32_t cmd) {
+    auto* st = static_cast<AppState*>(app->userData);
     switch (cmd) {
+        case APP_CMD_INIT_WINDOW: LOGI("android", "window ready"); break;
+        case APP_CMD_TERM_WINDOW:
+            // この処理から戻ると窓が消えるので、窓へ描くビューを今すぐ壊す。
+            LOGI("android", "window going away");
+            if (st && st->options && *st->options->screen.releaseNow) {
+                (*st->options->screen.releaseNow)();
+            }
+            if (st) st->touch.clear();
+            break;
         case APP_CMD_RESUME: LOGI("android", "resumed"); break;
         case APP_CMD_PAUSE: LOGI("android", "paused"); break;
         case APP_CMD_DESTROY: LOGI("android", "destroy requested"); break;
         default: break;
     }
-    (void)app;
+}
+
+int32_t onInputEvent(android_app* app, AInputEvent* event) {
+    auto* st = static_cast<AppState*>(app->userData);
+    if (!st || AInputEvent_getType(event) != AINPUT_EVENT_TYPE_MOTION) return 0;
+    const float width = app->window ? float(ANativeWindow_getWidth(app->window)) : 1.0f;
+    const int32_t action = AMotionEvent_getAction(event);
+    const int32_t kind = action & AMOTION_EVENT_ACTION_MASK;
+    const size_t index = size_t((action & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >>
+                                AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT);
+    Touch& t = st->touch;
+    switch (kind) {
+        case AMOTION_EVENT_ACTION_DOWN:
+        case AMOTION_EVENT_ACTION_POINTER_DOWN:
+            t.down(AMotionEvent_getPointerId(event, index), AMotionEvent_getX(event, index),
+                   AMotionEvent_getY(event, index), width);
+            break;
+        case AMOTION_EVENT_ACTION_MOVE:
+            for (size_t i = 0; i < AMotionEvent_getPointerCount(event); ++i) {
+                t.move(AMotionEvent_getPointerId(event, i), AMotionEvent_getX(event, i),
+                       AMotionEvent_getY(event, i));
+            }
+            break;
+        case AMOTION_EVENT_ACTION_UP:
+        case AMOTION_EVENT_ACTION_POINTER_UP:
+            t.up(AMotionEvent_getPointerId(event, index));
+            break;
+        case AMOTION_EVENT_ACTION_CANCEL: t.clear(); break;
+        default: break;
+    }
+    return 1;
 }
 
 // 溜まっている Android のイベントを全部処理する（待たない）。
@@ -74,7 +174,12 @@ void pumpEvents(android_app* app) {
 }  // namespace
 
 void android_main(android_app* app) {
+    AppState state;
+    app->userData = &state;
     app->onAppCmd = onAppCmd;
+    app->onInputEvent = onInputEvent;
+    // 見ている間は画面を消さない（スマホの画面モードで操作しないまま眺めていても止まらない）。
+    ANativeActivity_setWindowFlags(app->activity, AWINDOW_FLAG_KEEP_SCREEN_ON, 0);
     wizengine::logging::init();
     wizengine::logging::setThreadName("main");
 
@@ -82,8 +187,10 @@ void android_main(android_app* app) {
     app->activity->vm->AttachCurrentThread(&env, nullptr);
 
     wizengine::xrviewer::Options options;
+    state.options = &options;
     const std::string scene = intentString(env, app->activity->clazz, "scene");
     if (!scene.empty()) options.scene = scene;
+    options.forceScreen = !intentString(env, app->activity->clazz, "screen").empty();
 
     // 外部ファイル領域を作業場所に（assets/ は adb push で置く）。
     const char* files = app->activity->externalDataPath;
@@ -102,8 +209,41 @@ void android_main(android_app* app) {
         pumpEvents(app);
         return app->destroyRequested == 0;
     };
+
+    // 画面モード（OpenXR が無いスマホ）の窓と入力。
+    options.screen.window = [app](int& w, int& h) -> void* {
+        if (!app->window) return nullptr;
+        w = ANativeWindow_getWidth(app->window);
+        h = ANativeWindow_getHeight(app->window);
+        return app->window;
+    };
+    options.screen.input = [app, &state]() {
+        Touch& t = state.touch;
+        wizengine::xrviewer::ScreenInput in = t.acc;
+        t.acc = {};
+        // 左半分の指 = 仮想スティック。触れた所からのずれを短い辺の 12% で 1 に。
+        const float h = app->window ? float(ANativeWindow_getHeight(app->window)) : 1.0f;
+        const float w = app->window ? float(ANativeWindow_getWidth(app->window)) : 1.0f;
+        const float radius = std::max(1.0f, std::min(w, h) * 0.12f);
+        for (const auto& f : t.fingers) {
+            if (f.id < 0 || !f.stick) continue;
+            double sx = (f.x - f.x0) / radius;
+            double sz = -(f.y - f.y0) / radius;  // 上へずらす = 前
+            const double len = std::sqrt(sx * sx + sz * sz);
+            if (len > 1.0) {
+                sx /= len;
+                sz /= len;
+            }
+            in.moveX = sx;
+            in.moveZ = sz;
+            in.run = len > 1.6;  // 大きくずらすと走る
+        }
+        return in;
+    };
+
     const int code = wizengine::xrviewer::run(options);
     LOGI("android", "viewer finished (%d)", code);
+    state.options = nullptr;
 
     // ビューアが自分で終わった（失敗・セッションの終了）ときは Activity も閉じ、OS が
     // 壊しに来るまでイベントを処理する（android_main から戻ると glue が後始末する）。
@@ -116,5 +256,6 @@ void android_main(android_app* app) {
             source->process(app, source);
         }
     }
+    app->userData = nullptr;
     app->activity->vm->DetachCurrentThread();
 }

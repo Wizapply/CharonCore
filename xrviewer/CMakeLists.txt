@@ -181,6 +181,40 @@ target_include_directories(${XRVIEWER_TARGET} PRIVATE
     ${THIRD_PARTIES_DIR}/cgltf
     ${THIRD_PARTIES_DIR}/json/single_include)
 
+# Filament 1.81.2 の Android 版の配布物は backend/platforms/AndroidNdk.h が含む
+# utils/api_level.h を入れ忘れている（include/utils に無い）。無いときだけ、同じ版の
+# ソース（libs/utils/include/utils/api_level.h）と同じ中身をビルドフォルダに作って足す。
+if(ANDROID AND NOT EXISTS "${FILAMENT_ROOT}/include/utils/api_level.h")
+    set(_wiz_compat "${CMAKE_BINARY_DIR}/filament_compat")
+    file(WRITE "${_wiz_compat}/utils/api_level.h" [=[
+// Filament の配布物に無い utils/api_level.h の代わり（xrviewer/CMakeLists.txt が作る）。
+#ifndef TNT_UTILS_APILEVEL_H
+#define TNT_UTILS_APILEVEL_H
+#include <utils/compiler.h>
+#if defined(__ANDROID__)
+#include <android/api-level.h>
+#ifndef FILAMENT_ANDROID_PLATFORM_API_LEVEL
+#define FILAMENT_ANDROID_PLATFORM_API_LEVEL __ANDROID_API__
+#endif
+#endif
+namespace utils {
+UTILS_PUBLIC int api_level();
+} // namespace utils
+#endif
+]=])
+    target_include_directories(${XRVIEWER_TARGET} PRIVATE "${_wiz_compat}")
+    message(STATUS "XR viewer: Filament lacks utils/api_level.h - using ${_wiz_compat}")
+endif()
+
+if(ANDROID)
+    # Filament の Android 版は RTTI 無し（-fno-rtti）で作られている。OpenXrSession.cpp は
+    # VulkanPlatformAndroid を継いだ platform を定義するので、RTTI 付きでコンパイルすると
+    # 派生クラスの typeinfo が基底の typeinfo（ライブラリに無い）を参照してリンクで止まる。
+    # この .cpp は dynamic_cast / typeid を使わない。
+    set_source_files_properties(${CHARON_ROOT}/src/openxr/OpenXrSession.cpp
+        PROPERTIES COMPILE_OPTIONS "-fno-rtti")
+endif()
+
 if(MSVC)
     # Filament のヘッダは designated initializer を使う = MSVC では C++20（本体と同じ）。
     set_source_files_properties(${XRVIEWER_RENDER_SOURCES} PROPERTIES COMPILE_OPTIONS "/std:c++20")

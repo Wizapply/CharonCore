@@ -6,6 +6,11 @@
 //   目のビュー 2 つ → シーン文書を置く → 毎フレーム beginFrame → リグを進める → 目を描く →
 //   finishXrFrame → endFrame。
 // 終わりは Renderer::releaseXrEyes → Session::releaseEyes → Renderer の破棄 → Session の破棄。
+//
+// 画面モード（runScreen）: 既定の platform の Renderer を作り、呼び手の窓へ描くビューを
+// 「目のビュー」の口（addXrEye に窓を渡す）で 1 つ作る。投影は画面の画角を視野の角度にして
+// renderXrEye へ渡す = HMD の目と同じ描画設定・同じ経路で描く。窓が替わる・大きさが変わる
+// ときはビューを作り直す。
 #include "xrviewer/XrViewerApp.h"
 
 #include <algorithm>
@@ -30,6 +35,10 @@ constexpr double kPi = 3.14159265358979323846;
 
 // 目のビュー以外にも Renderer はビュー 0（ヘッドレス）を必ず作るので、小さくしておく。
 constexpr int kHeadlessSize = 64;
+
+// 画面モード: 縦の画角（度）と、見回しの感度（画面の高さぶんドラッグ = 何ラジアン）。
+constexpr double kScreenFovDeg = 65.0;
+constexpr double kLookPerScreenHeight = 2.0;
 
 using Frame = openxr::Session::Frame;
 
@@ -153,6 +162,98 @@ int runLoop(const Options& options, openxr::Session& session) {
     return 0;
 }
 
+// 画面モード（OpenXR が無いとき）。呼び手の窓へ 1 枚の絵を描く。
+int runScreen(const Options& options) {
+    const Screen& screen = options.screen;
+    Renderer renderer(kHeadlessSize, kHeadlessSize, "shaded.filamat");
+    Spawn spawn;
+    std::string why;
+    if (!loadScene(options.scene, renderer, spawn, why)) {
+        LOGE("viewer", "scene '%s': %s", options.scene.c_str(), why.c_str());
+        return 1;
+    }
+
+    xr::RigState rig;
+    rig.pos = spawn.foot;
+    rig.yaw = spawn.yaw;
+    rig.grounded = true;
+
+    // 窓へ描くビュー（無い間は null）。呼び手が窓を手放す直前に releaseNow で壊す。
+    void* current = nullptr;
+    int curW = 0, curH = 0;
+    auto releaseView = [&]() {
+        if (!current) return;
+        renderer.releaseXrEyes();
+        current = nullptr;
+        LOGI("viewer", "screen view released");
+    };
+    *screen.releaseNow = releaseView;
+
+    auto last = std::chrono::steady_clock::now();
+    long frames = 0;
+    auto statSince = last;
+    int code = 0;
+    for (;;) {
+        if (options.pump && !options.pump()) {
+            LOGI("viewer", "asked to quit");
+            break;
+        }
+        int w = 0, h = 0;
+        void* win = screen.window ? screen.window(w, h) : nullptr;
+        if (win != current || (win && (w != curW || h != curH))) {
+            releaseView();
+            if (win && w > 0 && h > 0) {
+                renderer.addXrEye(win, w, h);
+                current = win;
+                curW = w;
+                curH = h;
+                LOGI("viewer", "drawing to the screen: %d x %d", w, h);
+            }
+        }
+        const auto now = std::chrono::steady_clock::now();
+        if (!current) {
+            // 窓が無い（Android のバックグラウンド）: 描かずに少し寝る。
+            std::this_thread::sleep_for(std::chrono::milliseconds(30));
+            last = std::chrono::steady_clock::now();
+            continue;
+        }
+        const double dt = std::min(0.1, std::chrono::duration<double>(now - last).count());
+        last = now;
+
+        // 見回し（右へ動かす = 右を向く = yaw は減る。下へ = 下を向く）と移動。
+        const ScreenInput si = screen.input ? screen.input() : ScreenInput{};
+        const double radPerPx = kLookPerScreenHeight / double(std::max(1, curH));
+        xr::look(rig, -si.lookDx * radPerPx, -si.lookDy * radPerPx);
+        xr::RigInput in;
+        in.moveX = si.moveX;
+        in.moveZ = si.moveZ;
+        in.moveY = si.moveY;
+        in.run = si.run;
+        xr::stepRig(spawn.rig, rig, in, dt, nullptr);
+
+        // カメラの姿勢: -Z = 見ている向き、+Y = 上（ピッチは ±85° までなので外積は潰れない）。
+        xr::Vec3 eye, dir;
+        xr::eyePose(spawn.rig, rig, eye, dir);
+        const xr::Vec3 right = dir.cross(xr::Vec3{0.0, 1.0, 0.0}).normalized();
+        const xr::Vec3 up = right.cross(dir);
+        const double m[16] = {right.x, right.y, right.z, 0, up.x,  up.y,  up.z,  0,
+                              -dir.x,  -dir.y,  -dir.z,  0, eye.x, eye.y, eye.z, 1};
+        const double halfV = kScreenFovDeg * kPi / 360.0;
+        const double halfH = std::atan(std::tan(halfV) * double(curW) / double(curH));
+        if (renderer.renderXrEye(0, m, -halfH, halfH, halfV, -halfV, true)) ++frames;
+
+        const double since = std::chrono::duration<double>(now - statSince).count();
+        if (since >= 5.0) {
+            LOGI("viewer", "%.1f fps", double(frames) / since);
+            frames = 0;
+            statSince = now;
+        }
+    }
+    releaseView();
+    *screen.releaseNow = nullptr;
+    return code;
+}
+
 int checkScene(const Options& options) {
     try {
         Renderer renderer(kHeadlessSize, kHeadlessSize, "shaded.filamat");
@@ -174,20 +275,45 @@ int checkScene(const Options& options) {
 
 }  // namespace
 
+int screenOrFail(const Options& options) {
+    try {
+        return runScreen(options);
+    } catch (const AssetError& e) {
+        LOGE("viewer", "%s", e.what());
+    } catch (const std::exception& e) {
+        LOGE("viewer", "unexpected error: %s", e.what());
+    }
+    *options.screen.releaseNow = nullptr;
+    return 1;
+}
+
 int run(const Options& options) {
     logging::setThreadName("viewer");
     if (options.check) return checkScene(options);
-    openxr::Session session;  // Renderer（= Vulkan のデバイス）より後に壊れる
+    const bool canScreen = bool(options.screen.window);
+    if (options.forceScreen && canScreen) {
+        LOGI("viewer", "screen mode (OpenXR skipped)");
+        return screenOrFail(options);
+    }
+    // Session は Renderer（= Vulkan のデバイス）より後に壊れる。画面モードへ落ちるときは
+    // OpenXR の物を先に片付ける（画面モードの Renderer は OpenXR を使わない）。
+    auto session = std::make_unique<openxr::Session>();
     std::string why;
-    if (!session.createInstance(why)) {
+    if (!session->createInstance(why)) {
+        session.reset();
+        if (canScreen) {
+            LOGW("viewer", "OpenXR is not available (%s) - drawing to the screen instead",
+                 why.c_str());
+            return screenOrFail(options);
+        }
         LOGE("viewer", "OpenXR is not available: %s", why.c_str());
         return 1;
     }
-    LOGI("viewer", "OpenXR runtime: %s, HMD: %s", session.runtimeName().c_str(),
-         session.systemName().c_str());
+    LOGI("viewer", "OpenXR runtime: %s, HMD: %s", session->runtimeName().c_str(),
+         session->systemName().c_str());
     try {
-        const int code = runLoop(options, session);
-        session.shutdown();
+        const int code = runLoop(options, *session);
+        session->shutdown();
         return code;
     } catch (const AssetError& e) {
         LOGE("viewer", "%s", e.what());

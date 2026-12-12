@@ -8,12 +8,41 @@
 // シーンだけ）、左スティックの押し込み = 走る。リグは当たり判定を見ない（CharonCore の
 // HMD のカメラと同じ = 頭は実際に動くので、リグだけが段差や壁で止まると体の感覚と食い違う）。
 //
+// **画面モード**: OpenXR が使えない（スマホ・HMD の無い PC）か forceScreen なら、呼び手の
+// 窓（ANativeWindow* / HWND）へ 1 枚の絵を直接描く（CharonCore の xr モードが Window モードへ
+// 落ちるのと同じ考え）。見回しと移動は呼び手が集めた入力（ScreenInput）。Quest / Pico に
+// 入れる前に、Filament の Android 版・マテリアル・アセットがスマホで動くかを確かめるため。
+//
 // 重い処理は遅らせてよい（性能はシーン設計の責任）。ただし Android はイベント処理を
 // 止めると OS に「応答なし」とされるので、呼び手の pump を毎フレーム（待っている間も）呼ぶ。
 #include <functional>
+#include <memory>
 #include <string>
 
 namespace wizengine::xrviewer {
+
+// 画面モードの 1 フレームぶんの入力（呼び手が前回から溜めた量）。
+struct ScreenInput {
+    double lookDx = 0.0;  // 見回し（px。右へ動かす = 右を向く）
+    double lookDy = 0.0;  // 見回し（px。下へ動かす = 下を向く）
+    double moveX = 0.0;   // 右 +（-1..1）
+    double moveZ = 0.0;   // 前 +
+    double moveY = 0.0;   // 上 +（fly のシーンだけ）
+    bool run = false;
+};
+
+// 画面モードの窓（呼び手が用意する）。
+struct Screen {
+    // いまの窓（Android は ANativeWindow*、Windows は HWND）と大きさ（px）。窓が無い間
+    // （Android のバックグラウンド）は null。null の間は描かずに待つ。
+    std::function<void*(int& width, int& height)> window;
+    // 前回から溜まった入力を返して空にする。
+    std::function<ScreenInput()> input;
+    // ビューアが入れる: 窓へ描くビューを今すぐ壊す。呼び手は窓を手放す直前に呼ぶ（Android の
+    // APP_CMD_TERM_WINDOW。そのコマンドの処理から戻ると窓が消えるので、次のフレームでは遅い）。
+    // ビューアのスレッド（= pump の中）から呼ぶこと。窓へ描いていない間は何もしない。
+    std::shared_ptr<std::function<void()>> releaseNow = std::make_shared<std::function<void()>>();
+};
 
 struct Options {
     std::string scene = "xr_gallery";  // assets/scenes/<名前>.xml
@@ -22,6 +51,10 @@ struct Options {
     // true = OpenXR を使わず、ヘッドレスの Filament でシーンを読み込んで終わる（HMD の無い
     // PC で、シーン・アセット・マテリアルが読めるかを確かめる）。
     bool check = false;
+    // 画面モードの窓。window が空なら画面モードは無い（OpenXR が使えなければ終わる）。
+    Screen screen;
+    // true = OpenXR を試さずに画面モードで始める。
+    bool forceScreen = false;
 };
 
 // 終わるまで回す。戻り値はプロセスの終了コード（0 = 正常）。
