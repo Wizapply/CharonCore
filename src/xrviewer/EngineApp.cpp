@@ -27,6 +27,8 @@
 #include "app/EngineComponents.h"
 #include "components/ClothComponent.h"
 #include "app/PhysicsLoop.h"
+#include "audio/AudioClip.h"
+#include "audio/AudioOutput.h"
 #include "core/AssetError.h"
 #include "core/Log.h"
 #include "core/Stats.h"
@@ -40,6 +42,7 @@
 #include "vehicle/VehicleMath.h"
 #include "xr/XrHand.h"
 #include "xr/XrRig.h"
+#include "xrviewer/AudioDevice.h"
 #include "xrviewer/XrViewerApp.h"
 
 namespace wizengine::xrviewer {
@@ -93,6 +96,7 @@ public:
     // その前に物理を回すと最初の Reset と取り合う）。
     void start() {
         if (thread_.joinable()) return;
+        startAudio();
         running_.store(true);
         thread_ = std::thread([this] {
             runPhysicsLoop(PhysicsLoopContext{scene_, physics_, tuning_, stats_,
@@ -103,6 +107,22 @@ public:
     void stop() {
         running_.store(false);
         if (thread_.joinable()) thread_.join();
+        if (audioOut_) audioOut_->stop();
+    }
+
+    // 音: このフレームに描く状態（耳 = 見ているカメラ。HMD なら頭の位置と向き =
+    // Scene::buildAudioFrame が setHmdHead の頭を使う）をミキサーへ。HMD も画面も描いた絵が
+    // すぐ出るので映像の遅れは 0。applyToRenderer の後に呼ぶ。
+    void submitAudio(std::size_t camera) {
+        if (!audioOut_) return;
+        audio::AudioFrame af;
+        scene_.buildAudioFrame(camera, af);
+        af.paused = tuning_.paused.load();
+        audioOut_->submit(0, std::move(af));
+    }
+    // バックグラウンド（窓が無い・HMD のセッションが止まっている）の間は音を止める。
+    void pauseAudio(bool paused) {
+        if (audioDevice_) audioDevice_->setPaused(paused);
     }
 
     // 他のスレッドが積んだコマンド（イベントの操作など）。INPUT のスレッドは持たないので
@@ -139,6 +159,28 @@ public:
     }
 
 private:
+    // 音の出口（AudioDevice.h）と、本体と同じクリップの読み込み・ミキサー（耳は 1 つ = スロット 0）。
+    // 出口が作れなければ音なしで続ける。
+    void startAudio() {
+        if (audioOut_) return;
+        std::string why;
+        audioDevice_ = createAudioDevice(why);
+        if (!audioDevice_) {
+            LOGW("audio", "no audio output: %s", why.c_str());
+            return;
+        }
+        audioClips_ = std::make_unique<audio::AudioClipCache>(kAssetRoot);
+        if (audio::ClipDecoder d = audioClipDecoder()) audioClips_->setFallbackDecoder(d);
+        audioOut_ = std::make_unique<audio::AudioOutput>(1, *audioClips_);
+        AudioDevice* dev = audioDevice_.get();
+        audioOut_->setSink(0, [dev](const std::int16_t* pcm, std::size_t frames, double latency) {
+            dev->push(pcm, frames, latency);
+        });
+        audioOut_->setVideoLatency(0, 0.0);
+        audioOut_->start();
+        LOGI("audio", "audio output: %s", audioDevice_->name());
+    }
+
     static SceneSystemConfig systemConfig(const std::string& sceneName) {
         SceneSystemConfig sys;
         sys.startupScene = sceneName;
@@ -156,6 +198,10 @@ private:
     EngineComponents components_;
     std::atomic<bool> running_{false};
     std::thread thread_;
+    // 壊す順は ミキサー → クリップ → 出口（ミキサーの sink が出口を指す）。
+    std::unique_ptr<AudioDevice> audioDevice_;
+    std::unique_ptr<audio::AudioClipCache> audioClips_;
+    std::unique_ptr<audio::AudioOutput> audioOut_;
 };
 
 int runLoop(const Options& options, openxr::Session& session) {
@@ -201,10 +247,12 @@ int runLoop(const Options& options, openxr::Session& session) {
             break;
         }
         if (frame == Frame::Idle) {
-            // セッションが走っていない（起動直後・HMD を外した）: 描かずに少し寝る。
+            // セッションが走っていない（起動直後・HMD を外した）: 描かずに少し寝る。音も止める。
+            engine->pauseAudio(true);
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
             continue;
         }
+        engine->pauseAudio(false);
         CameraObject& xc = scene.camera(xrCam);
         if (frame == Frame::Render) {
             // 視線（左目）をリグの頭へ = 「頭の向きに進む」（main.cpp と同じ）。
@@ -233,6 +281,7 @@ int runLoop(const Options& options, openxr::Session& session) {
         }
 
         scene.applyToRenderer();
+        engine->submitAudio(xrCam);
 
         bool rendered = false;
         if (frame == Frame::Render) {
@@ -341,10 +390,12 @@ int runScreen(const Options& options) {
             }
         }
         if (!current) {
-            // 窓が無い（Android のバックグラウンド）: 描かずに少し寝る（物理は回り続ける）。
+            // 窓が無い（Android のバックグラウンド）: 描かずに少し寝る（物理は回り続ける）。音は止める。
+            engine->pauseAudio(true);
             std::this_thread::sleep_for(std::chrono::milliseconds(30));
             continue;
         }
+        engine->pauseAudio(false);
 
         // 見回し（右へ動かす = 右を向く = yaw は減る。下へ = 下を向く）と移動。
         CameraObject& xc = scene.camera(cam);
@@ -361,6 +412,7 @@ int runScreen(const Options& options) {
         xc.xrSetInput(in, -1.0);
 
         scene.applyToRenderer();  // リグの積分もここ（updateXrRigs）
+        engine->submitAudio(cam);
 
         // カメラの姿勢: -Z = 見ている向き、+Y = 上（ピッチは ±85° までなので外積は潰れない）。
         const filament::math::double3 e = xc.eye();
@@ -375,7 +427,15 @@ int runScreen(const Options& options) {
         renderer.setXrUiView(0);
         const double halfV = kScreenFovDeg * kPi / 360.0;
         const double halfH = std::atan(std::tan(halfV) * double(curW) / double(curH));
-        if (renderer.renderXrEye(0, m, -halfH, halfH, halfV, -halfV, true)) ++frames;
+        if (renderer.renderXrEye(0, m, -halfH, halfH, halfV, -halfV, true)) {
+            ++frames;
+        } else {
+            // Filament が「このフレームは飛ばせ」と言った（GPU が前のフレームを描き終えていない）。
+            // すぐ回り直すと applyToRenderer が毎回バッファの更新（線・粒子・UI）をドライバへ
+            // 積み、1 秒に数万回まわってドライバのスレッドが追いつかず 1〜3 fps になった（PC）。
+            // 少し待ってから次を試す。
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
         engine->report(frames, statSince, std::chrono::steady_clock::now());
     }
     engine->stop();

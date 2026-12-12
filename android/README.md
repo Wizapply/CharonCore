@@ -1,10 +1,12 @@
 # Charon XR ビューア（Quest / Pico のスタンドアロン）
 
 PC を使わずに、Meta Quest / Pico 4 の上で Charon のシーンを動かすための殻です。
-**Android 版は本体と同じエンジン（Scene + Chrono の物理）で動きます**: シーン文書
-（`assets/scenes/*.xml`）を読み、物理・制御器・イベント・布・パーティクル・プレハブなどの係を
+**本体と同じエンジン（Scene + Chrono の物理）で動きます**（Android 版も PC 版も）: シーン文書
+（`assets/scenes/*.xml`）を読み、物理・制御器・イベント・布・パーティクル・プレハブ・音などの係を
 本体と同じ順番で回し、OpenXR で HMD の両目へ描きます（手で掴む・テレポートも本体の xr モードと
-同じ）。無いのは配信・ブラウザ・エディタ・AI・音です（音は次の段）。
+同じ）。無いのは配信・ブラウザ・エディタ・AI です。音は本体と同じミキサー（2D / 3D・距離の減衰・
+ドップラー）で作り、Android は **AAudio**、PC は GStreamer（本体の Window / OpenXR モードと同じ出口 =
+OS の既定の音声デバイス）へ出します。耳は見ているカメラ（HMD なら頭の位置と向き）。
 
 **普通の Android スマホでも動きます（画面モード）**: OpenXR のランタイムが無い機器では、
 HMD の目の代わりにスマホの画面へ 1 枚の絵を描きます。描く経路（Filament の Android 版・
@@ -14,14 +16,16 @@ Vulkan・マテリアル・アセット）と物理は HMD と同じなので、
 - 本体: `src/xrviewer/EngineApp.cpp`（エンジン版。Scene・物理のスレッド・OpenXR / 画面モードの
   ループ）。物理のループと係の登録は本体の main と共用（`src/app/PhysicsLoop.cpp`・
   `src/app/EngineComponents.cpp`）、ソースの一覧も共用（`cmake/CharonSources.cmake`）。
+- 音の出口: `src/xrviewer/AudioDevice.h`（Android = `AudioDeviceAAudio.cpp`、PC = `AudioDeviceGst.cpp`、
+  GStreamer の無い PC = `AudioDeviceNone.cpp` で音なし）。Android で読める音は WAV だけ（.ogg などは未）。
 - 物理なしの版: `src/xrviewer/ViewerScene.cpp` + `XrViewerApp.cpp`（シーンを設計の姿勢のまま
-  描くだけ）。PC 版（`CharonXrViewer.exe`）はいまもこちら。Android でも CMake の
-  `CHARON_XRVIEWER_ENGINE=OFF`（または Android 用の Chrono が無いとき）はこちらになる。
+  描くだけ）。CMake の `CHARON_XRVIEWER_ENGINE=OFF`、または Chrono が無いとき（Android は
+  `third_parties/chrono-android-install`、PC は本体と同じ `third_parties/chrono-install`）はこちら。
 - ネイティブのビルド: `xrviewer/CMakeLists.txt`（PC 版と Android 版で同じファイル）
 - Android の入口: `android/app/src/main/cpp/android_main.cpp`（NativeActivity）
 
 描かない物（物理なしの版）: テレイン・水・流体・布・ソフトボディ・車両の組み込みの見た目・
-ケーブル・パーティクル・UI・音。エンジン版は音以外を本体と同じく描く。
+ケーブル・パーティクル・UI・音。エンジン版は本体と同じく描いて鳴らす。
 重いシーンはそのまま遅くなります（エンジンは画質を自動で落としません。物理が追いつかなければ
 本体と同じくスローモーションになる = 性能はシーン設計の責任）。
 
@@ -49,7 +53,9 @@ Shift = 走る、Esc = 閉じる。
 
 ## 1. PC で先に確かめる（HMD の Air Link / Quest Link / Pico Connect）
 
-Android 版と同じコードを PC でビルドして、今の PC VR の環境で見られます。
+Android 版と同じコードを PC でビルドして、今の PC VR の環境で見られます（エンジン版。Chrono は
+本体と同じ `third_parties/chrono-install` を使い、DLL は exe の隣へ写る。GStreamer は本体と同じく
+PATH にあること = 音の出口と WAV 以外の音の読み手）。
 
 ```powershell
 cmake -S xrviewer -B build-xrviewer -G "Visual Studio 18 2026"
@@ -213,6 +219,11 @@ instead` と出て画面モードになります（HMD で画面モードを試�
 - スマホ（AQUOS A401SH・Android 16・Adreno・Vulkan 1.3）の画面モード: OpenXR のランタイムが
   無いと画面モードへ切り替わる、assets が無いと理由を出して終わる。物理なしの版で xr_gallery が
   2244 × 1080 で 80〜105 fps。
+- PC 版（エンジン版、`--screen`）: earthquake が 165 fps（画面のリフレッシュ）・物理は実時間 1.0 倍・
+  布の失敗 0、audio の見本で音が出る（GStreamer の autoaudiosink）。
+- スマホの AAudio: 48000 Hz・ステレオ・int16 で開ける（burst 192 フレーム）、audio の見本と
+  earthquake の再生中に Android の再生の一覧（`dumpsys audio`）で started、audio の見本が
+  スピーカーから鳴る（耳で確認）。
 - エンジン版で earthquake（ボディ 102・接触 約 700・布 8 枚）: 部屋が地震波形どおりに揺れ、
   家具が滑る・倒れる（姿見・フロアランプ）、カーテンが揺れる（振れの最大 0.45 m = Windows の
   0.42〜0.47 m と同じ程度、布の失敗 0）。物理は実時間の 0.45〜1.0 倍（物理のスレッドが 1 コアを
@@ -224,3 +235,4 @@ instead` と出て画面モードになります（HMD で画面モードを試�
 - Pico 4 のコントローラのバインディング（`XR_BD_controller_interaction`）
 - エンジン版の手（掴む・テレポート）と UI の板
 - スマホのタッチの操作の感触
+- 音の聞こえ方（3D の定位・ドップラー・途切れ）と、ヘッドホンの抜き差しで AAudio を開き直す所

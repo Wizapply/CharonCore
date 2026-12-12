@@ -529,7 +529,7 @@ OpenXR の HMD（`server.mode="xr"`、下の「OpenXR モード」の項）が�
 ## XR ビューア（Quest / Pico のスタンドアロン。`src/xrviewer/` + `xrviewer/` + `android/`）
 
 PC 無しで HMD の上で動かすための殻。2 つの版がある:
-- **エンジン版**（Android の既定。`src/xrviewer/EngineApp.cpp`）: 本体と同じ **Scene + Chrono（Core）**。
+- **エンジン版**（Android と PC の既定。`src/xrviewer/EngineApp.cpp`）: 本体と同じ **Scene + Chrono（Core）**。
   `addEngineComponents`（`src/app/EngineComponents.{h,cpp}` = 本体の main と共用の係の登録。係を
   足したらここに 1 行）・`runPhysicsLoop`（`src/app/PhysicsLoop.{h,cpp}` = 本体と共用の物理の
   スレッド。壁時計駆動の固定タイムステップ・例外の受け皿）で、物理・制御器・イベント・布・
@@ -539,9 +539,20 @@ PC 無しで HMD の上で動かすための殻。2 つの版がある:
   ミラーの窓・音を除いたもの（頭・コントローラ・手の掴み / テレポート・UI の板の可視 =
   カメラをビュー 0 へ当てて `setXrUiView(0)`）。INPUT のスレッドは無いので、`postCommand` の
   コマンドは描画のループが `dispatchCommand` へ流す。5 秒ごとのログに fps・物理の Hz と実時間比・
-  布の振れ。AutoGenComponent（HTTP）・AppConfig（config.json、autogen を引く）・streaming/ は
-  入れない。
-- **物理なしの版**（PC の `CharonXrViewer.exe`、Android でも `CHARON_XRVIEWER_ENGINE=OFF`）:
+  布の振れ。AutoGenComponent（HTTP）・AppConfig（config.json、autogen を引く）・streaming/（PC の
+  音の 2 ファイルを除く）は入れない。**音**: 本体と同じ `audio::AudioClipCache` + `AudioOutput`（耳は
+  1 つ = スロット 0、耳 = 見ているカメラで HMD なら `setHmdHead` の頭、映像の遅れ 0）を、出口
+  `src/xrviewer/AudioDevice.h` へ: Android = **AAudio**（`AudioDeviceAAudio.cpp`。48 kHz・ステレオ・
+  int16・共有・低遅延のデータのコールバック。AudioOutput のブロックを 1 本の書き手・1 本の読み手の
+  リングバッファで渡し、30 ms 溜めてから鳴らす・150 ms を超えたら 50 ms まで捨てる = デバイスの
+  時計とのずれを吸収、外れた（DISCONNECTED）ら次の push で開き直す、一時停止の溜まりはコールバックが
+  捨てる = requestPause は非同期）、PC = 本体の `streaming::AudioPlayer`（`AudioDeviceGst.cpp`、
+  GStreamer が pkg-config で見つかれば。WAV 以外の読み手 `decodeAudioFileGst` も）、無ければ音なし
+  （`AudioDeviceNone.cpp`）。Android の窓が無い間・HMD のセッションが止まっている間は止める
+  （`setPaused`）。Android で読める音は WAV だけ。**画面モードは Filament が「飛ばせ」と言ったら
+  2 ms 待つ**: すぐ回り直すと applyToRenderer が毎回バッファの更新（線・粒子・UI）をドライバへ積み、
+  1 秒に数万回まわってドライバのスレッドが追いつかず、PC で 1〜3 fps になった（待つと 165 fps）。
+- **物理なしの版**（`CHARON_XRVIEWER_ENGINE=OFF`、または Chrono が見つからないとき）:
   シーン文書を設計の姿勢のまま Renderer に置き（`ViewerScene`。ボディの形・プレハブの部品・
   地面・ライト・環境光・`<visual>`。テレイン・水・流体・布・ソフトボディ・車両の組み込みの見た目・
   ケーブル・パーティクル・UI・音は描かずログに件数）、OpenXR のループ（`XrViewerApp`）で
@@ -553,8 +564,9 @@ PC 無しで HMD の上で動かすための殻。2 つの版がある:
   除いた一覧をそのまま使う = ファイルを足したら CharonSources.cmake に 1 行で両方に入る。Chrono は
   `CHARON_CHRONO_ROOT`（既定 `third_parties/chrono-android-install`）の include と
   `libChronoEngine.a` を直接つなぐ = Chrono の chrono-config.cmake はクロスビルドでライブラリの
-  場所を返さない。`CHARON_XRVIEWER_ENGINE` の既定は「Android かつ Chrono がある」）を PC と Android で
-  共用: PC は `CharonXrViewer.exe [シーン] [--check]`（PC の OpenXR
+  場所を返さない。PC は本体と同じ `third_parties/chrono-install` を chrono-config.cmake で読み
+  （CHRONO_CXX_FLAGS / LINKER_FLAGS も本体と同じく当て、CHRONO_DLL_NAMES の DLL を exe の隣へ写す）。
+  `CHARON_XRVIEWER_ENGINE` の既定は「Chrono がある」）を PC と Android で共用: PC は `CharonXrViewer.exe [シーン] [--check]`（PC の OpenXR
   ランタイム = Air Link などで同じ描画を確かめる。`--check` = OpenXR 無しでシーンを読むだけ）、
   Android は `libcharonxr.so`（NativeActivity、`android/app/src/main/cpp/android_main.cpp`、
   Gradle は `android/`）。マテリアルは PC 版が `-a all -p all`（PC + モバイル）で作り、
@@ -615,8 +627,12 @@ PC 無しで HMD の上で動かすための殻。2 つの版がある:
   スレッドが 1 コアを使い切る = シーン設計の責任の範囲）、描画 11〜30 fps。共通化の後の Windows の
   本体も Window モードで earthquake が物理 99 Hz・実時間 1.00 倍・60 fps。**タッチ操作の手触り、
   PC 版を HMD で見る確認、Quest / Pico の実機（エンジン版の手・UI の板も）は未**。
-- **次の段**: 音（AAudio。ミキサーは `audio/` のまま使える）、assets の APK への同梱、PC 版の
-  エンジン版（Windows の Chrono とリンクする）。
+- **確認（音と PC のエンジン版）**: PC 版の `--screen` で earthquake が 165 fps・物理 実時間 1.0 倍・
+  布の失敗 0、audio の見本で GStreamer の出口が開く。スマホで AAudio が 48 kHz・ステレオ・int16
+  （burst 192）で開き、再生中は Android の再生の一覧で started、earthquake を音つきで回して落ちない。
+  スマホのスピーカーで audio の見本が鳴ることを耳で確認。**定位・途切れの詳しい確認と、AAudio の
+  開き直しは未**。
+- **次の段**: Android の WAV 以外の音（NDK の AMediaExtractor / AMediaCodec）、assets の APK への同梱。
 
 ## ローカルアセットとグローバルアセット（アセットパネル）
 
