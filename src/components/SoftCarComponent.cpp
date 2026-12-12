@@ -69,6 +69,15 @@ bool SoftCarComponent::onCommand(Scene& scene, std::size_t camIndex,
     return false;  // 剛体の車両（VehicleComponent）も同じ入力を受ける
 }
 
+void SoftCarComponent::onObjectsCleared(Scene& scene) {
+    (void)scene;
+    cars_.clear();
+    std::lock_guard<std::mutex> lk(visMutex_);
+    visuals_.clear();
+    visPrev_.clear();
+    visCur_.clear();
+}
+
 void SoftCarComponent::onEditorStep(Scene& scene, double dt) {
     (void)scene;
     (void)dt;
@@ -376,6 +385,12 @@ void SoftCarComponent::onRender(Scene& scene) {
     wizengine::Renderer& r = scene.renderer();
     const bool simulate = scene.mode() == ed::AppMode::Simulate;
     const double alpha = scene.renderAlpha();
+    // 一覧が空にされた（読込・全消し）= 番号が振り直されたので、描画の実体を全部片付ける。
+    if (scene.objectsEpoch() != objectsEpoch_) {
+        objectsEpoch_ = scene.objectsEpoch();
+        for (auto& kv : draws_) releaseDraw(scene, kv.second);
+        draws_.clear();
+    }
 
     // このフレームに描くノード（シミュレート中で写しがあれば）。今の世代（開始・停止・
     // Reset で進む）の写しだけを使う: 一時停止中の Reset では物理のステップが来ないので、

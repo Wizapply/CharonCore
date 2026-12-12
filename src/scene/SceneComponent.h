@@ -45,6 +45,11 @@ public:
     // 終えたあと。描画が補間する姿勢のフレームはここで切り替わるので、自前の
     // 描画用の値（車輪の姿勢など）を同じ区切りで「前回 / 今回」に回す。
     virtual void onPhysicsPassEnd(Scene& scene) { (void)scene; }
+    // 物理スレッド。シーンの読込・全消しでオブジェクトの一覧を空にした直後
+    // （Scene::compactObjects）。番号は 0 から振り直されるので、番号をキーに持っている
+    // 実行状態はここで全部捨てる（残すと同じ番号の新しい物が前の物の続きになる）。
+    // 描画の実体は RENDER でしか消せないので、そちらは Scene::objectsEpoch の変化で捨てる。
+    virtual void onObjectsCleared(Scene& scene) { (void)scene; }
 
     virtual void onRender(Scene& scene) { (void)scene; }
 

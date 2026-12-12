@@ -50,6 +50,7 @@ public:
     bool onCommand(Scene& scene, std::size_t camIndex, const nlohmann::json& msg) override;
     void onPhysicsStep(Scene& scene, double dt) override;
     void onEditorStep(Scene& scene, double dt) override;
+    void onObjectsCleared(Scene& scene) override;
     void onPhysicsPassEnd(Scene& scene) override;
     void onRender(Scene& scene) override;
 
@@ -125,6 +126,7 @@ private:
 
     // ---- RENDER 専用 ----
     std::map<std::size_t, Draw> draws_;
+    std::uint64_t objectsEpoch_ = 0;  // Scene::objectsEpoch（変わったら draws_ を全部捨てる）
     std::vector<float> pos_, nrm_, nodes_;
     std::vector<filament::math::float3> lines_;
     std::vector<std::size_t> freeLineSets_;  // 預けてある細線セット（灰と橙の組で積む）

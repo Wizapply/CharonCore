@@ -484,8 +484,12 @@ void Scene::cameraEditPose(std::size_t index, ed::Vec3d& pos,
 // ---- 初期値へのリセット（clear と、古い保存文書の読み込み）------------------
 
 void Scene::resetLightsToDefaults() {
+    {
+        std::lock_guard<std::mutex> lk(objectsMutex_);
+        for (auto& l : lights_) l.alive = false;  // 実体の片付けは syncLights
+    }
+    compactLights();  // 全部消えたので席を外す
     std::lock_guard<std::mutex> lk(objectsMutex_);
-    for (auto& l : lights_) l.alive = false;  // 実体の片付けは syncLights
     for (const auto& desc : lightConfigs()) {
         LightItem item;
         item.desc = desc;
@@ -1764,6 +1768,7 @@ void Scene::applyEditorOp(const EditorState::Op& op) {
         editor_.setJoints({});
         editor_.setCables({});
         for (std::size_t i = 0; i < boxes_.size(); ++i) destroyObject(i);
+        compactObjects();  // 消えた席を外す（読込と同じ）
         {
             // メッシュアセットの宣言もシーンの一部。
             std::lock_guard<std::mutex> lk(objectsMutex_);

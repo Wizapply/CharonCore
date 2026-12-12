@@ -42,6 +42,16 @@ bool VehicleComponent::onCommand(Scene& scene, std::size_t camIndex,
     return true;
 }
 
+void VehicleComponent::onObjectsCleared(Scene& scene) {
+    (void)scene;
+    models_.clear();
+    controlDrive_.clear();
+    std::lock_guard<std::mutex> lk(visMutex_);
+    visuals_.clear();
+    visPrev_.clear();
+    visCur_.clear();
+}
+
 void VehicleComponent::onEditorStep(Scene& scene, double dt) {
     (void)dt;
     if (!models_.empty()) {

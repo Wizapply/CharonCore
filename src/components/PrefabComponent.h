@@ -53,6 +53,7 @@ private:
 
     VehicleComponent* vehicle_;
     std::map<std::size_t, Instance> instances_;  // キーはオブジェクト番号
+    std::uint64_t objectsEpoch_ = 0;  // Scene::objectsEpoch（変わったら instances_ を全部捨てる）
     // プレハブアセットのキャッシュ（版が変わったときだけ取り直す）。
     std::uint64_t cachedVersion_ = ~std::uint64_t(0);
     std::vector<wizengine::editor::PrefabDesc> cache_;

@@ -78,6 +78,12 @@ void PrefabComponent::onRender(Scene& scene) {
         cachedVersion_ = ver;
     }
 
+    // 一覧が空にされた（読込・全消し）= 番号が振り直されたので、全部片付ける。
+    if (scene.objectsEpoch() != objectsEpoch_) {
+        objectsEpoch_ = scene.objectsEpoch();
+        for (auto& kv : instances_) release(scene, kv.second);
+        instances_.clear();
+    }
     // 消えたオブジェクトの実体を片付ける。
     for (auto it = instances_.begin(); it != instances_.end();) {
         if (!scene.objectAlive(it->first)) {

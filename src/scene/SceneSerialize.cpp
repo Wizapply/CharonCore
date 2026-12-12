@@ -808,6 +808,8 @@ void Scene::loadDocument(const ed::SceneDocument& doc, bool keepSameTerrain) {
     for (std::size_t i = 0; i < boxes_.size(); ++i) destroyObject(i);
     for (auto& c : controllers_) c->setSelected(BoxController::kNone);
     editor_.clearSel();
+    // 消えた席を一覧と物理の名簿から外す（番号はここで 0 から振り直しになる）。
+    compactObjects();
 
     // メッシュアセットのカタログを文書のもので置き換える。Renderer 側の
     // 原型はパスでキャッシュされているので、同じファイルを使う文書へ
@@ -833,15 +835,16 @@ void Scene::loadDocument(const ed::SceneDocument& doc, bool keepSameTerrain) {
     // ライト。文書がライトを 1 つも持たなければ初期構成へ戻す（旧 v1 の保存や、
     // 手で書いた最小の XML）。読み込んだシーンが保存時と同じ見た目になるのが
     // 原則で、ライトを書いていない文書は「指定なし」とみなす。
-    // 文書のライト番号は 0 起点で、実際にはこの位置から後ろに足されるので、
-    // ライトを参照するイベントノードはこのぶんずらす（オブジェクトの base と
-    // 同じ理屈）。
+    // 前のライトは全部消して席も外す（compactLights）ので、文書のライト番号はそのまま
+    // 一覧の番号になる。ライトを参照するイベントノードをずらす lightBase は、席を外せ
+    // なかったとき（起きない想定）の保険として、消した後の一覧の長さを使う。
+    {
+        std::lock_guard<std::mutex> lk(objectsMutex_);
+        for (auto& l : lights_) l.alive = false;  // 実体の片付けは syncLights
+    }
+    compactLights();
     const std::size_t lightBase = lights_.size();
     if (doc.hasLights) {
-        {
-            std::lock_guard<std::mutex> lk(objectsMutex_);
-            for (auto& l : lights_) l.alive = false;
-        }
         for (const auto& l : doc.lights) createLight(l);
     } else {
         resetLightsToDefaults();
@@ -1036,6 +1039,9 @@ void Scene::loadDocument(const ed::SceneDocument& doc, bool keepSameTerrain) {
         restoreAuthoredPoses();
         buildJoints();
         buildCables();
+        // 流体粒子: 前のシーンのぶんは compactObjects の系の作り直しで消えている。
+        // syncBackend が作り直したならそこで足してあるので、無いときだけ足す。
+        if (!physics_.hasFluid()) buildFluid();
     }
     snapshot();
 }

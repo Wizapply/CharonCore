@@ -44,6 +44,7 @@ public:
                    const nlohmann::json& msg) override;
     void onPhysicsStep(Scene& scene, double dt) override;
     void onEditorStep(Scene& scene, double dt) override;
+    void onObjectsCleared(Scene& scene) override;
     void onPhysicsPassEnd(Scene& scene) override;
 
     // RENDER スレッド用: そのオブジェクトの車輪の車体ローカル姿勢。無ければ

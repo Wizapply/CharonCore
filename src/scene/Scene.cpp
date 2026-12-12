@@ -1235,6 +1235,8 @@ void Scene::syncLights() {
         if (l.hasRuntimeIntensity) r.intensity = float(l.runtimeIntensity);
         return r;
     };
+    for (const std::size_t id : retiredLights_) renderer_.removeLight(id);
+    retiredLights_.clear();
     for (auto& l : lights_) {
         const bool wantRelease = (!l.alive || l.rebuild) &&
                                  l.renderId != GameObject::kInvalidId;
@@ -1591,8 +1593,9 @@ bool Scene::syncBackend() {
     return !same;
 }
 
-void Scene::rebuildPhysicsWorld(PhysicsBackend backend, ContactMethod contact) {
-    const bool simulating = editor_.mode() == ed::AppMode::Simulate;
+void Scene::rebuildPhysicsWorld(PhysicsBackend backend, ContactMethod contact,
+                                bool restartRun) {
+    const bool simulating = editor_.mode() == ed::AppMode::Simulate && restartRun;
     // 古い系のものは全部無効になる。番号を先に捨てる（作り直しで
     // disableBody を呼ばせない）。
     removeAllCables();
@@ -1638,6 +1641,40 @@ void Scene::rebuildPhysicsWorld(PhysicsBackend backend, ContactMethod contact) {
         updateContactStats(false);  // 作り直しで番号が変わるので古い接触は捨てる
     }
     snapshot();
+}
+
+// ---- 読込・全消しの後片付け（消えた物の席を外す）----------------------------
+
+void Scene::compactObjects() {
+    for (const GameObject& o : boxes_) {
+        if (o.alive) return;  // 生きている物の番号は動かせない
+    }
+    {
+        std::lock_guard<std::mutex> lk(objectsMutex_);
+        for (const GameObject& o : boxes_) {
+            if (o.renderId != GameObject::kInvalidId) {
+                retiredShapes_.emplace_back(o.renderId, o.modelDraw);
+            }
+        }
+        boxes_.clear();
+        ++objectsEpoch_;
+    }
+    for (auto& c : components_) c->onObjectsCleared(*this);
+    // 物理の名簿も空にする（Core は消えたボディを系から外しているが、名簿には番号を
+    // 詰めないために残している）。地面・テレインは組み直す。シミュレート中でも
+    // ジョイント・ケーブル・流体はここでは張らない（読込の後半が文書のぶんを張る）。
+    rebuildPhysicsWorld(physics_.backend(), physics_.contactMethod(), false);
+}
+
+void Scene::compactLights() {
+    std::lock_guard<std::mutex> lk(objectsMutex_);
+    for (const LightItem& l : lights_) {
+        if (l.alive) return;
+    }
+    for (const LightItem& l : lights_) {
+        if (l.renderId != GameObject::kInvalidId) retiredLights_.push_back(l.renderId);
+    }
+    lights_.clear();
 }
 
 // ---- ケーブル（FEA）--------------------------------------------------------
@@ -1787,6 +1824,15 @@ void Scene::syncCables() {
 // RENDER スレッド。まだ実体の無いオブジェクトのレンダラブルを作り、消された
 // もの・形が変わったものを片付ける。applyToRenderer からロック済みで呼ばれる。
 void Scene::syncRenderables() {
+    // 一覧から外した物（compactObjects）の実体。
+    for (const auto& r : retiredShapes_) {
+        if (r.second) {
+            renderer_.releaseModelInstance(r.first);
+        } else {
+            renderer_.removeShape(r.first);
+        }
+    }
+    retiredShapes_.clear();
     for (auto& obj : boxes_) {
         // 消えた物 / 作り直しが要る物の後始末。
         const bool wantRelease =

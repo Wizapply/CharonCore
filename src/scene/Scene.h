@@ -489,6 +489,12 @@ public:
     bool objectAlive(std::size_t i) const {
         return i < boxes_.size() && boxes_[i].alive;
     }
+    // オブジェクトの一覧を空にした回数（シーンの読込・全消し = compactObjects）。番号で
+    // 物の実行状態を覚えている係は、これが変わったら覚えを全部捨てる: 番号が 0 から
+    // 振り直されるので、同じ番号の別の物を前の物の続きとして扱わないため。
+    // 書くのは物理スレッド（オブジェクト一覧のロックの下）、読むのは物理スレッドと
+    // applyToRenderer の中。
+    std::uint64_t objectsEpoch() const { return objectsEpoch_; }
     [[nodiscard]] std::unique_lock<std::mutex> lockObjects() {
         return std::unique_lock<std::mutex>(objectsMutex_);
     }
@@ -845,7 +851,19 @@ private:
     bool syncBackend();
     // 系をまるごと作り直し、地面・全オブジェクト（設計値から）・シミュレート
     // 中ならジョイントとケーブルも組み直す。
-    void rebuildPhysicsWorld(PhysicsBackend backend, ContactMethod contact);
+    // restartRun = false のときは、シミュレート中でもジョイント・ケーブル・流体粒子を
+    // 張り直さない（読込の途中で名簿だけ空にする compactObjects 用。張るのは読込の後半）。
+    void rebuildPhysicsWorld(PhysicsBackend backend, ContactMethod contact,
+                             bool restartRun = true);
+    // 全部消した後（読込・全消し）に、消えた物の席を一覧から外す。席は番号を詰めない
+    // ために残す約束（destroyObject）だが、全部が消えたなら指す相手は残っていない。
+    // 残すと読み直すたびに一覧と物理の名簿が伸び、毎ステップの処理が重くなった。
+    // 描画の実体はここでは消せない（Filament を触れるのは RENDER）ので
+    // retiredShapes_ / retiredLights_ に預け、syncRenderables / syncLights が片付ける。
+    // 物理の名簿は系の作り直しで空にする。生きている物が残っていれば何もしない。
+    void compactObjects();
+    // ライトの版（全部消した後だけ。生きているライトが残っていれば何もしない）。
+    void compactLights();
     // 許容差・接触設定・転がり摩擦（SceneConfig の定数）を PhysicsWorld へ。
     // build と rebuildPhysicsWorld から。
     void configurePhysicsDefaults();
@@ -1399,6 +1417,11 @@ private:
     std::vector<LightItem> lights_;    // 同上
 
     std::vector<GameObject> boxes_;
+    // compactObjects / compactLights が一覧から外した物の描画の実体（RENDER が片付ける。
+    // objectsMutex_ が守る）。{実体の番号, glTF の実体か}。
+    std::vector<std::pair<std::size_t, bool>> retiredShapes_;
+    std::vector<std::size_t> retiredLights_;
+    std::uint64_t objectsEpoch_ = 0;
     // 実行環境の設定（コンストラクタで受けて以後は読むだけ）。
     SceneSystemConfig sys_;
     std::vector<std::unique_ptr<SceneComponent>> components_;
