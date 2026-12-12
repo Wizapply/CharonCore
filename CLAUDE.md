@@ -4279,10 +4279,10 @@ Filament は `CMakeLists.txt` の FetchContent が OS 別プレビルド `.tgz` 
   描け、Filament の警告がログに出ない。OpenXR モードは HMD の無い状態（ランタイム = SteamVR）で
   `CharonCore xr xr_gallery` を起動し、`XR_ERROR_FORM_FACTOR_UNAVAILABLE` → Window モードへ
   落ちて、2 つの窓（Camera 0 と XR カメラの Camera 1）に絵が出る・60 fps・物理は実時間の 1 倍、
-  まで確認。**確認していないこと**: HMD での OpenXR モード（差し替えた bluevk と platform で
-  Vulkan のインスタンス / デバイスを作る所から先）、stream / rtsp モード、Linux / mac の
-  プレビルド、残りの見本シーン、トーンマップの切り替えを繰り返す負荷試験（10 の対策を外して
-  よいかの確認）。
+  まで確認。読み戻しの負荷試験（カメラ 2 台・トーンマップの切替 2910 回・シーンの読み直し
+  242 回を 30 分）も通ったので、10 の対策（`settleReadbacks`）は外した。**確認していないこと**:
+  HMD での OpenXR モード（差し替えた bluevk と platform で Vulkan のインスタンス / デバイスを
+  作る所から先）、stream / rtsp モード、Linux / mac のプレビルド、残りの見本シーン。
 
 Chrono は `-DCHRONO_ROOT=<インストール先>`（`ChronoConfig.cmake` を自動探索）か、
 `-DChrono_DIR=<ChronoConfig.cmake のあるフォルダ>` を指定する。
@@ -4396,9 +4396,14 @@ tune=zerolatency ! rtph264pay ! udpsink host=127.0.0.1 port=5000` に置き換�
    **1.81.2 では Filament 側で直っている**（ソースで確認）: 読み戻しスレッドはフェンスを待って
    `retire()`（ミューテックスの下でフェンスを積むだけ）し、ステージングバッファ・フェンス・
    コマンドバッファを返すのはドライバのスレッドの `gc()`（次の `run` の先頭と毎ティック）=
-   コマンドプールに触るのはドライバのスレッドだけになった。②の `settleReadbacks` は
-   害が無いので残してある（遅れたフレームの直後だけ `flushAndWait` する）。外すなら、カメラ
-   2 台でトーンマップを繰り返し切り替えて落ちないことを確かめてから。
+   コマンドプールに触るのはドライバのスレッドだけになった。**そのため②の `settleReadbacks` は
+   外した**（2026-12-12）。外す前の負荷試験: 描画ループの間合いを切って（フレームを間を空けずに
+   描き続ける = 読み戻しが常に重なる）、カメラ 2 台を視聴しながらトーンマップの切替を 0.25 秒ごと・
+   12 回に 1 回シーンの読み直し（splat ⇄ xr_gallery）。1.81.2 は 30 分（切替 2910 回・読み直し 242 回）と
+   10 分（943 回・78 回）とも落ちず、`Failed to wait for readPixels fence` も 0 件。同じ試験で 1.74
+   （`settleReadbacks` なし）は 1 回目が 55 秒（切替 35 回）で異常終了、2 回目は 5 分もったが
+   フェンス待ちの失敗が 2 件出た = この試験で不具合は再現する。Filament を 1.81 より前へ戻すなら
+   ②を戻す。
 
 ## 実装済み / 未実装
 

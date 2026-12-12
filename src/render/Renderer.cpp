@@ -531,13 +531,6 @@ void Renderer::renderFrame(
     renderer_->endFrame();
 }
 
-void Renderer::settleReadbacks() {
-    if (!engine_) return;
-    // flushAndWait はドライバの finish まで待つ = 読み戻しスレッドの仕事（コマンド
-    // バッファの解放まで）も片付く。完了の旗はコールバックが立てる。
-    engine_->flushAndWait();
-}
-
 void Renderer::finishPendingReadbacks() {
     if (!engine_) return;
     engine_->flushAndWait();  // shutdown only: every callback has now fired
