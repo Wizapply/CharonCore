@@ -41,6 +41,10 @@ public:
     bool reaction(std::size_t joint, double& force, double& torque) const;
     bool broken(std::size_t joint) const;
     std::vector<std::size_t> takeBroken();
+    // 外す / 戻す（約束 v25）。外している間は拘束・ばね・手計算の力を掛けず、反力 0、破断も見ない。
+    // 戻すと張ったときのつなぎ方のまま効く。破断したもの・荷重（Bushing）は変えない。
+    void setEnabled(std::size_t joint, bool enabled);
+    bool enabled(std::size_t joint) const;
     // ジョイントごとの反力をログへ（診断が NaN を見つけたステップに step から）。
     void logReactions() const;
     // 破断の判定（step の末尾。このステップの反力を見る）。
@@ -75,6 +79,7 @@ private:
         JointType type = JointType::Revolute;
         double breakForce = 0.0;
         bool broken = false;
+        bool disabled = false;  // setEnabled(false)（約束 v25）
         // breakmode="lateral": 反力から軸方向を除いて比べる。軸は body b のローカルで持ち、
         // b の今の姿勢でワールドへ回す（b が固定ならそのまま）。
         bool breakLateral = false;

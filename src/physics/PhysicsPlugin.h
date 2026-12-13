@@ -48,7 +48,8 @@
 //           21 = 凸包の部品を複数持つボディ（World::addConvexParts。凸分解した形）、
 //           22 = ボディを休ませる / 戻す（World::setBodyEnabled。disableBody と違って戻せる）、
 //           23 = 摩擦モデル（World::setBodyFrictionModel。円錐 / 箱 / 法線力に合わせる箱・法線力の固定・主方向）、
-//           24 = 接触点の間引き（World::setBodyContactReduction。ボディの全部の形の接触点をまとめて間引く）。
+//           24 = 接触点の間引き（World::setBodyContactReduction。ボディの全部の形の接触点をまとめて間引く）、
+//           25 = ジョイントを実行中に外す / 戻す（World::setJointEnabled。破断と違って戻せる）。
 
 #include <cstddef>
 
@@ -62,7 +63,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 24;
+constexpr int kApiVersion = 25;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -432,6 +433,15 @@ public:
     // 0 でないときだけ追加の直後（step の前）に 1 度呼ばれ、実行中の物性の変更では毎回呼ばれる
     // （0 = 元に戻す）。持たないエンジンは log で知らせて無視してよい。
     virtual void setBodyContactReduction(std::size_t id, int bins) = 0;
+
+    // ---- ジョイントを外す / 戻す（v25）----
+    // enabled = false: ジョイントを一時的に外す（拘束もばね・モータの力も掛けない。2 体は自由に動く）。
+    // 反力は 0、破断の判定もしない。jointBroken は false のまま（破断とは別の状態）。
+    // true で張ったときのつなぎ方（各ボディに対するアンカー・軸）のまま戻し、次の step から効かせる
+    // （離れていれば引き戻す）。破断したジョイントは戻さない。文書の <joint enabled="false"> と
+    // 制御器の joint:<名前>.enabled。false のときだけ追加の直後（step の前）に 1 度呼ばれ、
+    // 実行中は値が変わったときに呼ばれる。持たないエンジンは log で知らせて無視してよい。
+    virtual void setJointEnabled(std::size_t joint, bool enabled) = 0;
 
 protected:
     ~World() = default;  // destroy を通す

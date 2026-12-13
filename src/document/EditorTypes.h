@@ -651,6 +651,9 @@ struct JointDesc {
     // breakForce と比べる（ヒンジが軸の向きに重さを支えたまま、横へ引きはがす力で
     // 切れる）。false = 反力の大きさ全体。文書は breakmode="lateral"。
     bool breakLateral = false;
+    // 開始時に外しておく（false）。制御器の joint:<名前>.enabled で戻せる（物理プラグインの約束 v25）。
+    // 開始・Reset でこの値に戻る。文書は <joint enabled="false">。
+    bool enabled = true;
     // Gear: 変速比（シャフト 2 の角速度 / シャフト 1 の角速度）。Screw:
     // 1 回転あたりの前進 (m)。
     double ratio = 1.0;
@@ -2081,6 +2084,7 @@ inline nlohmann::json toJson(const JointDesc& jt) {
     j["damping"] = jt.damping;
     j["breakForce"] = jt.breakForce;
     j["breakLateral"] = jt.breakLateral;
+    j["enabled"] = jt.enabled;
     j["ratio"] = jt.ratio;
     j["epicyclic"] = jt.epicyclic;
     j["pitch"] = jt.pitch;
@@ -2127,6 +2131,7 @@ inline JointDesc jointFromJson(const nlohmann::json& j, const JointDesc& base) {
     jt.damping = jsonNumber(j, "damping", jt.damping);
     jt.breakForce = jsonNumber(j, "breakForce", jt.breakForce);
     if (j.contains("breakLateral") && j["breakLateral"].is_boolean()) jt.breakLateral = j["breakLateral"];
+    if (j.contains("enabled") && j["enabled"].is_boolean()) jt.enabled = j["enabled"];
     jt.ratio = jsonNumber(j, "ratio", jt.ratio);
     if (j.contains("epicyclic") && j["epicyclic"].is_boolean()) jt.epicyclic = j["epicyclic"];
     jt.pitch = jsonNumber(j, "pitch", jt.pitch);

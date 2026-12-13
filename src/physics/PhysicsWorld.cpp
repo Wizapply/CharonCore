@@ -126,6 +126,11 @@ std::vector<std::size_t> PhysicsWorld::takeBrokenJoints() {
     return p_->joints.takeBroken();
 }
 
+void PhysicsWorld::setJointEnabled(std::size_t joint, bool enabled) {
+    if (plugin_) return plugin_->setJointEnabled(joint, enabled);
+    p_->joints.setEnabled(joint, enabled);
+}
+
 // ---- ケーブル（本体は Cables）-----------------------------------------------
 
 std::size_t PhysicsWorld::addCable(const CableSpec& spec) {

@@ -362,6 +362,10 @@ public:
     bool jointBroken(std::size_t joint) const;
     // 直前の step() で外れたジョイント番号（取り出すと空になる）。
     std::vector<std::size_t> takeBrokenJoints();
+    // 実行中に外す / 戻す（物理プラグインの約束 v25）。外している間は拘束も力も掛けず反力 0、
+    // 破断も見ない。戻すと張ったときのつなぎ方のまま効く。破断とは別の状態（jointBroken は false）。
+    // プラグインはそのまま中継する。組み込みは Chrono のリンクの無効化（荷重の Bushing は変えない）。
+    void setJointEnabled(std::size_t joint, bool enabled);
 
     // ---- ケーブル（FEA）----------------------------------------------------
     // 戻り値はケーブル番号（作れなければ kInvalidId: FEA の無いビルド・

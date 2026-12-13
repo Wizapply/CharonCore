@@ -1017,6 +1017,8 @@ void Scene::buildJoints() {
         const std::size_t id = physics_.addJoint(spec);
         jointPhysIds_[i] = id;
         if (id != PhysicsWorld::kInvalidJoint) ++made;
+        // 開始時に外しておくジョイント（約束 v25）。開始・Reset・編集のたびにここを通る。
+        if (id != PhysicsWorld::kInvalidJoint && !j.enabled) physics_.setJointEnabled(id, false);
     }
     if (!joints.empty()) {
         LOGI("editor", "joints: %zu / %zu created", made, joints.size());
