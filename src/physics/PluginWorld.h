@@ -135,6 +135,8 @@ public:
 private:
     // 折れ線に沿う面の速度（v28）をプラグインへ渡す（2 点未満 = 外す）。
     void setSurfacePath(std::size_t id, const BodyOptions& options);
+    // 回転の面の速度（v31）をプラグインへ渡す（角速度が零 = 外す）。
+    void setSurfaceSpin(std::size_t id, const BodyOptions& options);
     explicit PluginWorld(plugin::World* world);
     std::size_t owner(std::size_t id) const;
     plugin::World* w_;

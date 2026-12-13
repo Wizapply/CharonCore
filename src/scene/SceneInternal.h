@@ -244,6 +244,11 @@ inline BodyOptions toBodyOptions(const ed::BodyDesc& d) {
     o.surfacePath.clear();
     for (const auto& p : d.surface.path) o.surfacePath.emplace_back(p.x, p.y, p.z);
     o.surfacePathSpeed = d.surface.pathSpeed;
+    constexpr double kDegToRad = 3.14159265358979323846 / 180.0;
+    o.surfaceSpin = chrono::ChVector3d(d.surface.spin.x, d.surface.spin.y, d.surface.spin.z) * kDegToRad;
+    o.surfaceSpinCenter =
+        chrono::ChVector3d(d.surface.spinCenter.x, d.surface.spinCenter.y, d.surface.spinCenter.z);
+    o.surfaceSpinRadius = d.surface.spinRadius;
     o.frictionModel = d.surface.frictionModel;
     o.frictionSolve = d.surface.frictionSolve;
     o.frictionNormal = d.surface.frictionNormal;
