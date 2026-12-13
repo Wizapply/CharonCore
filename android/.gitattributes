@@ -1,0 +1,4 @@
+# gradlew はシェルスクリプト = Windows でチェックアウトしても LF のまま（CRLF だと Linux / mac で動かない）。
+gradlew text eol=lf
+*.bat text eol=crlf
+*.jar binary

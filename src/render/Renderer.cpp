@@ -60,7 +60,17 @@ Renderer::Renderer(int width, int height, const std::string& materialPath,
             throw std::runtime_error("could not create the Vulkan engine for OpenXR");
         }
     } else {
+#ifdef __ANDROID__
+        // Android（XR ビューアの画面モード）: 既定は OpenGL ES なので Vulkan を指定する
+        // （Quest / Pico の OpenXR と同じバックエンドで確かめる）。
+        engine_ = Engine::Builder()
+                      .backend(Engine::Backend::VULKAN)
+                      .config(&engineConfig)
+                      .build();
+        if (!engine_) throw std::runtime_error("could not create the Vulkan engine");
+#else
         engine_ = Engine::Builder().config(&engineConfig).build();
+#endif
     }
 
     renderer_ = engine_->createRenderer();
@@ -410,6 +420,7 @@ Renderer::~Renderer() {
     destroyUi();
     destroySnapshot();  // スクリーンショット用のビュー（作っていれば）
     releaseXrEyes();    // OpenXR の目（main が先に返していなければ）
+    destroyScreenDiscs();  // 画面に重ねる円（fade.mat の材質インスタンスを使うので材質より先に）
     destroyFade();      // 画面のフェード（ビューごとの重ね・板・材質）。ビューより先に
     for (auto& slot : views_) {
         engine_->destroyCameraComponent(slot.cameraEntity);

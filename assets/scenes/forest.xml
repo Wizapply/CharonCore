@@ -26,7 +26,12 @@
   </visual>
   <asset>
     <event name="pickup">
-      <node id="1" type="onGrab" pos="40 40" target="-1"/>
+      <node id="1" type="onGrab" pos="40 40" target="-1" source="mouse|hand"/>
+      <node id="2" type="grabPull" pos="300 40" target="-1" value="1"/>
+      <wire from="1" to="2"/>
+    </event>
+    <event name="pickup_touch">
+      <node id="1" type="onGrab" pos="40 40" target="-1" source="touch"/>
       <node id="2" type="grabPull" pos="300 40" target="-1" value="1"/>
       <wire from="1" to="2"/>
     </event>
@@ -125,6 +130,7 @@
   </worldbody>
   <events>
     <event name="pickup"/>
+    <event name="pickup_touch"/>
     <event name="camera_control"/>
   </events>
 </wizengine>

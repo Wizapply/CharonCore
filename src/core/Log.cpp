@@ -17,6 +17,10 @@
 #else
 #include <unistd.h>
 #endif
+#ifdef __ANDROID__
+// Android の標準出力はどこにも出ないので、logcat（adb logcat -s Charon）へ書く。
+#include <android/log.h>
+#endif
 
 namespace wizengine {
 namespace logging {
@@ -108,6 +112,17 @@ void write(Level level, const char* tag, const char* fmt, ...) {
     // this keeps call sites converted from printf (which ended in "\n") clean.
     std::size_t n = std::strlen(msg);
     while (n > 0 && (msg[n - 1] == '\n' || msg[n - 1] == '\r')) msg[--n] = '\0';
+
+#ifdef __ANDROID__
+    // logcat は時刻とスレッドを自分で付けるので、付けるのは種類（タグ）とスレッド名だけ。
+    const int prio = level == Level::Debug  ? ANDROID_LOG_DEBUG
+                     : level == Level::Info ? ANDROID_LOG_INFO
+                     : level == Level::Warn ? ANDROID_LOG_WARN
+                                            : ANDROID_LOG_ERROR;
+    __android_log_print(prio, "Charon", "%-8s %s%s%s", threadName(),
+                        (tag && tag[0]) ? tag : "", (tag && tag[0]) ? ": " : "", msg);
+    return;
+#endif
 
     // Wall-clock time with milliseconds.
     const auto now = std::chrono::system_clock::now();

@@ -68,6 +68,11 @@ public:
     Session(const Session&) = delete;
     Session& operator=(const Session&) = delete;
 
+    // Android（Quest / Pico のスタンドアロン）: OpenXR のローダーとインスタンスに渡す
+    // JavaVM* と Activity の jobject（ANativeActivity の vm / clazz）。createInstance の前に
+    // 1 回呼ぶ。Android 以外では何もしない。
+    static void setAndroidContext(void* javaVm, void* activityObject);
+
     // インスタンスと HMD。失敗したら false と英語の理由（ログに出す）。
     bool createInstance(std::string& error);
     // Filament の Engine に渡す Vulkan の platform（createInstance の後）。Session が持つ

@@ -130,6 +130,9 @@ public:
         std::size_t physId = 0;
         double objX = 0.0, objY = 0.0, objZ = 0.0;  // 物のいまの位置
         double tgtX = 0.0, tgtY = 0.0, tgtZ = 0.0;  // カーソルが指す点
+        // 指で掴んでいる（ブラウザのタッチ・スマホの画面モード）。OnGrab の source で
+        // マウスと分ける（既定の pickup = マウスと手、pickup_touch = タッチ）。
+        bool touch = false;
         // XR の手で掴んでいる（Scene::updateXrHands）: 手が求める向きと、手の速度・
         // 角速度（ワールド）。grabPull はこれで位置に加えて向きも手に合わせる。
         bool hand = false;

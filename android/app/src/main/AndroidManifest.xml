@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Charon XR ビューア（Quest / Pico のスタンドアロン）。NativeActivity だけの APK
+     （Java / Kotlin のコードは無い）。OpenXR のローダーは Khronos の物を同梱し、
+     Quest（Meta）と Pico のランタイムを同じ APK から引く。OpenXR の無いスマホでは画面
+     モード（Activity の窓に描く）で動く。 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- 頭の位置を追う VR の機器向け。スマホにも入るように required は false
+         （Quest のストアに出すときは true に戻す）。 -->
+    <uses-feature android:name="android.hardware.vr.headtracking" android:required="false"
+                  android:version="1" />
+    <uses-feature android:name="android.hardware.vulkan.version" android:required="true"
+                  android:version="0x401000" />
+
+    <!-- Khronos の OpenXR ローダーがランタイムを探すための許可と問い合わせ先。 -->
+    <uses-permission android:name="org.khronos.openxr.permission.OPENXR" />
+    <uses-permission android:name="org.khronos.openxr.permission.OPENXR_SYSTEM" />
+    <queries>
+        <provider android:authorities="org.khronos.openxr.runtime_broker;org.khronos.openxr.system_runtime_broker" />
+        <intent>
+            <action android:name="org.khronos.openxr.OpenXRRuntimeService" />
+        </intent>
+        <intent>
+            <action android:name="org.khronos.openxr.OpenXRApiLayerService" />
+        </intent>
+    </queries>
+
+    <application
+        android:label="Charon XR"
+        android:hasCode="false"
+        android:allowBackup="false">
+
+        <!-- Quest: 対応する機種。Pico: VR アプリとして起動する。 -->
+        <meta-data android:name="com.oculus.supportedDevices"
+                   android:value="quest2|quest3|quest3s|questpro" />
+        <meta-data android:name="pvr.app.type" android:value="vr" />
+
+        <activity
+            android:name="android.app.NativeActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:theme="@style/CharonFullscreen"
+            android:screenOrientation="landscape"
+            android:resizeableActivity="false"
+            android:configChanges="density|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|uiMode">
+            <meta-data android:name="android.app.lib_name" android:value="charonxr" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="com.oculus.intent.category.VR" />
+                <category android:name="org.khronos.openxr.intent.category.IMMERSIVE_HMD" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

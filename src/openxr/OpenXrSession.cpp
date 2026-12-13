@@ -26,6 +26,7 @@
 namespace wizengine::openxr {
 
 struct Session::Impl {};
+void Session::setAndroidContext(void*, void*) {}
 Session::Session() : impl_(std::make_unique<Impl>()) {}
 Session::~Session() = default;
 bool Session::createInstance(std::string& error) {
@@ -58,13 +59,21 @@ void Session::shutdown() {}
 #else  // WIZ_HAVE_OPENXR
 
 #include <backend/platforms/VulkanPlatform.h>  // bluevk（Vulkan の型と関数の入れ物）
-#if defined(_WIN32)
+#if defined(__ANDROID__)
+#include <backend/platforms/VulkanPlatformAndroid.h>
+#elif defined(_WIN32)
 #include <backend/platforms/VulkanPlatformWindows.h>
 #else
 #include <backend/platforms/VulkanPlatformLinux.h>
 #endif
 
 #define XR_USE_GRAPHICS_API_VULKAN
+#if defined(__ANDROID__)
+// Quest / Pico のスタンドアロン: ローダーの初期化（XR_KHR_loader_init_android）と
+// インスタンスの作成（XR_KHR_android_create_instance）に JavaVM と Activity を渡す。
+#define XR_USE_PLATFORM_ANDROID
+#include <jni.h>
+#endif
 #include <openxr/openxr.h>
 #include <openxr/openxr_platform.h>
 
@@ -82,13 +91,23 @@ namespace wizengine::openxr {
 using namespace bluevk;
 using filament::backend::Platform;
 using filament::backend::VulkanPlatform;
-#if defined(_WIN32)
+#if defined(__ANDROID__)
+using PlatformBase = filament::backend::VulkanPlatformAndroid;
+#elif defined(_WIN32)
 using PlatformBase = filament::backend::VulkanPlatformWindows;
 #else
 using PlatformBase = filament::backend::VulkanPlatformLinux;
 #endif
 
 namespace {
+
+// Android の JavaVM* と Activity の jobject（setAndroidContext）。
+void* g_androidVm = nullptr;
+void* g_androidActivity = nullptr;
+
+// ランタイムが持っていれば有効にする拡張（無くても動く）。
+// XR_BD_controller_interaction = Pico 4 のコントローラのバインディング。
+constexpr const char* kOptionalExtensions[] = {"XR_BD_controller_interaction"};
 
 std::string xrResultText(XrInstance instance, XrResult r) {
     char buf[XR_MAX_RESULT_STRING_SIZE] = {0};
@@ -130,6 +149,11 @@ struct Session::Impl {
     bool floorLevel = false;
     std::string runtime, system;
     XrEnvironmentBlendMode blendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
+    // 有効にしたインスタンスの拡張（任意の物を使えるかの判定に）。
+    std::vector<std::string> extensions;
+    bool hasExtension(const char* name) const {
+        return std::find(extensions.begin(), extensions.end(), name) != extensions.end();
+    }
 
     PFN_xrGetVulkanGraphicsRequirements2KHR getRequirements = nullptr;
     PFN_xrCreateVulkanInstanceKHR createVkInstance = nullptr;
@@ -354,11 +378,43 @@ Session::Session() : impl_(std::make_unique<Impl>()) {}
 
 Session::~Session() { shutdown(); }
 
+void Session::setAndroidContext(void* javaVm, void* activityObject) {
+    g_androidVm = javaVm;
+    g_androidActivity = activityObject;
+}
+
 bool Session::createInstance(std::string& error) {
     Impl& s = *impl_;
+    XrResult r = XR_SUCCESS;
+#if defined(__ANDROID__)
+    // Android のローダーは、他の何より先に JavaVM と Activity で初期化する
+    // （XR_KHR_loader_init_android。ランタイムの選び方 = Quest / Pico の OpenXR を探すのに要る）。
+    if (!g_androidVm || !g_androidActivity) {
+        error = "Session::setAndroidContext was not called before createInstance";
+        return false;
+    }
+    {
+        PFN_xrInitializeLoaderKHR initLoader = nullptr;
+        r = xrGetInstanceProcAddr(XR_NULL_HANDLE, "xrInitializeLoaderKHR",
+                                  reinterpret_cast<PFN_xrVoidFunction*>(&initLoader));
+        if (XR_FAILED(r) || !initLoader) {
+            error = "the OpenXR loader has no xrInitializeLoaderKHR (" +
+                    xrResultText(XR_NULL_HANDLE, r) + ")";
+            return false;
+        }
+        XrLoaderInitInfoAndroidKHR li{XR_TYPE_LOADER_INIT_INFO_ANDROID_KHR};
+        li.applicationVM = g_androidVm;
+        li.applicationContext = g_androidActivity;
+        r = initLoader(reinterpret_cast<const XrLoaderInitInfoBaseHeaderKHR*>(&li));
+        if (XR_FAILED(r)) {
+            error = "xrInitializeLoaderKHR failed: " + xrResultText(XR_NULL_HANDLE, r);
+            return false;
+        }
+    }
+#endif
     // ランタイムが XR_KHR_vulkan_enable2 を持つか。
     uint32_t n = 0;
-    XrResult r = xrEnumerateInstanceExtensionProperties(nullptr, 0, &n, nullptr);
+    r = xrEnumerateInstanceExtensionProperties(nullptr, 0, &n, nullptr);
     if (XR_FAILED(r)) {
         error = "no OpenXR runtime is installed or active (xrEnumerateInstanceExtensionProperties: " +
                 xrResultText(XR_NULL_HANDLE, r) + ")";
@@ -377,21 +433,44 @@ bool Session::createInstance(std::string& error) {
         return false;
     }
 
-    const char* enabled[] = {XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME};
+    auto offered = [&](const char* name) {
+        for (const auto& e : exts) {
+            if (std::strcmp(e.extensionName, name) == 0) return true;
+        }
+        return false;
+    };
+    std::vector<const char*> enabled = {XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME};
+#if defined(__ANDROID__)
+    if (!offered(XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME)) {
+        error = "the OpenXR runtime does not offer XR_KHR_android_create_instance";
+        return false;
+    }
+    enabled.push_back(XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME);
+#endif
+    for (const char* name : kOptionalExtensions) {
+        if (offered(name)) enabled.push_back(name);
+    }
     XrInstanceCreateInfo ci{XR_TYPE_INSTANCE_CREATE_INFO};
+#if defined(__ANDROID__)
+    XrInstanceCreateInfoAndroidKHR androidInfo{XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR};
+    androidInfo.applicationVM = g_androidVm;
+    androidInfo.applicationActivity = g_androidActivity;
+    ci.next = &androidInfo;
+#endif
     std::snprintf(ci.applicationInfo.applicationName, XR_MAX_APPLICATION_NAME_SIZE, "%s",
                   "Charon Core");
     ci.applicationInfo.applicationVersion = 1;
     std::snprintf(ci.applicationInfo.engineName, XR_MAX_ENGINE_NAME_SIZE, "%s", "WizEngine");
     ci.applicationInfo.engineVersion = 1;
     ci.applicationInfo.apiVersion = XR_API_VERSION_1_0;  // 1.0 のランタイムでも動く
-    ci.enabledExtensionCount = 1;
-    ci.enabledExtensionNames = enabled;
+    ci.enabledExtensionCount = uint32_t(enabled.size());
+    ci.enabledExtensionNames = enabled.data();
     r = xrCreateInstance(&ci, &s.instance);
     if (XR_FAILED(r)) {
         error = "xrCreateInstance failed: " + xrResultText(XR_NULL_HANDLE, r);
         return false;
     }
+    s.extensions.assign(enabled.begin(), enabled.end());
     XrInstanceProperties ip{XR_TYPE_INSTANCE_PROPERTIES};
     if (XR_SUCCEEDED(xrGetInstanceProperties(s.instance, &ip))) {
         s.runtime = std::string(ip.runtimeName) + " " +
@@ -671,6 +750,7 @@ bool Session::Impl::createActions() {
         const char* run;       // 左の押し込み
         const char* squeeze;   // 握りボタン
         const char* trigger;   // トリガー
+        const char* extension = nullptr;  // 要るインスタンスの拡張（null = コアの機種）
     };
     const Profile profiles[] = {
         {"/interaction_profiles/oculus/touch_controller", "thumbstick", "thumbstick/click",
@@ -681,6 +761,9 @@ bool Session::Impl::createActions() {
          "squeeze/click", "trigger/value"},
         {"/interaction_profiles/htc/vive_controller", "trackpad", "trackpad/click",
          "squeeze/click", "trigger/click"},
+        // Pico 4（スタンドアロンの Pico の OpenXR ランタイム）。
+        {"/interaction_profiles/bytedance/pico4_controller", "thumbstick", "thumbstick/click",
+         "squeeze/value", "trigger/value", "XR_BD_controller_interaction"},
     };
     auto path = [&](const std::string& text) {
         XrPath out = XR_NULL_PATH;
@@ -689,6 +772,7 @@ bool Session::Impl::createActions() {
     };
     int accepted = 0;
     for (const Profile& p : profiles) {
+        if (p.extension && !hasExtension(p.extension)) continue;
         const std::string L = "/user/hand/left/input/";
         const std::string R = "/user/hand/right/input/";
         std::vector<XrActionSuggestedBinding> b = {

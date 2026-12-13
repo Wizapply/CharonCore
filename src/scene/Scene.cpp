@@ -174,7 +174,7 @@ public:
             BoxController& ctl = scene.boxController(cam);
             if (ctl.selected() != BoxController::kNone) {
                 // holding something: pull it（選んだだけの押下は離すまで動かさない）
-                if (!ctl.dragLocked()) ctl.setPointer(x, y);
+                if (!ctl.dragLocked()) ctl.setPointer(x, y, ed::jsonBool(msg, "touch", false));
             } else if (ed::jsonBool(msg, "touch", false) &&
                        lastPointer_.size() > cam && lastPointer_[cam].valid) {
                 // Touch only: a finger that grabbed nothing orbits instead.
@@ -526,6 +526,12 @@ std::size_t Scene::pickBoxAt(double ndcX, double ndcY,
                 bestT = hit;
             }
         }
+    }
+    // シミュレート中の掴めない物（<body grabbable="false">）は選ばない。当たりは止めるので、
+    // その後ろの物も掴まない（部屋の壁越しに外の物を掴まない）。エディタの選択はそのまま。
+    if (best != BoxController::kNone && mode() != ed::AppMode::Editor &&
+        !boxes_[best].desc.grabbable) {
+        best = BoxController::kNone;
     }
     lk.unlock();
 

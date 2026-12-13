@@ -82,6 +82,7 @@ bool Scene::pointerGrab(std::size_t cameraIndex, PointerGrab& out) {
     out.tgtX = target.x();
     out.tgtY = target.y();
     out.tgtZ = target.z();
+    out.touch = ctl.pointerIsTouch();
     return true;
 }
 
@@ -128,12 +129,15 @@ namespace {
 // 2 ノード。エンジンには焼き込まず、シーンのアセットとして持つ - 動きは全部
 // ノードで説明できる、という整理のため。付け先はワールド（誰が何を掴んでも
 // 効く）で、対象を書いていない（target = -1）ので「掴んだ物」に働く。
-ed::EventAssetDesc defaultPickupAsset() {
+// pickup はマウスと XR の手、pickup_touch は指（ブラウザのタッチ・スマホの画面
+// モード）を受ける（OnGrab の source）= 入力ごとに強さを変えたり片方だけ外したりできる。
+ed::EventAssetDesc defaultPickupAsset(const char* name, const char* source) {
     ed::EventAssetDesc a;
-    a.name = kMouseEventAsset;
+    a.name = name;
     ed::NodeDesc trigger;
     trigger.id = 1;
     trigger.kind = ed::NodeKind::OnGrab;
+    trigger.text = source;
     trigger.x = 40.0;
     trigger.y = 40.0;
     ed::NodeDesc action;
@@ -181,10 +185,12 @@ ed::EventAssetDesc defaultCameraControlAsset() {
 
 void Scene::resetEventsToDefaults() {
     std::vector<ed::EventAssetDesc> assets;
-    assets.push_back(defaultPickupAsset());
+    assets.push_back(defaultPickupAsset(kMouseEventAsset, "mouse|hand"));
+    assets.push_back(defaultPickupAsset(kTouchEventAsset, "touch"));
     assets.push_back(defaultCameraControlAsset());
     editor_.setEventAssets(std::move(assets),
-                           std::vector<std::string>{kMouseEventAsset, kCameraEventAsset});
+                           std::vector<std::string>{kMouseEventAsset, kTouchEventAsset,
+                                                    kCameraEventAsset});
     // オブジェクト側の付け先も落とす（アセットが総取っ替えになったので、
     // 残っていると存在しない名前を指し続ける）。
     {
@@ -375,7 +381,12 @@ void Scene::runEventGraph(double dt) {
     if (wantGrabs) {
         for (std::size_t c = 0; c < cameras_.size(); ++c) {
             PointerGrab g;
-            if (pointerGrab(c, g) && g.valid) grabs.push_back(g);
+            // 掴めない物（<body grabbable="false">）は pick が選ばないが、一覧からの選択などで
+            // 選ばれていても引かない。
+            if (pointerGrab(c, g) && g.valid && g.index < boxes_.size() &&
+                boxes_[g.index].desc.grabbable) {
+                grabs.push_back(g);
+            }
         }
         // XR の手（OpenXR のコントローラ。Scene::updateXrHands が目標を書く）。
         collectXrGrabs(grabs);
@@ -449,6 +460,12 @@ void Scene::runEventGraph(double dt) {
                 }
                 case ed::NodeKind::OnGrab:
                     for (const auto& g : grabs) {
+                        // 受ける入力の種類（空 = どれでも）。pickup と pickup_touch が同じ
+                        // 掴みを二重に引かないように。
+                        const ed::GrabSource src = g.hand    ? ed::GrabSource::Hand
+                                                   : g.touch ? ed::GrabSource::Touch
+                                                             : ed::GrabSource::Mouse;
+                        if (!ed::grabSourceMatches(n.text, src)) continue;
                         const int want = n.target >= 0 ? n.target : inst.owner;
                         if (want >= 0 && g.index != std::size_t(want)) continue;
                         GraphContext c = base;

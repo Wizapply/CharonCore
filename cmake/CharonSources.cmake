@@ -1,0 +1,225 @@
+# CharonCore のソースの一覧（本体の CMakeLists.txt と、Android / PC の XR ビューア
+# xrviewer/CMakeLists.txt が include する。ファイルを足したらここに 1 行足す）。
+# 呼び手が CHARON_ROOT（リポジトリの根）を決めてから include する。
+if(NOT CHARON_ROOT)
+    message(FATAL_ERROR "CharonSources.cmake: set CHARON_ROOT before including this file")
+endif()
+
+set(WIZ_APP_SOURCES
+    ${CHARON_ROOT}/src/app/AppConfig.cpp)
+# 物理のループと、エンジンの係（SceneComponent）の登録。配信も config.json も知らないので、
+# 本体の main と Android の入口（xrviewer/）が同じものを使う。
+set(WIZ_ENGINE_LOOP_SOURCES
+    ${CHARON_ROOT}/src/app/EngineComponents.cpp
+    ${CHARON_ROOT}/src/app/PhysicsLoop.cpp)
+# OpenXR の係（XR モード）。Filament の Vulkan の platform のヘッダを含むので
+# WIZ_RENDER_SOURCES と同じく MSVC では C++20。OpenXR が無いビルドでも同じファイルが
+# 「使えない」を返す実装になる（WIZ_HAVE_OPENXR が無いとき）。
+set(WIZ_OPENXR_SOURCES
+    ${CHARON_ROOT}/src/openxr/OpenXrSession.cpp)
+set(WIZ_CORE_SOURCES
+    ${CHARON_ROOT}/src/core/AssetError.cpp
+    ${CHARON_ROOT}/src/core/CpuAffinity.cpp
+    ${CHARON_ROOT}/src/core/FileBytes.cpp
+    ${CHARON_ROOT}/src/core/Log.cpp
+    ${CHARON_ROOT}/src/core/PortScan.cpp
+    ${CHARON_ROOT}/src/core/Trash.cpp
+    ${CHARON_ROOT}/src/core/Versions.cpp
+    ${CHARON_ROOT}/src/core/Xml.cpp)
+set(WIZ_PHYSICS_SOURCES
+    ${CHARON_ROOT}/src/physics/BodyFactory.cpp
+    ${CHARON_ROOT}/src/physics/BodyLoads.cpp
+    ${CHARON_ROOT}/src/physics/BodyMotion.cpp
+    ${CHARON_ROOT}/src/physics/BodyRegistry.cpp
+    ${CHARON_ROOT}/src/physics/Cables.cpp
+    ${CHARON_ROOT}/src/physics/ContactMaterials.cpp
+    ${CHARON_ROOT}/src/physics/ContactReport.cpp
+    ${CHARON_ROOT}/src/physics/Diagnostics.cpp
+    ${CHARON_ROOT}/src/physics/FluidParticles.cpp
+    ${CHARON_ROOT}/src/physics/GravityOverride.cpp
+    ${CHARON_ROOT}/src/physics/Joints.cpp
+    ${CHARON_ROOT}/src/physics/JointsManual.cpp
+    ${CHARON_ROOT}/src/physics/MeshCollision.cpp
+    ${CHARON_ROOT}/src/physics/ModalAnalysis.cpp
+    ${CHARON_ROOT}/src/physics/ModelImport.cpp
+    ${CHARON_ROOT}/src/physics/PhysicsSystem.cpp
+    ${CHARON_ROOT}/src/physics/PhysicsWorld.cpp
+    ${CHARON_ROOT}/src/physics/PhysicsWorldMotion.cpp
+    ${CHARON_ROOT}/src/physics/PhysicsWorldRegistry.cpp
+    ${CHARON_ROOT}/src/physics/PhysicsWorldSystem.cpp
+    ${CHARON_ROOT}/src/physics/PluginWorld.cpp
+    ${CHARON_ROOT}/src/physics/ShaftNetworks.cpp
+    ${CHARON_ROOT}/src/physics/ClothSim.cpp
+    ${CHARON_ROOT}/src/physics/Sleeping.cpp
+    ${CHARON_ROOT}/src/physics/SoftBodies.cpp
+    ${CHARON_ROOT}/src/physics/StaticPairs.cpp
+    ${CHARON_ROOT}/src/physics/TerrainContact.cpp
+    ${CHARON_ROOT}/src/physics/VelocityDamping.cpp)
+set(WIZ_RENDER_SOURCES
+    ${CHARON_ROOT}/src/render/EnvironmentLoader.cpp
+    ${CHARON_ROOT}/src/render/GltfLoader.cpp
+    ${CHARON_ROOT}/src/render/ImageLoader.cpp
+    ${CHARON_ROOT}/src/render/Renderer.cpp
+    ${CHARON_ROOT}/src/render/RendererSettings.cpp
+    ${CHARON_ROOT}/src/render/RendererLighting.cpp
+    ${CHARON_ROOT}/src/render/RendererShapes.cpp
+    ${CHARON_ROOT}/src/render/RendererMeshes.cpp
+    ${CHARON_ROOT}/src/render/RendererLines.cpp
+    ${CHARON_ROOT}/src/render/RendererOverlays.cpp
+    ${CHARON_ROOT}/src/render/RendererParticles.cpp
+    ${CHARON_ROOT}/src/render/RendererLiquid.cpp
+    ${CHARON_ROOT}/src/render/RendererWater.cpp
+    ${CHARON_ROOT}/src/render/RendererGround.cpp
+    ${CHARON_ROOT}/src/render/RendererTerrain.cpp
+    ${CHARON_ROOT}/src/render/RendererTerrainSurface.cpp
+    ${CHARON_ROOT}/src/render/RendererTextures.cpp
+    ${CHARON_ROOT}/src/render/RendererUiMeshes.cpp
+    ${CHARON_ROOT}/src/render/RendererUiTextures.cpp
+    ${CHARON_ROOT}/src/render/RendererUiViews.cpp
+    ${CHARON_ROOT}/src/render/RendererFade.cpp
+    ${CHARON_ROOT}/src/render/RendererScreenDiscs.cpp
+    ${CHARON_ROOT}/src/render/RendererSnapshot.cpp
+    ${CHARON_ROOT}/src/render/RendererXr.cpp
+    ${CHARON_ROOT}/src/render/SplatRenderer.cpp)
+set(WIZ_STREAMING_SOURCES
+    ${CHARON_ROOT}/src/streaming/HttpServer.cpp
+    ${CHARON_ROOT}/src/streaming/VideoStreamer.cpp
+    ${CHARON_ROOT}/src/streaming/X11Window.cpp
+    ${CHARON_ROOT}/src/streaming/WebRtcStreamer.cpp
+    ${CHARON_ROOT}/src/streaming/AudioDecode.cpp
+    ${CHARON_ROOT}/src/streaming/AudioPlayer.cpp)
+# オーディオの純粋な計算（クリップ・ミキサー・音声のスレッド。GStreamer を知らない）。
+set(WIZ_AUDIO_SOURCES
+    ${CHARON_ROOT}/src/audio/AudioClip.cpp
+    ${CHARON_ROOT}/src/audio/AudioMixer.cpp
+    ${CHARON_ROOT}/src/audio/AudioOutput.cpp)
+set(WIZ_DOCUMENT_SOURCES
+    ${CHARON_ROOT}/src/document/SceneDocument.cpp)
+set(WIZ_SCENE_SOURCES
+    ${CHARON_ROOT}/src/scene/CameraObject.cpp
+    ${CHARON_ROOT}/src/scene/EditorState.cpp
+    ${CHARON_ROOT}/src/scene/LibraryFlow.cpp
+    ${CHARON_ROOT}/src/scene/PrefabDefaults.cpp
+    ${CHARON_ROOT}/src/scene/Scene.cpp
+    ${CHARON_ROOT}/src/scene/SceneEdit.cpp
+    ${CHARON_ROOT}/src/scene/SceneEvents.cpp
+    ${CHARON_ROOT}/src/scene/SceneFluid.cpp
+    ${CHARON_ROOT}/src/scene/SceneAudio.cpp
+    ${CHARON_ROOT}/src/scene/SceneSwitch.cpp
+    ${CHARON_ROOT}/src/scene/SceneLibrary.cpp
+    ${CHARON_ROOT}/src/scene/SceneSerialize.cpp
+    ${CHARON_ROOT}/src/scene/SceneTerrain.cpp
+    ${CHARON_ROOT}/src/scene/SceneTerrainEdit.cpp
+    ${CHARON_ROOT}/src/scene/SceneTerrainFile.cpp
+    ${CHARON_ROOT}/src/scene/SceneTerrainPaint.cpp
+    ${CHARON_ROOT}/src/scene/SceneTerrainRender.cpp
+    ${CHARON_ROOT}/src/scene/SceneTerrainScatter.cpp
+    ${CHARON_ROOT}/src/scene/SceneTerrainScatterBody.cpp
+    ${CHARON_ROOT}/src/scene/SceneTerrainSculpt.cpp
+    ${CHARON_ROOT}/src/scene/SceneUiEvents.cpp
+    ${CHARON_ROOT}/src/scene/SceneUiPlane.cpp
+    ${CHARON_ROOT}/src/scene/SceneXr.cpp
+    ${CHARON_ROOT}/src/scene/SceneXrHands.cpp
+    ${CHARON_ROOT}/src/scene/SceneXrUi.cpp
+    ${CHARON_ROOT}/src/scene/UiHit.cpp
+    ${CHARON_ROOT}/src/scene/AssetUpload.cpp
+    ${CHARON_ROOT}/src/scene/SharedAssetFile.cpp
+    ${CHARON_ROOT}/src/scene/SoftLattice.cpp
+    ${CHARON_ROOT}/src/scene/UiFiles.cpp
+    ${CHARON_ROOT}/src/scene/UiJson.cpp
+    ${CHARON_ROOT}/src/scene/UiLibraryOps.cpp
+    ${CHARON_ROOT}/src/scene/UiOps.cpp
+    ${CHARON_ROOT}/src/scene/UiState.cpp)
+set(WIZ_COMPONENT_SOURCES
+    ${CHARON_ROOT}/src/components/AtDriveline.cpp
+    ${CHARON_ROOT}/src/components/EditorComponent.cpp
+    ${CHARON_ROOT}/src/components/EffectsComponent.cpp
+    ${CHARON_ROOT}/src/components/ClothComponent.cpp
+    ${CHARON_ROOT}/src/components/FluidComponent.cpp
+    ${CHARON_ROOT}/src/components/GizmoComponent.cpp
+    ${CHARON_ROOT}/src/components/PrefabComponent.cpp
+    ${CHARON_ROOT}/src/components/ScatterComponent.cpp
+    ${CHARON_ROOT}/src/components/ControlComponent.cpp
+    ${CHARON_ROOT}/src/components/TerrainComponent.cpp
+    ${CHARON_ROOT}/src/components/UiInputComponent.cpp
+    ${CHARON_ROOT}/src/components/UiPointerInput.cpp
+    ${CHARON_ROOT}/src/components/UiRenderComponent.cpp
+    ${CHARON_ROOT}/src/components/UiSelectionFrame.cpp
+    ${CHARON_ROOT}/src/components/SoftCarComponent.cpp
+    ${CHARON_ROOT}/src/components/VehicleComponent.cpp)
+set(WIZ_FORMULA_SOURCES
+    ${CHARON_ROOT}/src/formula/Formula.cpp
+    ${CHARON_ROOT}/src/formula/FormulaText.cpp
+    ${CHARON_ROOT}/src/formula/FormulaXml.cpp
+    ${CHARON_ROOT}/src/formula/LuaFormula.cpp)
+set(WIZ_CONTROL_SOURCES
+    ${CHARON_ROOT}/src/control/ControlSignals.cpp
+    ${CHARON_ROOT}/src/control/ControlTemplates.cpp
+    ${CHARON_ROOT}/src/control/TableData.cpp)
+set(WIZ_TRANSMISSION_SOURCES
+    ${CHARON_ROOT}/src/transmission/AtControl.cpp
+    ${CHARON_ROOT}/src/transmission/AtKinematics.cpp
+    ${CHARON_ROOT}/src/transmission/AtSignals.cpp
+    ${CHARON_ROOT}/src/transmission/AtTypes.cpp
+    ${CHARON_ROOT}/src/transmission/AtXml.cpp)
+set(WIZ_VEHICLE_SOURCES
+    ${CHARON_ROOT}/src/vehicle/Powertrain.cpp
+    ${CHARON_ROOT}/src/vehicle/SoftTire.cpp
+    ${CHARON_ROOT}/src/vehicle/VehicleModel.cpp
+    ${CHARON_ROOT}/src/vehicle/VehicleTypes.cpp
+    ${CHARON_ROOT}/src/vehicle/VehicleXml.cpp
+    ${CHARON_ROOT}/src/vehicle/WheelController.cpp)
+# ソフトボディ車（ノード＆ビームの網の生成と積分。純粋な計算 = Chrono も Filament も知らない）。
+set(WIZ_SOFTCAR_SOURCES
+    ${CHARON_ROOT}/src/softcar/SoftCarBuilder.cpp
+    ${CHARON_ROOT}/src/softcar/SoftCarMesh.cpp
+    ${CHARON_ROOT}/src/softcar/SoftCarSolver.cpp)
+# XR カメラ（一人称のリグと移動の計算。純粋 = Chrono も Filament も知らない）。
+set(WIZ_XR_SOURCES
+    ${CHARON_ROOT}/src/xr/XrRig.cpp)
+# 流体（水面の浮力・抗力と流体粒子の配置。純粋な計算 = Chrono も Filament も知らない）。
+set(WIZ_FLUID_SOURCES
+    ${CHARON_ROOT}/src/fluid/FluidSeed.cpp
+    ${CHARON_ROOT}/src/fluid/FluidSurface.cpp
+    ${CHARON_ROOT}/src/fluid/WaterForces.cpp)
+# ガウシアンスプラッティング（3DGS の .ply の読み込み・並べ替え・球面調和。純粋な計算）。
+set(WIZ_SPLAT_SOURCES
+    ${CHARON_ROOT}/src/splat/SplatCloud.cpp
+    ${CHARON_ROOT}/src/splat/SplatSort.cpp)
+set(WIZ_TERRAIN_SOURCES
+    ${CHARON_ROOT}/src/terrain/HeightField.cpp
+    ${CHARON_ROOT}/src/terrain/HeightFieldOps.cpp
+    ${CHARON_ROOT}/src/terrain/Heightmap.cpp
+    ${CHARON_ROOT}/src/terrain/TerrainAutoPaint.cpp
+    ${CHARON_ROOT}/src/terrain/TerrainBrush.cpp
+    ${CHARON_ROOT}/src/terrain/TerrainContact.cpp
+    ${CHARON_ROOT}/src/terrain/TerrainFile.cpp
+    ${CHARON_ROOT}/src/terrain/TerrainLibrary.cpp
+    ${CHARON_ROOT}/src/terrain/TerrainNoise.cpp
+    ${CHARON_ROOT}/src/terrain/TerrainScatter.cpp
+    ${CHARON_ROOT}/src/terrain/TerrainUndo.cpp)
+set(WIZ_AUTOGEN_SOURCES
+    ${CHARON_ROOT}/src/components/AutoGenComponent.cpp
+    ${CHARON_ROOT}/src/autogen/AiClients.cpp
+    ${CHARON_ROOT}/src/autogen/AiConfig.cpp
+    ${CHARON_ROOT}/src/autogen/GlbBounds.cpp
+    ${CHARON_ROOT}/src/autogen/HttpClient.cpp
+    ${CHARON_ROOT}/src/autogen/ImageEncode.cpp
+    ${CHARON_ROOT}/src/autogen/SceneDigest.cpp
+    ${CHARON_ROOT}/src/autogen/SceneHistory.cpp
+    ${CHARON_ROOT}/src/autogen/ScenePrompt.cpp
+    ${CHARON_ROOT}/src/autogen/SceneGenerator.cpp
+    ${CHARON_ROOT}/src/autogen/SceneOperator.cpp
+    ${CHARON_ROOT}/src/autogen/SceneLayout.cpp)
+set(WIZ_UI_SOURCES
+    ${CHARON_ROOT}/src/ui/FontAtlas.cpp
+    ${CHARON_ROOT}/src/ui/UiButton.cpp
+    ${CHARON_ROOT}/src/ui/UiImage.cpp
+    ${CHARON_ROOT}/src/ui/UiKinds.cpp
+    ${CHARON_ROOT}/src/ui/UiLayout.cpp
+    ${CHARON_ROOT}/src/ui/UiMesh.cpp
+    ${CHARON_ROOT}/src/ui/UiProps.cpp
+    ${CHARON_ROOT}/src/ui/UiSdf.cpp
+    ${CHARON_ROOT}/src/ui/UiText.cpp
+    ${CHARON_ROOT}/src/ui/UiValue.cpp
+    ${CHARON_ROOT}/src/ui/UiXml.cpp)

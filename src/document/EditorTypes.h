@@ -527,6 +527,10 @@ struct BodyDesc {
     // false = 休ませて始める（動かず何とも当たらない。制御器の body:<名前>.enabled で戻す。
     // 物理プラグインの約束 v22）。開始・Reset でこの値に戻る。
     bool enabled = true;
+    // false = シミュレート中にマウス・タッチ・XR の手で掴めない（クリック / タッチ / 手のレイは
+    // この物で止まる = 後ろの物も掴まない）。部屋・建物のような、揺らす・動かすけれど人が
+    // 掴んで引っぱる物ではないもの向け。エディタでの選択・配置には効かない。
+    bool grabbable = true;
     Color3 color;
     // 材質（PBR）。色と違って「どう光るか」だけを決める。
     MaterialDesc material;
@@ -1044,7 +1048,9 @@ enum class NodeKind {
     OnCollision,  // 対象オブジェクトが何かに「新しく」触れた（接触の立ち上がり）
     OnSimStart,   // シミュレート開始の最初のステップ
     OnTimer,      // seconds ごとに繰り返し
-    OnGrab,       // マウス / XR の手で掴んでいる間、毎ステップ（掴んだ物が文脈に乗る）
+    OnGrab,       // マウス / タッチ / XR の手で掴んでいる間、毎ステップ（掴んだ物が文脈に乗る）。
+                  // text = 受ける入力の種類（"mouse|touch|hand" の一部、空 = どれでも。
+                  // XML では source 属性。normalizeGrabSource）
     OnJointBreak, // ジョイント（target、-1 = どれでも）が破断した（breakForce）
     // シミュレート中の毎ステップ（= 物理のフレーム）。カメラを追わせる・
     // 毎フレーム力を掛ける、など「ずっと効かせたい」アクションの起点。
@@ -1155,6 +1161,41 @@ inline std::string normalizeInputKeys(const std::string& s) {
     if (has("shift")) add("shift");
     if (has("alt")) add("alt");
     return out;
+}
+// OnGrab が受ける入力の種類（掴んだのがマウス / タッチ / XR の手のどれか）。既定の
+// pickup は "mouse|hand"、pickup_touch は "touch" = 1 つの掴みを 2 本が両方引かない。
+enum class GrabSource { Mouse, Touch, Hand };
+inline const char* grabSourceName(GrabSource s) {
+    switch (s) {
+        case GrabSource::Mouse: return "mouse";
+        case GrabSource::Touch: return "touch";
+        case GrabSource::Hand: return "hand";
+    }
+    return "";
+}
+// 種類の並び（"mouse|hand" など）の正規化: 知っている名前だけを mouse → touch → hand の
+// 順に | でつなぐ（大文字・区切りの違いを吸収し、知らない名前は落とす）。3 つとも書いたら
+// 空（= どれでも）。
+inline std::string normalizeGrabSource(const std::string& s) {
+    const std::string low = toLowerAscii(s);
+    auto has = [&low](const char* w) { return low.find(w) != std::string::npos; };
+    const bool m = has("mouse");
+    const bool t = has("touch");
+    const bool h = has("hand");
+    if (m && t && h) return std::string();
+    std::string out;
+    auto add = [&out](const char* w) {
+        if (!out.empty()) out += "|";
+        out += w;
+    };
+    if (m) add("mouse");
+    if (t) add("touch");
+    if (h) add("hand");
+    return out;
+}
+// 並び（正規化済み）がこの種類を受けるか。空 = どれでも。
+inline bool grabSourceMatches(const std::string& sources, GrabSource s) {
+    return sources.empty() || sources.find(grabSourceName(s)) != std::string::npos;
 }
 // 書いた修飾キーを全部押しているか（書いていないキーは問わない）。
 inline bool inputKeysHeld(const std::string& keys, bool ctrl, bool shift, bool alt) {
@@ -1884,6 +1925,7 @@ inline nlohmann::json toJson(const BodyDesc& b) {
     j["fixed"] = b.fixed;
     j["kinematic"] = b.kinematic;
     j["enabled"] = b.enabled;
+    j["grabbable"] = b.grabbable;
     j["hullParts"] = b.hullParts;
     j["color"] = colorToHex(b.color);
     j["material"] = toJson(b.material);  // 材質（PBR）
@@ -1954,6 +1996,7 @@ inline BodyDesc bodyFromJson(const nlohmann::json& j, const BodyDesc& base) {
     b.fixed = j.value("fixed", b.fixed);
     b.kinematic = j.value("kinematic", b.kinematic);
     b.enabled = j.value("enabled", b.enabled);
+    b.grabbable = jsonBool(j, "grabbable", b.grabbable);
     b.hullParts = j.value("hullParts", b.hullParts);
     if (j.contains("color") && j["color"].is_string()) {
         b.color = colorFromHex(j["color"], b.color);
@@ -3382,6 +3425,8 @@ inline NodeDesc clampNode(NodeDesc n) {
                         : std::string();
         n.text = normalizeInputKeys(n.text);
     }
+    // 掴みのトリガー: 受ける入力の種類（正規化した並び、空 = どれでも）。
+    if (n.kind == NodeKind::OnGrab) n.text = normalizeGrabSource(n.text);
     // OnCollision の vec は「求める接触の向き」（零 = 問わない）。NodeDesc の
     // 既定 (0, 5, 0) は ApplyImpulse のためのものなので、そのまま残すと作った
     // ばかりの衝突トリガーが「上から乗ったとき」だけになる。既定値のままなら

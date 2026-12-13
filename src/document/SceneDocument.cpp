@@ -581,6 +581,7 @@ xml::Element bodyElement(const BodyDesc& b) {
     body.setBool("fixed", b.fixed);
     if (b.kinematic) body.setBool("kinematic", true);
     if (!b.enabled) body.setBool("enabled", false);
+    if (!b.grabbable) body.setBool("grabbable", false);
 
     // geom の無いボディ（プレハブの部品だけ）: MJCF と同じく <geom> を書かず、
     // 質量だけ body に付ける。
@@ -627,6 +628,7 @@ BodyDesc bodyFromXml(const xml::Element& e,
     b.fixed = e.boolean("fixed", b.fixed);
     b.kinematic = e.boolean("kinematic", b.kinematic);
     b.enabled = e.boolean("enabled", b.enabled);
+    b.grabbable = e.boolean("grabbable", b.grabbable);
 
     // 構造の検査。MJCF の入れ子 <body> は親からの相対姿勢なので、姿勢を
     // 合成せずに取り込むと物が別の場所に出る - 黙って捨てず、必ず伝える。
@@ -1691,6 +1693,8 @@ xml::Element nodeElement(const NodeDesc& n) {
             setColor(e, "fadergba", n.color);
         }
     }
+    // 掴みのトリガー: 受ける入力の種類（空 = どれでも = 書かない）。
+    if (n.kind == NodeKind::OnGrab && !n.text.empty()) e.set("source", n.text);
     // マウスの入力のトリガー: ボタンと修飾キー（空 = 問わない = 書かない）。
     if (nodeIsInput(n.kind)) {
         if (!n.element.empty()) e.set("button", n.element);
@@ -1783,6 +1787,15 @@ NodeDesc nodeFromXml(const xml::Element& e, Warn& warn) {
         if (normalizeInputKeys(n.text).empty() && !n.text.empty()) {
             warn("<node> keys=\"" + n.text +
                  "\" names no known key (ctrl / shift / alt) - reading as none");
+        }
+    } else if (n.kind == NodeKind::OnGrab) {
+        n.text = e.attr("source");
+        const std::string low = toLowerAscii(n.text);
+        if (!n.text.empty() && low.find("mouse") == std::string::npos &&
+            low.find("touch") == std::string::npos && low.find("hand") == std::string::npos) {
+            // 知っている名前が 1 つも無い（3 つ全部書いたときの空 = どれでも、とは別）。
+            warn("<node type=\"onGrab\"> source=\"" + n.text +
+                 "\" names no known input (mouse / touch / hand) - reading as any");
         }
     } else if (nodeIsCameraInput(n.kind)) {
         n.value = e.number("scale", 0.0);

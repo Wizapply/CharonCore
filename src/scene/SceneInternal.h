@@ -73,6 +73,9 @@ namespace scene_detail {
 // Scene::resetEventsToDefaults）。既定シーン assets/scenes/default.xml にも
 // 同じ名前で書いてある。
 inline constexpr const char* kMouseEventAsset = "pickup";
+// 既定のタッチ操作スクリプト。pickup と同じ 2 ノードで、OnGrab が指の掴み（ブラウザの
+// タッチ・スマホの画面モード）だけを受ける。pickup はマウスと XR の手だけを受ける。
+inline constexpr const char* kTouchEventAsset = "pickup_touch";
 // 既定のカメラ操作スクリプト（シミュレート中のドラッグとホイールでカメラを動かす）。
 // pickup と同じく、節を持たない文書と全消しが作って付ける（defaultCameraControlAsset）。
 // 同梱シーンは共通イベント assets/events/camera_control.xml を参照する。

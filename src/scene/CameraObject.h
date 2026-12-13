@@ -95,7 +95,10 @@ public:
     };
     bool isXr() const { return xr_.load(std::memory_order_relaxed); }
     // XR にする / やめる。on なら設計値を入れて実行状態もそこへ戻す。
-    void setXr(bool on, const XrDesign& design = XrDesign{});
+    // （既定の引数 XrDesign{} はクラスの中では書けない = clang は既定値付きのメンバを持つ
+    // 入れ子の型をクラスの定義が終わるまで使わせない。設計値の無い方は別の口にした。）
+    void setXr(bool on, const XrDesign& design);
+    void setXr(bool on) { setXr(on, XrDesign{}); }
     XrDesign xrDesign() const;
     // 設計値を差し替える。resetRuntime なら実行状態も設計の姿勢へ戻す（位置・向きを
     // 編集したとき）。数値だけ（速さなど）の変更は false = 歩いた位置を保つ。

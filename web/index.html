@@ -282,6 +282,10 @@
             <span>固定（土台）</span>
             <input id="edFixed" type="checkbox" onchange="applyFixed()">
           </div>
+          <div class="edRow">
+            <span title="外すと、シミュレート中にマウス・タッチ・XR の手で掴めなくなる（部屋・建物など）。XML では &lt;body grabbable=&quot;false&quot;&gt;">掴める</span>
+            <input id="edGrabbable" type="checkbox" onchange="applyGrabbable()">
+          </div>
           <!-- メッシュ（glTF / ガウシアンスプラッティング）の当たり判定の形。
                XML では <geom type="mesh" collision="mesh|trimesh|sphere|none">。 -->
           <div class="edRow" id="edRowCollision" hidden>

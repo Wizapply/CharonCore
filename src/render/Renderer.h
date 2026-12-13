@@ -682,17 +682,38 @@ public:
     // 出さない。前と同じ値なら何もしない。最初に濃さ > 0 を受けたときに板を作る。
     void setScreenFade(float r, float g, float b, float a);
 
+    // ---- 画面に重ねる円（RendererScreenDiscs.cpp。RENDER スレッド）-------------
+    // XR ビューアの画面モードのテスト UI（仮想スティック）用。OpenXR の目のビュー
+    // （renderXrEye）の一番上に、窓の画素の座標で円・輪を重ねる（暗転より手前）。カメラの
+    // ビュー（映像・窓）とスクリーンショットには出さない。HMD のモードでは何も渡さない。
+    struct ScreenDisc {
+        float x = 0.0f, y = 0.0f;  // 中心（窓の px、左上が原点・下へ +）
+        float radius = 0.0f;       // 外の半径（px）
+        float inner = 0.0f;        // 内の半径（px、0 = 塗りつぶし、> 0 = 輪）
+        float r = 1.0f, g = 1.0f, b = 1.0f, a = 1.0f;  // リニアの色と不透明度
+    };
+    static constexpr std::size_t kMaxScreenDiscs = 16;
+    // 重ねる円の一覧（後の円ほど手前、kMaxScreenDiscs まで）。空 = 何も重ねない。前と同じなら
+    // 頂点も色も送り直さない。最初に 1 つ以上受けたときに材質インスタンスとメッシュを作る。
+    void setScreenDiscs(const std::vector<ScreenDisc>& discs);
+
     // ---- OpenXR の目（RendererXr.cpp。RENDER スレッド）----------------------
     // 目 1 つぶんのビュー。nativeSwapChain は openxr::Session::eyeSwapChainToken（platform が
     // OpenXR のスワップチェーンとして扱う印）。カメラのビュー（views_）とは別の番号。
+    // 既定の platform では窓（ANativeWindow* / HWND）も渡せる = XR ビューアの画面モードは
+    // これで画面へ直接描く（読み戻し無し。投影は画面の画角を視野の角度にして渡す）。
     std::size_t addXrEye(void* nativeSwapChain, int width, int height);
     std::size_t xrEyeCount() const { return xrEyes_.size(); }
     // 1 つの目を描く。worldFromEye は目の姿勢（列優先の 4x4、-Z が前・+Y が上）、視野は
     // OpenXR の角度（ラジアン。左と下は負）。false = Filament がフレームを飛ばした
     // （その目は描けていない）。TAA・スクリーン空間反射・被写界深度・ビネットは切る
     // （前のフレームや画面の外を使う・目ごとに食い違う・HMD では不快）。
+    // honorSkip = true（XR ビューアの画面モード）は Filament の「飛ばせ」に従い、描かずに
+    // false を返す（画面のスワップチェーンは HMD と違い xrWaitFrame の間合いが無いので、
+    // 従わないとフレームの予定表があふれる）。
     bool renderXrEye(std::size_t eye, const double worldFromEye[16], double angleLeft,
-                     double angleRight, double angleUp, double angleDown);
+                     double angleRight, double angleUp, double angleDown,
+                     bool honorSkip = false);
     // 目に出す UI の板（camera / world の Canvas）を、どのカメラのビューの板にするか
     // （HMD で見ているカメラのビュー番号。板の姿勢と可視はビューごとなので、目はその
     // ビューの値で描く）。-1 = 当て直さない（最後に描いたビューのまま）。overlay の Canvas は
@@ -796,6 +817,8 @@ private:
         // 画面のフェードを重ねるビュー（RendererFade.cpp。最初に重ねるときに作る。
         // シーン・カメラ・板は全ビューで共有）。null = まだ無い。
         filament::View* fadeView = nullptr;
+        // 画面に重ねる円のビュー（RendererScreenDiscs.cpp。OpenXR の目だけ）。null = まだ無い。
+        filament::View* discView = nullptr;
     };
     std::vector<ViewSlot> views_;
     // スクリーンショット用の専用ビュー（最初の captureSnapshot で作る。captures は
@@ -826,6 +849,28 @@ private:
     filament::VertexBuffer* fadeVb_ = nullptr;
     filament::IndexBuffer* fadeIb_ = nullptr;
     float fadeColor_[4] = {0.0f, 0.0f, 0.0f, 0.0f};  // 最後に受けた r g b a（リニア）
+
+    // ---- 画面に重ねる円（RendererScreenDiscs.cpp）------------------------------
+    // 円ごとに 1 つのレンダラブル（輪の三角形の帯 + fade.mat の材質インスタンス = 1 色）を、
+    // 円だけのシーンに出し入れする。カメラは窓の px の直交投影（重ねるときにビューの大きさで
+    // 入れ直す）。
+    void renderScreenDiscsOver(ViewSlot& slot);
+    void destroyDiscView(ViewSlot& slot);
+    void destroyScreenDiscs();
+    struct DiscSlot {
+        utils::Entity entity;
+        filament::VertexBuffer* vb = nullptr;
+        filament::MaterialInstance* mi = nullptr;
+        bool shown = false;
+        ScreenDisc last;
+        bool valid = false;  // last に入っている値が送ってある
+    };
+    std::vector<DiscSlot> discSlots_;
+    filament::Scene* discScene_ = nullptr;
+    filament::Camera* discCamera_ = nullptr;
+    utils::Entity discCameraEntity_;
+    filament::IndexBuffer* discIb_ = nullptr;
+    std::size_t discCount_ = 0;
 
     // ---- UI（RendererUiViews.cpp / RendererUiMeshes.cpp）----------------------
     // テクスチャ 1 枚と、それを使う材質インスタンス（画像用と字用。テクスチャを
