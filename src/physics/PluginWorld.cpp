@@ -481,6 +481,17 @@ void PluginWorld::setJointEnabled(std::size_t joint, bool enabled) {
     w_->setJointEnabled(joint, enabled);  // 範囲の外はプラグインが無視する
 }
 
+bool PluginWorld::rayCast(const chrono::ChVector3d& origin, const chrono::ChVector3d& dir,
+                          double maxDist, RayResult& out) {
+    pl::RayHit hit;
+    if (!w_->rayCast(toPl(origin), toPl(dir), maxDist, hit)) return false;
+    out.distance = hit.distance;
+    out.px = hit.point.x; out.py = hit.point.y; out.pz = hit.point.z;
+    out.nx = hit.normal.x; out.ny = hit.normal.y; out.nz = hit.normal.z;
+    out.body = hit.body == pl::kInvalidBody ? hit.body : owner(hit.body);
+    return true;
+}
+
 std::vector<std::size_t> PluginWorld::takeBrokenJoints() {
     std::vector<std::size_t> out;
     std::size_t buf[64];

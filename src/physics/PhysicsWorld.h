@@ -339,6 +339,15 @@ public:
     // 出る）。イベントの「強くぶつかったとき」「上から乗ったとき」の判定用。
     std::vector<ContactInfo> activeContacts() const;
 
+    // ---- 線分の当たり（制御器の ray:<名前>）--------------------------------
+    // origin から dir（正規化して使う）の向きへ maxDist (m) までの線分を、全部のボディの
+    // 当たり形状に当て、一番近い当たりを out に入れて true。当たらなければ false。
+    // 直前の step() の後の姿勢で当てる（物理には影響しない）。物理スレッドから呼ぶこと。
+    // Core は Chrono の衝突系の RayHit（Multicore では当たらないことがある）、プラグインは
+    // 約束 v26 の World::rayCast。テレイン（<terrain>。自前の接触）は当てない。
+    bool rayCast(const chrono::ChVector3d& origin, const chrono::ChVector3d& dir, double maxDist,
+                 RayResult& out);
+
     // ---- ジョイント -------------------------------------------------------
     // anchor / axis はワールド座標。axis は Revolute の回転軸、Prismatic の
     // スライド方向で、それ以外では無視される。distance は Distance 専用で、
