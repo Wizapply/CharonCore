@@ -241,6 +241,9 @@ inline BodyOptions toBodyOptions(const ed::BodyDesc& d) {
     o.poisson = d.surface.poisson;
     o.surfaceVelocity =
         chrono::ChVector3d(d.surface.velocity.x, d.surface.velocity.y, d.surface.velocity.z);
+    o.surfacePath.clear();
+    for (const auto& p : d.surface.path) o.surfacePath.emplace_back(p.x, p.y, p.z);
+    o.surfacePathSpeed = d.surface.pathSpeed;
     o.frictionModel = d.surface.frictionModel;
     o.frictionSolve = d.surface.frictionSolve;
     o.frictionNormal = d.surface.frictionNormal;

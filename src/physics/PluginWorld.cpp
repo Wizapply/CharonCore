@@ -184,11 +184,20 @@ void PluginWorld::setRollingFriction(float rolling, float spinning) {
     w_->setRollingFriction(rolling, spinning);
 }
 
+void PluginWorld::setSurfacePath(std::size_t id, const BodyOptions& options) {
+    std::vector<pl::Vec3> pts;
+    pts.reserve(options.surfacePath.size());
+    for (const auto& p : options.surfacePath) pts.push_back(pl::Vec3{p.x(), p.y(), p.z()});
+    w_->setBodySurfacePath(id, pts.empty() ? nullptr : pts.data(), pts.size(),
+                           options.surfacePathSpeed);
+}
+
 void PluginWorld::setBodySurface(std::size_t id, const BodyOptions& options) {
     if (id == kInvalidId) return;
     w_->setBodySurface(id, options.friction, options.restitution, options.rolling);
     const auto& v = options.surfaceVelocity;
     w_->setBodySurfaceVelocity(id, pl::Vec3{v.x(), v.y(), v.z()});
+    setSurfacePath(id, options);  // v28。2 点未満 = 外す
     w_->setBodyContactStiffness(id, options.young);  // v11。負 = 既定に戻す
     w_->setBodyFrictionModel(id, frictionModelOf(options));  // v23。既定 = 元に戻す
     w_->setBodyContactReduction(id, std::max(0, options.contactReduce));  // v24。0 = 元に戻す
@@ -403,6 +412,8 @@ std::size_t PluginWorld::withOptions(std::size_t id, const BodyOptions& options)
     if (id != kInvalidId && (v.x() != 0.0 || v.y() != 0.0 || v.z() != 0.0)) {
         w_->setBodySurfaceVelocity(id, pl::Vec3{v.x(), v.y(), v.z()});
     }
+    // 折れ線に沿う面の速度（v28）は 2 点以上あるときだけ呼ぶ。
+    if (id != kInvalidId && options.surfacePath.size() >= 2) setSurfacePath(id, options);
     // 摩擦モデル（v23）は既定でないときだけ呼ぶ。
     if (id != kInvalidId && options.hasFrictionModel()) {
         w_->setBodyFrictionModel(id, frictionModelOf(options));
