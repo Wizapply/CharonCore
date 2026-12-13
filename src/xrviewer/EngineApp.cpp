@@ -368,10 +368,10 @@ public:
         sy_ = tanScreen / tanMain;
     }
 
-    // 押す / 動かす / 離すを 1 つずつ。掴まないマウスの動きは lookDx / lookDy へ足す。
-    // タッチの空振りは何もしない（見回しは回転スティック。指がずれて見回してしまうため）。
-    void apply(Scene& scene, std::size_t cam, const ScreenPointer& p, double& lookDx,
-               double& lookDy) {
+    // 押す / 動かす / 離すを 1 つずつ。物の上で押したら掴み、空振りは何もしない（見回しは
+    // スマホの回転スティックと PC の窓の右ドラッグ = 窓が lookDx / lookDy に入れる。空振りの
+    // ドラッグで見回すと、掴もうとした指 / マウスがずれて画面が動いてしまうため）。
+    void apply(Scene& scene, std::size_t cam, const ScreenPointer& p) {
         using Phase = ScreenPointer::Phase;
         if (p.phase == Phase::Down) {
             if (grabId_ < 0 && send(scene, cam, "pick", p) &&
@@ -380,7 +380,6 @@ public:
                 send(scene, cam, "drag", p);
                 return;
             }
-            if (!p.touch) look_[p.id] = {p.x, p.y};
             return;
         }
         if (p.id == grabId_) {
@@ -392,19 +391,12 @@ public:
             }
             return;
         }
-        const auto it = look_.find(p.id);
-        if (it == look_.end()) return;
-        lookDx += p.x - it->second.first;
-        lookDy += p.y - it->second.second;
-        if (p.phase == Phase::Up) look_.erase(it);
-        else it->second = {p.x, p.y};
     }
 
-    // 窓を失った・カメラが替わった: 掴みを離し、見回しの指を忘れる。
+    // 窓を失った・カメラが替わった: 掴みを離す。
     void reset(Scene& scene, std::size_t cam) {
         if (grabId_ >= 0) send(scene, cam, "release", ScreenPointer{});
         grabId_ = -1;
-        look_.clear();
     }
 
 private:
@@ -427,7 +419,6 @@ private:
     int w_ = 1, h_ = 1;
     double sx_ = 1.0, sy_ = 1.0;
     int grabId_ = -1;                                  // 掴んでいる指（-1 = 無し）
-    std::map<int, std::pair<double, double>> look_;    // 見回しの指の前の位置
 };
 
 // 画面モード（OpenXR が無いとき）。呼び手の窓へ 1 枚の絵を描く。
@@ -490,7 +481,7 @@ int runScreen(const Options& options) {
         ScreenInput si = screen.input ? screen.input() : ScreenInput{};
         const double halfV = kScreenFovDeg * kPi / 360.0;
         grab.setView(curW, curH, halfV, renderer);
-        for (const ScreenPointer& p : si.pointers) grab.apply(scene, cam, p, si.lookDx, si.lookDy);
+        for (const ScreenPointer& p : si.pointers) grab.apply(scene, cam, p);
         const double radPerPx = kLookPerScreenHeight / double(std::max(1, curH));
         {  // 回転スティックは速さ（このフレームの経過ぶん回す）
             const auto tnow = std::chrono::steady_clock::now();

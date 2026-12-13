@@ -196,7 +196,6 @@ int runScreen(const Options& options) {
     long frames = 0;
     auto statSince = last;
     int code = 0;
-    std::map<int, std::pair<double, double>> lookFingers;  // 押している指 / ボタンの前の位置
     for (;;) {
         if (options.pump && !options.pump()) {
             LOGI("viewer", "asked to quit");
@@ -226,21 +225,8 @@ int runScreen(const Options& options) {
 
         // 見回し（右へ動かす = 右を向く = yaw は減る。下へ = 下を向く）と移動。
         ScreenInput si = screen.input ? screen.input() : ScreenInput{};
-        // 物理なしの版は掴む物が無い = マウスのボタンはいつも見回し。タッチは何もしない
-        // （見回しは回転スティック）。
-        for (const ScreenPointer& p : si.pointers) {
-            if (p.touch) continue;
-            if (p.phase == ScreenPointer::Phase::Down) {
-                lookFingers[p.id] = {p.x, p.y};
-                continue;
-            }
-            const auto it = lookFingers.find(p.id);
-            if (it == lookFingers.end()) continue;
-            si.lookDx += p.x - it->second.first;
-            si.lookDy += p.y - it->second.second;
-            if (p.phase == ScreenPointer::Phase::Up) lookFingers.erase(it);
-            else it->second = {p.x, p.y};
-        }
+        // 物理なしの版は掴む物が無い = 押す / 動かす / 離す（PC の左ボタン・スマホの指）は使わない。
+        // 見回しは回転スティック（スマホ）と、窓が lookDx / lookDy に入れる右ドラッグ（PC）。
         const double radPerPx = kLookPerScreenHeight / double(std::max(1, curH));
         double dYaw = 0.0, dPitch = 0.0;
         stickLook(si, dt, dYaw, dPitch);  // 回転スティック（速さ）

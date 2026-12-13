@@ -7,8 +7,8 @@
 //   （--screen = OpenXR を試さずに画面モード = 窓に描く。スマホと同じ経路を PC で確かめる）
 //
 // OpenXR が使えない（HMD が無い）ときも画面モードの窓で開く（Windows だけ。Linux は窓を
-// 持たないので終わる）。窓の操作: 左ドラッグ = 物の上なら掴む（エンジン版。既定の pickup）・
-// 何も無ければ見回す、W / A / S / D = 歩く、
+// 持たないので終わる）。窓の操作: 左ドラッグ = 物の上なら掴む（エンジン版。既定の pickup）、
+// 右ドラッグ = 見回す、W / A / S / D = 歩く、
 // Space / C = 上下（fly のシーン）、Shift = 走る、Esc = 閉じる。
 //
 // assets/ はカレントディレクトリから読む（CharonCore と同じ）。カレントの assets/ に
@@ -36,9 +36,12 @@ namespace {
 struct DesktopWindow {
     HWND hwnd = nullptr;
     bool closed = false;
-    bool dragging = false;
+    bool dragging = false;   // 左ボタン = 掴み
     POINT lastMouse{};
-    // 前回の input() から溜めた左ボタンの押す / 動かす / 離す（物の上なら掴み、無ければ見回し）。
+    bool looking = false;    // 右ボタン = 見回し
+    POINT lastLook{};
+    // 前回の input() から溜めた左ボタンの押す / 動かす / 離す（物の上なら掴む）と、右ドラッグの
+    // 見回しの量（lookDx / lookDy）。
     wizengine::xrviewer::ScreenInput acc;
     std::string title;
 };
@@ -68,16 +71,32 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                             {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
             }
             g_win.dragging = false;
-            ReleaseCapture();
+            if (!g_win.looking) ReleaseCapture();
+            return 0;
+        case WM_RBUTTONDOWN:
+            g_win.looking = true;
+            g_win.lastLook = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+            SetCapture(hwnd);
+            return 0;
+        case WM_RBUTTONUP:
+            g_win.looking = false;
+            if (!g_win.dragging) ReleaseCapture();
             return 0;
         case WM_CAPTURECHANGED:
-            // 窓の外で離した・別の窓に取られた: 掴みを終える。
+            // 窓の外で離した・別の窓に取られた: 掴みと見回しを終える。
             if (g_win.dragging) {
                 pushPointer(wizengine::xrviewer::ScreenPointer::Phase::Up, g_win.lastMouse);
                 g_win.dragging = false;
             }
+            g_win.looking = false;
             return 0;
         case WM_MOUSEMOVE:
+            if (g_win.looking) {
+                const POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+                g_win.acc.lookDx += double(p.x - g_win.lastLook.x);
+                g_win.acc.lookDy += double(p.y - g_win.lastLook.y);
+                g_win.lastLook = p;
+            }
             if (g_win.dragging) {
                 const POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
                 if (p.x != g_win.lastMouse.x || p.y != g_win.lastMouse.y) {
