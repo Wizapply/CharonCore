@@ -4434,6 +4434,11 @@ Filament は `CMakeLists.txt` の FetchContent が OS 別プレビルド `.tgz` 
   フレームをまたいで持たない（1.78。このエンジンは毎回 `getInstance()` で引くので該当なし）、
   `IBLPrefilterContext` のフィルタが非 const の `Texture*` を取る（1.78。const 版は非推奨なだけ）、
   バックエンドの非同期の完了コールバックが `AsyncCallStatus` を取る（1.76。使っていない）。
+- **材質のパラメータの型**: Filament は型の合わない `setParameter` を前提条件の違反として止める
+  （プロセスごと終わる）。1.81.2 の gltfio の ubershader では `emissiveFactor` が float3 で、
+  掴んだ glTF の物を光らせる `GltfLoader::setInstanceTint` が float4 を入れていたため、スマホと
+  PC 版ビューアで glTF の物（xr_gallery のティーポット）を掴んだ瞬間に落ちた。いまは材質の
+  パラメータの一覧から型を見て float3 / float4 を選ぶ（`setColorParameter`）。
 - `lib/x86_64/md` のライブラリ名（1.81.2 は 1.74 と同じ名前で、`assimp` と `filamentapp` が
   増えただけ = `FILAMENT_LIBS` と gltfio の一覧はそのまま）、matc のオプション（`-a all -p desktop`
   は 1.81.2 でもそのまま）、`VulkanPlatform.h`（OpenXR の項）、`VulkanReadPixels.cpp`（下の

@@ -5,6 +5,8 @@
 #include "core/FileBytes.h"
 
 #include <algorithm>
+#include <cstring>
+#include <vector>
 
 #include <filament/Box.h>
 #include <filament/Material.h>
@@ -178,6 +180,40 @@ void GltfLoader::setInstanceTransform(std::size_t index,
     tcm.setTransform(tcm.getInstance(instances_[index]->getRoot()), transform);
 }
 
+namespace {
+
+// 材質のパラメータ name の型（無い・サンプラーなら false）。Filament は型の合わない
+// setParameter を前提条件の違反として止める（1.81 の gltfio の ubershader では
+// emissiveFactor が float3。以前ここで float4 を入れていて、掴んだ glTF の物を光らせた
+// 瞬間にプロセスごと終わった）。
+bool parameterType(const filament::Material& m, const char* name,
+                   filament::Material::ParameterType& out) {
+    const std::size_t n = m.getParameterCount();
+    std::vector<filament::Material::ParameterInfo> infos(n);
+    m.getParameters(infos.data(), n);
+    for (const auto& info : infos) {
+        if (info.isSampler || info.isSubpass || std::strcmp(info.name, name) != 0) continue;
+        out = info.type;
+        return true;
+    }
+    return false;
+}
+
+// 色を float3 / float4 のどちらの欄にも入れる（型の違う欄・無い欄は触らない）。
+void setColorParameter(filament::MaterialInstance& mi, const char* name,
+                       const filament::math::float4& v) {
+    using Type = filament::Material::ParameterType;
+    Type type{};
+    if (!parameterType(*mi.getMaterial(), name, type)) return;
+    if (type == Type::FLOAT4) {
+        mi.setParameter(name, v);
+    } else if (type == Type::FLOAT3) {
+        mi.setParameter(name, filament::math::float3{v.x, v.y, v.z});
+    }
+}
+
+}  // namespace
+
 void GltfLoader::setInstanceTint(std::size_t index,
                                  const filament::math::float3& color,
                                  float amount) {
@@ -195,15 +231,12 @@ void GltfLoader::setInstanceTint(std::size_t index,
                                           color.z * amount * 0.8f};
 
     filament::MaterialInstance* const* mis = inst->getMaterialInstances();
+    // 欄の有無と型（float3 / float4）は材質ごとに見る（ubershader の種類と Filament の版で
+    // 違う。型が合わないと Filament が止める）。
     for (std::size_t i = 0, n = inst->getMaterialInstanceCount(); i < n; ++i) {
-        mis[i]->setParameter("baseColorFactor", base);
-        // Not every ubershader variant exposes emissiveFactor; ignore failures
-        // by only setting it when the material declares it.
-        if (mis[i]->getMaterial()->hasParameter("emissiveFactor")) {
-            mis[i]->setParameter("emissiveFactor",
-                                 filament::math::float4{emissive.x, emissive.y,
-                                                        emissive.z, 1.0f});
-        }
+        setColorParameter(*mis[i], "baseColorFactor", base);
+        setColorParameter(*mis[i], "emissiveFactor",
+                          filament::math::float4{emissive.x, emissive.y, emissive.z, 1.0f});
     }
 }
 
