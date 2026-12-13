@@ -601,6 +601,16 @@ std::size_t Joints::add(const JointSpec& spec) {
             link = l;
             break;
         }
+        case JointType::Spline: {
+            // 曲線に沿うジョイントは外部の物理プラグイン向け。Chrono の版にはそのまま使える
+            // リンクが無いので張らない（1 度だけ知らせる）。
+            static bool warnedSpline = false;
+            if (!warnedSpline) {
+                warnedSpline = true;
+                LOGW("physics", "joint: type=\"spline\" is not supported by this backend - skipped");
+            }
+            return kInvalidJoint;
+        }
         case JointType::Gear: {
 #ifdef WIZ_HAVE_GEAR
             // シャフト 1 = A 上の (anchor, axis)、シャフト 2 = B 上の
