@@ -2384,9 +2384,10 @@ inline PartDesc clampPart(PartDesc p) {
     p.position.x = cl(p.position.x, -100.0, 100.0, d.position.x);
     p.position.y = cl(p.position.y, -100.0, 100.0, d.position.y);
     p.position.z = cl(p.position.z, -100.0, 100.0, d.position.z);
-    p.size.x = cl(p.size.x, 0.005, 50.0, d.size.x);
-    p.size.y = cl(p.size.y, 0.005, 50.0, d.size.y);
-    p.size.z = cl(p.size.z, 0.005, 50.0, d.size.z);
+    // 下限 1 mm（ねじ・小さな部品のような mm の大きさの物を書けるように。0 やマイナスだけを止める）。
+    p.size.x = cl(p.size.x, 0.001, 50.0, d.size.x);
+    p.size.y = cl(p.size.y, 0.001, 50.0, d.size.y);
+    p.size.z = cl(p.size.z, 0.001, 50.0, d.size.z);
     if (p.name.size() > 64) p.name.resize(64);
     if (p.socket.size() > 32) p.socket.resize(32);
     p.material = clampMaterial(p.material);
@@ -3153,9 +3154,10 @@ inline SimSettings clampSim(SimSettings s) {
 inline BodyDesc clampBody(BodyDesc b) {
     const BodyDesc d;
     const auto cl = clampOrFallback;
-    b.size.x = cl(b.size.x, 0.01, 50.0, d.size.x);
-    b.size.y = cl(b.size.y, 0.01, 50.0, d.size.y);
-    b.size.z = cl(b.size.z, 0.01, 50.0, d.size.z);
+    // 下限 1 mm（以前は 1 cm で、それより小さい箱・球が黙って 1 cm に膨らみ、mm の物どうしが重なって弾けた）。
+    b.size.x = cl(b.size.x, 0.001, 50.0, d.size.x);
+    b.size.y = cl(b.size.y, 0.001, 50.0, d.size.y);
+    b.size.z = cl(b.size.z, 0.001, 50.0, d.size.z);
     b.mass = cl(b.mass, 0.001, 100000.0, d.mass);
     b.position.x = cl(b.position.x, -500.0, 500.0, d.position.x);
     b.position.y = cl(b.position.y, -500.0, 500.0, d.position.y);
