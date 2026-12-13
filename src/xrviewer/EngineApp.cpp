@@ -46,6 +46,7 @@
 #include "xr/XrRig.h"
 #include "xrviewer/AudioDevice.h"
 #include "xrviewer/XrViewerApp.h"
+#include "xrviewer/ScreenTestUi.h"
 
 namespace wizengine::xrviewer {
 
@@ -367,7 +368,8 @@ public:
         sy_ = tanScreen / tanMain;
     }
 
-    // 押す / 動かす / 離すを 1 つずつ。掴まない指の動きは lookDx / lookDy へ足す。
+    // 押す / 動かす / 離すを 1 つずつ。掴まないマウスの動きは lookDx / lookDy へ足す。
+    // タッチの空振りは何もしない（見回しは回転スティック。指がずれて見回してしまうため）。
     void apply(Scene& scene, std::size_t cam, const ScreenPointer& p, double& lookDx,
                double& lookDy) {
         using Phase = ScreenPointer::Phase;
@@ -378,7 +380,7 @@ public:
                 send(scene, cam, "drag", p);
                 return;
             }
-            look_[p.id] = {p.x, p.y};
+            if (!p.touch) look_[p.id] = {p.x, p.y};
             return;
         }
         if (p.id == grabId_) {
@@ -452,6 +454,7 @@ int runScreen(const Options& options) {
     long frames = 0;
     auto statSince = std::chrono::steady_clock::now();
     ScreenGrab grab;
+    auto lastLook = std::chrono::steady_clock::now();
     for (;;) {
         if (options.pump && !options.pump()) {
             LOGI("viewer", "asked to quit");
@@ -489,8 +492,16 @@ int runScreen(const Options& options) {
         grab.setView(curW, curH, halfV, renderer);
         for (const ScreenPointer& p : si.pointers) grab.apply(scene, cam, p, si.lookDx, si.lookDy);
         const double radPerPx = kLookPerScreenHeight / double(std::max(1, curH));
-        if (si.lookDx != 0.0 || si.lookDy != 0.0) {
-            xc.xrLook(-si.lookDx * radPerPx, -si.lookDy * radPerPx);
+        {  // 回転スティックは速さ（このフレームの経過ぶん回す）
+            const auto tnow = std::chrono::steady_clock::now();
+            const double dt =
+                std::min(0.1, std::chrono::duration<double>(tnow - lastLook).count());
+            lastLook = tnow;
+            double dYaw = 0.0, dPitch = 0.0;
+            stickLook(si, dt, dYaw, dPitch);
+            dYaw -= si.lookDx * radPerPx;
+            dPitch -= si.lookDy * radPerPx;
+            if (dYaw != 0.0 || dPitch != 0.0) xc.xrLook(dYaw, dPitch);
         }
         xr::RigInput in;
         in.moveX = si.moveX;
@@ -514,6 +525,7 @@ int runScreen(const Options& options) {
         xc.applyTo(renderer, 0);
         renderer.setXrUiView(0);
         const double halfH = std::atan(std::tan(halfV) * double(curW) / double(curH));
+        renderer.setScreenDiscs(screenStickDiscs(si));  // テスト UI（仮想スティック）
         if (renderer.renderXrEye(0, m, -halfH, halfH, halfV, -halfV, true)) {
             ++frames;
         } else {

@@ -35,7 +35,24 @@ struct ScreenPointer {
 };
 
 // 画面モードの 1 フレームぶんの入力（呼び手が前回から溜めた量）。
+// 画面モードのテスト UI（仮想スティック）1 本の今の姿。呼び手（Android の殻）が指から決め、
+// ビューアが画面に円で描く（ScreenTestUi.h）。座標は窓の px（左上が原点・下へ +）。
+struct ScreenStick {
+    bool visible = false;  // 描く（タッチの画面だけ。PC の窓は WASD なので描かない）
+    bool active = false;   // 指が載っている（false = 薄く描く）
+    double baseX = 0.0, baseY = 0.0;  // 台座の中心（画面の決まった所）
+    double knobX = 0.0, knobY = 0.0;  // つまみ（台座の半径の内に収めた指の所）
+    double radius = 0.0;              // 台座の半径（= 倒しきりの距離）
+    double runRadius = 0.0;           // この距離より遠くへずらすと走る（0 = 走らない）
+    bool run = false;
+};
+
 struct ScreenInput {
+    // 描くだけ（値は moveX / moveZ / run と turnX / turnY）。左下 = 移動、右下 = 回転。
+    ScreenStick moveStick;
+    ScreenStick turnStick;
+    double turnX = 0.0;  // 回転スティック（-1..1、右 + = 右を向く）。ビューアが速さとして積分する
+    double turnY = 0.0;  // 回転スティック（-1..1、下 + = 下を向く）
     std::vector<ScreenPointer> pointers;  // 起きた順
     double lookDx = 0.0;  // 見回し（px。右へ動かす = 右を向く）。pointers とは別に足される
     double lookDy = 0.0;  // 見回し（px。下へ動かす = 下を向く）

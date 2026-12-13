@@ -77,6 +77,7 @@ set(WIZ_RENDER_SOURCES
     ${CHARON_ROOT}/src/render/RendererUiTextures.cpp
     ${CHARON_ROOT}/src/render/RendererUiViews.cpp
     ${CHARON_ROOT}/src/render/RendererFade.cpp
+    ${CHARON_ROOT}/src/render/RendererScreenDiscs.cpp
     ${CHARON_ROOT}/src/render/RendererSnapshot.cpp
     ${CHARON_ROOT}/src/render/RendererXr.cpp
     ${CHARON_ROOT}/src/render/SplatRenderer.cpp)

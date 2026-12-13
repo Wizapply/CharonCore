@@ -12,6 +12,7 @@
 // renderXrEye へ渡す = HMD の目と同じ描画設定・同じ経路で描く。窓が替わる・大きさが変わる
 // ときはビューを作り直す。
 #include "xrviewer/XrViewerApp.h"
+#include "xrviewer/ScreenTestUi.h"
 
 #include <algorithm>
 #include <chrono>
@@ -225,8 +226,10 @@ int runScreen(const Options& options) {
 
         // 見回し（右へ動かす = 右を向く = yaw は減る。下へ = 下を向く）と移動。
         ScreenInput si = screen.input ? screen.input() : ScreenInput{};
-        // 物理なしの版は掴む物が無い = 押した指 / ボタンはいつも見回し。
+        // 物理なしの版は掴む物が無い = マウスのボタンはいつも見回し。タッチは何もしない
+        // （見回しは回転スティック）。
         for (const ScreenPointer& p : si.pointers) {
+            if (p.touch) continue;
             if (p.phase == ScreenPointer::Phase::Down) {
                 lookFingers[p.id] = {p.x, p.y};
                 continue;
@@ -239,7 +242,9 @@ int runScreen(const Options& options) {
             else it->second = {p.x, p.y};
         }
         const double radPerPx = kLookPerScreenHeight / double(std::max(1, curH));
-        xr::look(rig, -si.lookDx * radPerPx, -si.lookDy * radPerPx);
+        double dYaw = 0.0, dPitch = 0.0;
+        stickLook(si, dt, dYaw, dPitch);  // 回転スティック（速さ）
+        xr::look(rig, dYaw - si.lookDx * radPerPx, dPitch - si.lookDy * radPerPx);
         xr::RigInput in;
         in.moveX = si.moveX;
         in.moveZ = si.moveZ;
@@ -256,6 +261,7 @@ int runScreen(const Options& options) {
                               -dir.x,  -dir.y,  -dir.z,  0, eye.x, eye.y, eye.z, 1};
         const double halfV = kScreenFovDeg * kPi / 360.0;
         const double halfH = std::atan(std::tan(halfV) * double(curW) / double(curH));
+        renderer.setScreenDiscs(screenStickDiscs(si));  // テスト UI（仮想スティック）
         if (renderer.renderXrEye(0, m, -halfH, halfH, halfV, -halfV, true)) ++frames;
 
         const double since = std::chrono::duration<double>(now - statSince).count();

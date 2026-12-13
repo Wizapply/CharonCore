@@ -5,9 +5,10 @@
 // 再開・終了・窓・タッチ）は毎フレーム pump で処理する（止めると OS に「応答なし」とされる）。
 //
 // OpenXR のランタイムが無い（スマホ）ときは画面モード: Activity の窓（ANativeWindow）へ
-// 描く。タッチ: 画面の左半分 = 仮想スティック（触れた所からずらした向きへ歩く）、右半分 =
-// 物の上で触れたら掴む（エンジン版。指を動かした先へ引き、離すと放す = イベントアセット
-// pickup_touch）、何も無い所ならドラッグで見回す。
+// 描く。タッチ: 画面に描いたスティック 2 本（左下 = 移動、右下 = 回転）に触れた指はその
+// スティック、それ以外の所は物の上で触れたら掴む（エンジン版。指を動かした先へ引き、離すと
+// 放す = イベントアセット pickup_touch）。何も無い所に触れても何もしない（見回しは回転の
+// スティック）。
 //
 // assets/ は APK に入れない: PC 版のビルド（build-xrviewer/assets）を adb push で
 // アプリの外部ファイル領域（/sdcard/Android/data/<パッケージ>/files/assets）へ置き、
@@ -63,18 +64,37 @@ std::string intentString(JNIEnv* env, jobject activity, const char* name) {
     return out;
 }
 
+// 画面モードのテスト UI = 仮想スティック 2 本の置き場所（窓の px）。左下 = 移動、右下 = 回転。
+// 台座の半径は短い辺の 12%、中心は角から半径の 2 倍。台座の 1.3 倍の内で触れた指がスティック。
+struct StickLayout {
+    float radius = 1.0f;
+    float moveX = 0, moveY = 0;  // 移動のスティックの中心
+    float turnX = 0, turnY = 0;  // 回転のスティックの中心
+    float hit = 1.0f;            // ここまでの距離で触れたらスティック
+};
+StickLayout stickLayout(float w, float h) {
+    StickLayout l;
+    l.radius = std::max(1.0f, std::min(w, h) * 0.12f);
+    l.moveX = l.radius * 2.0f;
+    l.moveY = h - l.radius * 2.0f;
+    l.turnX = w - l.radius * 2.0f;
+    l.turnY = h - l.radius * 2.0f;
+    l.hit = l.radius * 1.3f;
+    return l;
+}
+
 // 画面モードのタッチの状態（アプリのスレッドだけが触る）。
 struct Touch {
     static constexpr int kMax = 10;
+    enum class Role { Pointer, Move, Turn };
     struct Finger {
-        int id = -1;          // AMotionEvent のポインタ id（-1 = 空き）
-        bool stick = false;   // true = 左半分の仮想スティック、false = 右半分（掴む / 見回し）
-        float x0 = 0, y0 = 0; // 触れた所（スティックの中心）
-        float x = 0, y = 0;   // いまの所
+        int id = -1;              // AMotionEvent のポインタ id（-1 = 空き）
+        Role role = Role::Pointer;  // スティック（移動 / 回転）か、それ以外（掴む / 見回す）
+        float x = 0, y = 0;       // いまの所
     };
     Finger fingers[kMax];
-    // 前回の input() から溜めた右半分の指の押す / 動かす / 離す。押した所に物があれば
-    // ビューアが掴み（pickup_touch）、無ければ見回しにする。
+    // 前回の input() から溜めたスティックでない指の押す / 動かす / 離す。押した所に物があれば
+    // ビューアが掴む（pickup_touch）。無ければ何もしない。
     wizengine::xrviewer::ScreenInput acc;
 
     Finger* find(int id) {
@@ -82,6 +102,12 @@ struct Touch {
             if (f.id == id) return &f;
         }
         return nullptr;
+    }
+    bool held(Role role) const {
+        for (const auto& f : fingers) {
+            if (f.id >= 0 && f.role == role) return true;
+        }
+        return false;
     }
     void push(wizengine::xrviewer::ScreenPointer::Phase phase, const Finger& f) {
         wizengine::xrviewer::ScreenPointer p;
@@ -92,11 +118,16 @@ struct Touch {
         p.touch = true;
         acc.pointers.push_back(p);
     }
-    void down(int id, float x, float y, float width) {
+    void down(int id, float x, float y, float width, float height) {
+        const StickLayout l = stickLayout(width, height);
+        auto near = [&](float cx, float cy) { return std::hypot(x - cx, y - cy) <= l.hit; };
+        Role role = Role::Pointer;
+        if (near(l.moveX, l.moveY) && !held(Role::Move)) role = Role::Move;
+        else if (near(l.turnX, l.turnY) && !held(Role::Turn)) role = Role::Turn;
         for (auto& f : fingers) {
             if (f.id < 0) {
-                f = Finger{id, x < width * 0.5f, x, y, x, y};
-                if (!f.stick) push(wizengine::xrviewer::ScreenPointer::Phase::Down, f);
+                f = Finger{id, role, x, y};
+                if (role == Role::Pointer) push(wizengine::xrviewer::ScreenPointer::Phase::Down, f);
                 return;
             }
         }
@@ -106,17 +137,19 @@ struct Touch {
         if (!f || (f->x == x && f->y == y)) return;
         f->x = x;
         f->y = y;
-        if (!f->stick) push(wizengine::xrviewer::ScreenPointer::Phase::Move, *f);
+        if (f->role == Role::Pointer) push(wizengine::xrviewer::ScreenPointer::Phase::Move, *f);
     }
     void up(int id) {
         if (Finger* f = find(id)) {
-            if (!f->stick) push(wizengine::xrviewer::ScreenPointer::Phase::Up, *f);
+            if (f->role == Role::Pointer) push(wizengine::xrviewer::ScreenPointer::Phase::Up, *f);
             f->id = -1;
         }
     }
     void clear() {
         for (auto& f : fingers) {
-            if (f.id >= 0 && !f.stick) push(wizengine::xrviewer::ScreenPointer::Phase::Up, f);
+            if (f.id >= 0 && f.role == Role::Pointer) {
+                push(wizengine::xrviewer::ScreenPointer::Phase::Up, f);
+            }
             f.id = -1;
         }
     }
@@ -150,6 +183,7 @@ int32_t onInputEvent(android_app* app, AInputEvent* event) {
     auto* st = static_cast<AppState*>(app->userData);
     if (!st || AInputEvent_getType(event) != AINPUT_EVENT_TYPE_MOTION) return 0;
     const float width = app->window ? float(ANativeWindow_getWidth(app->window)) : 1.0f;
+    const float height = app->window ? float(ANativeWindow_getHeight(app->window)) : 1.0f;
     const int32_t action = AMotionEvent_getAction(event);
     const int32_t kind = action & AMOTION_EVENT_ACTION_MASK;
     const size_t index = size_t((action & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >>
@@ -159,7 +193,7 @@ int32_t onInputEvent(android_app* app, AInputEvent* event) {
         case AMOTION_EVENT_ACTION_DOWN:
         case AMOTION_EVENT_ACTION_POINTER_DOWN:
             t.down(AMotionEvent_getPointerId(event, index), AMotionEvent_getX(event, index),
-                   AMotionEvent_getY(event, index), width);
+                   AMotionEvent_getY(event, index), width, height);
             break;
         case AMOTION_EVENT_ACTION_MOVE:
             for (size_t i = 0; i < AMotionEvent_getPointerCount(event); ++i) {
@@ -237,22 +271,40 @@ void android_main(android_app* app) {
         Touch& t = state.touch;
         wizengine::xrviewer::ScreenInput in = t.acc;
         t.acc = {};
-        // 左半分の指 = 仮想スティック。触れた所からのずれを短い辺の 12% で 1 に。
+        // スティック 2 本（左下 = 移動、右下 = 回転）。中心からのずれを台座の半径で 1 に。
         const float h = app->window ? float(ANativeWindow_getHeight(app->window)) : 1.0f;
         const float w = app->window ? float(ANativeWindow_getWidth(app->window)) : 1.0f;
-        const float radius = std::max(1.0f, std::min(w, h) * 0.12f);
+        const StickLayout l = stickLayout(w, h);
+        constexpr double kRun = 1.6;  // 移動のスティックを台座の半径のこの倍より遠くへずらすと走る
+        auto setStick = [&](wizengine::xrviewer::ScreenStick& st, float cx, float cy) {
+            st.visible = true;
+            st.radius = l.radius;
+            st.baseX = st.knobX = cx;
+            st.baseY = st.knobY = cy;
+        };
+        setStick(in.moveStick, l.moveX, l.moveY);
+        setStick(in.turnStick, l.turnX, l.turnY);
+        in.moveStick.runRadius = l.radius * kRun;
         for (const auto& f : t.fingers) {
-            if (f.id < 0 || !f.stick) continue;
-            double sx = (f.x - f.x0) / radius;
-            double sz = -(f.y - f.y0) / radius;  // 上へずらす = 前
-            const double len = std::sqrt(sx * sx + sz * sz);
-            if (len > 1.0) {
-                sx /= len;
-                sz /= len;
+            if (f.id < 0 || f.role == Touch::Role::Pointer) continue;
+            const bool moving = f.role == Touch::Role::Move;
+            auto& st = moving ? in.moveStick : in.turnStick;
+            const double dx = (f.x - st.baseX) / l.radius;
+            const double dy = (f.y - st.baseY) / l.radius;  // 下 +
+            const double len = std::sqrt(dx * dx + dy * dy);
+            const double k = len > 1.0 ? 1.0 / len : 1.0;
+            st.active = true;
+            st.knobX = st.baseX + dx * k * l.radius;
+            st.knobY = st.baseY + dy * k * l.radius;
+            if (moving) {
+                in.moveX = dx * k;
+                in.moveZ = -dy * k;  // 上へ倒す = 前
+                in.run = len > kRun;
+                st.run = in.run;
+            } else {
+                in.turnX = dx * k;
+                in.turnY = dy * k;
             }
-            in.moveX = sx;
-            in.moveZ = sz;
-            in.run = len > 1.6;  // 大きくずらすと走る
         }
         return in;
     };

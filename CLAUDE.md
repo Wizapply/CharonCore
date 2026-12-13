@@ -605,14 +605,27 @@ PC 無しで HMD の上で動かすための殻。2 つの版がある:
   platform なら窓を渡せる）+ `renderXrEye`（画角を視野の角度にして渡す。`honorSkip = true` で
   Filament の「飛ばせ」に従う = 従わないと FrameInfo の予定表があふれた）。窓が替わる・大きさが
   変わると作り直し、Android の `APP_CMD_TERM_WINDOW` は `Screen::releaseNow` でその場で壊す
-  （戻ると窓が消える）。操作はスマホ = 左半分の仮想スティック・右半分は**物の上で触れたら掴む**
-  （指を動かした先へ引き、離すと放す = イベントアセット `pickup_touch`）・何も無い所なら
-  ドラッグで見回す、PC の窓 = 左ドラッグ（物の上なら掴む = `pickup`、無ければ見回す）・WASD。
+  （戻ると窓が消える）。操作はスマホ = 画面に描いた**スティック 2 本**（左下 = 移動、右下 = 回転）に
+  触れた指はそのスティック、それ以外の所は**物の上で触れたら掴む**（指を動かした先へ引き、離すと
+  放す = イベントアセット `pickup_touch`）・何も無い所に触れても何もしない（見回しは回転のスティック
+  だけ。空振りのドラッグで見回すと、掴もうとした指がずれて画面が動いてしまうため外した）、PC の窓 = 左ドラッグ（物の上なら掴む = `pickup`、無ければ見回す）・WASD。
   入力は `ScreenInput::pointers`（押す / 動かす / 離す、窓の px、`touch`）で、エンジン版の
   `ScreenGrab`（EngineApp.cpp）が押した瞬間に `pick` を `dispatchCommand` し、選択が立てばその指を
-  掴み（`drag` / `release`）、立たなければ見回しにする（掴めるのは同時に 1 本）。座標は画面モードの
+  掴み（`drag` / `release`）、立たなければマウスは見回し・タッチは何もしない（掴めるのは同時に 1 本）。座標は画面モードの
   視野（kScreenFovDeg・窓の縦横比）のレイが `Scene::cameraRay`（Renderer の主のビューの視野と
-  縦横比）と同じ向きになる値へ直して渡す。物理なしの版は押した指をいつも見回しにする。Android では Renderer が既定の GLES ではなく Vulkan を選ぶ
+  縦横比）と同じ向きになる値へ直して渡す。物理なしの版はマウスのボタンをいつも見回しにし、タッチは無視する。
+  **スティックはテスト UI として画面に描く**: 置き場所は Android の殻の `stickLayout`（台座の半径 =
+  短い辺の 12%、中心は下の角から半径の 2 倍、台座の 1.3 倍の内で触れた指がそのスティック = 1 本に
+  指 1 本）。値は `ScreenInput` の moveX / moveZ / run（移動。台座の 1.6 倍より遠くへずらすと走る）と
+  turnX / turnY（回転。ビューアが速さとして積分する = `ScreenTestUi.h` の `stickLook`、倒しきりで
+  yaw 2.2 rad/s・pitch 1.4 rad/s、2 乗で効かせる）。見た目は `ScreenInput::moveStick / turnStick`
+  → `ScreenTestUi.h` の `screenStickDiscs`（1 か所）→ `Renderer::setScreenDiscs`（`RendererScreenDiscs.cpp`。
+  目のビューの一番上 = 暗転より手前に、窓の px の直交投影で円・輪を重ねる。fade.mat の材質
+  インスタンスを円ごとに 1 つ、重なりは blendOrder）: 指が無ければ薄い目印、触れたら台座が濃く
+  なり指につまみ（移動 = 白、回転 = 水色）、移動は走る距離の外の輪、越えて走っている間は輪と
+  つまみが橙。PC の窓と HMD には描かない。確認（スマホ・default）: 2 本の目印、移動を倒すと前へ
+  歩く・越えると橙で走る、回転を右へ倒すと右を向き続ける、離すと目印へ戻る、スティックの外
+  （画面の左側の球）を触ると掴める。Android では Renderer が既定の GLES ではなく Vulkan を選ぶ
   （`Renderer.cpp` の `__ANDROID__`）。スマホの窓は全画面でカメラの切り欠きの側まで使う（テーマ
   `CharonFullscreen` = `res/values/styles.xml` の `windowLayoutInDisplayCutoutMode=shortEdges`。既定では
   横向きの窓が切り欠きの外に置かれて片側に黒い帯が出た）、動いている間は画面を消さない
@@ -3718,9 +3731,9 @@ collide 部品の外接箱、当たり判定は collide 部品だけ）が実体
 pickup_touch を足すときは pickup に `source="mouse|hand"` を書く）。確認（Windows 実機の web モード）:
 タッチ / マウスの掴みで物が持ち上がる、pickup_touch を外すとタッチだけ・pickup を外すとマウスだけ
 効かなくなる、`/scene.xml` の往復、ノードエディタのチェック（全部入れると空 = どれでも）、同梱の
-全シーンが文書の警告 0 件。スマホ（AQUOS A401SH・画面モード・default）: 右半分の球に触れて
+全シーンが文書の警告 0 件。スマホ（AQUOS A401SH・画面モード・default）: 球に触れて
 引き上げると指の位置にぴったり付いてくる（座標の換算どおり）・離すと落ちる・何も無い所の
-スワイプは見回し（いずれも adb の input motionevent で）。PC 版ビューアの窓の左ドラッグの掴みは未確認。
+スワイプでは画面が動かない（いずれも adb の input motionevent で）。PC 版ビューアの窓の左ドラッグの掴みは未確認。
 
 **シミュレート中のカメラのマウス操作も焼き込んでいない**（エディタモードは組み込み =
 配置作業の道具なのでスクリプトに左右させない）。ブラウザ（app.js）と Window の窓
