@@ -49,7 +49,8 @@
 //           22 = ボディを休ませる / 戻す（World::setBodyEnabled。disableBody と違って戻せる）、
 //           23 = 摩擦モデル（World::setBodyFrictionModel。円錐 / 箱 / 法線力に合わせる箱・法線力の固定・主方向）、
 //           24 = 接触点の間引き（World::setBodyContactReduction。ボディの全部の形の接触点をまとめて間引く）、
-//           25 = ジョイントを実行中に外す / 戻す（World::setJointEnabled。破断と違って戻せる）。
+//           25 = ジョイントを実行中に外す / 戻す（World::setJointEnabled。破断と違って戻せる）、
+//           26 = 線分の当たり（World::rayCast。始点から向きへ長さまでで一番近い当たり）。
 
 #include <cstddef>
 
@@ -63,7 +64,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 25;
+constexpr int kApiVersion = 26;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -136,6 +137,14 @@ struct Contact {
 
 constexpr std::size_t kInvalidBody = static_cast<std::size_t>(-1);
 constexpr std::size_t kInvalidJoint = static_cast<std::size_t>(-1);
+
+// 線分の当たり（v26、World::rayCast の結果）。
+struct RayHit {
+    double distance = 0.0;           // 始点から当たった点までの距離 (m)
+    Vec3 point;                      // 当たった点（ワールド）
+    Vec3 normal;                     // 当たった面の外向きの単位法線（始点の側を向く。ワールド）
+    std::size_t body = kInvalidBody; // 当たったボディの番号
+};
 
 // ジョイントの種類（値は固定。Charon の JointType と同じ並び）。意味は Charon の
 // physics/PhysicsTypes.h の JointType と JointSpec が正で、要点だけここに書く。
@@ -442,6 +451,15 @@ public:
     // 制御器の joint:<名前>.enabled。false のときだけ追加の直後（step の前）に 1 度呼ばれ、
     // 実行中は値が変わったときに呼ばれる。持たないエンジンは log で知らせて無視してよい。
     virtual void setJointEnabled(std::size_t joint, bool enabled) = 0;
+
+    // ---- 線分の当たり（v26）----
+    // origin から単位ベクトル direction の向きへ maxDistance (m) までの線分を、休ませていない全部の
+    // ボディの形（固定・キネマティック・三角メッシュを含む）に当て、一番近い当たりを out に入れて true。
+    // 当たらなければ false（out はそのまま）。始点が形の中にあるときの扱いはエンジンに任せる。
+    // 呼ばれるのは step と step の間（直前の step の後の姿勢で当てる。物理には何も影響しない）。
+    // 制御器の ray:<名前>.hit など。持たないエンジンは false を返してよい。
+    virtual bool rayCast(const Vec3& origin, const Vec3& direction, double maxDistance,
+                         RayHit& out) = 0;
 
 protected:
     ~World() = default;  // destroy を通す

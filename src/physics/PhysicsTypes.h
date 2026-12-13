@@ -266,6 +266,14 @@ struct ContactInfo {
     double depth = 0.0;            // めり込み (m、正 = 重なっている)
 };
 
+// 線分の当たり（PhysicsWorld::rayCast の結果）。
+struct RayResult {
+    double distance = 0.0;                 // 始点から当たった点まで (m)
+    double px = 0.0, py = 0.0, pz = 0.0;   // 当たった点（ワールド）
+    double nx = 0.0, ny = 0.0, nz = 0.0;   // 当たった面の外向きの単位法線（始点の側）
+    std::size_t body = static_cast<std::size_t>(-1);  // 当たったボディの physId（持ち主へ寄せた後）
+};
+
 // 2 つの材質から接触の摩擦・反発・粘着をどう合成するか。
 enum class CombineMode { Min, Average, Max };
 

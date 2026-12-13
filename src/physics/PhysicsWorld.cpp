@@ -7,6 +7,10 @@
 #include "physics/PluginWorld.h"
 #include "core/Log.h"
 
+#include <chrono/collision/ChCollisionModel.h>
+#include <chrono/collision/ChCollisionSystem.h>
+#include <chrono/physics/ChBody.h>
+
 PhysicsFeatures physicsFeatures() {
     PhysicsFeatures f;
 #ifdef WIZ_HAVE_FEA
@@ -304,6 +308,37 @@ void PhysicsWorld::setDamping(double linearPerSecond, double angularPerSecond) {
 std::vector<ContactInfo> PhysicsWorld::activeContacts() const {
     if (plugin_) return plugin_->activeContacts();
     return wizengine::physics::activeContacts(p_->system, p_->bodies);
+}
+
+bool PhysicsWorld::rayCast(const chrono::ChVector3d& origin, const chrono::ChVector3d& dir,
+                           double maxDist, RayResult& out) {
+    const double len = dir.Length();
+    if (!(len > 1e-12) || !(maxDist > 0.0)) return false;
+    const chrono::ChVector3d d = dir / len;
+    if (plugin_) return plugin_->rayCast(origin, d, maxDist, out);
+    const auto& sys = p_->system.sys();
+    if (!sys) return false;
+    auto coll = sys->GetCollisionSystem();
+    if (!coll) return false;
+    chrono::ChCollisionSystem::ChRayhitResult r;
+    r.hit = false;
+    const chrono::ChVector3d to = origin + d * maxDist;
+    if (!coll->RayHit(origin, to, r) || !r.hit) return false;
+    out.distance = r.dist_factor * maxDist;
+    out.px = r.abs_hitPoint.x(); out.py = r.abs_hitPoint.y(); out.pz = r.abs_hitPoint.z();
+    chrono::ChVector3d n = r.abs_hitNormal;
+    if (n.Dot(d) > 0.0) n = -n;  // 始点の側へ向ける
+    const double nl = n.Length();
+    if (nl > 1e-12) n /= nl;
+    out.nx = n.x(); out.ny = n.y(); out.nz = n.z();
+    out.body = kInvalidId;
+    if (r.hitModel) {
+        if (const auto* b = dynamic_cast<const chrono::ChBody*>(r.hitModel->GetContactable())) {
+            const std::size_t id = p_->bodies.indexOf(b);
+            if (id != kInvalidId) out.body = p_->bodies.owner(id);
+        }
+    }
+    return true;
 }
 
 std::vector<std::pair<std::size_t, std::size_t>> PhysicsWorld::activeContactPairs() const {

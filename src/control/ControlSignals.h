@@ -54,6 +54,14 @@
 //                                書いた値）
 //       cx cy cz               … 場の中心 (m、ワールド)
 //       strength               … 場の強さ（point = m/s²、linear = 1/s²）
+//   ray:<名前>.<量>            … 線分の当たり（線分は下のアクチュエータ ray: で決める）。
+//                                読んだときに直前の物理ステップの後の姿勢で全部のボディに当て、
+//                                一番近い当たりを返す（同じステップで線分が変わらなければ使い回す）。
+//                                テレイン（<terrain>）は当てない
+//       hit                    … 当たったら 1、無ければ 0（このとき下の量は 0）
+//       dist                   … 始点から当たった点までの距離 (m)
+//       px py pz               … 当たった点 (m、ワールド)
+//       nx ny nz               … 当たった面の外向きの単位法線（始点の側を向く、ワールド）
 //
 // ---- アクチュエータ（out ノードの name）-------------------------------------
 //   joint:<名前>.target        … モータの目標値（speed = rad/s or m/s、
@@ -113,6 +121,13 @@
 //                                文書の gravityfield（point / linear）のまま = 一様な重力の
 //                                シーンでは効かない（警告）。後の制御器が勝つ。動く中心へ
 //                                引く場（中心を時刻の式で動かす）など
+//   ray:<名前>.ox oy oz        … 線分の始点 (m、ワールド)。既定 0 0 0
+//   ray:<名前>.dx dy dz        … 線分の向き（ワールド。長さは問わない、0 なら当てない）。既定 0 -1 0
+//   ray:<名前>.len             … 線分の長さ (m)。既定 100
+//                                書いた値は次に書くまで保持し、すぐ入る（var: と同じ = 一覧の下の
+//                                制御器は同じステップで新しい線分の当たりを読む）。開始・Reset で既定へ。
+//                                宣言は要らない（同じ名前を読む / 書く制御器が同じ線分を使う）。
+//                                物の上の高さを測って置き直す、物が前にあるかを見る、など
 //   trans:<名前>.engine_torque engine_rpm throttle brake select manual output_rpm grade couple
 //                              … AT への入力（エンジントルク N·m / エンジン回転 rpm /
 //                                アクセル・ブレーキ 0..1 / セレクタ 0 P 1 R 2 N 3 D 4 M /
@@ -142,7 +157,7 @@ namespace control {
 
 enum class Source {
     Time, Body, Joint, Vehicle, Scope, Param, Emitter, Var, Transmission, Air, Audio, Table,
-    Gravity
+    Gravity, Ray
 };
 
 enum class Quantity {
@@ -167,6 +182,8 @@ enum class Quantity {
     Gravity,
     // table（センサ: SignalRef::sub = 列名か time / duration。アクチュエータ: time だけ）
     Table,
+    // ray（センサ: SignalRef::sub = hit dist px.. nx..。アクチュエータ: ox.. dx.. len）
+    Ray,
 };
 
 struct SignalRef {

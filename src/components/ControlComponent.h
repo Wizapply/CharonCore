@@ -194,6 +194,18 @@ private:
     std::map<std::string, double> params_;
     std::map<std::string, double> paramWrites_;  // このステップに式が書いた param:
     std::map<std::string, double> vars_;         // 変数（var:<名前>）の表
+    // 線分（ray:<名前>）: 書いた始点・向き・長さと、このステップに当てた結果の写し
+    // （線分を書き換えるか次のステップで捨てる）。開始・Reset で空 = 既定に戻る。
+    struct RayState {
+        double o[3] = {0.0, 0.0, 0.0};
+        double d[3] = {0.0, -1.0, 0.0};
+        double len = 100.0;
+        bool cast = false;  // このステップで当てた（下の 2 つが有効）
+        bool hit = false;
+        double res[7] = {0, 0, 0, 0, 0, 0, 0};  // dist px py pz nx ny nz
+    };
+    std::map<std::string, RayState> rays_;
+    double readRay(Scene& scene, const std::string& name, const std::string& qty);
     double time_ = 0.0;  // シミュレート開始からの時間（time センサ）
     // ジョイントの相対運動の基準（文書のジョイント番号 → 開始時の姿勢）。
     std::map<int, wizengine::control::JointMeasure> joints_;

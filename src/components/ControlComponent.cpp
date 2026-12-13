@@ -43,6 +43,7 @@ const char* sourceName(ctl::Source s) {
         case ctl::Source::Transmission: return "trans";
         case ctl::Source::Air: return "air";
         case ctl::Source::Gravity: return "gravity";
+        case ctl::Source::Ray: return "ray";
         case ctl::Source::Audio: return "audio";
         case ctl::Source::Table: return "table";
     }
@@ -133,6 +134,7 @@ void ControlComponent::onEditorStep(Scene& scene, double dt) {
     trans_.clear();
     transVersion_ = ~std::uint64_t(0);
     vars_.clear();
+    rays_.clear();
     time_ = 0.0;
     // 次のシミュレート開始で必ず作り直す。
     generation_ = ~std::uint64_t(0);
@@ -152,6 +154,7 @@ void ControlComponent::onPhysicsStep(Scene& scene, double dt) {
         trans_.clear();
         transVersion_ = ~std::uint64_t(0);
         vars_.clear();
+        rays_.clear();
         time_ = 0.0;
         controlVersion_ = ~std::uint64_t(0);
         // 表: 再生時刻は「書いていない」に戻し、ファイルが替わっていれば読み直す。
@@ -245,6 +248,7 @@ void ControlComponent::onPhysicsStep(Scene& scene, double dt) {
     }
     jointResults_.clear();
     jointStatsFetched_ = false;
+    for (auto& kv : rays_) kv.second.cast = false;  // 前のステップの後に物が動いた
     airFetched_ = false;
     airWrites_ = wizengine::fluid::AirOverride{};
     clearGravityWrites();
@@ -565,6 +569,9 @@ void ControlComponent::bind(Scene& scene, Runtime& rt, Binding& b, bool sensor) 
         case ctl::Source::Gravity:
             b.ok = true;  // シーンに 1 つ（量の名前は parse で確かめ済み）
             return;
+        case ctl::Source::Ray:
+            b.ok = true;  // 宣言は要らない（var: と同じ。量の名前は parse で確かめ済み）
+            return;
         case ctl::Source::Table: {
             for (std::size_t i = 0; i < tables_.size(); ++i) {
                 const TableRuntime& t = tables_[i];
@@ -804,6 +811,32 @@ double ControlComponent::readSensor(Scene& scene, const Binding& b) {
         case ctl::Source::Gravity:
             // ステップの始めの場（前のステップに書いた上書き込み）。
             return scene.gravityFieldNow(gravityIndex(r.sub));
+        case ctl::Source::Ray:
+            return readRay(scene, r.target, r.sub);
+    }
+    return 0.0;
+}
+
+// ray:<名前>.<量>: 今の線分で当て（このステップで線分が変わっていなければ前の結果）、量を返す。
+double ControlComponent::readRay(Scene& scene, const std::string& name, const std::string& qty) {
+    RayState& s = rays_[name];
+    if (!s.cast) {
+        s.cast = true;
+        s.hit = false;
+        RayResult res;
+        const chrono::ChVector3d o(s.o[0], s.o[1], s.o[2]);
+        const chrono::ChVector3d d(s.d[0], s.d[1], s.d[2]);
+        if (std::isfinite(s.len) && s.len > 0.0 && scene.physics().rayCast(o, d, s.len, res)) {
+            s.hit = true;
+            const double v[7] = {res.distance, res.px, res.py, res.pz, res.nx, res.ny, res.nz};
+            for (int i = 0; i < 7; ++i) s.res[i] = v[i];
+        }
+    }
+    if (qty == "hit") return s.hit ? 1.0 : 0.0;
+    if (!s.hit) return 0.0;
+    static const char* const kNames[7] = {"dist", "px", "py", "pz", "nx", "ny", "nz"};
+    for (int i = 0; i < 7; ++i) {
+        if (qty == kNames[i]) return s.res[i];
     }
     return 0.0;
 }
@@ -973,6 +1006,20 @@ void ControlComponent::applyOutputs(Scene& scene, Runtime& rt, double dt) {
                 // ステップの終わりにまとめて Scene へ（後の制御器が勝つ）。
                 const int gi = gravityIndex(b.ref.sub);
                 if (gi >= 0 && std::isfinite(v)) gravityWrites_[gi] = v;
+                break;
+            }
+            case ctl::Source::Ray: {
+                // すぐ入れる（var: と同じ = 後の制御器が同じステップで新しい線分の当たりを読む）。
+                if (!std::isfinite(v)) break;
+                RayState& s = rays_[b.ref.target];
+                const std::string& q = b.ref.sub;
+                double* slot = q == "ox" ? &s.o[0] : q == "oy" ? &s.o[1] : q == "oz" ? &s.o[2]
+                             : q == "dx" ? &s.d[0] : q == "dy" ? &s.d[1] : q == "dz" ? &s.d[2]
+                             : q == "len" ? &s.len : nullptr;
+                if (slot && *slot != v) {
+                    *slot = v;
+                    s.cast = false;
+                }
                 break;
             }
             case ctl::Source::Param:

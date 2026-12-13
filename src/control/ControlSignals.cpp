@@ -98,6 +98,16 @@ const std::vector<std::string>& gravityNames() {
     return t;
 }
 
+// ray: の量（読む = 当たりの結果、書く = 線分の始点・向き・長さ）。
+const std::vector<std::string>& raySensorNames() {
+    static const std::vector<std::string> t = {"hit", "dist", "px", "py", "pz", "nx", "ny", "nz"};
+    return t;
+}
+const std::vector<std::string>& rayActuatorNames() {
+    static const std::vector<std::string> t = {"ox", "oy", "oz", "dx", "dy", "dz", "len"};
+    return t;
+}
+
 // "kind:target.qty" を 3 つに分ける。kind だけ（"time"）は qty も target も空。
 bool split(const std::string& name, std::string& kind, std::string& target,
            std::string& qty) {
@@ -190,6 +200,18 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
         out = SignalRef{Source::Gravity, "", Quantity::Gravity, qname};
         return true;
     }
+    if (kind == "ray") {
+        // 線分の名前は宣言しない（var: と同じく、最初に使った名前で生まれる）: ray:<名前>.<量>。
+        const auto& list = sensor ? raySensorNames() : rayActuatorNames();
+        if (target.empty() || std::find(list.begin(), list.end(), qty) == list.end()) {
+            std::string all;
+            for (const auto& n : list) all += (all.empty() ? "" : " ") + n;
+            error = "\"" + name + "\": needs ray:<name>.<quantity> (" + all + ")";
+            return false;
+        }
+        out = SignalRef{Source::Ray, target, Quantity::Ray, qty};
+        return true;
+    }
     if (kind == "trans") {
         // 量の名前は AT の中身（要素・軸の名前）で決まるので、ここでは形だけ見る。
         // 本当にあるかは制御器を組むとき（ControlComponent が transmission/AtSignals で引く）。
@@ -233,9 +255,9 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
         table = &audioActuators();
     } else {
         error = "\"" + name + "\": unknown signal kind \"" + kind + "\" (" +
-                (sensor ? "time, body:, joint:, vehicle:, trans:, table:, air:, gravity:, param:, var:"
-                        : "body:, joint:, vehicle:, trans:, table:, air:, gravity:, emitter:, audio:, param:, "
-                          "var:, scope:") +
+                (sensor ? "time, body:, joint:, vehicle:, trans:, table:, air:, gravity:, ray:, param:, var:"
+                        : "body:, joint:, vehicle:, trans:, table:, air:, gravity:, ray:, emitter:, audio:, "
+                          "param:, var:, scope:") +
                 ")";
         return false;
     }
@@ -274,6 +296,7 @@ const std::vector<std::string>& sensorQuantities(Source source) {
     if (source == Source::Transmission) return wizengine::transmission::atCommonSensorNames();
     if (source == Source::Air) return airSensorNames();
     if (source == Source::Gravity) return gravityNames();
+    if (source == Source::Ray) return raySensorNames();
     static const std::vector<std::string> body = names(bodySensors());
     static const std::vector<std::string> joint = names(jointSensors());
     static const std::vector<std::string> vehicle = names(vehicleSensors());
@@ -290,6 +313,7 @@ const std::vector<std::string>& actuatorQuantities(Source source) {
     if (source == Source::Transmission) return wizengine::transmission::atInputNames();
     if (source == Source::Air) return airActuatorNames();
     if (source == Source::Gravity) return gravityNames();
+    if (source == Source::Ray) return rayActuatorNames();
     static const std::vector<std::string> body = names(bodyActuators());
     static const std::vector<std::string> joint = names(jointActuators());
     static const std::vector<std::string> vehicle = names(vehicleActuators());
