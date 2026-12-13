@@ -125,6 +125,7 @@ public:
     bool jointReaction(std::size_t joint, double& force, double& torque) const;
     bool jointBroken(std::size_t joint) const;
     std::vector<std::size_t> takeBrokenJoints();
+    void setJointEnabled(std::size_t joint, bool enabled);  // v25
 
 private:
     explicit PluginWorld(plugin::World* world);

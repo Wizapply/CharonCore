@@ -1008,6 +1008,7 @@ xml::Element jointElement(const JointDesc& j,
     }
     if (j.breakForce != 0.0) e.setNumber("breakforce", j.breakForce);
     if (j.breakLateral) e.set("breakmode", "lateral");
+    if (!j.enabled) e.setBool("enabled", false);
     if (j.linCompliance >= 0.0 || j.rotCompliance >= 0.0) {
         const double c[2] = {j.linCompliance, j.rotCompliance};
         e.setNumbers("compliance", c, 2);  // 片方だけ負（= 既定）もそのまま書く
@@ -1146,6 +1147,7 @@ JointDesc jointFromXml(const xml::Element& e,
              "not hold anything");
     }
     j.breakForce = e.number("breakforce", j.breakForce);
+    j.enabled = e.boolean("enabled", j.enabled);
     // 破断の判定の仕方: breakmode="total"（反力の大きさ全体、既定）/ "lateral"
     // （軸方向の成分を除いた大きさ）。
     if (e.has("breakmode")) {

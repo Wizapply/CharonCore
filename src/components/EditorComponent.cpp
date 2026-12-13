@@ -355,7 +355,7 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
         // リミット・モータ・ばね・破断・歯車比など（送られたものだけ。
         // jointFromJson が「無いキーは今の値」なので部分指定がそのまま通る）。
         for (const char* key : {"limited", "limitLo", "limitHi", "motor", "motorTarget", "motorTarget2",
-                                "stiffness", "damping", "breakForce", "breakLateral", "ratio", "epicyclic", "pitch",
+                                "stiffness", "damping", "breakForce", "breakLateral", "enabled", "ratio", "epicyclic", "pitch",
                                 "anchor2", "axis2", "rotStiffness", "rotDamping", "linCompliance",
                                 "rotCompliance", "linComplianceAxial", "rotComplianceAxial",
                                 "complianceDamping", "motorMaxForce",
@@ -409,7 +409,7 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
         args["index"] = index;
         for (const char* key : {"name", "kind", "a", "b", "anchor", "axis", "distance",
                                 "limited", "limitLo", "limitHi", "motor", "motorTarget", "motorTarget2",
-                                "stiffness", "damping", "breakForce", "breakLateral", "ratio", "epicyclic", "pitch",
+                                "stiffness", "damping", "breakForce", "breakLateral", "enabled", "ratio", "epicyclic", "pitch",
                                 "anchor2", "axis2", "rotStiffness", "rotDamping", "linCompliance",
                                 "rotCompliance", "linComplianceAxial", "rotComplianceAxial",
                                 "complianceDamping", "motorMaxForce",

@@ -821,6 +821,7 @@ bool Joints::reaction(std::size_t joint, double& force, double& torque) const {
     if (joint >= joints_.size()) return false;
     const JointRec& j = joints_[joint];
     if (j.broken) return false;
+    if (j.disabled) return true;  // 外している間は 0（v25）
     if (j.manual.kind != JointRec::Manual::Kind::None) {
         // 手計算のばね / モータ: 拘束の反力があればそれに手計算のぶんを足す。
         double lf = 0.0, lt = 0.0;
@@ -860,6 +861,32 @@ bool Joints::broken(std::size_t joint) const {
     return joint < joints_.size() && joints_[joint].broken;
 }
 
+void Joints::setEnabled(std::size_t joint, bool enabled) {
+    if (joint >= joints_.size()) return;
+    JointRec& j = joints_[joint];
+    if (j.broken || j.disabled == !enabled) return;
+    if (j.load) {
+        LOGW("physics", "joint #%zu: a bushing cannot be disabled - ignored", joint);
+        return;
+    }
+    // 破断と同じく系から外さずに無効化する（走行中の RemoveLink は Multicore を壊す）。
+    bool ok = true;
+    for (chrono::ChLinkBase* l : {j.link.get(), j.extra.get(), j.rampMotor.get()}) {
+        if (!l) continue;
+        ok = (enabled ? enableLink(l, 0) : disableLink(l, 0)) && ok;
+    }
+    if (!ok) {
+        LOGW("physics", "joint #%zu: this Chrono has no SetDisabled - enabled ignored", joint);
+        return;
+    }
+    j.disabled = !enabled;
+    j.manual.lastForce = j.manual.lastTorque = 0.0;
+}
+
+bool Joints::enabled(std::size_t joint) const {
+    return joint < joints_.size() && !joints_[joint].disabled;
+}
+
 std::vector<std::size_t> Joints::takeBroken() {
     std::vector<std::size_t> out;
     out.swap(brokenPending_);
@@ -887,7 +914,7 @@ void Joints::checkBreaks() {
     if (breakSteps_ < kWarmupSteps) return;
     for (std::size_t i = 0; i < joints_.size(); ++i) {
         JointRec& j = joints_[i];
-        if (j.broken || j.breakForce <= 0.0 || j.load) continue;
+        if (j.broken || j.disabled || j.breakForce <= 0.0 || j.load) continue;
         double force = 0.0, torque = 0.0;
         if (!reaction(i, force, torque)) continue;
         if (j.breakLateral) {

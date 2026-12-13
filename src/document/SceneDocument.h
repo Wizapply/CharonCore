@@ -184,6 +184,7 @@
 //              breakforce=".."           ... この反力 (N) を超えたら外れる
 //              breakmode="total|lateral" ... 破断の判定に使う反力（lateral = 軸方向の
 //                                            成分を除いた大きさ。既定 total = 全体）
+//              enabled="false"           ... 外して始める（制御器の joint:<名前>.enabled で戻す）
 //              ratio anchor2 axis2       ... gear（epicyclic="true" = body2 が内歯車。
 //                                            遊星歯車のリングギヤ）、pitch ... screw
 //              rotstiffness rotdamping   ... bushing の回転剛性・減衰

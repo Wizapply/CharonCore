@@ -412,6 +412,16 @@ template <typename L>
 bool disableLink(L*, ...) {
     return false;
 }
+// 無効化したリンクを戻す（ジョイントを戻す、約束 v25）。無い版は false。
+template <typename L>
+auto enableLink(L* link, int) -> decltype(link->SetDisabled(false), bool()) {
+    link->SetDisabled(false);
+    return true;
+}
+template <typename L>
+bool enableLink(L*, ...) {
+    return false;
+}
 
 // 診断用: 接触数とリンク数。Chrono 9 は GetNumContacts / GetLinks、旧版は
 // GetNcontacts / Get_linklist。無ければ -1。

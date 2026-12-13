@@ -477,6 +477,9 @@ bool PluginWorld::jointReaction(std::size_t joint, double& force, double& torque
 }
 
 bool PluginWorld::jointBroken(std::size_t joint) const { return w_->jointBroken(joint); }
+void PluginWorld::setJointEnabled(std::size_t joint, bool enabled) {
+    w_->setJointEnabled(joint, enabled);  // 範囲の外はプラグインが無視する
+}
 
 std::vector<std::size_t> PluginWorld::takeBrokenJoints() {
     std::vector<std::size_t> out;

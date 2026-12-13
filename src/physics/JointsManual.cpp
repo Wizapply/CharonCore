@@ -34,7 +34,7 @@ void Joints::applyManual(double dt) {
     };
     for (JointRec& j : joints_) {
         JointRec::Manual& m = j.manual;
-        if (j.broken || (m.kind == Kind::None && !m.limited)) continue;
+        if (j.broken || j.disabled || (m.kind == Kind::None && !m.limited)) continue;
         if (m.a >= bodies_.count() || m.b >= bodies_.count()) continue;
         auto& a = bodies_.body(m.a);
         auto& b = bodies_.body(m.b);

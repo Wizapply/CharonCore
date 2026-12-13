@@ -51,7 +51,7 @@ const std::vector<Entry>& bodyActuators() {
     return t;
 }
 const std::vector<Entry>& jointActuators() {
-    static const std::vector<Entry> t = {{"target", Quantity::Target}};
+    static const std::vector<Entry> t = {{"target", Quantity::Target}, {"enabled", Quantity::Enabled}};
     return t;
 }
 const std::vector<Entry>& emitterActuators() {

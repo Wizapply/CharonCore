@@ -692,7 +692,8 @@ void ControlComponent::bind(Scene& scene, Runtime& rt, Binding& b, bool sensor) 
                 if (joints[j].name != r.target) continue;
                 b.joint = int(j);
                 b.ok = true;
-                if (!sensor && joints[j].motor == ed::MotorMode::None) {
+                if (!sensor && r.quantity == ctl::Quantity::Target &&
+                    joints[j].motor == ed::MotorMode::None) {
                     rt.warnings.push_back(label + ": the joint has no motor - "
                                           "set motor=\"speed|position|force\" to drive it");
                     b.ok = false;
@@ -853,6 +854,21 @@ void ControlComponent::applyOutputs(Scene& scene, Runtime& rt, double dt) {
                 // 単位は SI のまま（文書の度 → rad の換算はしない。制御の信号は rad）。
                 const std::size_t phys = scene.jointPhysId(std::size_t(b.joint));
                 if (phys == PhysicsWorld::kInvalidJoint) break;
+                if (b.ref.quantity == ctl::Quantity::Enabled) {
+                    // 0.5 をまたいだときだけ切り替える（最初の評価は文書の状態と違うときだけ効く）。
+                    const bool on = v > 0.5;
+                    const bool was = b.applied ? b.lastApplied > 0.5
+                                               : scene.editor().joints()[std::size_t(b.joint)].enabled;
+                    if (was == on) {
+                        b.applied = true;
+                        b.lastApplied = v;
+                        break;
+                    }
+                    physics.setJointEnabled(phys, on);
+                    b.applied = true;
+                    b.lastApplied = v;
+                    break;
+                }
                 if (b.applied && b.lastApplied == v) break;  // 同じ値は渡し直さない
                 if (physics.setJointMotorTarget(phys, v)) {
                     b.applied = true;
