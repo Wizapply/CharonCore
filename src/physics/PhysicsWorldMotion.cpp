@@ -140,7 +140,12 @@ chrono::ChVector3d PhysicsWorld::bodyPointVelocity(
     return p_->motion.pointVelocity(id, point);
 }
 
-double PhysicsWorld::bodyMass(std::size_t id) const { return p_->motion.mass(id); }
+double PhysicsWorld::bodyMass(std::size_t id) const {
+    // 外部の物理プラグインでは組み込みの物理の体が無い（0 を返していた = 空気・水の抗力の
+    // 安全弁 m v / dt が 0 になり、抗力が掛からなかった）。
+    if (plugin_) return plugin_->bodyMass(id);
+    return p_->motion.mass(id);
+}
 
 BodyTransform PhysicsWorld::bodyTransform(std::size_t id) const {
     if (plugin_) return plugin_->bodyTransform(id);
