@@ -18,12 +18,26 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace wizengine::xrviewer {
 
+// 画面モードの「押す / 動かす / 離す」1 つ（スマホの指・PC の窓の左ボタン）。エンジン版は
+// 押した所に物があれば掴み（Scene の pick / drag / release = ブラウザと同じ口。動かすのは
+// イベントアセット pickup / pickup_touch）、無ければその指は見回しにする。物理なしの版は
+// いつも見回し。
+struct ScreenPointer {
+    enum class Phase { Down, Move, Up };
+    Phase phase = Phase::Move;
+    int id = 0;               // 指の番号（マウスは 0）
+    double x = 0.0, y = 0.0;  // 窓の px（左上が原点）
+    bool touch = false;       // 指で触れた（OnGrab の入力の種類 touch = pickup_touch が引く）
+};
+
 // 画面モードの 1 フレームぶんの入力（呼び手が前回から溜めた量）。
 struct ScreenInput {
-    double lookDx = 0.0;  // 見回し（px。右へ動かす = 右を向く）
+    std::vector<ScreenPointer> pointers;  // 起きた順
+    double lookDx = 0.0;  // 見回し（px。右へ動かす = 右を向く）。pointers とは別に足される
     double lookDy = 0.0;  // 見回し（px。下へ動かす = 下を向く）
     double moveX = 0.0;   // 右 +（-1..1）
     double moveZ = 0.0;   // 前 +

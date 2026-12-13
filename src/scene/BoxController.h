@@ -35,9 +35,12 @@ public:
 
     // INPUT thread ---------------------------------------------------------
     void setSelected(std::size_t index) { selected_.store(index); }
-    void setPointer(double ndcX, double ndcY) {
+    // touch = 指で掴んでいる（ブラウザのタッチ・スマホの画面モード）。OnGrab の入力の種類
+    // （既定の pickup = マウス、pickup_touch = タッチ）を分けるのに使う。
+    void setPointer(double ndcX, double ndcY, bool touch = false) {
         pointerX_.store(ndcX);
         pointerY_.store(ndcY);
+        touch_.store(touch);
         hasPointer_.store(true);
     }
     void clearPointer() { hasPointer_.store(false); }
@@ -53,6 +56,7 @@ public:
         ndcY = pointerY_.load();
         return hasPointer_.load();
     }
+    bool pointerIsTouch() const { return touch_.load(); }
     const Config& config() const { return cfg_; }
 
 private:
@@ -61,5 +65,6 @@ private:
     std::atomic<double> pointerX_{0.0};
     std::atomic<double> pointerY_{0.0};
     std::atomic<bool> hasPointer_{false};
+    std::atomic<bool> touch_{false};
     std::atomic<bool> dragLocked_{false};
 };

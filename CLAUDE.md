@@ -605,8 +605,14 @@ PC 無しで HMD の上で動かすための殻。2 つの版がある:
   platform なら窓を渡せる）+ `renderXrEye`（画角を視野の角度にして渡す。`honorSkip = true` で
   Filament の「飛ばせ」に従う = 従わないと FrameInfo の予定表があふれた）。窓が替わる・大きさが
   変わると作り直し、Android の `APP_CMD_TERM_WINDOW` は `Screen::releaseNow` でその場で壊す
-  （戻ると窓が消える）。操作はスマホ = 左半分の仮想スティック・右半分のドラッグで見回す、PC の
-  窓 = 左ドラッグ・WASD。Android では Renderer が既定の GLES ではなく Vulkan を選ぶ
+  （戻ると窓が消える）。操作はスマホ = 左半分の仮想スティック・右半分は**物の上で触れたら掴む**
+  （指を動かした先へ引き、離すと放す = イベントアセット `pickup_touch`）・何も無い所なら
+  ドラッグで見回す、PC の窓 = 左ドラッグ（物の上なら掴む = `pickup`、無ければ見回す）・WASD。
+  入力は `ScreenInput::pointers`（押す / 動かす / 離す、窓の px、`touch`）で、エンジン版の
+  `ScreenGrab`（EngineApp.cpp）が押した瞬間に `pick` を `dispatchCommand` し、選択が立てばその指を
+  掴み（`drag` / `release`）、立たなければ見回しにする（掴めるのは同時に 1 本）。座標は画面モードの
+  視野（kScreenFovDeg・窓の縦横比）のレイが `Scene::cameraRay`（Renderer の主のビューの視野と
+  縦横比）と同じ向きになる値へ直して渡す。物理なしの版は押した指をいつも見回しにする。Android では Renderer が既定の GLES ではなく Vulkan を選ぶ
   （`Renderer.cpp` の `__ANDROID__`）。スマホの窓は全画面でカメラの切り欠きの側まで使う（テーマ
   `CharonFullscreen` = `res/values/styles.xml` の `windowLayoutInDisplayCutoutMode=shortEdges`。既定では
   横向きの窓が切り欠きの外に置かれて片側に黒い帯が出た）、動いている間は画面を消さない
@@ -3698,9 +3704,23 @@ collide 部品の外接箱、当たり判定は collide 部品だけ）が実体
 （対象・カーソルの指す点）は `Scene::pointerGrab` が出すだけで、実際に
 引き寄せるのは既定シーンに付いているイベントアセット `pickup`
 （onGrab → grabPull）。外せば掴んでも動かなくなり、差し替えれば挙動を
-ノードで書き換えられる。イベントの節を持たない文書と全消し（`edit.clear`）は
-`Scene::resetEventsToDefaults()` がこの 2 ノードを作って付ける（ライトを
-1 灯も書かない文書が初期構成で開くのと同じ扱い）。
+ノードで書き換えられる。**掴みは入力の種類で 2 本に分けてある**: OnGrab の `source`
+（文書は `<node type="onGrab" source="mouse|hand">`、NodeDesc では text、空 = どれでも。
+`ed::normalizeGrabSource` / `grabSourceMatches`）で、`pickup` = マウスと XR の手、
+`pickup_touch` = タッチ（ブラウザの指・スマホの画面モード）。中身は同じ 2 ノードで、入力ごとに
+強さを変えたり片方だけ外したりできる（2 本とも「どれでも」だと 1 つの掴みを両方が引いて力が
+2 倍になる）。掴みの種類は `pick` / `drag` の `touch`（BoxController の `setPointer(x, y, touch)` →
+`PointerGrab::touch`）、手は `PointerGrab::hand`。ノードエディタの OnGrab に「入力」（マウス /
+タッチ / 手）のチェック。知らない名前だけの source は warnings。イベントの節を持たない文書と
+全消し（`edit.clear`）は `Scene::resetEventsToDefaults()` が pickup・pickup_touch・camera_control を
+作って付ける（ライトを 1 灯も書かない文書が初期構成で開くのと同じ扱い）。同梱のシーンも pickup の
+隣に pickup_touch を持つ。source の無い古い pickup だけのシーンはタッチも pickup が引く（そこへ
+pickup_touch を足すときは pickup に `source="mouse|hand"` を書く）。確認（Windows 実機の web モード）:
+タッチ / マウスの掴みで物が持ち上がる、pickup_touch を外すとタッチだけ・pickup を外すとマウスだけ
+効かなくなる、`/scene.xml` の往復、ノードエディタのチェック（全部入れると空 = どれでも）、同梱の
+全シーンが文書の警告 0 件。スマホ（AQUOS A401SH・画面モード・default）: 右半分の球に触れて
+引き上げると指の位置にぴったり付いてくる（座標の換算どおり）・離すと落ちる・何も無い所の
+スワイプは見回し（いずれも adb の input motionevent で）。PC 版ビューアの窓の左ドラッグの掴みは未確認。
 
 **シミュレート中のカメラのマウス操作も焼き込んでいない**（エディタモードは組み込み =
 配置作業の道具なのでスクリプトに左右させない）。ブラウザ（app.js）と Window の窓

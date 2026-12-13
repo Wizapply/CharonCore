@@ -6,7 +6,8 @@
 //
 // OpenXR のランタイムが無い（スマホ）ときは画面モード: Activity の窓（ANativeWindow）へ
 // 描く。タッチ: 画面の左半分 = 仮想スティック（触れた所からずらした向きへ歩く）、右半分 =
-// ドラッグで見回す。
+// 物の上で触れたら掴む（エンジン版。指を動かした先へ引き、離すと放す = イベントアセット
+// pickup_touch）、何も無い所ならドラッグで見回す。
 //
 // assets/ は APK に入れない: PC 版のビルド（build-xrviewer/assets）を adb push で
 // アプリの外部ファイル領域（/sdcard/Android/data/<パッケージ>/files/assets）へ置き、
@@ -67,12 +68,14 @@ struct Touch {
     static constexpr int kMax = 10;
     struct Finger {
         int id = -1;          // AMotionEvent のポインタ id（-1 = 空き）
-        bool stick = false;   // true = 左半分の仮想スティック、false = 見回し
+        bool stick = false;   // true = 左半分の仮想スティック、false = 右半分（掴む / 見回し）
         float x0 = 0, y0 = 0; // 触れた所（スティックの中心）
         float x = 0, y = 0;   // いまの所
     };
     Finger fingers[kMax];
-    wizengine::xrviewer::ScreenInput acc;  // 前回の input() から溜めた見回し
+    // 前回の input() から溜めた右半分の指の押す / 動かす / 離す。押した所に物があれば
+    // ビューアが掴み（pickup_touch）、無ければ見回しにする。
+    wizengine::xrviewer::ScreenInput acc;
 
     Finger* find(int id) {
         for (auto& f : fingers) {
@@ -80,29 +83,42 @@ struct Touch {
         }
         return nullptr;
     }
+    void push(wizengine::xrviewer::ScreenPointer::Phase phase, const Finger& f) {
+        wizengine::xrviewer::ScreenPointer p;
+        p.phase = phase;
+        p.id = f.id;
+        p.x = f.x;
+        p.y = f.y;
+        p.touch = true;
+        acc.pointers.push_back(p);
+    }
     void down(int id, float x, float y, float width) {
         for (auto& f : fingers) {
             if (f.id < 0) {
                 f = Finger{id, x < width * 0.5f, x, y, x, y};
+                if (!f.stick) push(wizengine::xrviewer::ScreenPointer::Phase::Down, f);
                 return;
             }
         }
     }
     void move(int id, float x, float y) {
         Finger* f = find(id);
-        if (!f) return;
-        if (!f->stick) {
-            acc.lookDx += x - f->x;
-            acc.lookDy += y - f->y;
-        }
+        if (!f || (f->x == x && f->y == y)) return;
         f->x = x;
         f->y = y;
+        if (!f->stick) push(wizengine::xrviewer::ScreenPointer::Phase::Move, *f);
     }
     void up(int id) {
-        if (Finger* f = find(id)) f->id = -1;
+        if (Finger* f = find(id)) {
+            if (!f->stick) push(wizengine::xrviewer::ScreenPointer::Phase::Up, *f);
+            f->id = -1;
+        }
     }
     void clear() {
-        for (auto& f : fingers) f.id = -1;
+        for (auto& f : fingers) {
+            if (f.id >= 0 && !f.stick) push(wizengine::xrviewer::ScreenPointer::Phase::Up, f);
+            f.id = -1;
+        }
     }
 };
 

@@ -174,7 +174,7 @@ public:
             BoxController& ctl = scene.boxController(cam);
             if (ctl.selected() != BoxController::kNone) {
                 // holding something: pull it（選んだだけの押下は離すまで動かさない）
-                if (!ctl.dragLocked()) ctl.setPointer(x, y);
+                if (!ctl.dragLocked()) ctl.setPointer(x, y, ed::jsonBool(msg, "touch", false));
             } else if (ed::jsonBool(msg, "touch", false) &&
                        lastPointer_.size() > cam && lastPointer_[cam].valid) {
                 // Touch only: a finger that grabbed nothing orbits instead.

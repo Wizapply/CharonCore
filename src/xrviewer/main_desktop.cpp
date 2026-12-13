@@ -7,7 +7,8 @@
 //   （--screen = OpenXR を試さずに画面モード = 窓に描く。スマホと同じ経路を PC で確かめる）
 //
 // OpenXR が使えない（HMD が無い）ときも画面モードの窓で開く（Windows だけ。Linux は窓を
-// 持たないので終わる）。窓の操作: 左ドラッグ = 見回す、W / A / S / D = 歩く、
+// 持たないので終わる）。窓の操作: 左ドラッグ = 物の上なら掴む（エンジン版。既定の pickup）・
+// 何も無ければ見回す、W / A / S / D = 歩く、
 // Space / C = 上下（fly のシーン）、Shift = 走る、Esc = 閉じる。
 //
 // assets/ はカレントディレクトリから読む（CharonCore と同じ）。カレントの assets/ に
@@ -37,27 +38,51 @@ struct DesktopWindow {
     bool closed = false;
     bool dragging = false;
     POINT lastMouse{};
-    wizengine::xrviewer::ScreenInput acc;  // 前回の input() から溜めた見回し
+    // 前回の input() から溜めた左ボタンの押す / 動かす / 離す（物の上なら掴み、無ければ見回し）。
+    wizengine::xrviewer::ScreenInput acc;
     std::string title;
 };
 DesktopWindow g_win;
+
+void pushPointer(wizengine::xrviewer::ScreenPointer::Phase phase, POINT p) {
+    wizengine::xrviewer::ScreenPointer e;
+    e.phase = phase;
+    e.id = 0;
+    e.x = p.x;
+    e.y = p.y;
+    e.touch = false;  // マウス = OnGrab の入力の種類 mouse（既定の pickup が引く）
+    g_win.acc.pointers.push_back(e);
+}
 
 LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
         case WM_LBUTTONDOWN:
             g_win.dragging = true;
             g_win.lastMouse = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+            pushPointer(wizengine::xrviewer::ScreenPointer::Phase::Down, g_win.lastMouse);
             SetCapture(hwnd);
             return 0;
         case WM_LBUTTONUP:
+            if (g_win.dragging) {
+                pushPointer(wizengine::xrviewer::ScreenPointer::Phase::Up,
+                            {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
+            }
             g_win.dragging = false;
             ReleaseCapture();
+            return 0;
+        case WM_CAPTURECHANGED:
+            // 窓の外で離した・別の窓に取られた: 掴みを終える。
+            if (g_win.dragging) {
+                pushPointer(wizengine::xrviewer::ScreenPointer::Phase::Up, g_win.lastMouse);
+                g_win.dragging = false;
+            }
             return 0;
         case WM_MOUSEMOVE:
             if (g_win.dragging) {
                 const POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
-                g_win.acc.lookDx += p.x - g_win.lastMouse.x;
-                g_win.acc.lookDy += p.y - g_win.lastMouse.y;
+                if (p.x != g_win.lastMouse.x || p.y != g_win.lastMouse.y) {
+                    pushPointer(wizengine::xrviewer::ScreenPointer::Phase::Move, p);
+                }
                 g_win.lastMouse = p;
             }
             return 0;

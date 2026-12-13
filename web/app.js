@@ -229,7 +229,8 @@
         // selection, pointermove turns this into an orbit.
         grabIsTouch = true;
         grabNdc = toNdc(e.clientX, e.clientY);
-        send('pick', grabNdc);
+        // touch = 指の掴み（OnGrab の入力の種類。既定では pickup_touch が引く）。
+        send('pick', { x: grabNdc.x, y: grabNdc.y, touch: true });
         send('drag', { x: grabNdc.x, y: grabNdc.y, touch: true });
         grabbing = true;
       } else if (touches.size === 2) {
@@ -4888,6 +4889,14 @@
     }
     ndPatch(id, { text: keys.join('+') });
   }
+  function ndSourceChange(id, el) {
+    const srcs = [];
+    for (const c of el.closest('span').querySelectorAll('input[data-src]')) {
+      if (c.checked) srcs.push(c.dataset.src);
+    }
+    // 全部外したら全部（どれでも）に戻す - 何も受けないトリガーは作らせない。
+    ndPatch(id, { text: srcs.length === 3 ? '' : srcs.join('|') });
+  }
   function ndVecChange(id, el) {
     const row = el.closest('.ndVec');
     const v = {};
@@ -5121,6 +5130,17 @@
                  (n.element ? '<button class="ndMini" title="シミュレート中にこの名前のメッセージを送る" ' +
                               'onclick="sendEventMessage(&quot;' + ndEsc(n.element) +
                               '&quot;)">▶</button>' : ''));
+    }
+    if (n.kind === 'onGrab') {
+      // 受ける入力の種類（全部 = どれでも）。既定の pickup はマウスと XR の手、
+      // pickup_touch はタッチ（ブラウザの指・スマホの画面モード）。
+      const srcs = n.text ? n.text.split('|') : ['mouse', 'touch', 'hand'];
+      const src = (k, t) => '<label class="ndChk"><input type="checkbox" data-src="' + k + '"' +
+                            (srcs.includes(k) ? ' checked' : '') + ' onchange="ndSourceChange(' +
+                            n.id + ',this)">' + t + '</label>';
+      h += ndRow('入力', '<span title="この入力で掴んだときだけ発火する（全部 = どれでも）。' +
+                 '手 = XR のコントローラの握りボタン">' +
+                 src('mouse', 'マウス') + src('touch', 'タッチ') + src('hand', '手') + '</span>');
     }
     if (n.kind === 'onMouseDrag' || n.kind === 'onWheel') {
       // ボタン（ドラッグだけ）と、押していなければならない修飾キー。Ctrl 無しの左ドラッグは

@@ -1691,6 +1691,8 @@ xml::Element nodeElement(const NodeDesc& n) {
             setColor(e, "fadergba", n.color);
         }
     }
+    // 掴みのトリガー: 受ける入力の種類（空 = どれでも = 書かない）。
+    if (n.kind == NodeKind::OnGrab && !n.text.empty()) e.set("source", n.text);
     // マウスの入力のトリガー: ボタンと修飾キー（空 = 問わない = 書かない）。
     if (nodeIsInput(n.kind)) {
         if (!n.element.empty()) e.set("button", n.element);
@@ -1783,6 +1785,15 @@ NodeDesc nodeFromXml(const xml::Element& e, Warn& warn) {
         if (normalizeInputKeys(n.text).empty() && !n.text.empty()) {
             warn("<node> keys=\"" + n.text +
                  "\" names no known key (ctrl / shift / alt) - reading as none");
+        }
+    } else if (n.kind == NodeKind::OnGrab) {
+        n.text = e.attr("source");
+        const std::string low = toLowerAscii(n.text);
+        if (!n.text.empty() && low.find("mouse") == std::string::npos &&
+            low.find("touch") == std::string::npos && low.find("hand") == std::string::npos) {
+            // 知っている名前が 1 つも無い（3 つ全部書いたときの空 = どれでも、とは別）。
+            warn("<node type=\"onGrab\"> source=\"" + n.text +
+                 "\" names no known input (mouse / touch / hand) - reading as any");
         }
     } else if (nodeIsCameraInput(n.kind)) {
         n.value = e.number("scale", 0.0);

@@ -17,8 +17,10 @@
 #include <chrono>
 #include <cmath>
 #include <exception>
+#include <map>
 #include <memory>
 #include <thread>
+#include <utility>
 
 #include "core/AssetError.h"
 #include "core/Log.h"
@@ -193,6 +195,7 @@ int runScreen(const Options& options) {
     long frames = 0;
     auto statSince = last;
     int code = 0;
+    std::map<int, std::pair<double, double>> lookFingers;  // 押している指 / ボタンの前の位置
     for (;;) {
         if (options.pump && !options.pump()) {
             LOGI("viewer", "asked to quit");
@@ -221,7 +224,20 @@ int runScreen(const Options& options) {
         last = now;
 
         // 見回し（右へ動かす = 右を向く = yaw は減る。下へ = 下を向く）と移動。
-        const ScreenInput si = screen.input ? screen.input() : ScreenInput{};
+        ScreenInput si = screen.input ? screen.input() : ScreenInput{};
+        // 物理なしの版は掴む物が無い = 押した指 / ボタンはいつも見回し。
+        for (const ScreenPointer& p : si.pointers) {
+            if (p.phase == ScreenPointer::Phase::Down) {
+                lookFingers[p.id] = {p.x, p.y};
+                continue;
+            }
+            const auto it = lookFingers.find(p.id);
+            if (it == lookFingers.end()) continue;
+            si.lookDx += p.x - it->second.first;
+            si.lookDy += p.y - it->second.second;
+            if (p.phase == ScreenPointer::Phase::Up) lookFingers.erase(it);
+            else it->second = {p.x, p.y};
+        }
         const double radPerPx = kLookPerScreenHeight / double(std::max(1, curH));
         xr::look(rig, -si.lookDx * radPerPx, -si.lookDy * radPerPx);
         xr::RigInput in;

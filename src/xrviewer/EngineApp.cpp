@@ -18,6 +18,7 @@
 #include <chrono>
 #include <cmath>
 #include <exception>
+#include <map>
 #include <memory>
 #include <string>
 #include <thread>
@@ -37,6 +38,7 @@
 #include "physics/PhysicsTuning.h"
 #include "physics/PhysicsWorld.h"
 #include "render/Renderer.h"
+#include "scene/BoxController.h"
 #include "scene/Scene.h"
 #include "scene/SceneSystemConfig.h"
 #include "vehicle/VehicleMath.h"
@@ -347,6 +349,85 @@ int runLoop(const Options& options, openxr::Session& session) {
     return 0;
 }
 
+// 画面モードの指 / マウスのボタン（ScreenPointer）を、掴み（ブラウザ・Window モードと同じ
+// pick / drag / release のコマンド）か見回しに振り分ける。押した所に動く物があればその指で
+// 掴み（離すまで動かした先へ引く。引くのはイベントアセット = 既定の pickup / pickup_touch）、
+// 無ければその指は見回し。掴めるのは同時に 1 本（BoxController の選択はカメラごとに 1 つ）。
+class ScreenGrab {
+public:
+    // 窓の px → Scene の pick が使う正規化座標。画面モードは視野 kScreenFovDeg・窓の縦横比で
+    // 描くが、Scene::cameraRay は Renderer の主のビューの視野と縦横比でレイを作るので、同じ
+    // 向きのレイになる値へ直す（1 を超えてよい）。
+    void setView(int w, int h, double screenHalfV, const Renderer& r) {
+        w_ = std::max(1, w);
+        h_ = std::max(1, h);
+        const double tanMain = std::tan(double(r.verticalFovDegrees()) * kPi / 360.0);
+        const double tanScreen = std::tan(screenHalfV);
+        sx_ = tanScreen * (double(w_) / double(h_)) / (tanMain * r.aspect());
+        sy_ = tanScreen / tanMain;
+    }
+
+    // 押す / 動かす / 離すを 1 つずつ。掴まない指の動きは lookDx / lookDy へ足す。
+    void apply(Scene& scene, std::size_t cam, const ScreenPointer& p, double& lookDx,
+               double& lookDy) {
+        using Phase = ScreenPointer::Phase;
+        if (p.phase == Phase::Down) {
+            if (grabId_ < 0 && send(scene, cam, "pick", p) &&
+                scene.boxController(cam).selected() != BoxController::kNone) {
+                grabId_ = p.id;
+                send(scene, cam, "drag", p);
+                return;
+            }
+            look_[p.id] = {p.x, p.y};
+            return;
+        }
+        if (p.id == grabId_) {
+            if (p.phase == Phase::Up) {
+                send(scene, cam, "release", p);
+                grabId_ = -1;
+            } else {
+                send(scene, cam, "drag", p);
+            }
+            return;
+        }
+        const auto it = look_.find(p.id);
+        if (it == look_.end()) return;
+        lookDx += p.x - it->second.first;
+        lookDy += p.y - it->second.second;
+        if (p.phase == Phase::Up) look_.erase(it);
+        else it->second = {p.x, p.y};
+    }
+
+    // 窓を失った・カメラが替わった: 掴みを離し、見回しの指を忘れる。
+    void reset(Scene& scene, std::size_t cam) {
+        if (grabId_ >= 0) send(scene, cam, "release", ScreenPointer{});
+        grabId_ = -1;
+        look_.clear();
+    }
+
+private:
+    bool send(Scene& scene, std::size_t cam, const char* cmd, const ScreenPointer& p) {
+        nlohmann::json msg = {{"cmd", cmd}};
+        if (std::string(cmd) != "release") {
+            msg["x"] = (2.0 * p.x / double(w_) - 1.0) * sx_;
+            msg["y"] = (1.0 - 2.0 * p.y / double(h_)) * sy_;
+            msg["touch"] = p.touch;
+        }
+        try {
+            scene.dispatchCommand(cam, msg);
+            return true;
+        } catch (const std::exception& e) {
+            LOGW("viewer", "%s dropped: %s", cmd, e.what());
+            return false;
+        }
+    }
+
+    int w_ = 1, h_ = 1;
+    double sx_ = 1.0, sy_ = 1.0;
+    int grabId_ = -1;                                  // 掴んでいる指（-1 = 無し）
+    std::map<int, std::pair<double, double>> look_;    // 見回しの指の前の位置
+};
+
 // 画面モード（OpenXR が無いとき）。呼び手の窓へ 1 枚の絵を描く。
 int runScreen(const Options& options) {
     const Screen& screen = options.screen;
@@ -370,13 +451,16 @@ int runScreen(const Options& options) {
 
     long frames = 0;
     auto statSince = std::chrono::steady_clock::now();
+    ScreenGrab grab;
     for (;;) {
         if (options.pump && !options.pump()) {
             LOGI("viewer", "asked to quit");
             break;
         }
         engine->dispatchPosted();
+        const std::size_t prevCam = cam;
         cam = scene.hmdCamera();
+        if (cam != prevCam) grab.reset(scene, prevCam);
         int w = 0, h = 0;
         void* win = screen.window ? screen.window(w, h) : nullptr;
         if (win != current || (win && (w != curW || h != curH))) {
@@ -391,6 +475,7 @@ int runScreen(const Options& options) {
         }
         if (!current) {
             // 窓が無い（Android のバックグラウンド）: 描かずに少し寝る（物理は回り続ける）。音は止める。
+            grab.reset(scene, cam);
             engine->pauseAudio(true);
             std::this_thread::sleep_for(std::chrono::milliseconds(30));
             continue;
@@ -399,7 +484,10 @@ int runScreen(const Options& options) {
 
         // 見回し（右へ動かす = 右を向く = yaw は減る。下へ = 下を向く）と移動。
         CameraObject& xc = scene.camera(cam);
-        const ScreenInput si = screen.input ? screen.input() : ScreenInput{};
+        ScreenInput si = screen.input ? screen.input() : ScreenInput{};
+        const double halfV = kScreenFovDeg * kPi / 360.0;
+        grab.setView(curW, curH, halfV, renderer);
+        for (const ScreenPointer& p : si.pointers) grab.apply(scene, cam, p, si.lookDx, si.lookDy);
         const double radPerPx = kLookPerScreenHeight / double(std::max(1, curH));
         if (si.lookDx != 0.0 || si.lookDy != 0.0) {
             xc.xrLook(-si.lookDx * radPerPx, -si.lookDy * radPerPx);
@@ -425,7 +513,6 @@ int runScreen(const Options& options) {
                               -dir.x,  -dir.y,  -dir.z,  0, eye.x, eye.y, eye.z, 1};
         xc.applyTo(renderer, 0);
         renderer.setXrUiView(0);
-        const double halfV = kScreenFovDeg * kPi / 360.0;
         const double halfH = std::atan(std::tan(halfV) * double(curW) / double(curH));
         if (renderer.renderXrEye(0, m, -halfH, halfH, halfV, -halfV, true)) {
             ++frames;
