@@ -47,7 +47,8 @@
 //           20 = ジョイントの摩擦（JointDesc の friction / coneFriction）、
 //           21 = 凸包の部品を複数持つボディ（World::addConvexParts。凸分解した形）、
 //           22 = ボディを休ませる / 戻す（World::setBodyEnabled。disableBody と違って戻せる）、
-//           23 = 摩擦モデル（World::setBodyFrictionModel。円錐 / 箱 / 法線力に合わせる箱・法線力の固定・主方向）。
+//           23 = 摩擦モデル（World::setBodyFrictionModel。円錐 / 箱 / 法線力に合わせる箱・法線力の固定・主方向）、
+//           24 = 接触点の間引き（World::setBodyContactReduction。ボディの全部の形の接触点をまとめて間引く）。
 
 #include <cstddef>
 
@@ -61,7 +62,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 23;
+constexpr int kApiVersion = 24;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -422,6 +423,15 @@ public:
     // 追加の直後（step の前）に 1 度呼ばれ、実行中の物性の変更では毎回呼ばれる（既定 = 元に戻す）。
     // 持たないエンジンは log で知らせて自分の摩擦のままでよい。
     virtual void setBodyFrictionModel(std::size_t id, const FrictionModel& model) = 0;
+
+    // ---- 接触点の間引き（v24）----
+    // このボディが関わる接触点を、このボディの全部の形・全部の相手をまとめて 1 組として間引く
+    // （小さな形をたくさん並べたボディで、形ごとに出る接触点の数を抑えて軽くする）。bins は間引きの
+    // 細かさ（接触点の位置と法線を区切る 1 軸あたりの数。大きいほど多く残る）、0 = 間引かない（エンジンの
+    // 既定のまま）。残す点の選び方・数はエンジンに任せる。文書の <geom contactreduce="区切りの数">。
+    // 0 でないときだけ追加の直後（step の前）に 1 度呼ばれ、実行中の物性の変更では毎回呼ばれる
+    // （0 = 元に戻す）。持たないエンジンは log で知らせて無視してよい。
+    virtual void setBodyContactReduction(std::size_t id, int bins) = 0;
 
 protected:
     ~World() = default;  // destroy を通す

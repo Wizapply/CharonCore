@@ -200,6 +200,9 @@ struct BodyOptions {
         return frictionModel != 0 || frictionSolve != 0 || frictionNormal > 0.0f ||
                frictionDir.Length2() > 0.0;
     }
+    // 接触点の間引きの細かさ（意味は PhysicsPlugin.h の setBodyContactReduction）。物理プラグイン
+    // だけが効かせる。0 = 間引かない。
+    int contactReduce = 0;
     // 主慣性モーメント（kg m^2、ボディの軸）。0 以下の成分 = 形と質量から自動。
     chrono::ChVector3d inertia{0.0, 0.0, 0.0};
     // 重心のずらし（ボディのローカル、m）。物理プラグインだけが効かせる。零 = 無し。

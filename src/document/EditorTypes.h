@@ -442,6 +442,9 @@ struct SurfaceDesc {
     int frictionSolve = 0;
     float frictionNormal = -1.0f;
     Vec3d frictionDir{0.0, 0.0, 0.0};
+    // 接触点の間引きの細かさ（物理プラグインだけが効かせる。意味は physics/PhysicsPlugin.h の
+    // setBodyContactReduction）。このボディの全部の形の接触点をまとめて間引く。0 = 間引かない。
+    int contactReduce = 0;
 };
 // 摩擦モデルのどれかの欄が既定でないか（プラグインへ渡す必要があるか）。
 inline bool surfaceHasFrictionModel(const SurfaceDesc& s) {
@@ -473,6 +476,7 @@ inline SurfaceDesc clampSurface(SurfaceDesc s) {
     for (double* v : {&s.frictionDir.x, &s.frictionDir.y, &s.frictionDir.z}) {
         *v = std::isfinite(*v) ? std::clamp(*v, -1.0e3, 1.0e3) : 0.0;
     }
+    s.contactReduce = std::clamp(s.contactReduce, 0, 64);
     return s;
 }
 inline bool operator==(const SurfaceDesc& a, const SurfaceDesc& b) {
@@ -482,7 +486,8 @@ inline bool operator==(const SurfaceDesc& a, const SurfaceDesc& b) {
            a.velocity.y == b.velocity.y && a.velocity.z == b.velocity.z &&
            a.frictionModel == b.frictionModel && a.frictionSolve == b.frictionSolve &&
            a.frictionNormal == b.frictionNormal && a.frictionDir.x == b.frictionDir.x &&
-           a.frictionDir.y == b.frictionDir.y && a.frictionDir.z == b.frictionDir.z;
+           a.frictionDir.y == b.frictionDir.y && a.frictionDir.z == b.frictionDir.z &&
+           a.contactReduce == b.contactReduce;
 }
 inline bool surfaceHasVelocity(const SurfaceDesc& s) {
     return s.velocity.x != 0.0 || s.velocity.y != 0.0 || s.velocity.z != 0.0;
@@ -1945,7 +1950,8 @@ inline nlohmann::json toJson(const BodyDesc& b) {
                     {"frictionModel", b.surface.frictionModel},
                     {"frictionSolve", b.surface.frictionSolve},
                     {"frictionNormal", b.surface.frictionNormal},
-                    {"frictionDir", toJson(b.surface.frictionDir)}};
+                    {"frictionDir", toJson(b.surface.frictionDir)},
+                    {"contactReduce", b.surface.contactReduce}};
     j["layer"] = b.layer;
     j["nocollide"] = b.nocollide;
     j["gravity"] = b.gravity;
@@ -1972,6 +1978,7 @@ inline SurfaceDesc surfaceFromJson(const nlohmann::json& j, const SurfaceDesc& b
     s.frictionSolve = int(jsonNumber(j, "frictionSolve", s.frictionSolve));
     s.frictionNormal = float(jsonNumber(j, "frictionNormal", s.frictionNormal));
     s.frictionDir = vec3FromJson(j.value("frictionDir", nlohmann::json()), s.frictionDir);
+    s.contactReduce = int(jsonNumber(j, "contactReduce", s.contactReduce));
     return clampSurface(s);
 }
 
