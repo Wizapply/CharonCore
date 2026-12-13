@@ -513,6 +513,11 @@ public:
     // 三角形。どちらも外接箱は同じ）の外接箱の半寸法 (m、メッシュの座標軸)。空気抵抗が
     // 投影面積を出すのに使う。読めなければ false（呼び出し側は球で近似する）。
     bool meshHalfExtents(int meshIndex, bool trimesh, wizengine::editor::Vec3d& half);
+    // PHYSICS スレッド用: メッシュの三角形（collision = Trimesh のボディと同じ頂点 =
+    // 頂点の原点がボディの原点）。水の浮力が沈んだ体積を出すのに使う。読めなければ nullptr。
+    const wizengine::CollisionTriangles* meshTriangles(int meshIndex) {
+        return meshTrimesh(meshIndex);
+    }
 
     // ---- 空気（<option density atmosphere temperature humidity pressure altitude wind ...>）--
     // いまの空気 = 文書の設定 + 制御器（スクリプト）がこのステップに書いた値（air:<量>）。

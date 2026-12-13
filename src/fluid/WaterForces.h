@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <vector>
 
@@ -27,6 +28,8 @@
 //             押しのけた部分の重心（浮心）に掛ける。箱は n × n × n の小箱に分けて
 //             小箱ごとに「水面下にある割合」を出す（傾いた箱の復元モーメント、波の
 //             上で傾く動きが自然に出る）。球は球冠の体積と重心の厳密な式。
+//             閉じた三角メッシュは三角形を頂点ごとの水深で切り、水面下の部分から
+//             発散定理で沈んだ体積と重心を積分する（水面の切り口は平らと見なす）。
 //   抗力   … 浮心の速度と水の速度（流れ + 波の水粒子の速度）の差 u に対して
 //             二乗の抗力 ½ ρ Cd A |u| u（A = u の向きに見た投影面積 × 水に浸かった
 //             割合）と、線形の減衰 ρ V_sub c u（揺れが永遠に続かないための粘性の
@@ -111,15 +114,20 @@ double foamAmount(const WaterParams& w, const SurfacePoint& s, double amount);
 
 // 力を求める物の状態。
 struct BodyState {
-    enum class Shape { Box, Sphere };
+    enum class Shape { Box, Sphere, Mesh };
     Shape shape = Shape::Box;
-    Vec3 half{0.25, 0.25, 0.25};  // 箱の半寸法 (m)
+    Vec3 half{0.25, 0.25, 0.25};  // 箱の半寸法 (m)。Mesh では抗力の投影面積に使う外接箱
     double radius = 0.25;         // 球の半径 (m)
     Vec3 position;                // 重心（= 形の中心）
     Quat rotation;
     Vec3 velocity;                // 重心の速度
     Vec3 angularVelocity;         // ワールド
     double mass = 1.0;            // kg（安全弁に使う）
+    // Mesh のときだけ: ボディの座標（position・rotation の原点から）の頂点と、3 つ組の添字。
+    // 閉じたメッシュであること（開いていると体積が意味を持たない）。巻きの向きは問わない
+    // （全体の体積の符号で外向きにそろえる）。呼び出し側が持ち、計算の間だけ参照する。
+    const std::vector<Vec3>* meshVertices = nullptr;
+    const std::vector<std::array<int, 3>>* meshTriangles = nullptr;
 };
 
 // 結果。force は重心に掛ける力、torque は重心まわりのモーメント（浮心のずれ・
