@@ -101,6 +101,7 @@ const char* jointTypeName(JointKind k) {
         case JointKind::Spring: return "spring";
         case JointKind::Bushing: return "bushing";
         case JointKind::SlideUniversal: return "slideuniversal";
+        case JointKind::Spline: return "spline";
         case JointKind::Revolute: break;
     }
     return "hinge";
@@ -1041,6 +1042,18 @@ xml::Element jointElement(const JointDesc& j,
         setVec3(e, "anchor2", j.anchor2);  // 距離の 2 つ目の端点（b の上の点）
     }
     if (j.kind == JointKind::Screw) e.setNumber("pitch", j.pitch);
+    if (j.kind == JointKind::Spline) {
+        std::vector<double> v;
+        v.reserve(j.points.size() * 3);
+        for (const auto& p : j.points) {
+            v.push_back(p.x);
+            v.push_back(p.y);
+            v.push_back(p.z);
+        }
+        if (!v.empty()) e.setNumbers("points", v.data(), v.size());
+        if (j.tension != 0.0) e.setNumber("tension", j.tension);
+        if (j.twistLocked) e.set("twist", "lock");
+    }
     return e;
 }
 
@@ -1089,10 +1102,11 @@ JointDesc jointFromXml(const xml::Element& e,
                                j.kind == JointKind::Universal ||
                                j.kind == JointKind::SlideUniversal ||
                                j.kind == JointKind::Spherical ||  // ねじれの範囲
-                               j.kind == JointKind::Distance;
+                               j.kind == JointKind::Distance ||
+                               j.kind == JointKind::Spline;  // 曲線の端から外へ出られる長さ
         if (j.limited && !limitable) {
             warn(label + " range= only applies to hinge / slide / cylindrical / "
-                 "universal / slideuniversal / ball / distance - ignored");
+                 "universal / slideuniversal / ball / distance / spline - ignored");
             j.limited = false;
         }
     }
@@ -1105,8 +1119,14 @@ JointDesc jointFromXml(const xml::Element& e,
         }
         j.motor = motorModeFromName(m, MotorMode::None);
         if (j.motor != MotorMode::None && j.kind != JointKind::Revolute &&
-            j.kind != JointKind::Prismatic && j.kind != JointKind::Universal) {
-            warn(label + " motor= only applies to hinge / slide / universal - ignored");
+            j.kind != JointKind::Prismatic && j.kind != JointKind::Universal &&
+            j.kind != JointKind::Spline) {
+            warn(label + " motor= only applies to hinge / slide / universal / spline - ignored");
+            j.motor = MotorMode::None;
+        }
+        if (j.motor != MotorMode::None && j.motor != MotorMode::Speed &&
+            j.kind == JointKind::Spline) {
+            warn(label + " spline takes only motor=\"speed\" - ignored");
             j.motor = MotorMode::None;
         }
         if (j.motor == MotorMode::Force && j.kind == JointKind::Universal) {
@@ -1148,6 +1168,29 @@ JointDesc jointFromXml(const xml::Element& e,
     }
     j.breakForce = e.number("breakforce", j.breakForce);
     j.enabled = e.boolean("enabled", j.enabled);
+    // 曲線に沿うジョイント: points="x y z x y z ..."（ワールド座標、2 点以上）・tension・twist。
+    if (j.kind == JointKind::Spline) {
+        std::vector<double> v(3 * 20000, 0.0);  // 2 万点まで
+        const std::size_t got = e.numbers("points", v.data(), v.size());
+        if (got % 3 != 0) {
+            warn(label + " points= has " + std::to_string(got) +
+                 " numbers (not a multiple of 3) - the rest is dropped");
+        }
+        for (std::size_t i = 0; i + 2 < got; i += 3) {
+            j.points.push_back(Vec3d{v[i], v[i + 1], v[i + 2]});
+        }
+        if (j.points.size() < 2) {
+            warn(label + " spline needs points= with two or more points (x y z x y z ...)");
+        }
+        j.tension = e.number("tension", j.tension);
+        const std::string tw = e.attr("twist", "free");
+        if (tw != "free" && tw != "lock") {
+            warn(label + " twist=\"" + tw + "\" is unknown (free / lock) - using free");
+        }
+        j.twistLocked = tw == "lock";
+    } else if (e.has("points") || e.has("twist")) {
+        warn(label + " points= / twist= only apply to spline - ignored");
+    }
     // 破断の判定の仕方: breakmode="total"（反力の大きさ全体、既定）/ "lateral"
     // （軸方向の成分を除いた大きさ）。
     if (e.has("breakmode")) {

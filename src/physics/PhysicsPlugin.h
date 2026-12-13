@@ -50,7 +50,8 @@
 //           23 = 摩擦モデル（World::setBodyFrictionModel。円錐 / 箱 / 法線力に合わせる箱・法線力の固定・主方向）、
 //           24 = 接触点の間引き（World::setBodyContactReduction。ボディの全部の形の接触点をまとめて間引く）、
 //           25 = ジョイントを実行中に外す / 戻す（World::setJointEnabled。破断と違って戻せる）、
-//           26 = 線分の当たり（World::rayCast。始点から向きへ長さまでで一番近い当たり）。
+//           26 = 線分の当たり（World::rayCast。始点から向きへ長さまでで一番近い当たり）、
+//           27 = 曲線に沿うジョイント（JointKind::Spline。JointDesc の points / pointCount / tension / twistLocked）。
 
 #include <cstddef>
 
@@ -64,7 +65,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 26;
+constexpr int kApiVersion = 27;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -164,6 +165,7 @@ enum class JointKind : int {
     Spring = 12,      // 2 点間のばね・ダンパ（拘束ではなく力）
     Bushing = 13,     // 並進・回転の剛性と減衰
     SlideUniversal = 14,  // 直動 + 自在継手（v18。下の約束）
+    Spline = 15,      // 点列を通る曲線に沿って動く（v27。下の約束）
 };
 enum class MotorKind : int { None = 0, Speed = 1, Position = 2, Force = 3 };
 
@@ -205,6 +207,20 @@ enum class MotorKind : int { None = 0, Speed = 1, Position = 2, Force = 3 };
 //   縁に沿って滑る動きと a の Z まわりの回転に friction = coneFriction x |縁が押し返す力| の摩擦を
 //   掛ける（縁から離れていれば効かない）。どちらも負 = 摩擦なし。持たないエンジンは log で知らせて
 //   無視してよい。
+// - Spline（v27）: a の anchor の点を、points（ワールド座標の点列、pointCount >= 2 個、順に通る）を
+//   通る 3 次の補間曲線の上に保ち、a の axis を曲線の接線に揃える。自由なのは曲線に沿う並進と
+//   接線まわりの回転の 2 つ。twistLocked = true なら接線まわりの回転を止める: 張ったときの a の横の
+//   向き（axis と世界の +Y の外積）を、いつも世界の +Y と直交に保つ（曲線が上り下りしても横へ転ばない。
+//   axis が真上・真下のときは決まらないので、受けないエンジンは log で知らせて無視してよい）。曲線は区間ごとの 3 次の
+//   エルミート曲線で、点 i の接線は (1 - tension) x (P[i+1] - P[i-1]) / 2（tension 0 = Catmull-Rom、
+//   端の点は外に同じ点があるとみなす = 片側の差の半分。tension は 0..1）。曲線は b に付く（b は地面か固定のボディ。動くボディを
+//   受けないエンジンは断ってよい）。a は張る瞬間に曲線の一番近い点へ付く（anchor が曲線から
+//   離れていれば、その分だけ張った直後に引き寄せられる）。並進の正の向きは a の axis の向き
+//   （曲線の点の順とは関係ない）。モータは Speed だけ（motorTarget = 曲線に沿う速さ m/s、
+//   motorMaxForce は N）。range（limited）は曲線の端から外へ出られる長さ (m): limitLo（<= 0）は
+//   axis の逆向きの端、limitHi（>= 0）は axis の向きの端の先（端の先は接線の延長の直線）。
+//   ばね・遊び・柔らかさは無い（受けないエンジンは log で知らせて無視してよい）。
+//   points の配列は addJoint の呼び出しの間だけ有効なので、エンジンが写して持つ。
 // - breakForce > 0 なら、反力の大きさ (N) がそれを超えたステップで外す（張った直後の
 //   数ステップは反力が落ち着かないので見なくてよい）。外したものは takeBrokenJoints で返す。
 struct JointDesc {
@@ -258,6 +274,12 @@ struct JointDesc {
     double coneAngle1 = -1.0, coneAngle2 = -1.0;
     // ジョイントの摩擦の係数（v20。負 = 摩擦なし）。意味は上の約束。
     double friction = -1.0, coneFriction = -1.0;
+    // 曲線に沿うジョイントの点列（v27。ワールド座標、呼び出しの間だけ有効）・補間の張り・
+    // 接線まわりの回転を止めるか。意味は上の約束。他の種類では使わない。
+    const Vec3* points = nullptr;
+    std::size_t pointCount = 0;
+    double tension = 0.0;
+    bool twistLocked = false;
 };
 
 class World {

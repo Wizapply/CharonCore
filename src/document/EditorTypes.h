@@ -120,10 +120,14 @@ inline ShapeKind shapeFromName(const std::string& s, ShapeKind fallback) {
 //                  拘束ではなく荷重 = ChLoad なので Core バックエンド専用）
 //   SlideUniversal … 直動 + 自在継手（axis に沿った並進と axis に直交する 2 つの回転が自由、
 //                  axis まわりのねじれは止める。並進の 0 は張った位置、range は m）
+//   Spline      … 点列（points、ワールド）を通る 3 次の補間曲線に沿って bodyA を動かす（anchor が
+//                  曲線の上、axis が接線の向き。曲線に沿う並進と接線まわりの回転が自由、twist="lock"
+//                  でその回転も止める）。bodyB は地面か固定のボディ。モータは speed（m/s、axis の
+//                  向きで正）、range は曲線の端から外へ出られる長さ (m)。外部の物理プラグイン専用
 enum class JointKind {
     Fixed, Revolute, Spherical, Prismatic, Distance,
     Universal, Cylindrical, Planar, PointLine, PointPlane, Gear, Screw, Spring,
-    Bushing, SlideUniversal
+    Bushing, SlideUniversal, Spline
 };
 
 inline const char* jointName(JointKind k) {
@@ -142,6 +146,7 @@ inline const char* jointName(JointKind k) {
         case JointKind::Spring: return "spring";
         case JointKind::Bushing: return "bushing";
         case JointKind::SlideUniversal: return "slideUniversal";
+        case JointKind::Spline: return "spline";
         case JointKind::Revolute: break;
     }
     return "revolute";
@@ -162,6 +167,7 @@ inline JointKind jointFromName(const std::string& s, JointKind fallback) {
     if (s == "spring") return JointKind::Spring;
     if (s == "bushing") return JointKind::Bushing;
     if (s == "slideUniversal" || s == "slideuniversal") return JointKind::SlideUniversal;
+    if (s == "spline") return JointKind::Spline;
     return fallback;
 }
 
@@ -694,6 +700,11 @@ struct JointDesc {
     // 摩擦。負 = 無し。
     double friction = -1.0;
     double coneFriction = -1.0;
+    // Spline の点列（文書では points="x y z x y z ..."、ワールド座標 m、2 点以上）・補間の張り
+    // （tension、0..1。0 = Catmull-Rom）・接線まわりの回転を止めるか（twist="lock"）。
+    std::vector<Vec3d> points;
+    double tension = 0.0;
+    bool twistLocked = false;
 };
 
 // ジョイントの値を常識的な範囲へ。リミットは lo <= hi に並べ替える。有限でない値
@@ -749,9 +760,20 @@ inline JointDesc clampJoint(JointDesc j) {
     if (j.pitch == 0.0) j.pitch = d.pitch;
     j.distance = cl(j.distance, 0.0, 1000.0, d.distance);
     if (j.kind != JointKind::Gear) j.epicyclic = false;
-    // モータは回転 / 直動と、自在継手の十字軸（speed / position）にしか付かない。
+    // Spline の点は有限な値だけ残す。張りは 0..1。
+    {
+        std::vector<Vec3d> keep;
+        for (const auto& p : j.points) {
+            if (std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z)) keep.push_back(p);
+        }
+        j.points.swap(keep);
+    }
+    j.tension = cl(j.tension, 0.0, 1.0, d.tension);
+    // モータは回転 / 直動と、自在継手の十字軸（speed / position）・曲線（speed）にしか付かない。
     if (j.kind == JointKind::Universal) {
         if (j.motor == MotorMode::Force) j.motor = MotorMode::None;
+    } else if (j.kind == JointKind::Spline) {
+        if (j.motor != MotorMode::Speed) j.motor = MotorMode::None;
     } else if (j.kind != JointKind::Revolute && j.kind != JointKind::Prismatic) {
         j.motor = MotorMode::None;
     }
@@ -2103,6 +2125,13 @@ inline nlohmann::json toJson(const JointDesc& jt) {
     j["coneAngle2"] = jt.coneAngle2;
     j["friction"] = jt.friction;
     j["coneFriction"] = jt.coneFriction;
+    if (!jt.points.empty()) {
+        nlohmann::json pts = nlohmann::json::array();
+        for (const auto& p : jt.points) pts.push_back(toJson(p));
+        j["points"] = pts;
+    }
+    j["tension"] = jt.tension;
+    j["twistLocked"] = jt.twistLocked;
     return j;
 }
 
@@ -2150,6 +2179,12 @@ inline JointDesc jointFromJson(const nlohmann::json& j, const JointDesc& base) {
     jt.coneAngle2 = jsonNumber(j, "coneAngle2", jt.coneAngle2);
     jt.friction = jsonNumber(j, "friction", jt.friction);
     jt.coneFriction = jsonNumber(j, "coneFriction", jt.coneFriction);
+    if (j.contains("points") && j["points"].is_array()) {
+        jt.points.clear();
+        for (const auto& p : j["points"]) jt.points.push_back(vec3FromJson(p, Vec3d{}));
+    }
+    jt.tension = jsonNumber(j, "tension", jt.tension);
+    if (j.contains("twistLocked") && j["twistLocked"].is_boolean()) jt.twistLocked = j["twistLocked"];
     return clampJoint(jt);
 }
 

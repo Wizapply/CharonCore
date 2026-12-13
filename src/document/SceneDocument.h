@@ -188,6 +188,10 @@
 //              ratio anchor2 axis2       ... gear（epicyclic="true" = body2 が内歯車。
 //                                            遊星歯車のリングギヤ）、pitch ... screw
 //              rotstiffness rotdamping   ... bushing の回転剛性・減衰
+//              points="x y z x y z .." tension twist="free|lock"  ... spline（点列を通る
+//                                            3 次の曲線に body1 の anchor を沿わせる。axis = 接線に
+//                                            揃える向き、motor は speed（m/s）、range は曲線の端から
+//                                            外へ出られる m。外部の物理プラグインだけ）
 //              compliance="lin rot" compliancedamping=".."  ... 拘束の柔らかさ
 //                                            （m/N・rad/(N·m)、減衰の時定数 s。
 //                                            外部の物理プラグインだけ。Chrono は無視）

@@ -82,10 +82,15 @@ struct BodyTransform {
 //                自由、axis まわりのねじれと軸に直交する並進を止める。並進は「b から見た a」が
 //                a と一緒に回した axis の向きで正、range は m。Chrono は 6 向きを個別に止める
 //                ChLinkLock で並進 X・Y と回転 Z を止める = ねじれは四元数で測る）
+//   Spline     … 点列（points、ワールド）を通る 3 次の補間曲線に沿って A を動かす（A の anchor が
+//                曲線の上、A の axis が接線の向き。自由なのは曲線に沿う並進と接線まわりの回転、
+//                twistLocked でその回転も止める）。曲線は B（地面・固定のボディ）に付く。並進は axis の
+//                向きで正、range は曲線の端から外へ出られる長さ (m)。外部の物理プラグイン向けで、
+//                Chrono には無く 1 度警告して張らない（Joints.cpp）
 enum class JointType {
     Fixed, Revolute, Spherical, Prismatic, Distance,
     Universal, Cylindrical, Planar, PointLine, PointPlane, Gear, Screw, Spring,
-    Bushing, SlideUniversal
+    Bushing, SlideUniversal, Spline
 };
 
 // ジョイントの駆動。Revolute → ChLinkMotorRotationSpeed / Angle / Torque、
@@ -166,6 +171,10 @@ struct JointSpec {
     // Chrono には無く 1 度警告して無視する（Joints.cpp）。
     double friction = -1.0;
     double coneFriction = -1.0;
+    // Spline の点列（ワールド座標、2 点以上）・補間の張り（0..1）・接線まわりの回転を止めるか。
+    std::vector<chrono::ChVector3d> points;
+    double tension = 0.0;
+    bool twistLocked = false;
 };
 
 // ボディの追加時に渡す、接触の物性・衝突レイヤ・重力。負の値は「シーンの

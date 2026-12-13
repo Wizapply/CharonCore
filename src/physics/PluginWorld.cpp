@@ -458,6 +458,14 @@ std::size_t PluginWorld::addJoint(const JointSpec& spec) {
     d.coneAngle2 = spec.coneAngle2;
     d.friction = spec.friction;
     d.coneFriction = spec.coneFriction;
+    // 曲線の点列（v27）。配列は addJoint の間だけ有効（プラグインが写して持つ約束）。
+    std::vector<pl::Vec3> pts;
+    pts.reserve(spec.points.size());
+    for (const auto& p : spec.points) pts.push_back(v(p));
+    d.points = pts.empty() ? nullptr : pts.data();
+    d.pointCount = pts.size();
+    d.tension = spec.tension;
+    d.twistLocked = spec.twistLocked;
     const std::size_t id = w_->addJoint(d);
     return id == pl::kInvalidJoint ? kInvalidJoint : id;
 }
