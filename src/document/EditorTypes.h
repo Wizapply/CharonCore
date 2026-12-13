@@ -527,6 +527,10 @@ struct BodyDesc {
     // false = 休ませて始める（動かず何とも当たらない。制御器の body:<名前>.enabled で戻す。
     // 物理プラグインの約束 v22）。開始・Reset でこの値に戻る。
     bool enabled = true;
+    // false = シミュレート中にマウス・タッチ・XR の手で掴めない（クリック / タッチ / 手のレイは
+    // この物で止まる = 後ろの物も掴まない）。部屋・建物のような、揺らす・動かすけれど人が
+    // 掴んで引っぱる物ではないもの向け。エディタでの選択・配置には効かない。
+    bool grabbable = true;
     Color3 color;
     // 材質（PBR）。色と違って「どう光るか」だけを決める。
     MaterialDesc material;
@@ -1921,6 +1925,7 @@ inline nlohmann::json toJson(const BodyDesc& b) {
     j["fixed"] = b.fixed;
     j["kinematic"] = b.kinematic;
     j["enabled"] = b.enabled;
+    j["grabbable"] = b.grabbable;
     j["hullParts"] = b.hullParts;
     j["color"] = colorToHex(b.color);
     j["material"] = toJson(b.material);  // 材質（PBR）
@@ -1991,6 +1996,7 @@ inline BodyDesc bodyFromJson(const nlohmann::json& j, const BodyDesc& base) {
     b.fixed = j.value("fixed", b.fixed);
     b.kinematic = j.value("kinematic", b.kinematic);
     b.enabled = j.value("enabled", b.enabled);
+    b.grabbable = jsonBool(j, "grabbable", b.grabbable);
     b.hullParts = j.value("hullParts", b.hullParts);
     if (j.contains("color") && j["color"].is_string()) {
         b.color = colorFromHex(j["color"], b.color);

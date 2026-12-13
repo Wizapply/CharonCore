@@ -527,6 +527,12 @@ std::size_t Scene::pickBoxAt(double ndcX, double ndcY,
             }
         }
     }
+    // シミュレート中の掴めない物（<body grabbable="false">）は選ばない。当たりは止めるので、
+    // その後ろの物も掴まない（部屋の壁越しに外の物を掴まない）。エディタの選択はそのまま。
+    if (best != BoxController::kNone && mode() != ed::AppMode::Editor &&
+        !boxes_[best].desc.grabbable) {
+        best = BoxController::kNone;
+    }
     lk.unlock();
 
     // エディタカメラの pick はオブジェクト選択（または空クリック）なので、

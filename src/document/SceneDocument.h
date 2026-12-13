@@ -106,7 +106,7 @@
 //               turn="snap|smooth" snap turnspeed step radius/>
 //                                        ... XR カメラ（一人称のリグ = 足元と向き。
 //                                        頭は HMD / マウス。xr/XrTypes.h が属性の一覧）
-//       <body name pos euler fixed>
+//       <body name pos euler fixed>       ... grabbable="false" = シミュレート中に掴めない
 //         <geom type size mass rgba collision="trimesh"   ... mesh は "none" も可
 //               parts="true"                           ... mesh: プリミティブごとの凸包を部品に
 //               friction restitution rolling cohesion   ... ボディごとの接触物性

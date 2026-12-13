@@ -2018,6 +2018,9 @@
   function applyFixed() {
     applyEdit({ fixed: document.getElementById('edFixed').checked });
   }
+  function applyGrabbable() {
+    applyEdit({ grabbable: document.getElementById('edGrabbable').checked });
+  }
   // 物性（空欄 = -1 = シーン設定に従う）。
   function applySurface() {
     const opt = (id) => {
@@ -3246,6 +3249,7 @@
       setField('edSZ', round2(sel.size.z));
       setField('edMass', round2(sel.mass));
       setField('edFixed', sel.fixed);
+      setField('edGrabbable', sel.grabbable !== false);
       // 当たり判定の形はメッシュ（glTF / スプラット）だけが選べる。
       const meshShape = sel.shape === 'model';
       document.getElementById('edRowCollision').hidden = !meshShape;

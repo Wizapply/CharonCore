@@ -106,12 +106,12 @@ void Scene::updateXrHands(std::size_t camera, const wxr::HandInput hands[2],
     CameraObject& cam = *cameras_[camera];
     const bool walking = cam.isXr() && cam.xrDesign().body < 0;
 
-    // 掴める物か（生きている・設計で固定でない・ソフトボディ車の代理でない）。
+    // 掴める物か（生きている・設計で固定でない・掴めない印が無い・ソフトボディ車の代理でない）。
     auto grabbable = [&](std::size_t i) {
         if (i >= boxes_.size() || i >= poses.size()) return false;
         const GameObject& o = boxes_[i];
         return o.alive && o.physId != GameObject::kInvalidId && !o.desc.fixed &&
-               !o.desc.hasSoftCar;
+               o.desc.grabbable && !o.desc.hasSoftCar;
     };
 
     std::vector<PickVolume> volumes;

@@ -381,7 +381,12 @@ void Scene::runEventGraph(double dt) {
     if (wantGrabs) {
         for (std::size_t c = 0; c < cameras_.size(); ++c) {
             PointerGrab g;
-            if (pointerGrab(c, g) && g.valid) grabs.push_back(g);
+            // 掴めない物（<body grabbable="false">）は pick が選ばないが、一覧からの選択などで
+            // 選ばれていても引かない。
+            if (pointerGrab(c, g) && g.valid && g.index < boxes_.size() &&
+                boxes_[g.index].desc.grabbable) {
+                grabs.push_back(g);
+            }
         }
         // XR の手（OpenXR のコントローラ。Scene::updateXrHands が目標を書く）。
         collectXrGrabs(grabs);

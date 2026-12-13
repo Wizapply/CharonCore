@@ -87,7 +87,7 @@
          動じない）。制御器 quake が力で揺らすので、質量を変えたら quake.txt の M も直す。
          ジョイント（直動モータ 3 本の鎖）で動かす方式は、反復ソルバが重い鎖を解ききれず
          開始直後に発散したのでやめた。 -->
-    <body name="room" pos="0 0 0" mass="100000" gravity="false">
+    <body name="room" pos="0 0 0" grabbable="false" mass="100000" gravity="false">
       <prefab name="room"/>
     </body>
 

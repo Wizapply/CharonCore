@@ -581,6 +581,7 @@ xml::Element bodyElement(const BodyDesc& b) {
     body.setBool("fixed", b.fixed);
     if (b.kinematic) body.setBool("kinematic", true);
     if (!b.enabled) body.setBool("enabled", false);
+    if (!b.grabbable) body.setBool("grabbable", false);
 
     // geom の無いボディ（プレハブの部品だけ）: MJCF と同じく <geom> を書かず、
     // 質量だけ body に付ける。
@@ -627,6 +628,7 @@ BodyDesc bodyFromXml(const xml::Element& e,
     b.fixed = e.boolean("fixed", b.fixed);
     b.kinematic = e.boolean("kinematic", b.kinematic);
     b.enabled = e.boolean("enabled", b.enabled);
+    b.grabbable = e.boolean("grabbable", b.grabbable);
 
     // 構造の検査。MJCF の入れ子 <body> は親からの相対姿勢なので、姿勢を
     // 合成せずに取り込むと物が別の場所に出る - 黙って捨てず、必ず伝える。
