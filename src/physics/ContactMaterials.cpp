@@ -25,7 +25,8 @@ void warnFrictionModel(const BodyOptions& o) {
     static bool warned = false;
     if (warned || !o.hasFrictionModel()) return;
     warned = true;
-    LOGW("physics", "friction model (frictionmodel / frictionsolve / frictionnormal / frictiondir) needs a "
+    LOGW("physics", "friction model (frictionmodel / frictionsolve / frictionnormal / frictiondir / "
+                    "friction2 / slipvisc / slipvisc2) needs a "
                     "physics plugin - ignored by the built-in physics");
 }
 // 接触点の間引き（contactreduce）も組み込みの物理には無い。1 度だけ知らせる。

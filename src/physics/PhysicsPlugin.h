@@ -52,7 +52,9 @@
 //           25 = ジョイントを実行中に外す / 戻す（World::setJointEnabled。破断と違って戻せる）、
 //           26 = 線分の当たり（World::rayCast。始点から向きへ長さまでで一番近い当たり）、
 //           27 = 曲線に沿うジョイント（JointKind::Spline。JointDesc の points / pointCount / tension / twistLocked）、
-//           28 = 折れ線に沿う面の速度（World::setBodySurfacePath。接触点ごとに一番近い線分の向き x 速さ）。
+//           28 = 折れ線に沿う面の速度（World::setBodySurfacePath。接触点ごとに一番近い線分の向き x 速さ）、
+//           29 = 向きで違う摩擦（FrictionModel の secondaryFriction / slipViscosity / slipViscosity2）と
+//                任意の機能の宣言（World::supports。持たない機能は false を返して無視してよい）。
 
 #include <cstddef>
 
@@ -66,7 +68,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 28;
+constexpr int kApiVersion = 29;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -88,6 +90,14 @@ struct Vec3 {
 //        Box の上限として使う（kind が Default / Cone でも Box として扱う）。<= 0 = 解いた法線力。
 // primaryDir: Box / ScaledBox の 1 本目の軸（このボディの座標。ボディと一緒に回る）。接平面に投影して使い、
 //        2 本目は法線 x 1 本目。零（または法線に平行）= エンジンが決める（世界の軸にそろえるのを勧める）。
+// secondaryFriction >= 0（v29）: 2 本目の軸の摩擦係数。合わせ方の後の μ の代わりにこの値を 2 本目の軸だけに
+//        使う（1 本目は μ のまま）。履帯・スキー・タイヤのように前後と横で滑りやすさが違う物。kind が
+//        Default / Cone でも Box として扱う。< 0 = 2 本目も μ。
+// slipViscosity / slipViscosity2 >= 0（v29）: 1 本目 / 2 本目の軸の摩擦の柔らかさ。摩擦の上限に届く前でも、
+//        接触点 1 つが受ける摩擦力 1 N あたりこの速さ（m/s）だけ滑る（m/(N s)、刻みの長さによらない）。
+//        0 = 固い。< 0 = エンジンの既定。上限（μN）は変えない。
+// secondaryFriction / slipViscosity / slipViscosity2 は任意の機能 Feature::AnisotropicFriction。持たない
+// エンジンは World::supports でそれに false を返し、これらの欄を無視してよい（他の欄は今までどおり）。
 enum class FrictionModelKind : int { Default = 0, Cone = 1, Box = 2, ScaledBox = 3 };
 enum class FrictionSolve : int { Default = 0, Direct = 1, Iterative = 2, Split = 3 };
 struct FrictionModel {
@@ -95,7 +105,14 @@ struct FrictionModel {
     FrictionSolve solve = FrictionSolve::Default;
     double normalForce = -1.0;
     Vec3 primaryDir;
+    double secondaryFriction = -1.0;  // v29
+    double slipViscosity = -1.0;      // v29
+    double slipViscosity2 = -1.0;     // v29
 };
+
+// 任意の機能（v29。World::supports で聞く）。持たない機能を使う文書には Charon が 1 度警告する。
+// - AnisotropicFriction: FrictionModel の secondaryFriction / slipViscosity / slipViscosity2。
+enum class Feature : int { AnisotropicFriction = 1 };
 
 // 重力場（v6）。Uniform は setGravity の一様な重力（場が無い = 既定）。
 // Point: 重心から center へ向かう大きさ strength（m/s^2）の加速度。距離によらず一定。
@@ -472,6 +489,11 @@ public:
     // 追加の直後（step の前）に 1 度呼ばれ、実行中の物性の変更では毎回呼ばれる（既定 = 元に戻す）。
     // 持たないエンジンは log で知らせて自分の摩擦のままでよい。
     virtual void setBodyFrictionModel(std::size_t id, const FrictionModel& model) = 0;
+
+    // ---- 任意の機能の宣言（v29）----
+    // この World が feature（Feature の宣言）を効かせるか。false の機能の欄は無視してよい（Charon は
+    // 文書がそれを使うとき 1 度警告する）。知らない番号には false を返す。いつ呼ばれてもよい。
+    virtual bool supports(Feature feature) const = 0;
 
     // ---- 接触点の間引き（v24）----
     // このボディが関わる接触点を、このボディの全部の形・全部の相手をまとめて 1 組として間引く
