@@ -447,6 +447,16 @@ void setSurfaceAttrs(xml::Element& e, const BodyDesc& b) {
     if (b.surface.young >= 0.0f) e.setNumber("young", b.surface.young);
     if (b.surface.poisson >= 0.0f) e.setNumber("poisson", b.surface.poisson, 4);
     if (surfaceHasVelocity(b.surface)) setVec3(e, "surfvel", b.surface.velocity);
+    if (!b.surface.path.empty()) {
+        std::vector<double> v;
+        for (const auto& p : b.surface.path) {
+            v.push_back(p.x);
+            v.push_back(p.y);
+            v.push_back(p.z);
+        }
+        e.setNumbers("surfpath", v.data(), v.size());
+        e.setNumber("surfspeed", b.surface.pathSpeed);
+    }
     // 摩擦モデル（物理プラグインだけが効かせる）。既定は書かない。
     static const char* const kFrictionModels[] = {"", "cone", "box", "scaledbox"};
     static const char* const kFrictionSolves[] = {"", "direct", "iterative", "split"};
@@ -488,6 +498,27 @@ void getSurfaceAttrs(const xml::Element& e, BodyDesc& b, const std::string& labe
     b.surface.young = float(e.number("young", b.surface.young));
     b.surface.poisson = float(e.number("poisson", b.surface.poisson));
     b.surface.velocity = getVec3(e, "surfvel", b.surface.velocity);
+    // 折れ線に沿う面の速度: surfpath="x y z x y z ..."（ボディの座標、2 点以上）・surfspeed（m/s）。
+    if (e.has("surfpath")) {
+        std::vector<double> v(3 * 20000, 0.0);  // 2 万点まで
+        const std::size_t got = e.numbers("surfpath", v.data(), v.size());
+        if (got % 3 != 0) {
+            warn("<body name=\"" + label + "\">: surfpath= has " + std::to_string(got) +
+                 " numbers (not a multiple of 3) - the rest is dropped");
+        }
+        b.surface.path.clear();
+        for (std::size_t i = 0; i + 2 < got; i += 3) {
+            b.surface.path.push_back(Vec3d{v[i], v[i + 1], v[i + 2]});
+        }
+        if (b.surface.path.size() < 2) {
+            warn("<body name=\"" + label + "\">: surfpath= needs two or more points (x y z x y z ...) - ignored");
+            b.surface.path.clear();
+        }
+    }
+    b.surface.pathSpeed = e.number("surfspeed", b.surface.pathSpeed);
+    if (e.has("surfspeed") && b.surface.path.empty()) {
+        warn("<body name=\"" + label + "\">: surfspeed= has no effect without surfpath=");
+    }
     // 摩擦モデル: frictionmodel="cone|box|scaledbox"、frictionsolve="direct|iterative|split"、
     // frictionnormal（N）、frictiondir（ボディの座標）。物理プラグインだけが効かせる。
     if (e.has("frictionmodel")) {

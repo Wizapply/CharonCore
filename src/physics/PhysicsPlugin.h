@@ -51,7 +51,8 @@
 //           24 = 接触点の間引き（World::setBodyContactReduction。ボディの全部の形の接触点をまとめて間引く）、
 //           25 = ジョイントを実行中に外す / 戻す（World::setJointEnabled。破断と違って戻せる）、
 //           26 = 線分の当たり（World::rayCast。始点から向きへ長さまでで一番近い当たり）、
-//           27 = 曲線に沿うジョイント（JointKind::Spline。JointDesc の points / pointCount / tension / twistLocked）。
+//           27 = 曲線に沿うジョイント（JointKind::Spline。JointDesc の points / pointCount / tension / twistLocked）、
+//           28 = 折れ線に沿う面の速度（World::setBodySurfacePath。接触点ごとに一番近い線分の向き x 速さ）。
 
 #include <cstddef>
 
@@ -65,7 +66,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 27;
+constexpr int kApiVersion = 28;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -401,6 +402,22 @@ public:
     // 零 = 無し（既定）。実行中に呼んでもよい。
     // 持たないエンジンは log で知らせて無視してよい。
     virtual void setBodySurfaceVelocity(std::size_t id, const Vec3& velocity) = 0;
+
+    // ---- 折れ線に沿う面の速度（v28）----
+    // 面の速度を接触点ごとに決める（曲がる・折り返すコンベア、長円の履帯）。points（count 個、
+    // ボディの座標 = ボディと一緒に動く）を順につないだ折れ線を経路とし、接触点（ボディの座標）に
+    // 一番近い線分 i（3 次元の距離、同じ距離なら番号の小さいほう）を選んで、その点の面の速度を
+    // normalize(points[i+1] - points[i]) x speed（m/s、ボディの座標）とする。線分の間の向きはぼかさない。
+    // 両端の先の点も一番近い線分（端の線分）の向きになる。閉じた輪にするときは最初の点を最後にもう一度
+    // 置く（自動では閉じない）。speed は負でもよい（逆向き）。速度の効き方（接平面に投影した成分だけ・
+    // 摩擦で 2 体の面の点の速度をそろえる）は setBodySurfaceVelocity と同じ。
+    // count が 2 以上の間は、このボディの setBodySurfaceVelocity の値の代わりにこちらが効く。
+    // count < 2 で経路を外す（setBodySurfaceVelocity の値に戻る）。長さ 0 の線分は向きを持たない
+    // （その線分が一番近い点は面の速度 0）。points は呼び出しの間だけ有効（エンジンは写して持つ）。
+    // 実行中に呼んでもよい（速さを変えるときは同じ点で呼び直す）。
+    // 持たないエンジンは log で知らせて無視してよい。
+    virtual void setBodySurfacePath(std::size_t id, const Vec3* points, std::size_t count,
+                                    double speed) = 0;
 
     // ---- 質量の分布（v9）----
     // inertia: ボディの軸の主慣性モーメント（kg m^2）。0 以下の成分は形と質量から出した値のまま。

@@ -16,9 +16,9 @@ namespace {
 // 面の速度（コンベア）は組み込みの物理には無い。指定があれば 1 度だけ知らせて無視する。
 void warnSurfaceVelocity(const BodyOptions& o) {
     static bool warned = false;
-    if (warned || o.surfaceVelocity.Length2() == 0.0) return;
+    if (warned || (o.surfaceVelocity.Length2() == 0.0 && o.surfacePath.size() < 2)) return;
     warned = true;
-    LOGW("physics", "surface velocity (surfvel) needs a physics plugin - ignored by the built-in physics");
+    LOGW("physics", "surface velocity (surfvel / surfpath) needs a physics plugin - ignored by the built-in physics");
 }
 // 摩擦モデル（frictionmodel など）も組み込みの物理には無い（円錐の摩擦のまま）。1 度だけ知らせる。
 void warnFrictionModel(const BodyOptions& o) {

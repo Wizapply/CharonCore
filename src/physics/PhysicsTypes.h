@@ -199,6 +199,10 @@ struct BodyOptions {
     chrono::ChVector3d torque{0.0, 0.0, 0.0};
     // 面の速度（m/s、ボディの座標。コンベア）。物理プラグインだけが効かせる。零 = 無し。
     chrono::ChVector3d surfaceVelocity{0.0, 0.0, 0.0};
+    // 折れ線に沿う面の速度（ボディの座標の点 2 個以上 + 速さ m/s）。物理プラグインだけが効かせる。
+    // 2 点以上ある間は surfaceVelocity の代わりに効く。
+    std::vector<chrono::ChVector3d> surfacePath;
+    double surfacePathSpeed = 0.0;
     // 摩擦モデル（意味は PhysicsPlugin.h の FrictionModel、値は SurfaceDesc と同じ番号）。
     // 物理プラグインだけが効かせる。全部 既定 = 無し。
     int frictionModel = 0;

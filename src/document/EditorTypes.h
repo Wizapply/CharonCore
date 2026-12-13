@@ -439,6 +439,12 @@ struct SurfaceDesc {
     // 面の速度（m/s、ボディの座標）。触れた物を、この面が動いているものとして摩擦で運ぶ
     // （コンベア）。0 = 無し。物理プラグインだけが効かせ、組み込みの物理は警告して無視する。
     Vec3d velocity{0.0, 0.0, 0.0};
+    // 折れ線に沿う面の速度（コンベアの経路・履帯）。path（ボディの座標 m、2 点以上）を順につないだ
+    // 折れ線の、接触点に一番近い線分の向き x pathSpeed（m/s、負 = 逆向き）が面の速度になる
+    // （意味は physics/PhysicsPlugin.h の setBodySurfacePath）。2 点以上ある間は velocity の代わりに効く。
+    // 物理プラグインだけが効かせ、組み込みの物理は警告して無視する。
+    std::vector<Vec3d> path;
+    double pathSpeed = 0.0;
     // 摩擦モデル（物理プラグインだけが効かせ、組み込みの物理は警告して無視する。意味は
     // physics/PhysicsPlugin.h の FrictionModel）。frictionModel: 0 = 既定 / 1 = 円錐 / 2 = 箱 /
     // 3 = 法線力に合わせる箱。frictionSolve: 0 = 既定 / 1 = 直接 / 2 = 反復 / 3 = 両方。
@@ -483,6 +489,14 @@ inline SurfaceDesc clampSurface(SurfaceDesc s) {
         *v = std::isfinite(*v) ? std::clamp(*v, -1.0e3, 1.0e3) : 0.0;
     }
     s.contactReduce = std::clamp(s.contactReduce, 0, 64);
+    {
+        std::vector<Vec3d> keep;
+        for (const auto& p : s.path) {
+            if (std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z)) keep.push_back(p);
+        }
+        s.path.swap(keep);
+    }
+    s.pathSpeed = std::isfinite(s.pathSpeed) ? std::clamp(s.pathSpeed, -100.0, 100.0) : 0.0;
     return s;
 }
 inline bool operator==(const SurfaceDesc& a, const SurfaceDesc& b) {
@@ -493,7 +507,12 @@ inline bool operator==(const SurfaceDesc& a, const SurfaceDesc& b) {
            a.frictionModel == b.frictionModel && a.frictionSolve == b.frictionSolve &&
            a.frictionNormal == b.frictionNormal && a.frictionDir.x == b.frictionDir.x &&
            a.frictionDir.y == b.frictionDir.y && a.frictionDir.z == b.frictionDir.z &&
-           a.contactReduce == b.contactReduce;
+           a.contactReduce == b.contactReduce && a.pathSpeed == b.pathSpeed &&
+           a.path.size() == b.path.size() &&
+           std::equal(a.path.begin(), a.path.end(), b.path.begin(),
+                      [](const Vec3d& p, const Vec3d& q) {
+                          return p.x == q.x && p.y == q.y && p.z == q.z;
+                      });
 }
 inline bool surfaceHasVelocity(const SurfaceDesc& s) {
     return s.velocity.x != 0.0 || s.velocity.y != 0.0 || s.velocity.z != 0.0;
@@ -1977,6 +1996,12 @@ inline nlohmann::json toJson(const BodyDesc& b) {
                     {"frictionNormal", b.surface.frictionNormal},
                     {"frictionDir", toJson(b.surface.frictionDir)},
                     {"contactReduce", b.surface.contactReduce}};
+    if (!b.surface.path.empty()) {
+        nlohmann::json pts = nlohmann::json::array();
+        for (const auto& p : b.surface.path) pts.push_back(toJson(p));
+        j["surface"]["path"] = pts;
+        j["surface"]["pathSpeed"] = b.surface.pathSpeed;
+    }
     j["layer"] = b.layer;
     j["nocollide"] = b.nocollide;
     j["gravity"] = b.gravity;
@@ -1999,6 +2024,11 @@ inline SurfaceDesc surfaceFromJson(const nlohmann::json& j, const SurfaceDesc& b
     s.young = float(jsonNumber(j, "young", s.young));
     s.poisson = float(jsonNumber(j, "poisson", s.poisson));
     s.velocity = vec3FromJson(j.value("velocity", nlohmann::json()), s.velocity);
+    if (j.contains("path") && j["path"].is_array()) {
+        s.path.clear();
+        for (const auto& p : j["path"]) s.path.push_back(vec3FromJson(p, Vec3d{}));
+    }
+    s.pathSpeed = jsonNumber(j, "pathSpeed", s.pathSpeed);
     s.frictionModel = int(jsonNumber(j, "frictionModel", s.frictionModel));
     s.frictionSolve = int(jsonNumber(j, "frictionSolve", s.frictionSolve));
     s.frictionNormal = float(jsonNumber(j, "frictionNormal", s.frictionNormal));
