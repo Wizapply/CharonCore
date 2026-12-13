@@ -54,7 +54,8 @@
 //           27 = 曲線に沿うジョイント（JointKind::Spline。JointDesc の points / pointCount / tension / twistLocked）、
 //           28 = 折れ線に沿う面の速度（World::setBodySurfacePath。接触点ごとに一番近い線分の向き x 速さ）、
 //           29 = 向きで違う摩擦（FrictionModel の secondaryFriction / slipViscosity / slipViscosity2）と
-//                任意の機能の宣言（World::supports。持たない機能は false を返して無視してよい）。
+//                任意の機能の宣言（World::supports。持たない機能は false を返して無視してよい）、
+//           30 = 2 体の接触を実行中に切る / 戻す（World::setPairContactEnabled。その組だけ当たらない）。
 
 #include <cstddef>
 
@@ -68,7 +69,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 29;
+constexpr int kApiVersion = 30;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -521,6 +522,15 @@ public:
     // 制御器の ray:<名前>.hit など。持たないエンジンは false を返してよい。
     virtual bool rayCast(const Vec3& origin, const Vec3& direction, double maxDistance,
                          RayHit& out) = 0;
+
+    // ---- 2 体の接触を切る / 戻す（v30）----
+    // enabled = false: ボディ a と b の間に次の step から接触を作らない（その刻みの衝突判定で見つかった
+    // 接触点も捨てる = ソルバにその組の接触が無い。2 体はすり抜ける）。他の相手との接触はそのまま。
+    // true で次の step から元どおり当てる（重なっていれば押し返す）。a と b の順番は問わない。
+    // 同じ組に同じ値を続けて渡してよい（何もしない）。どちらかが無い番号なら無視する。
+    // 制御器の contact:<名前>:<名前>.enabled（名前 world は地面）。呼ばれるのは step と step の間で、
+    // 開始・Reset では切った組を全部 true で戻す。持たないエンジンは log で知らせて無視してよい。
+    virtual void setPairContactEnabled(std::size_t a, std::size_t b, bool enabled) = 0;
 
 protected:
     ~World() = default;  // destroy を通す

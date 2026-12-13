@@ -240,6 +240,9 @@ public:
         return index < jointPhysIds_.size() ? jointPhysIds_[index]
                                             : PhysicsWorld::kInvalidJoint;
     }
+    // オブジェクト番号 → 物理のボディ番号（-1 = 地面。消えた物は kInvalidId）。PHYSICS スレッド専用
+    // （制御器の contact:<a>/<b>.enabled が setPairContactEnabled に使う）。
+    std::size_t bodyPhysId(int objectIndex) const { return jointBodyId(objectIndex); }
     // シミュレートの「やり直し」の回数（開始・停止・Reset で進む）。
     // 実行状態を持つ係（制御器）が、これが変わったら状態を捨てる。
     std::uint64_t runGeneration() {

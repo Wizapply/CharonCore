@@ -71,6 +71,12 @@
 //                                約束 v25）。0.5 をまたいだときだけ切り替える。最初の状態は文書の
 //                                <joint enabled>、開始・Reset でそれに戻る。破断したものは戻らない。
 //                                つないだ物の組から 1 つだけ切り離す、など（モータが無くてよい）
+//   contact:<名前>:<名前>.enabled … 2 体の間の接触を切る / 戻す（0.5 以下 = 切る: 次の物理ステップから
+//                                その 2 体は当たらず、その刻みに見つかった接触点も捨てる。0.5 を超える
+//                                = 元どおり当てる。物理プラグインの約束 v30）。0.5 をまたいだときだけ
+//                                切り替える。最初は当たる状態で、開始・Reset で全部戻る。名前は
+//                                オブジェクトの name、world は地面（<ground>）。名前に : は使えない。
+//                                ジョイントを外した刻みだけ地面との接触を作らない、など
 //   body:<名前>.fx fy fz       … 力 (N、ワールド。重心に)
 //   body:<名前>.tx ty tz       … トルク (N·m、ワールド)
 //   body:<名前>.lfx lfy lfz    … 力 (N、オブジェクトのローカル軸。推力など)
@@ -157,7 +163,7 @@ namespace control {
 
 enum class Source {
     Time, Body, Joint, Vehicle, Scope, Param, Emitter, Var, Transmission, Air, Audio, Table,
-    Gravity, Ray
+    Gravity, Ray, Contact
 };
 
 enum class Quantity {

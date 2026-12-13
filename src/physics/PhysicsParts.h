@@ -22,7 +22,10 @@
 #include "physics/TerrainContact.h"
 #include "physics/VelocityDamping.h"
 
+#include <memory>
+#include <set>
 #include <unordered_map>
+#include <utility>
 
 struct PhysicsWorld::Parts {
     // system だけはコンストラクタ引数（系の種類）が要るので初期化子リストに残す。
@@ -82,4 +85,9 @@ struct PhysicsWorld::Parts {
     void advanceKinematic(double dt);
     // 休ませたボディ（番号 → 休ませる前に固定だったか）。setBodyEnabled（約束 v22）の組み込み版。
     std::unordered_map<std::size_t, bool> suspended;
+    // 接触を切った 2 体の組（小さい番号, 大きい番号）。setPairContactEnabled（約束 v30）の組み込み版。
+    // 衝突系の narrowphase のコールバックがこの組の接触点を捨てる（Bullet だけ。Multicore は警告して無視）。
+    std::shared_ptr<std::set<std::pair<std::size_t, std::size_t>>> noContact =
+        std::make_shared<std::set<std::pair<std::size_t, std::size_t>>>();
+    std::shared_ptr<chrono::ChCollisionSystem::NarrowphaseCallback> noContactCallback;
 };

@@ -44,6 +44,7 @@ const char* sourceName(ctl::Source s) {
         case ctl::Source::Air: return "air";
         case ctl::Source::Gravity: return "gravity";
         case ctl::Source::Ray: return "ray";
+        case ctl::Source::Contact: return "contact";
         case ctl::Source::Audio: return "audio";
         case ctl::Source::Table: return "table";
     }
@@ -572,6 +573,36 @@ void ControlComponent::bind(Scene& scene, Runtime& rt, Binding& b, bool sensor) 
         case ctl::Source::Ray:
             b.ok = true;  // 宣言は要らない（var: と同じ。量の名前は parse で確かめ済み）
             return;
+        case ctl::Source::Contact: {
+            // contact:<a>:<b>.enabled。名前はオブジェクトの name、world は地面（-1）。
+            const std::size_t slash = r.target.find(':');
+            const std::string names[2] = {r.target.substr(0, slash), r.target.substr(slash + 1)};
+            int idx[2] = {-1, -1};
+            for (int k = 0; k < 2; ++k) {
+                if (names[k] == "world") continue;
+                int found = -1;
+                for (std::size_t i = 0; i < scene.objectCount(); ++i) {
+                    const GameObject& o = scene.object(i);
+                    if (o.alive && o.desc.name == names[k]) {
+                        found = int(i);
+                        break;
+                    }
+                }
+                if (found < 0) {
+                    rt.warnings.push_back(label + ": no object named \"" + names[k] + "\" - ignored");
+                    return;
+                }
+                idx[k] = found;
+            }
+            if (idx[0] == idx[1]) {
+                rt.warnings.push_back(label + ": the two names are the same object - ignored");
+                return;
+            }
+            b.object = idx[0];
+            b.object2 = idx[1];
+            b.ok = true;
+            return;
+        }
         case ctl::Source::Table: {
             for (std::size_t i = 0; i < tables_.size(); ++i) {
                 const TableRuntime& t = tables_[i];
@@ -813,6 +844,7 @@ double ControlComponent::readSensor(Scene& scene, const Binding& b) {
             return scene.gravityFieldNow(gravityIndex(r.sub));
         case ctl::Source::Ray:
             return readRay(scene, r.target, r.sub);
+        case ctl::Source::Contact: return 0.0;  // アクチュエータだけ
     }
     return 0.0;
 }
@@ -1006,6 +1038,18 @@ void ControlComponent::applyOutputs(Scene& scene, Runtime& rt, double dt) {
                 // ステップの終わりにまとめて Scene へ（後の制御器が勝つ）。
                 const int gi = gravityIndex(b.ref.sub);
                 if (gi >= 0 && std::isfinite(v)) gravityWrites_[gi] = v;
+                break;
+            }
+            case ctl::Source::Contact: {
+                // 0.5 をまたいだときだけ切り替える（最初は当たる状態 = 切るときだけ効く）。
+                const bool on = v > 0.5;
+                const bool was = b.applied ? b.lastApplied > 0.5 : true;
+                b.applied = true;
+                b.lastApplied = v;
+                if (was == on) break;
+                const std::size_t pa = scene.bodyPhysId(b.object);   // -1 = 地面
+                const std::size_t pb = scene.bodyPhysId(b.object2);
+                physics.setPairContactEnabled(pa, pb, on);
                 break;
             }
             case ctl::Source::Ray: {

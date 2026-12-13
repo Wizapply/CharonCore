@@ -881,6 +881,8 @@ void Scene::reset() {
 }
 
 void Scene::restoreAuthoredPoses() {
+    // 2 体の接触を切る / 戻す（約束 v30）: 制御器が切った組を全部戻す。
+    physics_.enableAllPairContacts();
     for (auto& obj : boxes_) {
         if (!obj.alive || obj.physId == GameObject::kInvalidId) continue;
         // 休ませる / 戻す（約束 v22）: 制御器が変えた状態を文書の値へ戻す。置き直しの前に

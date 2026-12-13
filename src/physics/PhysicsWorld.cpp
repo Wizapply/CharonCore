@@ -7,6 +7,9 @@
 #include "physics/PluginWorld.h"
 #include "core/Log.h"
 
+#include <algorithm>
+#include <set>
+
 #include <chrono/collision/ChCollisionModel.h>
 #include <chrono/collision/ChCollisionSystem.h>
 #include <chrono/physics/ChBody.h>
@@ -339,6 +342,60 @@ bool PhysicsWorld::rayCast(const chrono::ChVector3d& origin, const chrono::ChVec
         }
     }
     return true;
+}
+
+namespace {
+// 切った組の接触点を捨てる narrowphase のコールバック（約束 v30 の組み込み版）。組の番号は
+// 接触の報告と同じ持ち主の番号（グループの代表・別名を寄せたもの）で比べる。
+class PairFilter : public chrono::ChCollisionSystem::NarrowphaseCallback {
+public:
+    PairFilter(const wizengine::physics::BodyRegistry& bodies,
+               std::shared_ptr<std::set<std::pair<std::size_t, std::size_t>>> pairs)
+        : bodies_(bodies), pairs_(std::move(pairs)) {}
+    bool OnNarrowphase(chrono::ChCollisionInfo& info) override {
+        if (pairs_->empty() || !info.modelA || !info.modelB) return true;
+        const std::size_t a = ownerOf(info.modelA), b = ownerOf(info.modelB);
+        if (a == PhysicsWorld::kInvalidId || b == PhysicsWorld::kInvalidId) return true;
+        return pairs_->count({std::min(a, b), std::max(a, b)}) == 0;
+    }
+
+private:
+    std::size_t ownerOf(chrono::ChCollisionModel* m) const {
+        const auto* body = dynamic_cast<const chrono::ChBody*>(m->GetContactable());
+        if (!body) return PhysicsWorld::kInvalidId;
+        const std::size_t id = bodies_.indexOf(body);
+        return id == PhysicsWorld::kInvalidId ? id : bodies_.owner(id);
+    }
+    const wizengine::physics::BodyRegistry& bodies_;
+    std::shared_ptr<std::set<std::pair<std::size_t, std::size_t>>> pairs_;
+};
+}  // namespace
+
+void PhysicsWorld::setPairContactEnabled(std::size_t a, std::size_t b, bool enabled) {
+    if (a == kInvalidId || b == kInvalidId || a == b) return;
+    const std::pair<std::size_t, std::size_t> key{std::min(a, b), std::max(a, b)};
+    auto& pairs = *p_->noContact;
+    if (enabled ? pairs.erase(key) == 0 : !pairs.insert(key).second) return;  // 同じ状態
+    if (plugin_) return plugin_->setPairContactEnabled(a, b, enabled);
+    if (enabled) return;  // 組を消せば次の衝突判定から当たる
+    if (p_->system.backend() == PhysicsBackend::Multicore) {
+        static bool warned = false;
+        if (!warned) LOGW("physics", "setPairContactEnabled is not supported on Multicore (ignored)");
+        warned = true;
+        return;
+    }
+    const auto& sys = p_->system.sys();
+    auto coll = sys ? sys->GetCollisionSystem() : nullptr;
+    if (!coll) return;
+    // 系は作り直されることがあるので、切るたびに付け直す（同じものを渡すだけ）。
+    if (!p_->noContactCallback)
+        p_->noContactCallback = std::make_shared<PairFilter>(p_->bodies, p_->noContact);
+    coll->RegisterNarrowphaseCallback(p_->noContactCallback);
+}
+
+void PhysicsWorld::enableAllPairContacts() {
+    const auto pairs = *p_->noContact;  // 写し（setPairContactEnabled が消すので）
+    for (const auto& k : pairs) setPairContactEnabled(k.first, k.second, true);
 }
 
 std::vector<std::pair<std::size_t, std::size_t>> PhysicsWorld::activeContactPairs() const {

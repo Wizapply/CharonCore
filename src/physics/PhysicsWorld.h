@@ -348,6 +348,14 @@ public:
     bool rayCast(const chrono::ChVector3d& origin, const chrono::ChVector3d& dir, double maxDist,
                  RayResult& out);
 
+    // ---- 2 体の接触を切る / 戻す（制御器の contact:<a>:<b>.enabled、約束 v30）----------
+    // false で a と b の間に次の step から接触を作らない（その刻みに見つかった接触点も捨てる）。
+    // true で元どおり当てる。順番は問わない。同じ値の繰り返しは何もしない。物理スレッドから呼ぶこと。
+    // Core は Bullet の narrowphase のコールバックで捨てる（Multicore は 1 度警告して無視）、
+    // プラグインはそのまま中継する。開始・Reset では enableAllPairContacts で全部戻す。
+    void setPairContactEnabled(std::size_t a, std::size_t b, bool enabled);
+    void enableAllPairContacts();
+
     // ---- ジョイント -------------------------------------------------------
     // anchor / axis はワールド座標。axis は Revolute の回転軸、Prismatic の
     // スライド方向で、それ以外では無視される。distance は Distance 専用で、

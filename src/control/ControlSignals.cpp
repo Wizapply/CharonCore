@@ -212,6 +212,17 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
         out = SignalRef{Source::Ray, target, Quantity::Ray, qty};
         return true;
     }
+    if (kind == "contact" && !sensor) {
+        // 2 体の名前を : で区切る（式の名前に使える文字は英数字・_・:・. だけ）: contact:<名前>:<名前>.enabled（world = 地面）。
+        const std::size_t slash = target.find(':');
+        if (slash == std::string::npos || slash == 0 || slash + 1 >= target.size() ||
+            target.find(':', slash + 1) != std::string::npos || qty != "enabled") {
+            error = "\"" + name + "\": needs contact:<name>:<name>.enabled (world = the ground)";
+            return false;
+        }
+        out = SignalRef{Source::Contact, target, Quantity::Enabled, ""};
+        return true;
+    }
     if (kind == "trans") {
         // 量の名前は AT の中身（要素・軸の名前）で決まるので、ここでは形だけ見る。
         // 本当にあるかは制御器を組むとき（ControlComponent が transmission/AtSignals で引く）。
@@ -257,7 +268,7 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
         error = "\"" + name + "\": unknown signal kind \"" + kind + "\" (" +
                 (sensor ? "time, body:, joint:, vehicle:, trans:, table:, air:, gravity:, ray:, param:, var:"
                         : "body:, joint:, vehicle:, trans:, table:, air:, gravity:, ray:, emitter:, audio:, "
-                          "param:, var:, scope:") +
+                          "contact:, param:, var:, scope:") +
                 ")";
         return false;
     }
@@ -314,6 +325,10 @@ const std::vector<std::string>& actuatorQuantities(Source source) {
     if (source == Source::Air) return airActuatorNames();
     if (source == Source::Gravity) return gravityNames();
     if (source == Source::Ray) return rayActuatorNames();
+    if (source == Source::Contact) {
+        static const std::vector<std::string> contact = {"enabled"};
+        return contact;
+    }
     static const std::vector<std::string> body = names(bodyActuators());
     static const std::vector<std::string> joint = names(jointActuators());
     static const std::vector<std::string> vehicle = names(vehicleActuators());

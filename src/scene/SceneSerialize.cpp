@@ -493,6 +493,7 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
             q["trans"] = ctl::actuatorQuantities(ctl::Source::Transmission);
             q["air"] = ctl::actuatorQuantities(ctl::Source::Air);
             q["gravity"] = ctl::actuatorQuantities(ctl::Source::Gravity);
+            q["contact"] = ctl::actuatorQuantities(ctl::Source::Contact);
             f["actuators"] = q;
             f["sensors"]["trans"] = ctl::sensorQuantities(ctl::Source::Transmission);
             // AT の名前と、要素・軸ごとの量（torque_A など）を含む読める量の一覧。

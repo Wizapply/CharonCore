@@ -97,7 +97,8 @@ private:
     struct Binding {
         wizengine::control::SignalRef ref;
         bool ok = false;
-        int object = -1;  // オブジェクト番号（body / vehicle）
+        int object = -1;  // オブジェクト番号（body / vehicle / contact の 1 つ目。contact は -1 = 地面）
+        int object2 = -1; // contact の 2 つ目のオブジェクト番号（-1 = 地面）
         int joint = -1;   // 文書のジョイント番号
         int emitter = -1; // エミッタの番号（emitter:<名前>）
         int audio = -1;   // オーディオソースの番号（audio:<名前>）
