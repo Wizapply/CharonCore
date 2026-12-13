@@ -127,23 +127,25 @@ void FluidComponent::onPhysicsStep(Scene& scene, double dt) {
 
         fl::BodyState b;
         double meshReach = 0.0;
-        if (d.shape == ed::ShapeKind::Box) {
-            b.shape = fl::BodyState::Shape::Box;
-            b.half = {0.5 * d.size.x, 0.5 * d.size.y, 0.5 * d.size.z};
-        } else if (d.shape == ed::ShapeKind::Sphere || d.shape == ed::ShapeKind::Model) {
-            // 凸包のモデルは geom の半径の球（物理の原点 = 凸包の体積重心）。
-            b.shape = fl::BodyState::Shape::Sphere;
-            b.radius = 0.5 * d.size.x;
-        } else if (d.collision == ed::ShapeKind::Trimesh) {
-            // 三角メッシュ（閉じた凹形状）は三角形を水面で切って沈んだ体積を積分する。
-            // 頂点の原点 = ボディの原点（PhysicsWorld::addTriangleMesh の約束）。
-            const WaterMesh* wm = waterMesh(scene, o.meshIndex);
-            if (!wm) continue;
+        // 三角メッシュ（collision="trimesh"、閉じた凹形状）は三角形を水面で切って沈んだ
+        // 体積を積分する。頂点の原点 = ボディの原点（PhysicsWorld::addTriangleMesh の約束）。
+        // 見た目の shape は Model なので、shape より先に当たり判定で見る。
+        const WaterMesh* wm =
+            d.collision == ed::ShapeKind::Trimesh ? waterMesh(scene, o.meshIndex) : nullptr;
+        if (wm) {
             b.shape = fl::BodyState::Shape::Mesh;
             b.half = wm->half;
             b.meshVertices = &wm->vertices;
             b.meshTriangles = &wm->triangles;
             meshReach = wm->reach;
+        } else if (d.shape == ed::ShapeKind::Box) {
+            b.shape = fl::BodyState::Shape::Box;
+            b.half = {0.5 * d.size.x, 0.5 * d.size.y, 0.5 * d.size.z};
+        } else if (d.shape == ed::ShapeKind::Sphere || d.shape == ed::ShapeKind::Model) {
+            // 凸包のモデルは geom の半径の球（物理の原点 = 凸包の体積重心）。
+            // 三角形が読めなかった三角メッシュ（凸包へ倒れた物）も同じ。
+            b.shape = fl::BodyState::Shape::Sphere;
+            b.radius = 0.5 * d.size.x;
         } else {
             continue;  // geom の無いフレーム（形が分からない）
         }
