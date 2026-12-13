@@ -454,6 +454,8 @@ void setSurfaceAttrs(xml::Element& e, const BodyDesc& b) {
     if (b.surface.frictionNormal > 0.0f) e.setNumber("frictionnormal", b.surface.frictionNormal);
     const auto& fd = b.surface.frictionDir;
     if (fd.x != 0.0 || fd.y != 0.0 || fd.z != 0.0) setVec3(e, "frictiondir", fd);
+    // 接触点の間引き（物理プラグインだけが効かせる）。0 = 既定は書かない。
+    if (b.surface.contactReduce > 0) e.setInt("contactreduce", b.surface.contactReduce);
     if (b.layer != 0) e.setInt("layer", b.layer);
     if (!b.nocollide.empty()) {
         std::vector<double> v(b.nocollide.begin(), b.nocollide.end());
@@ -505,6 +507,12 @@ void getSurfaceAttrs(const xml::Element& e, BodyDesc& b, const std::string& labe
     }
     b.surface.frictionNormal = float(e.number("frictionnormal", b.surface.frictionNormal));
     b.surface.frictionDir = getVec3(e, "frictiondir", b.surface.frictionDir);
+    // 接触点の間引きの細かさ（1 軸あたりの区切りの数、0 = 間引かない）。物理プラグインだけが効かせる。
+    b.surface.contactReduce = e.integer("contactreduce", b.surface.contactReduce);
+    if (b.surface.contactReduce < 0 || b.surface.contactReduce > 64) {
+        warn("<body name=\"" + label + "\">: contactreduce=\"" + std::to_string(b.surface.contactReduce) +
+             "\" is out of range (0..64) - clamped");
+    }
     b.layer = e.integer("layer", b.layer);
     if (b.layer < 0 || b.layer >= kCollisionLayers) {
         warn("<body name=\"" + label + "\">: layer=\"" + std::to_string(b.layer) +

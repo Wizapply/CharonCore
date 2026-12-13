@@ -191,6 +191,7 @@ void PluginWorld::setBodySurface(std::size_t id, const BodyOptions& options) {
     w_->setBodySurfaceVelocity(id, pl::Vec3{v.x(), v.y(), v.z()});
     w_->setBodyContactStiffness(id, options.young);  // v11。負 = 既定に戻す
     w_->setBodyFrictionModel(id, frictionModelOf(options));  // v23。既定 = 元に戻す
+    w_->setBodyContactReduction(id, std::max(0, options.contactReduce));  // v24。0 = 元に戻す
 }
 
 void PluginWorld::setSurfaceCombine(int mode) { w_->setSurfaceCombine(mode); }
@@ -405,6 +406,10 @@ std::size_t PluginWorld::withOptions(std::size_t id, const BodyOptions& options)
     // 摩擦モデル（v23）は既定でないときだけ呼ぶ。
     if (id != kInvalidId && options.hasFrictionModel()) {
         w_->setBodyFrictionModel(id, frictionModelOf(options));
+    }
+    // 接触点の間引き（v24）は 0 でないときだけ呼ぶ。
+    if (id != kInvalidId && options.contactReduce > 0) {
+        w_->setBodyContactReduction(id, options.contactReduce);
     }
     return id;
 }
