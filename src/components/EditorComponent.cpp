@@ -358,7 +358,7 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
                                 "stiffness", "damping", "breakForce", "breakLateral", "enabled", "ratio", "epicyclic", "pitch",
                                 "anchor2", "axis2", "rotStiffness", "rotDamping", "linCompliance",
                                 "rotCompliance", "linComplianceAxial", "rotComplianceAxial",
-                                "complianceDamping", "motorMaxForce",
+                                "complianceDamping", "motorMaxForce", "motorCompliance",
                                 "linSlack", "rotSlack", "coneAngle1", "coneAngle2",
                                 "friction", "coneFriction"}) {
             if (msg.contains(key)) args[key] = msg[key];
@@ -412,7 +412,7 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
                                 "stiffness", "damping", "breakForce", "breakLateral", "enabled", "ratio", "epicyclic", "pitch",
                                 "anchor2", "axis2", "rotStiffness", "rotDamping", "linCompliance",
                                 "rotCompliance", "linComplianceAxial", "rotComplianceAxial",
-                                "complianceDamping", "motorMaxForce",
+                                "complianceDamping", "motorMaxForce", "motorCompliance",
                                 "linSlack", "rotSlack", "coneAngle1", "coneAngle2",
                                 "friction", "coneFriction"}) {
             if (msg.contains(key)) args[key] = msg[key];

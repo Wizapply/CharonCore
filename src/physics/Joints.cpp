@@ -726,6 +726,16 @@ std::size_t Joints::add(const JointSpec& spec) {
                             "stays unlimited");
         }
     }
+    if (spec.motorCompliance >= 0.0) {
+        // モータの柔らかさは外部の物理プラグイン向けの値。Chrono のモータ（拘束型）はそのまま
+        // （1 度だけ知らせる）。
+        static bool warnedMotorSoft = false;
+        if (!warnedMotorSoft) {
+            warnedMotorSoft = true;
+            LOGW("physics", "joint: motorcompliance= is not supported by this backend - "
+                            "ignored");
+        }
+    }
     if (spec.friction > 0.0 || spec.coneFriction > 0.0) {
         // ジョイントの摩擦は外部の物理プラグイン向けの値。Chrono の拘束リンクには反力に比例する
         // 摩擦が無いので、摩擦なしのまま（1 度だけ知らせる）。
