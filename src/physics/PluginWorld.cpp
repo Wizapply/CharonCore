@@ -502,6 +502,13 @@ std::size_t PluginWorld::addJoint(const JointSpec& spec) {
     d.pointCount = pts.size();
     d.tension = spec.tension;
     d.twistLocked = spec.twistLocked;
+    // 縄の点の持ち主（v33）。点列は上の pts と同じ並び。
+    std::vector<int> owners;
+    if (spec.type == JointType::Rope) {
+        owners = spec.ropeVia;
+        owners.resize(pts.size(), 0);
+        d.pointOwners = owners.empty() ? nullptr : owners.data();
+    }
     const std::size_t id = w_->addJoint(d);
     return id == pl::kInvalidJoint ? kInvalidJoint : id;
 }

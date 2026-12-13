@@ -124,10 +124,14 @@ inline ShapeKind shapeFromName(const std::string& s, ShapeKind fallback) {
 //                  曲線の上、axis が接線の向き。曲線に沿う並進と接線まわりの回転が自由、twist="lock"
 //                  でその回転も止める）。bodyB は地面か固定のボディ。モータは speed（m/s、axis の
 //                  向きで正）、range は曲線の端から外へ出られる長さ (m)。外部の物理プラグイン専用
+//   Rope        … 点列（points、ワールド）を順に通る縄。点ごとに via（world / body1 / body2）の
+//                  ものに付いて一緒に動き、区間の長さの和が distance（0 = 張ったときの和）を超えない
+//                  よう引くだけ（たるめる、押さない）。途中の点は摩擦なしで滑るアイ / 滑車。
+//                  外部の物理プラグイン専用
 enum class JointKind {
     Fixed, Revolute, Spherical, Prismatic, Distance,
     Universal, Cylindrical, Planar, PointLine, PointPlane, Gear, Screw, Spring,
-    Bushing, SlideUniversal, Spline
+    Bushing, SlideUniversal, Spline, Rope
 };
 
 inline const char* jointName(JointKind k) {
@@ -147,6 +151,7 @@ inline const char* jointName(JointKind k) {
         case JointKind::Bushing: return "bushing";
         case JointKind::SlideUniversal: return "slideUniversal";
         case JointKind::Spline: return "spline";
+        case JointKind::Rope: return "rope";
         case JointKind::Revolute: break;
     }
     return "revolute";
@@ -168,6 +173,7 @@ inline JointKind jointFromName(const std::string& s, JointKind fallback) {
     if (s == "bushing") return JointKind::Bushing;
     if (s == "slideUniversal" || s == "slideuniversal") return JointKind::SlideUniversal;
     if (s == "spline") return JointKind::Spline;
+    if (s == "rope") return JointKind::Rope;
     return fallback;
 }
 
@@ -762,6 +768,9 @@ struct JointDesc {
     std::vector<Vec3d> points;
     double tension = 0.0;
     bool twistLocked = false;
+    // Rope の点の持ち主（points と同じ数。文書では via="world body1 body2 .."、0 = 世界・1 = body1・
+    // 2 = body2）。点列は上の points を使う。
+    std::vector<int> via;
 };
 
 // ジョイントの値を常識的な範囲へ。リミットは lo <= hi に並べ替える。有限でない値
@@ -818,13 +827,22 @@ inline JointDesc clampJoint(JointDesc j) {
     if (j.pitch == 0.0) j.pitch = d.pitch;
     j.distance = cl(j.distance, 0.0, 1000.0, d.distance);
     if (j.kind != JointKind::Gear) j.epicyclic = false;
-    // Spline の点は有限な値だけ残す。張りは 0..1。
+    // Spline / Rope の点は有限な値だけ残す（Rope の持ち主も同じ点を残す。足りなければ世界、
+    // 0..2 の外も世界）。張りは 0..1。
     {
         std::vector<Vec3d> keep;
-        for (const auto& p : j.points) {
-            if (std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z)) keep.push_back(p);
+        std::vector<int> keepVia;
+        for (std::size_t i = 0; i < j.points.size(); ++i) {
+            const auto& p = j.points[i];
+            if (std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z)) {
+                keep.push_back(p);
+                const int o = i < j.via.size() ? j.via[i] : 0;
+                keepVia.push_back(o >= 0 && o <= 2 ? o : 0);
+            }
         }
         j.points.swap(keep);
+        if (j.kind == JointKind::Rope) j.via.swap(keepVia);
+        else j.via.clear();
     }
     j.tension = cl(j.tension, 0.0, 1.0, d.tension);
     // モータは回転 / 直動と、自在継手の十字軸（speed / position）・曲線（speed）にしか付かない。
@@ -2216,6 +2234,7 @@ inline nlohmann::json toJson(const JointDesc& jt) {
     }
     j["tension"] = jt.tension;
     j["twistLocked"] = jt.twistLocked;
+    if (!jt.via.empty()) j["via"] = jt.via;
     return j;
 }
 
@@ -2270,6 +2289,10 @@ inline JointDesc jointFromJson(const nlohmann::json& j, const JointDesc& base) {
     }
     jt.tension = jsonNumber(j, "tension", jt.tension);
     if (j.contains("twistLocked") && j["twistLocked"].is_boolean()) jt.twistLocked = j["twistLocked"];
+    if (j.contains("via") && j["via"].is_array()) {
+        jt.via.clear();
+        for (const auto& o : j["via"]) jt.via.push_back(o.is_number_integer() ? o.get<int>() : 0);
+    }
     return clampJoint(jt);
 }
 

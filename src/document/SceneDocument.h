@@ -193,6 +193,10 @@
 //                                            3 次の曲線に body1 の anchor を沿わせる。axis = 接線に
 //                                            揃える向き、motor は speed（m/s）、range は曲線の端から
 //                                            外へ出られる m。外部の物理プラグインだけ）
+//              points="x y z .." via="world body1 body2 .." distance  ... rope（点列を順に通る
+//                                            縄。点ごとの持ち主が via、途中の点は摩擦なしで滑る
+//                                            アイ / 滑車。区間の長さの和が distance（0 = 張ったときの
+//                                            和）を超えないよう引くだけ。外部の物理プラグインだけ）
 //              compliance="lin rot" compliancedamping=".."  ... 拘束の柔らかさ
 //                                            （m/N・rad/(N·m)、減衰の時定数 s。
 //                                            外部の物理プラグインだけ。Chrono は無視）

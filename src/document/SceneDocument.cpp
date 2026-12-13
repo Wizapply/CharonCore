@@ -102,6 +102,7 @@ const char* jointTypeName(JointKind k) {
         case JointKind::Bushing: return "bushing";
         case JointKind::SlideUniversal: return "slideuniversal";
         case JointKind::Spline: return "spline";
+        case JointKind::Rope: return "rope";
         case JointKind::Revolute: break;
     }
     return "hinge";
@@ -1038,7 +1039,8 @@ xml::Element jointElement(const JointDesc& j,
     e.set("body2", bodyRefText(bodies, j.bodyB));
     setVec3(e, "anchor", j.anchor);
     setVec3(e, "axis", j.axis);
-    if (j.kind == JointKind::Distance || j.kind == JointKind::Spring) {
+    if (j.kind == JointKind::Distance || j.kind == JointKind::Spring ||
+        j.kind == JointKind::Rope) {
         e.setNumber("distance", j.distance);
     }
     // 以下は使うときだけ書く（既定と同じ値は書かない）。
@@ -1098,7 +1100,7 @@ xml::Element jointElement(const JointDesc& j,
         setVec3(e, "anchor2", j.anchor2);  // 距離の 2 つ目の端点（b の上の点）
     }
     if (j.kind == JointKind::Screw) e.setNumber("pitch", j.pitch);
-    if (j.kind == JointKind::Spline) {
+    if (j.kind == JointKind::Spline || j.kind == JointKind::Rope) {
         std::vector<double> v;
         v.reserve(j.points.size() * 3);
         for (const auto& p : j.points) {
@@ -1109,6 +1111,14 @@ xml::Element jointElement(const JointDesc& j,
         if (!v.empty()) e.setNumbers("points", v.data(), v.size());
         if (j.tension != 0.0) e.setNumber("tension", j.tension);
         if (j.twistLocked) e.set("twist", "lock");
+        if (j.kind == JointKind::Rope && !j.via.empty()) {
+            std::string t;
+            for (std::size_t i = 0; i < j.via.size(); ++i) {
+                if (i) t += ' ';
+                t += j.via[i] == 1 ? "body1" : j.via[i] == 2 ? "body2" : "world";
+            }
+            e.set("via", t);
+        }
     }
     return e;
 }
@@ -1232,6 +1242,46 @@ JointDesc jointFromXml(const xml::Element& e,
     j.breakForce = e.number("breakforce", j.breakForce);
     j.enabled = e.boolean("enabled", j.enabled);
     // 曲線に沿うジョイント: points="x y z x y z ..."（ワールド座標、2 点以上）・tension・twist。
+    // 縄（rope）も points を使い、via="world body1 body2 .." で点ごとの持ち主を書く。
+    if (j.kind == JointKind::Rope) {
+        std::vector<double> v(3 * 20000, 0.0);
+        const std::size_t got = e.numbers("points", v.data(), v.size());
+        if (got % 3 != 0) {
+            warn(label + " points= has " + std::to_string(got) +
+                 " numbers (not a multiple of 3) - the rest is dropped");
+        }
+        for (std::size_t i = 0; i + 2 < got; i += 3) {
+            j.points.push_back(Vec3d{v[i], v[i + 1], v[i + 2]});
+        }
+        if (j.points.size() < 2) {
+            warn(label + " rope needs points= with two or more points (x y z x y z ...)");
+        }
+        // via: 空白で区切った world / body1 / body2（点と同じ数。足りない点は world）。
+        const std::string via = e.attr("via", "");
+        std::size_t pos = 0;
+        while (pos < via.size()) {
+            const std::size_t s = via.find_first_not_of(" \t\r\n,", pos);
+            if (s == std::string::npos) break;
+            std::size_t t = via.find_first_of(" \t\r\n,", s);
+            if (t == std::string::npos) t = via.size();
+            const std::string w = via.substr(s, t - s);
+            if (w == "body1") j.via.push_back(1);
+            else if (w == "body2") j.via.push_back(2);
+            else {
+                if (w != "world") warn(label + " via=\"" + w + "\" is unknown (world / body1 / body2) - using world");
+                j.via.push_back(0);
+            }
+            pos = t;
+        }
+        if (j.via.size() != j.points.size()) {
+            warn(label + " via= has " + std::to_string(j.via.size()) + " entries for " +
+                 std::to_string(j.points.size()) + " points - missing ones are world");
+        }
+        j.via.resize(j.points.size(), 0);
+        if (e.has("twist") || e.has("tension")) warn(label + " twist= / tension= only apply to spline - ignored");
+    } else if (e.has("via")) {
+        warn(label + " via= only applies to rope - ignored");
+    }
     if (j.kind == JointKind::Spline) {
         std::vector<double> v(3 * 20000, 0.0);  // 2 万点まで
         const std::size_t got = e.numbers("points", v.data(), v.size());
@@ -1251,8 +1301,8 @@ JointDesc jointFromXml(const xml::Element& e,
             warn(label + " twist=\"" + tw + "\" is unknown (free / lock) - using free");
         }
         j.twistLocked = tw == "lock";
-    } else if (e.has("points") || e.has("twist")) {
-        warn(label + " points= / twist= only apply to spline - ignored");
+    } else if (j.kind != JointKind::Rope && (e.has("points") || e.has("twist"))) {
+        warn(label + " points= / twist= only apply to spline / rope - ignored");
     }
     // 破断の判定の仕方: breakmode="total"（反力の大きさ全体、既定）/ "lateral"
     // （軸方向の成分を除いた大きさ）。

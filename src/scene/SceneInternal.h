@@ -119,6 +119,7 @@ inline JointType toJointType(ed::JointKind k) {
         case ed::JointKind::Bushing: return JointType::Bushing;
         case ed::JointKind::SlideUniversal: return JointType::SlideUniversal;
         case ed::JointKind::Spline: return JointType::Spline;
+        case ed::JointKind::Rope: return JointType::Rope;
         case ed::JointKind::Revolute: break;
     }
     return JointType::Revolute;
@@ -193,6 +194,13 @@ inline JointSpec toJointSpec(const ed::JointDesc& j) {
         for (const auto& p : j.points) s.points.emplace_back(p.x, p.y, p.z);
         s.tension = j.tension;
         s.twistLocked = j.twistLocked;
+    }
+    // 縄の点列（m のまま）と点ごとの持ち主。
+    if (j.kind == ed::JointKind::Rope) {
+        s.points.reserve(j.points.size());
+        for (const auto& p : j.points) s.points.emplace_back(p.x, p.y, p.z);
+        s.ropeVia = j.via;
+        s.ropeVia.resize(s.points.size(), 0);
     }
     return s;
 }
@@ -290,6 +298,7 @@ inline filament::math::float3 jointColor(ed::JointKind k) {
         case ed::JointKind::Bushing: return {0.95f, 0.60f, 0.40f};    // 肌色
         case ed::JointKind::SlideUniversal: return {0.65f, 0.40f, 0.95f};  // 紫
         case ed::JointKind::Spline: return {0.40f, 0.80f, 0.95f};          // 水色
+        case ed::JointKind::Rope: return {0.95f, 0.85f, 0.55f};            // 麻の色
         case ed::JointKind::Revolute: break;
     }
     return {1.0f, 0.55f, 0.15f};  // 橙

@@ -611,6 +611,15 @@ std::size_t Joints::add(const JointSpec& spec) {
             }
             return kInvalidJoint;
         }
+        case JointType::Rope: {
+            // 点列を通る縄（アイ / 滑車）も外部の物理プラグイン向け。張らない（1 度だけ知らせる）。
+            static bool warnedRope = false;
+            if (!warnedRope) {
+                warnedRope = true;
+                LOGW("physics", "joint: type=\"rope\" is not supported by this backend - skipped");
+            }
+            return kInvalidJoint;
+        }
         case JointType::Gear: {
 #ifdef WIZ_HAVE_GEAR
             // シャフト 1 = A 上の (anchor, axis)、シャフト 2 = B 上の

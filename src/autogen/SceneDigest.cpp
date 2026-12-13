@@ -47,6 +47,7 @@ const char* jointDocName(ed::JointKind k) {
         case ed::JointKind::Bushing: return "bushing";
         case ed::JointKind::SlideUniversal: return "slideuniversal";
         case ed::JointKind::Spline: return "spline";
+        case ed::JointKind::Rope: return "rope";
         case ed::JointKind::Revolute: break;
     }
     return "hinge";

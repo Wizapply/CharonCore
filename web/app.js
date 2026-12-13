@@ -2993,7 +2993,7 @@
     prismatic: '直動', distance: '距離', universal: '自在継手',
     cylindrical: '円筒', planar: '平面', pointLine: '点‐線', pointPlane: '点‐面',
     gear: '歯車', screw: 'ねじ', spring: 'ばね', bushing: 'ブッシュ',
-    slideUniversal: '直動 + 自在継手', spline: '曲線に沿う'
+    slideUniversal: '直動 + 自在継手', spline: '曲線に沿う', rope: '縄（点列）'
   };
   // ビューに引く線と同じ色。どの線がどの行かを目で追えるようにする。
   const JOINT_COLOR = {
@@ -3001,7 +3001,7 @@
     prismatic: '#59e6e6', distance: '#99f266', universal: '#f24d4d',
     cylindrical: '#4d99f2', planar: '#b3b3f2', pointLine: '#f2f299',
     pointPlane: '#99f2f2', gear: '#d9d9d9', screw: '#bf8c59', spring: '#66f299',
-    bushing: '#f29966', slideUniversal: '#a666f2', spline: '#66ccf2'
+    bushing: '#f29966', slideUniversal: '#a666f2', spline: '#66ccf2', rope: '#f2d98c'
   };
 
   // このページのカメラがエディタカメラか。違うページでは Inspector タブを
