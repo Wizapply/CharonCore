@@ -87,10 +87,14 @@ struct BodyTransform {
 //                twistLocked でその回転も止める）。曲線は B（地面・固定のボディ）に付く。並進は axis の
 //                向きで正、range は曲線の端から外へ出られる長さ (m)。外部の物理プラグイン向けで、
 //                Chrono には無く 1 度警告して張らない（Joints.cpp）
+//   Rope       … 点列（points、ワールド）を順に通る縄。点ごとに ropeVia（0 = 世界・1 = A・2 = B）の
+//                ものに付き、区間の長さの和が distance（0 = 張ったときの和）を超えないよう引くだけ。
+//                途中の点は摩擦なしで滑るアイ / 滑車。外部の物理プラグイン向けで、Chrono には無く
+//                1 度警告して張らない（Joints.cpp）
 enum class JointType {
     Fixed, Revolute, Spherical, Prismatic, Distance,
     Universal, Cylindrical, Planar, PointLine, PointPlane, Gear, Screw, Spring,
-    Bushing, SlideUniversal, Spline
+    Bushing, SlideUniversal, Spline, Rope
 };
 
 // ジョイントの駆動。Revolute → ChLinkMotorRotationSpeed / Angle / Torque、
@@ -177,6 +181,8 @@ struct JointSpec {
     std::vector<chrono::ChVector3d> points;
     double tension = 0.0;
     bool twistLocked = false;
+    // Rope の点の持ち主（points と同じ数。0 = 世界・1 = A・2 = B）。
+    std::vector<int> ropeVia;
 };
 
 // ボディの追加時に渡す、接触の物性・衝突レイヤ・重力。負の値は「シーンの

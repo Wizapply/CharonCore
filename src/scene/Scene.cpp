@@ -2132,7 +2132,13 @@ void Scene::applyToRenderer() {
     const auto joints = editor_.joints();
     const bool editing = editor_.isEditor();
     const bool showJointLines = editor_.gizmo().jointLines;  // ⚙ の「ジョイント線」
-    renderer_.setJointLineCount(joints.size() * 2);
+    // 縄（rope）は点列の区間ごとに 1 本（2 本より多ければ後ろへ足す）。
+    std::size_t extraLines = 0;
+    for (const auto& j : joints) {
+        if (j.kind == ed::JointKind::Rope && j.points.size() > 3) extraLines += j.points.size() - 3;
+    }
+    renderer_.setJointLineCount(joints.size() * 2 + extraLines);
+    std::size_t extraNext = joints.size() * 2;
     auto endpoint = [&](int body, const ed::Vec3d& anchor,
                         filament::math::float3& out) {
         if (body < 0) {  // 地面: アンカーの真下
@@ -2157,6 +2163,29 @@ void Scene::applyToRenderer() {
                                             float(j.anchor.z)};
         // 破断した拘束は線を消す（外れたことが見える）。
         const bool broken = i < jstats.size() && jstats[i].broken;
+        if (j.kind == ed::JointKind::Rope) {
+            // 縄: 点列を順に結ぶ。世界の点はその場所、ボディの点はそのボディの中心で近似する
+            // （アイの位置そのものではない。どこを通っているかが見えれば足りる）。
+            const std::size_t np = j.points.size();
+            const std::size_t segs = np > 1 ? np - 1 : 0;
+            auto ropePoint = [&](std::size_t k, filament::math::float3& out) {
+                const int o = k < j.via.size() ? j.via[k] : 0;
+                if (o == 1 || o == 2) {
+                    const int body = o == 1 ? j.bodyA : j.bodyB;
+                    if (body >= 0) return endpoint(body, j.points[k], out);
+                }
+                out = {float(j.points[k].x), float(j.points[k].y), float(j.points[k].z)};
+                return true;
+            };
+            const bool show = !broken && showJointLines;
+            for (std::size_t s = 0; s < std::max<std::size_t>(segs, 2); ++s) {
+                const std::size_t li = s < 2 ? i * 2 + s : extraNext++;
+                filament::math::float3 p0{0.0f}, p1{0.0f};
+                const bool segOk = s < segs && ropePoint(s, p0) && ropePoint(s + 1, p1);
+                renderer_.setJointLine(li, p0, p1, col, show && segOk);
+            }
+            continue;
+        }
         if (!ok || broken || !showJointLines) {
             renderer_.setJointLine(i * 2, pa, pb, col, false);
             renderer_.setJointLine(i * 2 + 1, pa, pb, col, false);

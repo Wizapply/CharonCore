@@ -57,7 +57,8 @@
 //                任意の機能の宣言（World::supports。持たない機能は false を返して無視してよい）、
 //           30 = 2 体の接触を実行中に切る / 戻す（World::setPairContactEnabled。その組だけ当たらない）、
 //           31 = 回転の面の速度（World::setBodySurfaceSpin。接触点ごとに 角速度 x 中心からの位置、半径の外は 0）、
-//           32 = モータの柔らかさ（JointDesc の motorCompliance。速度 / 位置モータが目標を守る固さ）。
+//           32 = モータの柔らかさ（JointDesc の motorCompliance。速度 / 位置モータが目標を守る固さ）、
+//           33 = 点列を通る縄（JointKind::Rope。JointDesc の points / pointCount と pointOwners）。
 
 #include <cstddef>
 
@@ -71,7 +72,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 32;
+constexpr int kApiVersion = 33;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -187,6 +188,7 @@ enum class JointKind : int {
     Bushing = 13,     // 並進・回転の剛性と減衰
     SlideUniversal = 14,  // 直動 + 自在継手（v18。下の約束）
     Spline = 15,      // 点列を通る曲線に沿って動く（v27。下の約束）
+    Rope = 16,        // 点列を順に通る縄（v33。途中の点は縄が摩擦なしで滑る。下の約束）
 };
 enum class MotorKind : int { None = 0, Speed = 1, Position = 2, Force = 3 };
 
@@ -242,6 +244,16 @@ enum class MotorKind : int { None = 0, Speed = 1, Position = 2, Force = 3 };
 //   axis の逆向きの端、limitHi（>= 0）は axis の向きの端の先（端の先は接線の延長の直線）。
 //   ばね・遊び・柔らかさは無い（受けないエンジンは log で知らせて無視してよい）。
 //   points の配列は addJoint の呼び出しの間だけ有効なので、エンジンが写して持つ。
+// - Rope（v33）: points（ワールド座標の点列、pointCount >= 2 個）を順に通る 1 本の縄。点 i は
+//   pointOwners[i] のもの（0 = 世界に固定、1 = a、2 = b）で、張る瞬間の姿勢でそのボディのローカルへ
+//   直して一緒に動く。縄は区間の長さの和 sum |P[i+1] - P[i]| が保つ長さ（distance、0 = 張ったときの
+//   和）を超えないように引くだけ（短くはなれる = たるむ。押さない）。途中の点はアイ / 滑車: 縄は
+//   その点を摩擦なしで滑るので、縄の張力 T はどの区間でも同じで、点 i には
+//   T x (u[i] - u[i-1])（u[i] は P[i] から P[i+1] への単位ベクトル。端の点は片側だけ）が掛かる。
+//   縄の質量・太さ・曲げ・当たりは無い。jointReaction の force は張力 T (N)、torque は 0。
+//   linCompliance は縄の伸びの柔らかさ (m/N、負 = エンジンの既定)、complianceDamping はその減衰の
+//   時定数。モータ・range・ばね・遊び・摩擦は無い（受けないエンジンは log で知らせて無視してよい）。
+//   points と pointOwners の配列は addJoint の呼び出しの間だけ有効なので、エンジンが写して持つ。
 // - breakForce > 0 なら、反力の大きさ (N) がそれを超えたステップで外す（張った直後の
 //   数ステップは反力が落ち着かないので見なくてよい）。外したものは takeBrokenJoints で返す。
 struct JointDesc {
@@ -308,6 +320,9 @@ struct JointDesc {
     std::size_t pointCount = 0;
     double tension = 0.0;
     bool twistLocked = false;
+    // 縄（v33）の点の持ち主（pointCount 個、0 = 世界・1 = a・2 = b。呼び出しの間だけ有効）。
+    // 縄の点は points を使う。他の種類では使わない。
+    const int* pointOwners = nullptr;
 };
 
 class World {
