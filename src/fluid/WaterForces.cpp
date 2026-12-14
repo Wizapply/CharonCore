@@ -210,6 +210,96 @@ double foamAmount(const WaterParams& w, const SurfacePoint& s, double amount) {
     return f;
 }
 
+namespace {
+
+// 閉じた三角メッシュの全体の体積と、水面下の体積・Σ(体積 × 重心)。
+struct MeshVolume {
+    double volume = 0.0;
+    double submerged = 0.0;
+    Vec3 weighted{0.0, 0.0, 0.0};
+};
+
+// 三角形を頂点ごとの水深 d = η(x, z) − y で切り、d ≥ 0 の部分（三角形か四角形 = 扇に
+// 分けた三角形）について、重心 c を原点にした座標で
+//   面積ベクトル A = ½ (p1 − p0) × (p2 − p0)
+//   V   = Σ A_y ȳ + ℓ S        （ℓ = 水面の高さ − c_y、S = 切り口の面積 = −Σ A_y）
+//   ∫x  = Σ A_x (Σx_i² + Σ_{i<j} x_i x_j) / 12   （z も同じ）
+//   ∫y  = Σ A_y (Σy_i² + Σ_{i<j} y_i y_j) / 12 + ℓ² S / 2
+// を足す（発散定理。切り口は水平な面と見なすので、x・z の積分には効かず、y には
+// 高さ ℓ の面として効く）。水面が平らなら厳密、波の上では切り口の高さに重心の真上の
+// 水面を使う近似。巻きの向きは全体の体積の符号で外向きにそろえる。
+MeshVolume meshSubmergedVolume(const WaterParams& w, const BodyState& b, double t) {
+    MeshVolume out;
+    if (!b.meshVertices || !b.meshTriangles || b.meshVertices->empty()) return out;
+    const std::vector<Vec3>& lv = *b.meshVertices;
+    const std::size_t nv = lv.size();
+    // 重心を原点にしたワールドの向きの頂点と、その水深。
+    std::vector<Vec3> p(nv);
+    std::vector<double> d(nv);
+    const bool inside = insideWater(w, b.position.x, b.position.z);
+    for (std::size_t i = 0; i < nv; ++i) {
+        p[i] = b.rotation.rotate(lv[i]);
+        if (inside) {
+            const Vec3 q = b.position + p[i];
+            d[i] = surfaceHeight(w, q.x, q.z, t) - q.y;
+        }
+    }
+    const double level =
+        inside ? surfaceHeight(w, b.position.x, b.position.z, t) - b.position.y : 0.0;
+
+    double signedVolume = 0.0;
+    double vy = 0.0, sumAy = 0.0, ix = 0.0, iy = 0.0, iz = 0.0;
+    auto second = [](double a, double c, double e) {
+        return a * a + c * c + e * e + a * c + c * e + a * e;
+    };
+    auto addPiece = [&](const Vec3& a, const Vec3& c, const Vec3& e) {
+        const Vec3 area = (c - a).cross(e - a) * 0.5;
+        sumAy += area.y;
+        vy += area.y * (a.y + c.y + e.y) / 3.0;
+        ix += area.x * second(a.x, c.x, e.x) / 12.0;
+        iy += area.y * second(a.y, c.y, e.y) / 12.0;
+        iz += area.z * second(a.z, c.z, e.z) / 12.0;
+    };
+    for (const std::array<int, 3>& tri : *b.meshTriangles) {
+        if (tri[0] < 0 || tri[1] < 0 || tri[2] < 0 || std::size_t(tri[0]) >= nv ||
+            std::size_t(tri[1]) >= nv || std::size_t(tri[2]) >= nv) {
+            continue;
+        }
+        const Vec3& p0 = p[std::size_t(tri[0])];
+        const Vec3& p1 = p[std::size_t(tri[1])];
+        const Vec3& p2 = p[std::size_t(tri[2])];
+        signedVolume += p0.dot(p1.cross(p2)) / 6.0;
+        if (!inside) continue;
+        // 水面で切る（Sutherland-Hodgman を 1 枚の面で）。多角形は高々 4 点。
+        Vec3 poly[4];
+        int n = 0;
+        for (int k = 0; k < 3; ++k) {
+            const std::size_t ia = std::size_t(tri[k]);
+            const std::size_t ib = std::size_t(tri[(k + 1) % 3]);
+            const double da = d[ia], db = d[ib];
+            if (da >= 0.0) poly[n++] = p[ia];
+            if ((da >= 0.0) != (db >= 0.0)) {
+                const double s = da / (da - db);
+                poly[n++] = p[ia] + (p[ib] - p[ia]) * s;
+            }
+        }
+        for (int k = 1; k + 1 < n; ++k) addPiece(poly[0], poly[k], poly[k + 1]);
+    }
+    const double sign = signedVolume < 0.0 ? -1.0 : 1.0;
+    out.volume = std::fabs(signedVolume);
+    if (!inside) return out;
+    const double cap = -sumAy * sign;  // 切り口の面積（外向きにそろえた後）
+    const double v = sign * vy + level * cap;
+    if (v <= 1e-12) return out;
+    out.submerged = std::min(v, out.volume);
+    const Vec3 moment{sign * ix, sign * iy + 0.5 * level * level * cap, sign * iz};
+    // weighted = Σ(体積 × 重心) のワールド座標 = V c + ∫x（重心原点）。
+    out.weighted = b.position * out.submerged + moment * (out.submerged / v);
+    return out;
+}
+
+}  // namespace
+
 WaterLoad computeWaterLoad(const WaterParams& w, const BodyState& b, const Vec3& gravity,
                            double t, double dt, int samplesPerAxis) {
     WaterLoad out;
@@ -233,6 +323,12 @@ WaterLoad computeWaterLoad(const WaterParams& w, const BodyState& b, const Vec3&
                 weighted = (b.position - Vec3{0.0, d, 0.0}) * vsub;
             }
         }
+    } else if (b.shape == BodyState::Shape::Mesh) {
+        const MeshVolume mv = meshSubmergedVolume(w, b, t);
+        out.volume = mv.volume;
+        charLen = std::cbrt(std::max(1e-12, out.volume));
+        vsub = mv.submerged;
+        weighted = mv.weighted;
     } else {
         const int n = std::max(1, std::min(16, samplesPerAxis));
         const Vec3 full = b.half * 2.0;

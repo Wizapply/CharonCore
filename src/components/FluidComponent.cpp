@@ -6,6 +6,7 @@
 #include "fluid/AirDrag.h"
 #include "fluid/FluidSeed.h"
 #include "fluid/WaterForces.h"
+#include "physics/MeshCollision.h"
 #include "physics/PhysicsWorld.h"
 #include "render/Renderer.h"
 #include "scene/GameObject.h"
@@ -66,6 +67,31 @@ void applyTorque(PhysicsWorld& physics, std::size_t id, const fl::Vec3& center,
 
 // ---- PHYSICS: 浮力と抗力 --------------------------------------------------------
 
+// 三角メッシュの頂点・三角形を浮力の計算の形に詰め替える（メッシュごとに 1 回）。
+// 読めない・三角形が無ければ nullptr（その物は水の力を受けない = 前と同じ）。
+const FluidComponent::WaterMesh* FluidComponent::waterMesh(Scene& scene, int meshIndex) {
+    auto it = physMeshes_.find(meshIndex);
+    if (it == physMeshes_.end()) {
+        WaterMesh wm;
+        if (const wizengine::CollisionTriangles* tm = scene.meshTriangles(meshIndex)) {
+            fl::Vec3 lo{1e30, 1e30, 1e30}, hi{-1e30, -1e30, -1e30};
+            wm.vertices.reserve(tm->vertices.size());
+            for (const chrono::ChVector3d& v : tm->vertices) {
+                const fl::Vec3 p = fromCh(v);
+                wm.vertices.push_back(p);
+                lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+                hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+                wm.reach = std::max(wm.reach, p.length());
+            }
+            wm.triangles = tm->triangles;
+            wm.half = (hi - lo) * 0.5;
+            wm.ok = !wm.vertices.empty() && !wm.triangles.empty();
+        }
+        it = physMeshes_.emplace(meshIndex, std::move(wm)).first;
+    }
+    return it->second.ok ? &it->second : nullptr;
+}
+
 void FluidComponent::onPhysicsStep(Scene& scene, double dt) {
     const std::uint64_t ver = scene.editor().waterVersion();
     const ed::SimSettings sim = scene.editor().sim();
@@ -100,19 +126,33 @@ void FluidComponent::onPhysicsStep(Scene& scene, double dt) {
         if (d.collision == ed::ShapeKind::None) continue;
 
         fl::BodyState b;
-        if (d.shape == ed::ShapeKind::Box) {
+        double meshReach = 0.0;
+        // 三角メッシュ（collision="trimesh"、閉じた凹形状）は三角形を水面で切って沈んだ
+        // 体積を積分する。頂点の原点 = ボディの原点（PhysicsWorld::addTriangleMesh の約束）。
+        // 見た目の shape は Model なので、shape より先に当たり判定で見る。
+        const WaterMesh* wm =
+            d.collision == ed::ShapeKind::Trimesh ? waterMesh(scene, o.meshIndex) : nullptr;
+        if (wm) {
+            b.shape = fl::BodyState::Shape::Mesh;
+            b.half = wm->half;
+            b.meshVertices = &wm->vertices;
+            b.meshTriangles = &wm->triangles;
+            meshReach = wm->reach;
+        } else if (d.shape == ed::ShapeKind::Box) {
             b.shape = fl::BodyState::Shape::Box;
             b.half = {0.5 * d.size.x, 0.5 * d.size.y, 0.5 * d.size.z};
         } else if (d.shape == ed::ShapeKind::Sphere || d.shape == ed::ShapeKind::Model) {
             // 凸包のモデルは geom の半径の球（物理の原点 = 凸包の体積重心）。
+            // 三角形が読めなかった三角メッシュ（凸包へ倒れた物）も同じ。
             b.shape = fl::BodyState::Shape::Sphere;
             b.radius = 0.5 * d.size.x;
         } else {
-            continue;  // geom の無いフレーム・三角メッシュ（形が分からない）
+            continue;  // geom の無いフレーム（形が分からない）
         }
-        const double reach = b.shape == fl::BodyState::Shape::Sphere
-                                 ? b.radius
-                                 : std::sqrt(b.half.dot(b.half));
+        double reach = b.shape == fl::BodyState::Shape::Sphere
+                           ? b.radius
+                           : std::sqrt(b.half.dot(b.half));
+        if (b.shape == fl::BodyState::Shape::Mesh) reach = meshReach;
 
         const BodyTransform tr = physics.bodyTransform(o.physId);
         b.position = {tr.px, tr.py, tr.pz};

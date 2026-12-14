@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <mutex>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 #include "document/FluidTypes.h"
@@ -61,6 +62,17 @@ private:
     wizengine::editor::WaterDesc physWater_;
     wizengine::fluid::WaterParams physParams_;  // 波の成分は設定か重力が変わったら作り直す
     double physGravity_ = -1.0;
+    // 三角メッシュ（collision="trimesh"）の浮力に使う頂点・三角形（メッシュの番号ごとに
+    // 1 回だけ詰め替える）。reach = ボディの原点からいちばん遠い頂点までの距離。
+    struct WaterMesh {
+        bool ok = false;
+        std::vector<wizengine::fluid::Vec3> vertices;
+        std::vector<std::array<int, 3>> triangles;
+        wizengine::fluid::Vec3 half;
+        double reach = 0.0;
+    };
+    std::unordered_map<int, WaterMesh> physMeshes_;
+    const WaterMesh* waterMesh(Scene& scene, int meshIndex);
 
     // ---- RENDER スレッド専用 ----
     std::uint64_t waterVersion_ = ~std::uint64_t(0);
