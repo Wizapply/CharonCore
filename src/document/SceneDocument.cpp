@@ -465,6 +465,9 @@ void setSurfaceAttrs(xml::Element& e, const BodyDesc& b) {
     if (b.surface.frictionNormal > 0.0f) e.setNumber("frictionnormal", b.surface.frictionNormal);
     const auto& fd = b.surface.frictionDir;
     if (fd.x != 0.0 || fd.y != 0.0 || fd.z != 0.0) setVec3(e, "frictiondir", fd);
+    if (b.surface.friction2 >= 0.0f) e.setNumber("friction2", b.surface.friction2, 4);
+    if (b.surface.slipVisc >= 0.0f) e.setNumber("slipvisc", b.surface.slipVisc);
+    if (b.surface.slipVisc2 >= 0.0f) e.setNumber("slipvisc2", b.surface.slipVisc2);
     // 接触点の間引き（物理プラグインだけが効かせる）。0 = 既定は書かない。
     if (b.surface.contactReduce > 0) e.setInt("contactreduce", b.surface.contactReduce);
     if (b.layer != 0) e.setInt("layer", b.layer);
@@ -539,6 +542,11 @@ void getSurfaceAttrs(const xml::Element& e, BodyDesc& b, const std::string& labe
     }
     b.surface.frictionNormal = float(e.number("frictionnormal", b.surface.frictionNormal));
     b.surface.frictionDir = getVec3(e, "frictiondir", b.surface.frictionDir);
+    // 向きで違う摩擦: friction2（2 本目の軸の摩擦係数）、slipvisc / slipvisc2（1 本目 / 2 本目の軸の
+    // 滑りの柔らかさ m/(N s)、接触点 1 つあたり）。物理プラグインの任意の機能。
+    b.surface.friction2 = float(e.number("friction2", b.surface.friction2));
+    b.surface.slipVisc = float(e.number("slipvisc", b.surface.slipVisc));
+    b.surface.slipVisc2 = float(e.number("slipvisc2", b.surface.slipVisc2));
     // 接触点の間引きの細かさ（1 軸あたりの区切りの数、0 = 間引かない）。物理プラグインだけが効かせる。
     b.surface.contactReduce = e.integer("contactreduce", b.surface.contactReduce);
     if (b.surface.contactReduce < 0 || b.surface.contactReduce > 64) {

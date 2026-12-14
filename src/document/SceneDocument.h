@@ -113,6 +113,7 @@
 //               young poisson                          ... SMC のヤング率・ポアソン比
 //               frictionmodel frictionsolve           ... 摩擦モデル（プラグインだけ）
 //               frictionnormal frictiondir             ... 法線力の固定 (N)・箱の 1 本目の軸
+//               friction2 slipvisc slipvisc2            ... 2 本目の軸の摩擦係数・軸ごとの滑りの柔らかさ
 //               contactreduce="5"                      ... 接触点をまとめて間引く細かさ（プラグインだけ）
 //               layer nocollide="1 3" gravity="false"  ... 衝突レイヤ・重力オフ
 //               velocity="x y z" angvel="x y z"        ... 初速 (m/s, deg/s)

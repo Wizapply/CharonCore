@@ -449,11 +449,16 @@ struct SurfaceDesc {
     // physics/PhysicsPlugin.h の FrictionModel）。frictionModel: 0 = 既定 / 1 = 円錐 / 2 = 箱 /
     // 3 = 法線力に合わせる箱。frictionSolve: 0 = 既定 / 1 = 直接 / 2 = 反復 / 3 = 両方。
     // frictionNormal: 上限に使う法線力を固定 (N、負 = 解いた法線力)。frictionDir: 箱の 1 本目の軸
-    // （ボディの座標、零 = エンジン任せ）。
+    // （ボディの座標、零 = エンジン任せ）。friction2: 2 本目の軸の摩擦係数（負 = μ と同じ）。
+    // slipVisc / slipVisc2: 1 本目 / 2 本目の軸の摩擦の柔らかさ（接触点 1 つ・1 N あたりの滑りの速さ
+    // m/(N s)、負 = エンジンの既定）。この 3 つは物理プラグインの任意の機能（向きで違う摩擦）。
     int frictionModel = 0;
     int frictionSolve = 0;
     float frictionNormal = -1.0f;
     Vec3d frictionDir{0.0, 0.0, 0.0};
+    float friction2 = -1.0f;
+    float slipVisc = -1.0f;
+    float slipVisc2 = -1.0f;
     // 接触点の間引きの細かさ（物理プラグインだけが効かせる。意味は physics/PhysicsPlugin.h の
     // setBodyContactReduction）。このボディの全部の形の接触点をまとめて間引く。0 = 間引かない。
     int contactReduce = 0;
@@ -461,7 +466,8 @@ struct SurfaceDesc {
 // 摩擦モデルのどれかの欄が既定でないか（プラグインへ渡す必要があるか）。
 inline bool surfaceHasFrictionModel(const SurfaceDesc& s) {
     return s.frictionModel != 0 || s.frictionSolve != 0 || s.frictionNormal > 0.0f ||
-           s.frictionDir.x != 0.0 || s.frictionDir.y != 0.0 || s.frictionDir.z != 0.0;
+           s.frictionDir.x != 0.0 || s.frictionDir.y != 0.0 || s.frictionDir.z != 0.0 ||
+           s.friction2 >= 0.0f || s.slipVisc >= 0.0f || s.slipVisc2 >= 0.0f;
 }
 // 有限でない値（NaN と ±∞）は既定値（SurfaceDesc の初期値 = シーン設定 / 粘着 0）。
 inline SurfaceDesc clampSurface(SurfaceDesc s) {
@@ -488,6 +494,12 @@ inline SurfaceDesc clampSurface(SurfaceDesc s) {
     for (double* v : {&s.frictionDir.x, &s.frictionDir.y, &s.frictionDir.z}) {
         *v = std::isfinite(*v) ? std::clamp(*v, -1.0e3, 1.0e3) : 0.0;
     }
+    if (s.friction2 >= 0.0f) s.friction2 = cl(s.friction2, 0.0f, 2.0f, d.friction2);
+    else s.friction2 = -1.0f;
+    for (float* v : {&s.slipVisc, &s.slipVisc2}) {
+        if (*v >= 0.0f) *v = cl(*v, 0.0f, 1.0f, -1.0f);
+        else *v = -1.0f;
+    }
     s.contactReduce = std::clamp(s.contactReduce, 0, 64);
     {
         std::vector<Vec3d> keep;
@@ -507,6 +519,7 @@ inline bool operator==(const SurfaceDesc& a, const SurfaceDesc& b) {
            a.frictionModel == b.frictionModel && a.frictionSolve == b.frictionSolve &&
            a.frictionNormal == b.frictionNormal && a.frictionDir.x == b.frictionDir.x &&
            a.frictionDir.y == b.frictionDir.y && a.frictionDir.z == b.frictionDir.z &&
+           a.friction2 == b.friction2 && a.slipVisc == b.slipVisc && a.slipVisc2 == b.slipVisc2 &&
            a.contactReduce == b.contactReduce && a.pathSpeed == b.pathSpeed &&
            a.path.size() == b.path.size() &&
            std::equal(a.path.begin(), a.path.end(), b.path.begin(),
@@ -1995,6 +2008,9 @@ inline nlohmann::json toJson(const BodyDesc& b) {
                     {"frictionSolve", b.surface.frictionSolve},
                     {"frictionNormal", b.surface.frictionNormal},
                     {"frictionDir", toJson(b.surface.frictionDir)},
+                    {"friction2", b.surface.friction2},
+                    {"slipVisc", b.surface.slipVisc},
+                    {"slipVisc2", b.surface.slipVisc2},
                     {"contactReduce", b.surface.contactReduce}};
     if (!b.surface.path.empty()) {
         nlohmann::json pts = nlohmann::json::array();
@@ -2033,6 +2049,9 @@ inline SurfaceDesc surfaceFromJson(const nlohmann::json& j, const SurfaceDesc& b
     s.frictionSolve = int(jsonNumber(j, "frictionSolve", s.frictionSolve));
     s.frictionNormal = float(jsonNumber(j, "frictionNormal", s.frictionNormal));
     s.frictionDir = vec3FromJson(j.value("frictionDir", nlohmann::json()), s.frictionDir);
+    s.friction2 = float(jsonNumber(j, "friction2", s.friction2));
+    s.slipVisc = float(jsonNumber(j, "slipVisc", s.slipVisc));
+    s.slipVisc2 = float(jsonNumber(j, "slipVisc2", s.slipVisc2));
     s.contactReduce = int(jsonNumber(j, "contactReduce", s.contactReduce));
     return clampSurface(s);
 }

@@ -249,6 +249,9 @@ inline BodyOptions toBodyOptions(const ed::BodyDesc& d) {
     o.frictionNormal = d.surface.frictionNormal;
     o.frictionDir = chrono::ChVector3d(d.surface.frictionDir.x, d.surface.frictionDir.y,
                                        d.surface.frictionDir.z);
+    o.friction2 = d.surface.friction2;
+    o.slipVisc = d.surface.slipVisc;
+    o.slipVisc2 = d.surface.slipVisc2;
     o.contactReduce = d.surface.contactReduce;
     o.force = chrono::ChVector3d(d.force.x, d.force.y, d.force.z);
     o.torque = chrono::ChVector3d(d.torque.x, d.torque.y, d.torque.z);

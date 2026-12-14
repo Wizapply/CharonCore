@@ -209,9 +209,16 @@ struct BodyOptions {
     int frictionSolve = 0;
     float frictionNormal = -1.0f;
     chrono::ChVector3d frictionDir{0.0, 0.0, 0.0};
+    // 向きで違う摩擦（約束の任意の機能 AnisotropicFriction）。負 = 既定。
+    float friction2 = -1.0f;
+    float slipVisc = -1.0f;
+    float slipVisc2 = -1.0f;
+    bool hasAnisotropicFriction() const {
+        return friction2 >= 0.0f || slipVisc >= 0.0f || slipVisc2 >= 0.0f;
+    }
     bool hasFrictionModel() const {
         return frictionModel != 0 || frictionSolve != 0 || frictionNormal > 0.0f ||
-               frictionDir.Length2() > 0.0;
+               frictionDir.Length2() > 0.0 || hasAnisotropicFriction();
     }
     // 接触点の間引きの細かさ（意味は PhysicsPlugin.h の setBodyContactReduction）。物理プラグイン
     // だけが効かせる。0 = 間引かない。

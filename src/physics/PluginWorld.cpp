@@ -113,7 +113,19 @@ pl::FrictionModel frictionModelOf(const BodyOptions& o) {
     m.solve = static_cast<pl::FrictionSolve>(std::clamp(o.frictionSolve, 0, 3));
     m.normalForce = o.frictionNormal > 0.0f ? double(o.frictionNormal) : -1.0;
     m.primaryDir = pl::Vec3{o.frictionDir.x(), o.frictionDir.y(), o.frictionDir.z()};
+    m.secondaryFriction = o.friction2 >= 0.0f ? double(o.friction2) : -1.0;
+    m.slipViscosity = o.slipVisc >= 0.0f ? double(o.slipVisc) : -1.0;
+    m.slipViscosity2 = o.slipVisc2 >= 0.0f ? double(o.slipVisc2) : -1.0;
     return m;
+}
+
+// 向きで違う摩擦を持たないプラグインに、文書がそれを使うことを 1 度だけ知らせる。
+void warnUnsupportedAnisotropic(pl::World& w, const BodyOptions& o) {
+    static bool warned = false;
+    if (warned || !o.hasAnisotropicFriction()) return;
+    if (w.supports(pl::Feature::AnisotropicFriction)) return;
+    warned = true;
+    LOGW("physics", "friction2 / slipvisc / slipvisc2 are not supported by this physics plugin - ignored");
 }
 
 }  // namespace
@@ -199,6 +211,7 @@ void PluginWorld::setBodySurface(std::size_t id, const BodyOptions& options) {
     w_->setBodySurfaceVelocity(id, pl::Vec3{v.x(), v.y(), v.z()});
     setSurfacePath(id, options);  // v28。2 点未満 = 外す
     w_->setBodyContactStiffness(id, options.young);  // v11。負 = 既定に戻す
+    warnUnsupportedAnisotropic(*w_, options);
     w_->setBodyFrictionModel(id, frictionModelOf(options));  // v23。既定 = 元に戻す
     w_->setBodyContactReduction(id, std::max(0, options.contactReduce));  // v24。0 = 元に戻す
 }
@@ -416,6 +429,7 @@ std::size_t PluginWorld::withOptions(std::size_t id, const BodyOptions& options)
     if (id != kInvalidId && options.surfacePath.size() >= 2) setSurfacePath(id, options);
     // 摩擦モデル（v23）は既定でないときだけ呼ぶ。
     if (id != kInvalidId && options.hasFrictionModel()) {
+        warnUnsupportedAnisotropic(*w_, options);
         w_->setBodyFrictionModel(id, frictionModelOf(options));
     }
     // 接触点の間引き（v24）は 0 でないときだけ呼ぶ。
