@@ -204,12 +204,20 @@ void PluginWorld::setSurfacePath(std::size_t id, const BodyOptions& options) {
                            options.surfacePathSpeed);
 }
 
+void PluginWorld::setSurfaceSpin(std::size_t id, const BodyOptions& options) {
+    const auto& w = options.surfaceSpin;
+    const auto& c = options.surfaceSpinCenter;
+    w_->setBodySurfaceSpin(id, pl::Vec3{w.x(), w.y(), w.z()}, pl::Vec3{c.x(), c.y(), c.z()},
+                           options.surfaceSpinRadius);
+}
+
 void PluginWorld::setBodySurface(std::size_t id, const BodyOptions& options) {
     if (id == kInvalidId) return;
     w_->setBodySurface(id, options.friction, options.restitution, options.rolling);
     const auto& v = options.surfaceVelocity;
     w_->setBodySurfaceVelocity(id, pl::Vec3{v.x(), v.y(), v.z()});
     setSurfacePath(id, options);  // v28。2 点未満 = 外す
+    setSurfaceSpin(id, options);  // v31。零 = 外す
     w_->setBodyContactStiffness(id, options.young);  // v11。負 = 既定に戻す
     warnUnsupportedAnisotropic(*w_, options);
     w_->setBodyFrictionModel(id, frictionModelOf(options));  // v23。既定 = 元に戻す
@@ -427,6 +435,8 @@ std::size_t PluginWorld::withOptions(std::size_t id, const BodyOptions& options)
     }
     // 折れ線に沿う面の速度（v28）は 2 点以上あるときだけ呼ぶ。
     if (id != kInvalidId && options.surfacePath.size() >= 2) setSurfacePath(id, options);
+    // 回転の面の速度（v31）は角速度が零でないときだけ呼ぶ。
+    if (id != kInvalidId && options.surfaceSpin.Length2() > 0.0) setSurfaceSpin(id, options);
     // 摩擦モデル（v23）は既定でないときだけ呼ぶ。
     if (id != kInvalidId && options.hasFrictionModel()) {
         warnUnsupportedAnisotropic(*w_, options);

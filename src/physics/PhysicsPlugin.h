@@ -55,7 +55,8 @@
 //           28 = 折れ線に沿う面の速度（World::setBodySurfacePath。接触点ごとに一番近い線分の向き x 速さ）、
 //           29 = 向きで違う摩擦（FrictionModel の secondaryFriction / slipViscosity / slipViscosity2）と
 //                任意の機能の宣言（World::supports。持たない機能は false を返して無視してよい）、
-//           30 = 2 体の接触を実行中に切る / 戻す（World::setPairContactEnabled。その組だけ当たらない）。
+//           30 = 2 体の接触を実行中に切る / 戻す（World::setPairContactEnabled。その組だけ当たらない）、
+//           31 = 回転の面の速度（World::setBodySurfaceSpin。接触点ごとに 角速度 x 中心からの位置、半径の外は 0）。
 
 #include <cstddef>
 
@@ -69,7 +70,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 30;
+constexpr int kApiVersion = 31;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -440,6 +441,18 @@ public:
     // 持たないエンジンは log で知らせて無視してよい。
     virtual void setBodySurfacePath(std::size_t id, const Vec3* points, std::size_t count,
                                     double speed) = 0;
+
+    // ---- 回転の面の速度（v31）----
+    // 面が回っているものとして接触点ごとに面の速度を決める（回る円盤・ターンテーブルのコンベア）。
+    // omega（rad/s、ボディの座標）の軸が center（ボディの座標 m）を通るとして、接触点 p（ボディの座標）の
+    // 面の速度を omega x (p - center)（m/s、ボディの座標）とする。radius > 0 なら、軸からの距離
+    // （p - center の omega に垂直な成分の長さ）が radius 以上の点は 0（radius <= 0 = 限りなし）。
+    // 速度の効き方（接平面に投影した成分だけ・摩擦で 2 体の面の点の速度をそろえる）は setBodySurfaceVelocity と同じ。
+    // omega が零でない間は、このボディの setBodySurfaceVelocity の値の代わりにこちらが効く
+    // （setBodySurfacePath の経路があれば経路が先）。omega が零で外す。実行中に呼んでもよい。
+    // 持たないエンジンは log で知らせて無視してよい。
+    virtual void setBodySurfaceSpin(std::size_t id, const Vec3& omega, const Vec3& center,
+                                    double radius) = 0;
 
     // ---- 質量の分布（v9）----
     // inertia: ボディの軸の主慣性モーメント（kg m^2）。0 以下の成分は形と質量から出した値のまま。

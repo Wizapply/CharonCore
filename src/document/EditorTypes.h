@@ -445,6 +445,13 @@ struct SurfaceDesc {
     // 物理プラグインだけが効かせ、組み込みの物理は警告して無視する。
     std::vector<Vec3d> path;
     double pathSpeed = 0.0;
+    // 回転の面の速度（回る円盤・ターンテーブル）。spin（度毎秒、ボディの座標）で spinCenter（ボディの座標 m）を
+    // 通る軸まわりに回る面として、接触点 p の面の速度を spin x (p - spinCenter) にする。spinRadius（m）> 0 なら
+    // 軸からの距離が spinRadius 以上の点は 0（0 = 限りなし）。意味は physics/PhysicsPlugin.h の setBodySurfaceSpin。
+    // spin が零でない間は velocity の代わりに効く（path があれば path が先）。物理プラグインだけが効かせる。
+    Vec3d spin{0.0, 0.0, 0.0};
+    Vec3d spinCenter{0.0, 0.0, 0.0};
+    double spinRadius = 0.0;
     // 摩擦モデル（物理プラグインだけが効かせ、組み込みの物理は警告して無視する。意味は
     // physics/PhysicsPlugin.h の FrictionModel）。frictionModel: 0 = 既定 / 1 = 円錐 / 2 = 箱 /
     // 3 = 法線力に合わせる箱。frictionSolve: 0 = 既定 / 1 = 直接 / 2 = 反復 / 3 = 両方。
@@ -509,6 +516,15 @@ inline SurfaceDesc clampSurface(SurfaceDesc s) {
         s.path.swap(keep);
     }
     s.pathSpeed = std::isfinite(s.pathSpeed) ? std::clamp(s.pathSpeed, -100.0, 100.0) : 0.0;
+    auto finiteOr0 = [](Vec3d v) {
+        return (std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z)) ? v : Vec3d{0.0, 0.0, 0.0};
+    };
+    s.spin = finiteOr0(s.spin);
+    s.spin.x = std::clamp(s.spin.x, -36000.0, 36000.0);
+    s.spin.y = std::clamp(s.spin.y, -36000.0, 36000.0);
+    s.spin.z = std::clamp(s.spin.z, -36000.0, 36000.0);
+    s.spinCenter = finiteOr0(s.spinCenter);
+    s.spinRadius = std::isfinite(s.spinRadius) ? std::max(0.0, s.spinRadius) : 0.0;
     return s;
 }
 inline bool operator==(const SurfaceDesc& a, const SurfaceDesc& b) {
@@ -521,6 +537,9 @@ inline bool operator==(const SurfaceDesc& a, const SurfaceDesc& b) {
            a.frictionDir.y == b.frictionDir.y && a.frictionDir.z == b.frictionDir.z &&
            a.friction2 == b.friction2 && a.slipVisc == b.slipVisc && a.slipVisc2 == b.slipVisc2 &&
            a.contactReduce == b.contactReduce && a.pathSpeed == b.pathSpeed &&
+           a.spin.x == b.spin.x && a.spin.y == b.spin.y && a.spin.z == b.spin.z &&
+           a.spinCenter.x == b.spinCenter.x && a.spinCenter.y == b.spinCenter.y &&
+           a.spinCenter.z == b.spinCenter.z && a.spinRadius == b.spinRadius &&
            a.path.size() == b.path.size() &&
            std::equal(a.path.begin(), a.path.end(), b.path.begin(),
                       [](const Vec3d& p, const Vec3d& q) {
@@ -529,6 +548,9 @@ inline bool operator==(const SurfaceDesc& a, const SurfaceDesc& b) {
 }
 inline bool surfaceHasVelocity(const SurfaceDesc& s) {
     return s.velocity.x != 0.0 || s.velocity.y != 0.0 || s.velocity.z != 0.0;
+}
+inline bool surfaceHasSpin(const SurfaceDesc& s) {
+    return s.spin.x != 0.0 || s.spin.y != 0.0 || s.spin.z != 0.0;
 }
 inline bool operator!=(const SurfaceDesc& a, const SurfaceDesc& b) { return !(a == b); }
 // 「どれか 1 つでもシーン設定と違う値を持つか」= 専用の接触材質が要るか。
@@ -2018,6 +2040,11 @@ inline nlohmann::json toJson(const BodyDesc& b) {
         j["surface"]["path"] = pts;
         j["surface"]["pathSpeed"] = b.surface.pathSpeed;
     }
+    if (surfaceHasSpin(b.surface)) {
+        j["surface"]["spin"] = toJson(b.surface.spin);
+        j["surface"]["spinCenter"] = toJson(b.surface.spinCenter);
+        j["surface"]["spinRadius"] = b.surface.spinRadius;
+    }
     j["layer"] = b.layer;
     j["nocollide"] = b.nocollide;
     j["gravity"] = b.gravity;
@@ -2045,6 +2072,9 @@ inline SurfaceDesc surfaceFromJson(const nlohmann::json& j, const SurfaceDesc& b
         for (const auto& p : j["path"]) s.path.push_back(vec3FromJson(p, Vec3d{}));
     }
     s.pathSpeed = jsonNumber(j, "pathSpeed", s.pathSpeed);
+    s.spin = vec3FromJson(j.value("spin", nlohmann::json()), s.spin);
+    s.spinCenter = vec3FromJson(j.value("spinCenter", nlohmann::json()), s.spinCenter);
+    s.spinRadius = jsonNumber(j, "spinRadius", s.spinRadius);
     s.frictionModel = int(jsonNumber(j, "frictionModel", s.frictionModel));
     s.frictionSolve = int(jsonNumber(j, "frictionSolve", s.frictionSolve));
     s.frictionNormal = float(jsonNumber(j, "frictionNormal", s.frictionNormal));

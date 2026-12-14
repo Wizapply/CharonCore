@@ -203,6 +203,11 @@ struct BodyOptions {
     // 2 点以上ある間は surfaceVelocity の代わりに効く。
     std::vector<chrono::ChVector3d> surfacePath;
     double surfacePathSpeed = 0.0;
+    // 回転の面の速度（角速度 rad/s・中心 m・半径 m、どれもボディの座標）。物理プラグインだけが効かせる。
+    // 角速度が零でない間は surfaceVelocity の代わりに効く（surfacePath があればそちらが先）。
+    chrono::ChVector3d surfaceSpin{0.0, 0.0, 0.0};
+    chrono::ChVector3d surfaceSpinCenter{0.0, 0.0, 0.0};
+    double surfaceSpinRadius = 0.0;
     // 摩擦モデル（意味は PhysicsPlugin.h の FrictionModel、値は SurfaceDesc と同じ番号）。
     // 物理プラグインだけが効かせる。全部 既定 = 無し。
     int frictionModel = 0;

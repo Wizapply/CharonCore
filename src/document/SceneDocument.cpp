@@ -457,6 +457,12 @@ void setSurfaceAttrs(xml::Element& e, const BodyDesc& b) {
         e.setNumbers("surfpath", v.data(), v.size());
         e.setNumber("surfspeed", b.surface.pathSpeed);
     }
+    if (surfaceHasSpin(b.surface)) {
+        setVec3(e, "surfspin", b.surface.spin);
+        const Vec3d& c = b.surface.spinCenter;
+        if (c.x != 0.0 || c.y != 0.0 || c.z != 0.0) setVec3(e, "surfcenter", c);
+        if (b.surface.spinRadius > 0.0) e.setNumber("surfradius", b.surface.spinRadius);
+    }
     // 摩擦モデル（物理プラグインだけが効かせる）。既定は書かない。
     static const char* const kFrictionModels[] = {"", "cone", "box", "scaledbox"};
     static const char* const kFrictionSolves[] = {"", "direct", "iterative", "split"};
@@ -521,6 +527,16 @@ void getSurfaceAttrs(const xml::Element& e, BodyDesc& b, const std::string& labe
     b.surface.pathSpeed = e.number("surfspeed", b.surface.pathSpeed);
     if (e.has("surfspeed") && b.surface.path.empty()) {
         warn("<body name=\"" + label + "\">: surfspeed= has no effect without surfpath=");
+    }
+    // 回転の面の速度: surfspin="wx wy wz"（度毎秒、ボディの座標）・surfcenter（ボディの座標 m）・surfradius（m、0 = 限りなし）。
+    b.surface.spin = getVec3(e, "surfspin", b.surface.spin);
+    b.surface.spinCenter = getVec3(e, "surfcenter", b.surface.spinCenter);
+    b.surface.spinRadius = e.number("surfradius", b.surface.spinRadius);
+    if ((e.has("surfcenter") || e.has("surfradius")) && !surfaceHasSpin(b.surface)) {
+        warn("<body name=\"" + label + "\">: surfcenter= / surfradius= have no effect without surfspin=");
+    }
+    if (surfaceHasSpin(b.surface) && !b.surface.path.empty()) {
+        warn("<body name=\"" + label + "\">: surfspin= is ignored while surfpath= is set");
     }
     // 摩擦モデル: frictionmodel="cone|box|scaledbox"、frictionsolve="direct|iterative|split"、
     // frictionnormal（N）、frictiondir（ボディの座標）。物理プラグインだけが効かせる。
