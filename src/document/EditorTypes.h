@@ -3284,7 +3284,9 @@ inline BodyDesc clampBody(BodyDesc b) {
     b.size.x = cl(b.size.x, 0.001, 50.0, d.size.x);
     b.size.y = cl(b.size.y, 0.001, 50.0, d.size.y);
     b.size.z = cl(b.size.z, 0.001, 50.0, d.size.z);
-    b.mass = cl(b.mass, 0.001, 100000.0, d.mass);
+    // 上限 1e9 kg（以前は 1e5 kg = 100 t で、800 t の重りなどが黙って 100 t に丸められ、
+    // 書いた慣性モーメントはそのまま = 質量と慣性が食い違った）。
+    b.mass = cl(b.mass, 0.001, 1e9, d.mass);
     b.position.x = cl(b.position.x, -500.0, 500.0, d.position.x);
     b.position.y = cl(b.position.y, -500.0, 500.0, d.position.y);
     b.position.z = cl(b.position.z, -500.0, 500.0, d.position.z);
