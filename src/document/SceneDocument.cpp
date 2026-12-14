@@ -1055,6 +1055,7 @@ xml::Element jointElement(const JointDesc& j,
             e.setNumber("target", j.motorTarget);
         }
         if (j.motorMaxForce >= 0.0) e.setNumber("maxforce", j.motorMaxForce);
+        if (j.motorCompliance >= 0.0) e.setNumber("motorcompliance", j.motorCompliance);
     }
     if (j.stiffness != 0.0) e.setNumber("stiffness", j.stiffness);
     if (j.damping != 0.0) e.setNumber("damping", j.damping);
@@ -1212,6 +1213,13 @@ JointDesc jointFromXml(const xml::Element& e,
     if (e.has("maxforce") && j.motor != MotorMode::Speed && j.motor != MotorMode::Position) {
         warn(label + " maxforce= only applies to motor=\"speed\" / \"position\" - ignored");
         j.motorMaxForce = -1.0;
+    }
+    // モータの柔らかさ（目標からのずれ / 力）。負 = エンジンの既定。
+    j.motorCompliance = e.number("motorcompliance", j.motorCompliance);
+    if (e.has("motorcompliance") && j.motor != MotorMode::Speed &&
+        j.motor != MotorMode::Position) {
+        warn(label + " motorcompliance= only applies to motor=\"speed\" / \"position\" - ignored");
+        j.motorCompliance = -1.0;
     }
     j.stiffness = e.number("stiffness", j.stiffness);
     j.damping = e.number("damping", j.damping);

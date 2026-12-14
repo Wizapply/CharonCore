@@ -56,7 +56,8 @@
 //           29 = 向きで違う摩擦（FrictionModel の secondaryFriction / slipViscosity / slipViscosity2）と
 //                任意の機能の宣言（World::supports。持たない機能は false を返して無視してよい）、
 //           30 = 2 体の接触を実行中に切る / 戻す（World::setPairContactEnabled。その組だけ当たらない）、
-//           31 = 回転の面の速度（World::setBodySurfaceSpin。接触点ごとに 角速度 x 中心からの位置、半径の外は 0）。
+//           31 = 回転の面の速度（World::setBodySurfaceSpin。接触点ごとに 角速度 x 中心からの位置、半径の外は 0）、
+//           32 = モータの柔らかさ（JointDesc の motorCompliance。速度 / 位置モータが目標を守る固さ）。
 
 #include <cstddef>
 
@@ -70,7 +71,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 31;
+constexpr int kApiVersion = 32;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -260,6 +261,13 @@ struct JointDesc {
     // Speed / Position モータが出せる力の大きさの上限（v4。回転は N·m、直動は N）。
     // 負 = 上限なし。0 = 力を出さない（自由に動く）。持たないエンジンは log で知らせて無視してよい。
     double motorMaxForce = -1.0;
+    // Speed / Position モータの柔らかさ（v32）。モータが目標を守るときに、出している力 1 あたり
+    // どれだけ目標から外れてよいか。Speed は速さのずれ (m/s または rad/s) / 力 (N または N·m)、
+    // Position は位置のずれ (m または rad) / 力。負 = エンジンの既定のまま、0 = エンジンが許す
+    // かぎり固く。力の上限ちょうどで重さを支えるブレーキなどで、既定の柔らかさによる這い
+    // （速さ = 柔らかさ x 力）を消すのに使う。減衰は complianceDamping と同じ値を使ってよい。
+    // 持たないエンジンは log で知らせて無視してよい。
+    double motorCompliance = -1.0;
     double stiffness = 0.0, damping = 0.0;
     double breakForce = 0.0;
     // 破断の判定の仕方（v12）。true なら反力から軸方向の成分を除き、軸に垂直な成分の

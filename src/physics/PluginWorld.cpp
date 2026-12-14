@@ -469,6 +469,7 @@ std::size_t PluginWorld::addJoint(const JointSpec& spec) {
     d.motorTarget = spec.motorTarget;
     d.motorTarget2 = spec.motorTarget2;
     d.motorMaxForce = spec.motorMaxForce;
+    d.motorCompliance = spec.motorCompliance;
     d.stiffness = spec.stiffness;
     d.damping = spec.damping;
     d.breakForce = spec.breakForce;
