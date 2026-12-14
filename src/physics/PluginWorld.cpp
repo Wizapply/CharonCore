@@ -513,6 +513,10 @@ bool PluginWorld::jointBroken(std::size_t joint) const { return w_->jointBroken(
 void PluginWorld::setJointEnabled(std::size_t joint, bool enabled) {
     w_->setJointEnabled(joint, enabled);  // 範囲の外はプラグインが無視する
 }
+void PluginWorld::setPairContactEnabled(std::size_t a, std::size_t b, bool enabled) {
+    if (a == kInvalidId || b == kInvalidId || a == b) return;
+    w_->setPairContactEnabled(a, b, enabled);
+}
 
 bool PluginWorld::rayCast(const chrono::ChVector3d& origin, const chrono::ChVector3d& dir,
                           double maxDist, RayResult& out) {

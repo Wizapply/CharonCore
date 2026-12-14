@@ -126,6 +126,7 @@ public:
     bool jointBroken(std::size_t joint) const;
     std::vector<std::size_t> takeBrokenJoints();
     void setJointEnabled(std::size_t joint, bool enabled);  // v25
+    void setPairContactEnabled(std::size_t a, std::size_t b, bool enabled);  // v30
 
     // 線分の当たり（約束 v26）。dir は単位ベクトル。当たったボディは持ち主へ寄せる。
     bool rayCast(const chrono::ChVector3d& origin, const chrono::ChVector3d& dir, double maxDist,
