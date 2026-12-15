@@ -121,7 +121,7 @@ python samples/earthquake/quake_wizmo.py --gain 0.3  # 実機（まず小さく�
 ## 顧客へ渡す（配布フォルダ）
 
 ```
-python samples/earthquake/package.py [--zip] [--shm] [--no-gstreamer]
+python samples/earthquake/package.py [--zip] [--shm] [--fullscreen] [--no-gstreamer]
 ```
 
 Release のビルドとシーンを作った後に回すと、`dist/earthquake/` に配布フォルダを作る（`dist/` は
@@ -136,7 +136,7 @@ Release のビルドとシーンを作った後に回すと、`dist/earthquake/`
 - `config.json`（配布用の最小。AI のキーは書かない）、`start.bat`（`xr earthquake`。HMD が無ければ窓）、
   `start_window.bat`、`README.txt`（客先向けの手順）、`licenses/`、`vc_redist.x64.exe`（見つかれば）
 
-`--shm` は共有メモリを有効にする（WIZMO と組むとき。`quake_wizmo.py` と `wizmo_python/` は入れない）。
+`--fullscreen` は窓を全画面で始める（F11 / Alt+Enter で戻せる）。`--shm` は共有メモリを有効にする（WIZMO と組むとき。`quake_wizmo.py` と `wizmo_python/` は入れない）。
 全部で約 97 MB。**配布してよいかはアセットストアの EULA で確かめること**（.glb のまま入っている）。
 
 確認（Windows 実機）: PATH を System32 だけにして `start_window.bat` を起動し、GStreamer の DLL と

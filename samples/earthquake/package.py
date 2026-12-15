@@ -1,7 +1,7 @@
 """地震体験シーンを顧客へ渡す配布フォルダを作る。
 
     python samples/earthquake/package.py [--out dist/earthquake] [--zip]
-                                         [--no-gstreamer] [--shm]
+                                         [--no-gstreamer] [--shm] [--fullscreen]
 
 作るもの（既定 dist/earthquake/）:
     CharonCore.exe と隣の DLL（Chrono・OpenSSL）
@@ -219,6 +219,8 @@ def main() -> int:
                     help="GStreamer を同梱しない（客先で公式のインストーラを入れる）")
     ap.add_argument("--shm", action="store_true",
                     help="共有メモリを有効にする（WIZMO などの外のプログラムと組むとき）")
+    ap.add_argument("--fullscreen", action="store_true",
+                    help="窓を全画面で始める（F11 / Alt+Enter で戻せる）")
     args = ap.parse_args()
 
     exe = EXE_DIR / "CharonCore.exe"
@@ -269,6 +271,7 @@ def main() -> int:
     # --- 設定・起動・説明
     cfg = json.loads(json.dumps(CONFIG))
     cfg["sharedMemory"]["enabled"] = args.shm
+    cfg["window"]["fullscreen"] = args.fullscreen
     (out / "config.json").write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n",
                                      encoding="utf-8")
     # cmd.exe はバッチを ANSI（日本語 Windows は CP932）で読むので cp932 + CRLF で書く。
