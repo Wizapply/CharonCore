@@ -118,6 +118,31 @@ python samples/earthquake/quake_wizmo.py --gain 0.3  # 実機（まず小さく�
   `--flip-roll` / `--flip-pitch` / `--flip-heave`。
 - 制御盤の「揺れの倍率」（gain）は共有メモリに出ていないので効かない（CSV の値そのまま）。
 
+## 顧客へ渡す（配布フォルダ）
+
+```
+python samples/earthquake/package.py [--zip] [--shm] [--no-gstreamer]
+```
+
+Release のビルドとシーンを作った後に回すと、`dist/earthquake/` に配布フォルダを作る（`dist/` は
+.gitignore 済み = 購入したアセットのモデルが入るのでコミットしない）。中身:
+
+- `CharonCore.exe` と、実際に読む DLL（Chrono・OpenSSL）
+- `assets/`: earthquake の文書から辿ったファイル（モデル・環境マップ・波形・音・ロゴ・共通イベント）と、
+  エンジンが必ず読むもの（*.filamat・web/・fonts/・地面の既定の絵）。他のシーンとモデルは入れない
+- `gstreamer/`: 窓と音の出口に使うプラグイン 12 個と、それらと exe が読む DLL だけ（PE のインポート表を
+  辿って集める = x264 などの GPL の部品は入らない）。`start*.bat` がこれを PATH の先頭と
+  `GST_PLUGIN_SYSTEM_PATH_1_0` に入れる = 客先に GStreamer を入れなくてよい
+- `config.json`（配布用の最小。AI のキーは書かない）、`start.bat`（`xr earthquake`。HMD が無ければ窓）、
+  `start_window.bat`、`README.txt`（客先向けの手順）、`licenses/`、`vc_redist.x64.exe`（見つかれば）
+
+`--shm` は共有メモリを有効にする（WIZMO と組むとき。`quake_wizmo.py` と `wizmo_python/` は入れない）。
+全部で約 97 MB。**配布してよいかはアセットストアの EULA で確かめること**（.glb のまま入っている）。
+
+確認（Windows 実機）: PATH を System32 だけにして `start_window.bat` を起動し、GStreamer の DLL と
+プラグインが全部 `dist/earthquake/gstreamer/` から読まれる・待機画面（薄暗い画面とロゴ）が出る。
+**他の PC（開発ツールの無い PC）と HMD では未確認**。
+
 ## しくみ
 
 * **部屋**: 動かない物（躯体・建具・設備・壁の絵）を 1 つに焼いたモデル + 見えない
