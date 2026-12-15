@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -33,6 +34,7 @@
 #include "streaming/HttpServer.h"
 #include "core/Ascii.h"
 #include "core/Json.h"
+#include "core/KeyName.h"
 #include "core/Log.h"
 #include "core/Versions.h"
 #include "core/AssetError.h"
@@ -602,6 +604,9 @@ int run(int argc, char** argv) {
         bool q = false, e = false, c = false;  // XR カメラの回転（Q / E）と下降（C）
         bool ctrlKey = false, altKey = false, shiftKey = false;  // 押し離しで覚えた修飾キー
         bool grabbing = false;                 // 左ドラッグで物を掴んでいる
+        // 押している最中のキー（key コマンドを押した瞬間に 1 回だけ送る = シンクが送る
+        // 押しっぱなしの繰り返しを除く）。窓のスレッドだけが触る。
+        std::set<std::string> heldKeys;
         int dragButton = 0;                    // Ctrl + ドラッグのボタン（0 = なし）
         double lastX = 0.0, lastY = 0.0;
         double sent[4] = {0, 0, 0, 0};
@@ -1138,6 +1143,18 @@ int run(int argc, char** argv) {
                     win->shiftKey = down;
                     if (xrWalking()) sendXr();  // XR カメラは Shift = 走る
                     return;
+                }
+                // キー（制御器のセンサ key:<名前>）: 押した瞬間に 1 回（ブラウザと同じ）。
+                // 運転・歩行のキーでも送る = 何に使うかはシーンの制御器が決める。
+                {
+                    const std::string kname = wizengine::normalizeKeyName(e.key);
+                    if (!kname.empty()) {
+                        if (!down) {
+                            win->heldKeys.erase(kname);
+                        } else if (win->heldKeys.insert(kname).second && !ctrl && !alt) {
+                            post({{"cmd", "key"}, {"key", kname}});
+                        }
+                    }
                 }
                 // 離した移動キーは修飾キーに関係なく下ろす（ブラウザの driveKey / xr.js と
                 // 同じ）。Ctrl（カメラのドラッグ）や Alt を押している間に W を離すと、下の

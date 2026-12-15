@@ -337,6 +337,28 @@ bool Scene::postMessage(const std::string& name) {
     return true;
 }
 
+bool Scene::postKey(const std::string& name) {
+    if (name.empty() || editor_.isEditor()) return false;
+    std::lock_guard<std::mutex> lk(postMutex_);
+    if (postedKeys_.size() >= 64) postedKeys_.erase(postedKeys_.begin());
+    postedKeys_.push_back({name, editor_.modeEpoch()});
+    return true;
+}
+
+std::vector<std::string> Scene::takeKeyPresses() {
+    std::vector<PostedMessage> taken;
+    {
+        std::lock_guard<std::mutex> lk(postMutex_);
+        taken.swap(postedKeys_);
+    }
+    std::vector<std::string> out;
+    const std::uint64_t epoch = editor_.modeEpoch();
+    for (auto& k : taken) {
+        if (k.modeEpoch == epoch) out.push_back(std::move(k.name));
+    }
+    return out;
+}
+
 Scene::Scene(PhysicsWorld& physics, wizengine::Renderer& renderer,
              SceneSystemConfig sys)
     : physics_(physics),

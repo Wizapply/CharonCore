@@ -467,6 +467,17 @@ public:
     // シミュレート中だけ受け付ける（エディタでは false）。PHYSICS の runEventGraph が次の
     // ステップで取り出す。モードをまたいだ・Reset をまたいだメッセージは捨てる。
     bool postMessage(const std::string& name);
+    // キーを押した（`key` コマンド = ブラウザ・Window の窓が押した瞬間に 1 回送る）。どの
+    // スレッドからでも。シミュレート中だけ受け付ける（エディタでは false）。PHYSICS の
+    // 制御器（ControlComponent）が takeKeyPresses で毎ステップ取り出し、センサ key:<名前> の
+    // 押した回数に足す。名前は normalizeKeyName で揃えた綴り。モードをまたいだ物は捨てる。
+    bool postKey(const std::string& name);
+    std::vector<std::string> takeKeyPresses();
+    // シミュレートを最初から（Reset）にする頼み。制御器のアクチュエータ scene:reset が立てる。
+    // 物理のループ（app/PhysicsLoop）が次のパスの始めに reset コマンドと同じ道で Reset する
+    // （ステップの途中で置き直さない）。
+    void requestReset() { resetRequested_.store(true); }
+    bool takeResetRequest() { return resetRequested_.exchange(false); }
 
     // マウスの入力 1 回ぶん（ブラウザ・Window の窓が送る `mouse` コマンド）。量はどちらも
     // 画面の px で、ホイールは 1 刻み = kWheelPxPerNotch px の縦の移動として持つ（カメラの
@@ -1779,6 +1790,8 @@ private:
         std::uint64_t modeEpoch = 0;   // 送ったときの EditorState::modeEpoch
     };
     std::vector<PostedMessage> postedMessages_;
+    std::vector<PostedMessage> postedKeys_;    // postKey（同じ形: 名前 + モードの世代）
+    std::atomic<bool> resetRequested_{false};  // requestReset
     wizengine::fluid::AirOverride airOverride_;
     std::uint64_t airOverrideGeneration_ = ~std::uint64_t(0);
     // 物理へ最後に渡した重力場（種類・cx cy cz strength）。PHYSICS スレッドだけ。

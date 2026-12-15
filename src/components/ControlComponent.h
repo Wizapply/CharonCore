@@ -204,6 +204,8 @@ private:
     std::map<std::string, double> params_;
     std::map<std::string, double> paramWrites_;  // このステップに式が書いた param:
     std::map<std::string, double> vars_;         // 変数（var:<名前>）の表
+    // キーを押した回数（key:<名前>）。開始・Reset で空 = 0 から数え直す。
+    std::map<std::string, double> keys_;
     // 線分（ray:<名前>）: 書いた始点・向き・長さと、このステップに当てた結果の写し
     // （線分を書き換えるか次のステップで捨てる）。開始・Reset で空 = 既定に戻る。
     struct RayState {

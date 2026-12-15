@@ -40,6 +40,12 @@
 //   var:<名前>                 … 変数（下の「変数」）。今の値
 //   shm:<名前>                 … 共有メモリのチャンネル（src/shm/、config.json の sharedMemory）。
 //                                外のプログラムが書いた今の値（無ければ作って 0）
+//   key:<名前>                 … キーボードのキーを押した回数（シミュレートの開始・Reset から。
+//                                ブラウザ・Window の窓が押した瞬間に 1 回数える = 押しっぱなしは
+//                                1 回）。名前は小文字の英数字と _（space enter escape left s 1 …
+//                                = core/KeyName.h）。押した瞬間は「増えたか」で見る:
+//                                go = key:space > delay(key:space)
+//                                （delay の最初の値は 0。開始・Reset で回数も 0 に戻るので揃う）
 //   table:<名前>.<列名>        … 時系列の表（文書の <control><table>。CSV の列。
 //                                control/TableData）の、再生時刻での値（線形補間。
 //                                列名は大文字小文字を区別しない）
@@ -145,6 +151,10 @@
 //                                アクセル・ブレーキ 0..1 / セレクタ 0 P 1 R 2 N 3 D 4 M /
 //                                手動の段 / 台上の出力回転 rpm / 勾配 rad / 剛体との
 //                                結合 1 = つなぐ 0 = 切り離す）。書いた値は次に書くまで保持
+//   scene:reset                … シミュレートを最初から（Reset。0.5 を下から上へまたいだら 1 回。
+//                                物理のループが次のパスの始めに、ブラウザの Reset と同じく
+//                                置いた姿勢へ戻してジョイントを張り直す = 制御器も時刻 0 から
+//                                やり直す。パラメータの値はそのまま）
 //   scope:<ラベル>             … 記録だけ（スコープに出る）
 //
 // ---- 変数（var:<名前>）----------------------------------------------------------
@@ -169,7 +179,7 @@ namespace control {
 
 enum class Source {
     Time, Body, Joint, Vehicle, Scope, Param, Emitter, Var, Transmission, Air, Audio, Table,
-    Gravity, Ray, Contact, Shm
+    Gravity, Ray, Contact, Shm, Key, Scene
 };
 
 enum class Quantity {

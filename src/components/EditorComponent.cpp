@@ -5,6 +5,7 @@
 #include <string>
 
 #include "document/EditorTypes.h"
+#include "core/KeyName.h"
 #include "core/Log.h"
 #include "physics/ModelImport.h"
 #include "scene/PrefabDefaults.h"
@@ -97,6 +98,18 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
         } else if (!scene.postMessage(name)) {
             state.setStatus("メッセージはシミュレート中だけ送れます");
         }
+        return true;
+    }
+
+    // ---- キーを押した（制御器のセンサ key:<名前> が数える）---------------------
+    // key {key}。ブラウザと Window の窓が押した瞬間に 1 回送る（押しっぱなしの繰り返しは
+    // 送らない）。シミュレート中だけ・どのカメラのページからでも（運転と同じ扱い）。
+    // エディタでは黙って捨てる（ブラウザはモードを見ずに送ってくることがある）。
+    if (cmd == "key") {
+        const std::string raw = (msg.contains("key") && msg["key"].is_string())
+                                    ? msg["key"].get<std::string>()
+                                    : std::string();
+        scene.postKey(wizengine::normalizeKeyName(raw));
         return true;
     }
 

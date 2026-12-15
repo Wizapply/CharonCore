@@ -182,7 +182,10 @@ void runPhysicsLoop(const PhysicsLoopContext& ctx) {
         const double subDt = stepDt / substeps;
         stats.substeps.store(substeps);
 
-        if (tuning.reset.exchange(false)) {
+        // Reset の頼みは 2 つの口: ブラウザ / 窓の reset コマンド（tuning）と、制御器の
+        // scene:reset（Scene::requestReset）。両方を下ろす（| は短絡しない）。
+        const bool resetCmd = tuning.reset.exchange(false);
+        if (resetCmd | scene.takeResetRequest()) {
             // 置き直しと、流体があれば系ごとの作り直し（Chrono を触る）。
             const bool resetOk = guarded("reset", [&] { scene.reset(); });
             simTotal = 0.0;  // the sim clock restarts with the scene

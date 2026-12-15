@@ -14,6 +14,18 @@
 # （固有角振動数 25 rad/s・減衰比 1。家具 1.5 t ぶんの沈みは 0.3 mm 程度）。向きも
 # 同じく PD のトルクで保つ（部屋は回らない）。
 
+# ---- 操作（ゲームのように）-------------------------------------------------------
+# Space = スタート。止まっている間だけ効き、部屋と家具を置いた場所へ戻してから最初から
+# 揺らす（scene:reset = Reset。揺れている間の Space は無視）。S = ストップ（揺れを止める。
+# 倒れた家具はそのまま = もう一度 Space で元に戻して最初から）。キーの回数は開始・Reset で
+# 0 に戻るので、delay の最初の値 0 と揃う（Reset の直後に押したことにならない）。
+# 状態は制御盤の「地震を始める」スイッチ（param:start）そのもの = スイッチでも操作できる。
+go = key:space > delay(key:space)
+halt = key:s > delay(key:s)
+was = param:start > 0.5
+scene:reset = go * (1 - was)
+param:start = select(go, 1, select(halt, 0, param:start))
+
 on = param:start > 0.5
 amp = param:gain * on
 

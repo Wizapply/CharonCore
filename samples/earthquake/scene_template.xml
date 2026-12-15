@@ -19,12 +19,13 @@
          強震波形 CSV と同じ書式）。file を差し替えれば別の地震になる。同梱の
          data/quake_sample.csv は samples/earthquake/gen_wave.py が作った**合成波**
          （計測震度 6.2 = 震度 6 強。観測記録ではない）。
-       * 制御盤（Scene タブの 🎛）: 「地震を始める」スイッチ（切って入れ直すと最初から）、
+       * 操作: Space = スタート（止まっている間だけ。部屋と家具を戻して最初から）、S = ストップ。
+         制御盤（Scene タブの 🎛）: 「地震」スイッチ（Space / S と同じ値）、
          「揺れの倍率」（震度は 2 log10(倍率) だけ変わる: 0.5 倍 = −0.6、0.25 倍 = −1.2）、
          「上下動」。グラフは床の加速度・変位・速度。
-     カメラ: cam0 = 編集用（リビングを見下ろす。世界に固定 = 部屋が動いて見える）、
-             cam1 = 部屋に乗った一人称（XR カメラ。HMD はこれ。W / S / A / D で歩ける）、
-             cam2 = 外から（部屋ごと揺れるのが見える）。
+     カメラ: XR カメラ cam0 の 1 つだけ（OpenXR モードで HMD が使う）。部屋に乗っていて、
+             ダイニングテーブルの手前の椅子に座った目の高さ（1.2 m）からテーブルの方を向く。
+             向きを変えたら quake_wizmo.py の VIEW_YAW_DEG も合わせる。
      絵: 光と映り込みは室内の環境マップ（probe_env.py）、窓の外は別の空（sky_hdr.py）。
          露出は室内に合わせてあるので窓の外は白く飛ぶ。
      物理: 100 Hz（波形と同じ刻み）× 反復 30 回で、接触 約 900 点が実時間で回る。 -->
@@ -79,9 +80,7 @@
          室内の露出に合わせて弱めてある（60000 lx の直射は床も壁も真っ白に飛ぶ）。 -->
 {{SUN}}
 {{LIGHTS}}
-    <camera name="cam0" target="0.3 1.0 -3.0" azimuth="299" elevation="17" radius="3.4"/>
-    <camera name="cam1" type="xr" body="room" pos="-1.2 0 -2.0" yaw="115" height="1.55"/>
-    <camera name="cam2" target="0 1.2 0" azimuth="200" elevation="35" radius="16"/>
+    <camera name="cam0" type="xr" body="room" pos="1.81 0 -0.74" yaw="-170" height="1.2"/>
 
     <!-- 部屋: 重力を切った重い剛体（質量は上限の 100 t = 家具の重さや反力でほとんど
          動じない）。制御器 quake が力で揺らすので、質量を変えたら quake.txt の M も直す。
@@ -106,7 +105,7 @@
     <!-- 地震波形（加速度の CSV）。列は見出しの名前（NS / EW / UD）で引く。 -->
     <table name="quake" file="{{WAVE_FILE}}" outside="zero"/>
     <controller formula="quake" period="0"/>
-    <param name="start" value="1" min="0" max="1" step="1" label="地震を始める（切って入れ直すと最初から）"/>
+    <param name="start" value="0" min="0" max="1" step="1" label="地震（Space でスタート・S でストップ）"/>
     <param name="gain" value="1" min="0" max="2" step="0.05" label="揺れの倍率（1 = 波形のまま）"/>
     <param name="vertical" value="1" min="0" max="1" step="1" label="上下動"/>
     <chart title="床の加速度 (gal): 南北・東西・上下" signals="quake/scope:acc_ns_gal quake/scope:acc_ew_gal quake/scope:acc_ud_gal" span="30"/>

@@ -49,6 +49,8 @@ const char* sourceName(ctl::Source s) {
         case ctl::Source::Audio: return "audio";
         case ctl::Source::Table: return "table";
         case ctl::Source::Shm: return "shm";
+        case ctl::Source::Key: return "key";
+        case ctl::Source::Scene: return "scene";
     }
     return "?";
 }
@@ -137,6 +139,7 @@ void ControlComponent::onEditorStep(Scene& scene, double dt) {
     trans_.clear();
     transVersion_ = ~std::uint64_t(0);
     vars_.clear();
+    keys_.clear();
     rays_.clear();
     time_ = 0.0;
     // 次のシミュレート開始で必ず作り直す。
@@ -157,6 +160,7 @@ void ControlComponent::onPhysicsStep(Scene& scene, double dt) {
         trans_.clear();
         transVersion_ = ~std::uint64_t(0);
         vars_.clear();
+        keys_.clear();
         rays_.clear();
         time_ = 0.0;
         controlVersion_ = ~std::uint64_t(0);
@@ -170,6 +174,8 @@ void ControlComponent::onPhysicsStep(Scene& scene, double dt) {
         series_.clear();
         ++run_;
     }
+    // 押されたキー（key:<名前> の回数）。制御器が無くても取り出す（溜めない）。
+    for (const auto& k : scene.takeKeyPresses()) keys_[k] += 1.0;
     // 表（CSV）。一覧かファイルが変わったら、制御器の結び付き（表と列の番号）も
     // 変わるのでコンパイルし直す。
     const std::uint64_t tbv = scene.editor().tableVersion();
@@ -568,6 +574,10 @@ void ControlComponent::bind(Scene& scene, Runtime& rt, Binding& b, bool sensor) 
         case ctl::Source::Var:
             b.ok = true;  // 宣言は要らない（最初に書くまでは 0）
             return;
+        case ctl::Source::Key:
+        case ctl::Source::Scene:
+            b.ok = true;  // 名前は parse で確かめ済み
+            return;
         case ctl::Source::Shm: {
             // 共有メモリのチャンネル。無ければ作る（外のプログラムが後から開いても名前で引ける）。
             if (!shm_) {
@@ -847,6 +857,11 @@ double ControlComponent::readSensor(Scene& scene, const Binding& b) {
         }
         case ctl::Source::Shm:
             return shm_ && b.shm >= 0 ? shm_->read(b.shm) : 0.0;
+        case ctl::Source::Key: {
+            const auto it = keys_.find(r.target);
+            return it == keys_.end() ? 0.0 : it->second;
+        }
+        case ctl::Source::Scene: return 0.0;  // アクチュエータだけ
         case ctl::Source::Table: {
             if (std::size_t(b.table) >= tables_.size()) return 0.0;
             const TableRuntime& t = tables_[std::size_t(b.table)];
@@ -1049,6 +1064,15 @@ void ControlComponent::applyOutputs(Scene& scene, Runtime& rt, double dt) {
                     shm_->write(b.shm, v);
                 }
                 break;
+            case ctl::Source::Scene: {
+                // scene:reset: 立ち上がりで 1 回頼む（物理のループが次のパスの始めに Reset）。
+                const double prev = b.applied ? b.lastApplied : 0.0;
+                if (prev <= 0.5 && v > 0.5) scene.requestReset();
+                b.applied = true;
+                b.lastApplied = v;
+                break;
+            }
+            case ctl::Source::Key: break;  // センサだけ
             case ctl::Source::Table:
                 // 再生時刻。すぐ入れる = 後の制御器が同じステップで読む（var: と同じ）。
                 if (std::size_t(b.table) < tables_.size()) {

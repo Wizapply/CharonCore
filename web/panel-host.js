@@ -80,6 +80,15 @@
     driveKeys[k] = true;
     sendDrive(false);
   });
+  // キー（制御器のセンサ key:<名前>）。押した瞬間に 1 回（app.js と同じ）。
+  window.addEventListener('keydown', (e) => {
+    if (e.repeat || typingIn(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!sceneData || sceneData.mode !== 'simulate') return;
+    const k = e.code === 'Space' ? 'space' : String(e.key || '');
+    if (!k || ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Tab'].includes(k)) return;
+    if (k === 'space') e.preventDefault();
+    send('key', { key: k });
+  });
   window.addEventListener('keyup', (e) => {
     const k = driveKeyName(e);
     if (!k || !driveKeys[k]) return;
@@ -100,7 +109,8 @@
     note.innerHTML = 'このページにフォーカスがある間: <b>W / S</b> アクセル / ブレーキ・' +
       '<b>A / D</b> ハンドル・<b>Space</b> ハンドブレーキ（車両のあるシーン）。' +
       'Window モードの映像の窓でも同じキーで運転でき、<b>← → ↑ ↓</b> / ドラッグでカメラ、' +
-      '<b>P</b> 一時停止、<b>R</b> 最初から、<b>- / +</b> 速さ。';
+      '<b>P</b> 一時停止、<b>R</b> 最初から、<b>- / +</b> 速さ。' +
+      'キーはシーンの制御器にも届く（key:&lt;名前&gt;。地震の見本は <b>Space</b> スタート・<b>S</b> ストップ）。';
     document.body.appendChild(note);
     pollScene();
     if (!panel.timer) panel.timer = setInterval(panelTick, 120);

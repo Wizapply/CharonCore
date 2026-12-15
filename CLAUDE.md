@@ -1388,6 +1388,15 @@ Simulink の置き換えを目指す仕組みの第 1 段。**ノード式（�
   volume pitch`（下の「オーディオ」の章）、パラメータの書き換え
   `param:<名前>`・変数への書き込み `var:<名前>`（下記）、表の再生時刻 `table:<名前>.time`、空気の書き換え `air:<量>`、重力場の中心・強さの書き換え `gravity:cx cy cz strength`、記録だけの `scope:<ラベル>`。
   共有メモリのチャンネル `shm:<名前>` はセンサにもアクチュエータにもなる（下の「共有メモリ」の章）。
+  **キーボード**: センサ `key:<名前>` = シミュレートの開始・Reset からそのキーを押した回数（ブラウザ
+  （app.js・panel-host.js）と Window の窓（main.cpp）が押した瞬間に 1 回 `key {key}` を送る =
+  押しっぱなしの繰り返しは数えない。シミュレート中だけ・どのページからでも。綴りは
+  `core/KeyName.h` の `normalizeKeyName` = 小文字の英数字と _、space enter escape left …）。押した
+  瞬間は `key:space > delay(key:space)`。運転・XR の歩行と同じキーでも送る = 何に使うかは式が
+  決める。**`scene:reset`**（アクチュエータ）= 立ち上がりで Reset を頼む（`Scene::requestReset` →
+  物理のループが次のパスの始めに reset コマンドと同じ道で）。パラメータの値は残る。
+  受け渡しは `Scene::postKey` / `takeKeyPresses`（モードの世代をまたいだ物は捨てる）、回数は
+  ControlComponent の `keys_`（世代で空）。HMD のコントローラのボタンは未。
   **単位は SI で角度は rad**（文書の度とは違う。ジョイントの目標値も換算しない）。
   名前はオブジェクト / ジョイントの name で引く（無い・重複は警告）。ポート名に
   `: . -` を通すため `sanitizePortName` を広げた（96 文字まで）。
@@ -2765,7 +2774,8 @@ Chrono の「中規模」の機能（新モジュールのリンクか設計変�
 ## 地震体験シーン（見本 `assets/scenes/earthquake.xml`。`samples/earthquake/`）
 
 マンションの 1 室を CSV の地震波形（加速度、気象庁の強震波形の書式）どおりに揺らし、家具が
-滑る・倒れる・落ちるのを室内（部屋に載った XR カメラ cam1）から体験する見本。**エンジンへの
+滑る・倒れる・落ちるのを室内（部屋に載った XR カメラ cam0 = ダイニングの椅子に座った視点。カメラはこれ 1 つで、OpenXR モード
+`CharonCore xr earthquake` で HMD が使う）から体験する見本。**エンジンへの
 追加は `<part visible="false">`・`<control><table>`・`<source>` だけの `<formula>`・布
 （`<cloth>`）・背景だけ別のパノラマ（`<environment sky>`）の 5 つ**（それぞれプレハブ・制御器・計算式・布・フォトリアル描画の章）で、残りはシーン文書。作り方・しくみの詳細は
 `samples/earthquake/README.md`。
@@ -2792,12 +2802,19 @@ Chrono の「中規模」の機能（新モジュールのリンクか設計変�
   4 本のうち 1 本しか残らず、動いたとたんに枠の底（床から 15 cm）まで沈んで、見た目の脚が
   床に埋まった（椅子・机・棚も同じ。足した箱はモデルごとに計 16 個）。確認（実機）: 本震を通してベッドの
   傾き 0°・4 本の脚の底が床の高さのまま、椅子と机も沈まない。
+- **操作はゲーム風（Space でスタート・S でストップ）**: シミュレートを始めると揺れずに待ち
+  （`param:start` の既定 0）、Space = 止まっている間だけ `scene:reset` で部屋と家具を置いた
+  場所へ戻して波形の最初から、S = 揺れを止める（家具はそのまま）。式は `quake.txt` の先頭
+  （センサ `key:space` / `key:s`。上の「制御器」の章）。確認（Windows 実機・Window モード）:
+  HTTP の `key` と窓への WM_KEYDOWN の両方で、最初の Space で Reset して開始・揺れている間の
+  Space は無視・S で `quake.playing` 0 と再生時刻 0・止まっている間の Space で最初から・
+  押しっぱなし（WM_KEYDOWN の繰り返し）で 2 回 Reset しない。ブラウザ・HMD は未確認。
 - **CSV の値は共有メモリへも出る**（`quake.txt` の末尾、config.json の `sharedMemory.enabled` のとき）:
   再生時刻で補間した CSV の値そのまま（gal）をチャンネル `quake.NS` / `quake.EW` / `quake.UD` と
   `quake.time`（列を読んだ再生時刻）/ `quake.duration` / `quake.playing` へ毎ステップ書く（下の
   「共有メモリ」の章。時刻と値を組で読むならスナップショット）。確認（Windows 実機）: 外の Python が
   スナップショットで読んだ組が CSV の補間値と誤差 0 で一致、実時間 1.00 倍のまま。
-  **WIZMO（SIMVR）で揺らす** `samples/earthquake/quake_wizmo.py`: その組を cam1 の視点の左右・前後・
+  **WIZMO（SIMVR）で揺らす** `samples/earthquake/quake_wizmo.py`: その組を cam0 の視点（ヨー −170°）の左右・前後・
   上下に直し、ロール / ピッチ（±1.0 = ±10° = ±0.5 G）とヒーブ（±1.0 = ±0.3 G）で送る（100 Hz・
   ローパス・乗降位置からのソフトスタート。速度ゲイン Normal・速度 0.5・加速度 0.1。シミュレート
   していない（エディタ）・エンジンが居ないときは乗降位置。WIZMO のモジュールは `wizmo_python/`）。

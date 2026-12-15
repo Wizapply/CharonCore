@@ -1,5 +1,6 @@
 #include "control/ControlSignals.h"
 
+#include "core/KeyName.h"
 #include "transmission/AtSignals.h"
 
 #include <algorithm>
@@ -165,6 +166,25 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
         out = SignalRef{Source::Shm, cname, Quantity::None, ""};
         return true;
     }
+    if (sensor && kind == "key") {
+        // キーの名前は 1 つの綴り（core/KeyName.h）で書く: key:space / key:s。
+        const std::string kname = name.substr(name.find(':') + 1);
+        if (kname.empty() || normalizeKeyName(kname) != kname) {
+            error = "\"" + name + "\": needs key:<name> in lower case letters, digits and _ "
+                    "(space enter escape left right up down a..z 0..9)";
+            return false;
+        }
+        out = SignalRef{Source::Key, kname, Quantity::None, ""};
+        return true;
+    }
+    if (!sensor && kind == "scene") {
+        if (name.substr(name.find(':') + 1) != "reset") {
+            error = "\"" + name + "\": unknown scene actuator (scene:reset)";
+            return false;
+        }
+        out = SignalRef{Source::Scene, "reset", Quantity::None, ""};
+        return true;
+    }
     if (kind == "param" || kind == "var") {
         // パラメータ / 変数の名前は . を含まない（英数字と _ -）ので、そのまま使う。
         // どちらもセンサ（読む）とアクチュエータ（書く）の両方になれる。
@@ -277,9 +297,9 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
         table = &audioActuators();
     } else {
         error = "\"" + name + "\": unknown signal kind \"" + kind + "\" (" +
-                (sensor ? "time, body:, joint:, vehicle:, trans:, table:, air:, gravity:, ray:, param:, var:, shm:"
+                (sensor ? "time, body:, joint:, vehicle:, trans:, table:, air:, gravity:, ray:, param:, var:, shm:, key:"
                         : "body:, joint:, vehicle:, trans:, table:, air:, gravity:, ray:, emitter:, audio:, "
-                          "contact:, param:, var:, shm:, scope:") +
+                          "contact:, param:, var:, shm:, scene:, scope:") +
                 ")";
         return false;
     }
