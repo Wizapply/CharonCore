@@ -66,6 +66,15 @@
     "level": "info"              // debug | info | warn | error（環境変数 WIZENGINE_LOG が優先）
   },
 
+  // 共有メモリ（Windows / Linux）。外のプログラム（samples/shm/ の Python / C++）と
+  // チャンネル（名前付きの値 = 制御器の shm:<名前>）を読み書きし、物の状態を毎パス公開する。
+  "sharedMemory": {
+    "enabled": false,            // true = 起動時に作る
+    "name": "CharonCore",        // 領域の名前（英数字と _ - .。Linux は /dev/shm/<名前>）
+    "channels": 256,             // チャンネルの席の数（1〜65536）
+    "bodies": 1024               // 公開する物の最大数（0〜100000。0 = 公開しない）
+  },
+
   "scene": {
     "startupScene": "default",   // 起動時に読む assets/scenes/<名前>.xml。"" = 空のシーン
     "startMode": "simulate",     // simulate | editor

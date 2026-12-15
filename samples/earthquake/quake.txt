@@ -79,3 +79,15 @@ scope:tilt_mdeg = 57296 * sqrt(body:room.rx * body:room.rx + body:room.ry * body
 
 # 揺れの音: 床の加速度が大きいほど大きく（350 gal で最大）。
 audio:rumble.volume = lag(min(1, 100 * sqrt(ax * ax + ay * ay + az * az) / 350), 0.25)
+
+# ---- 共有メモリ（config.json の sharedMemory.enabled = true のとき、外のプログラムへ）--------
+# CSV（<control><table name="quake">）から読んだ値を、再生時刻で補間したまま（gain・スイッチ・
+# ハイパスを掛けない）毎ステップ書く。単位は CSV と同じ gal。名前は src/shm/ のチャンネル。
+# 時刻は列を読んだ再生時刻（table:quake.time = この評価の始めの値）。t はこの評価で
+# 進めた時刻で、列の値は次の評価から t の時刻になるので、t を出すと 1 ステップずれる。
+shm:quake.time = table:quake.time
+shm:quake.duration = table:quake.duration
+shm:quake.playing = on
+shm:quake.NS = table:quake.NS
+shm:quake.EW = table:quake.EW
+shm:quake.UD = table:quake.UD

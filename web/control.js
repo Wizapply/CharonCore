@@ -62,6 +62,11 @@
       for (const v of fVarNames()) out.push('var:' + v);
     }
     out.push('var:');
+    // 共有メモリのチャンネル（shm:<名前>。今ある名前 = 外のプログラムが作ったものも含む）。
+    for (const k of Object.keys((sceneData.control && sceneData.control.shm) || {}).sort()) {
+      out.push('shm:' + k);
+    }
+    out.push('shm:');
     if (!isIn) {
       // パーティクルのエミッタ（<worldbody> の <emitter>）
       for (const m of sceneData.emitters || []) {

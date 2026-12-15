@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 共有メモリ（Windows / Linux）の見本。config.json の sharedMemory.enabled を true にして
+     起動し、シミュレートすると:
+       * arm_shm   … 腕 (arm) の角度を PID で shm:arm_target（rad）へ追従させ、今の角度を
+                     shm:arm_angle へ書く。
+       * hover_shm … 箱 (hover) を力で浮かせ、高さを 1.5 m + shm:height_offset（m）に保ち、
+                     今の高さを shm:hover_height へ書く。
+     外のプログラムから動かす:
+       python samples/shm/charon_shm.py set arm_target 0.8
+       python samples/shm/charon_shm.py set height_offset 1.0
+       python samples/shm/charon_shm.py watch           （チャンネルと物の状態を表示し続ける）
+     チャンネルは制御器が開始時に作る（外のプログラムが先に作ってもよい）。値は開始・Reset で
+     0 に戻らない（外のデータなので）。約束は src/shm/ShmLayout.h。 -->
+<wizengine model="shm_demo" version="4">
+  <option gravity="0 -9.81 0" rate="120" substeps="2" iterations="80" envelope="0.002"
+          recovery="0.2" friction="0.6" restitution="0" lineardamping="0"
+          angulardamping="0" sleeping="false"/>
+  <asset>
+    <formula name="arm_shm">
+      <source line="# 腕（ジョイント shoulder）の角度を、共有メモリの arm_target（rad）へ PID で追従させる。"/>
+      <source line="kp = 54; ki = 90; kd = 11     # 3 重極 ω = 5 rad/s（腕の慣性 0.72 kg m^2）"/>
+      <source line="ref = ratelimit(clamp(shm:arm_target, -1.2, 1.2), 2, 2)"/>
+      <source line="y = joint:shoulder.angle"/>
+      <source line="u = pid(ref - y, kp, ki, kd, -30, 30, 0.02)"/>
+      <source line="joint:shoulder.target = u"/>
+      <source line="shm:arm_angle = y"/>
+      <source line="scope:ref = ref"/>
+      <source line="scope:angle = y"/>
+    </formula>
+    <formula name="hover_shm">
+      <source line="# 箱 hover を力で浮かせ、高さを 1.5 m + 共有メモリの height_offset に保つ。"/>
+      <source line="m = 2; g = 9.81"/>
+      <source line="kp = 96; ki = 128; kd = 24    # 3 重極 ω = 4 rad/s"/>
+      <source line="ref = ratelimit(clamp(1.5 + shm:height_offset, 0.3, 4), 1, 1)"/>
+      <source line="y = body:hover.y"/>
+      <source line="body:hover.fy = pid(ref - y, kp, ki, kd, -40, 40, 0.02) + m * g"/>
+      <source line="shm:hover_height = y"/>
+      <source line="scope:ref = ref"/>
+      <source line="scope:height = y"/>
+    </formula>
+    <prefab name="arm_tip">
+      <part name="tip" type="sphere" pos="0.6 0 0" size="0.22" rgba="0.3 0.6 0.9 1"/>
+    </prefab>
+  </asset>
+  <worldbody>
+    <ground size="12" visual="10" tile="2"/>
+    <light name="key" type="sun" pos="0 8 0" euler="35 -25 0" intensity="100000" castshadow="true"/>
+    <light name="fill" type="point" pos="-3 4 3" intensity="60000" falloff="20" castshadow="false"/>
+    <camera name="cam0" target="0 1.5 0" azimuth="20" elevation="12" radius="8"/>
+
+    <body name="post" pos="-1 1 0" fixed="true">
+      <geom type="box" size="0.08 1 0.08" mass="10" rgba="0.4 0.42 0.48 1"/>
+    </body>
+    <body name="arm" pos="-0.4 2 0.15">
+      <geom type="box" size="0.6 0.04 0.04" mass="1.5" rgba="0.9 0.5 0.2 1"/>
+      <prefab name="arm_tip"/>
+    </body>
+    <body name="hover" pos="2 1 0">
+      <geom type="box" size="0.25 0.1 0.25" mass="2" rgba="0.55 0.8 0.35 1"/>
+    </body>
+  </worldbody>
+  <equality>
+    <joint name="shoulder" type="hinge" body1="arm" body2="post" anchor="-1 2 0.15" axis="0 0 1"
+           motor="force" target="0"/>
+  </equality>
+  <control>
+    <controller formula="arm_shm" period="0"/>
+    <controller formula="hover_shm" period="0.01"/>
+  </control>
+</wizengine>

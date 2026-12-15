@@ -60,6 +60,41 @@ K-NET / KiK-net の記録は成分ごとの別ファイルなので、先に 3 �
 
 向きの対応は `quake.txt`: 東西 EW → X、南北 NS → −Z、上下 UD → Y。
 
+## 波形を外のプログラムへ（共有メモリ）
+
+`config.json` の `sharedMemory.enabled` を `true` にすると、制御器 `quake` が CSV から読んだ値を
+毎ステップ共有メモリのチャンネルへ書く（`quake.txt` の末尾。gain・スイッチ・ハイパスを掛けない
+CSV の値そのまま、gal）: `quake.NS` / `quake.EW` / `quake.UD`・再生時刻 `quake.time` (s)・
+長さ `quake.duration` (s)・再生中か `quake.playing` (0 / 1)。読み方は `samples/shm/`
+（例: `python samples/shm/charon_shm.py snapshot quake.time quake.NS quake.EW quake.UD`）。
+時刻と値を組で読むときは**スナップショット**（Python の `group()`、C++ の `readSnapshot`）を使う:
+エンジンが物理のステップごとに全チャンネルを 1 つの組として写すので、ずれない（`get` を並べると、
+間にエンジンが 1 ステップ進んで 10 ms ずれた組になることがある）。`quake.time` は列を読んだ
+再生時刻（`table:quake.time`）。
+
+### WIZMO（SIMVR）で揺らす
+
+`quake_wizmo.py` が共有メモリの組を読み、WIZMO のモーションに直して送る（100 Hz）。WIZMO の
+Python モジュールは `pip install` 済みの `wizmo` か、リポジトリ直下の `wizmo_python/`（`--wizmo-dir`）。
+
+```
+python samples/earthquake/quake_wizmo.py --dry-run   # 装置なし: 送る値を表示するだけ
+python samples/earthquake/quake_wizmo.py --check     # +roll / +pitch / +heave を順に動かして向きを見る
+python samples/earthquake/quake_wizmo.py --gain 0.3  # 実機（まず小さく）
+```
+
+- 揺れを視点（XR カメラ cam1、ヨー 115° = `--yaw`）から見た左右・前後・上下に直す。左右・前後は
+  傾き（ロール / ピッチ ±1.0 = ±10° = ±0.5 G）、上下はヒーブ（±1.0 = ±0.3 G）。±1.0 で頭打ち。
+  同梱の波形の最大は roll 0.88・pitch 0.99・heave 0.86（頭打ちなし）。
+- 速度ゲインは Normal（全軸固定の速度）で、速度 0.5・加速度 0.1（`--speed` / `--accel`）。
+- 装置が追えない速い成分は 2 次のローパスで落とす（傾き 2 Hz・ヒーブ 3 Hz。`--cutoff-*`）。
+- 地震のスイッチが切れているときは中立。エンジンが居ない・シミュレートしていない（エディタ）
+  ときは乗降位置（origin）で待ち、シミュレートが始まったら 1.5 秒のソフトスタートで動き出す。Ctrl+C で中立へ戻してから閉じる。
+- **向き（符号）は実機で未確認**（SDK の `wizmoTest_mmap.py` に合わせた仮の値）。`--check` で見て、
+  右へ揺れたとき左側が下がる・前へ揺れたとき後ろが下がる・上へ揺れたとき上がる、にならない軸は
+  `--flip-roll` / `--flip-pitch` / `--flip-heave`。
+- 制御盤の「揺れの倍率」（gain）は共有メモリに出ていないので効かない（CSV の値そのまま）。
+
 ## しくみ
 
 * **部屋**: 動かない物（躯体・建具・設備・壁の絵）を 1 つに焼いたモデル + 見えない

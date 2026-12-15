@@ -353,6 +353,7 @@ add_executable(CharonCore
     ${WIZ_APP_SOURCES}
     ${WIZ_ENGINE_LOOP_SOURCES}
     ${WIZ_CORE_SOURCES}
+    ${WIZ_SHM_SOURCES}
     ${WIZ_PHYSICS_SOURCES}
     ${WIZ_RENDER_SOURCES}
     ${WIZ_STREAMING_SOURCES}
@@ -773,6 +774,11 @@ endif()
 
 if(UNIX AND NOT APPLE)
     target_link_libraries(CharonCore PRIVATE ${CMAKE_DL_LIBS})
+    # 共有メモリの shm_open（src/shm/）。glibc 2.34 より前は librt にある。
+    find_library(WIZ_RT_LIB rt)
+    if(WIZ_RT_LIB)
+        target_link_libraries(CharonCore PRIVATE ${WIZ_RT_LIB})
+    endif()
 
     # Window モードの窓を X11 で世話する（モニターへ動かす・全画面。src/streaming/X11Window）。
     # 無ければ窓は出るが、モニターの選択と全画面が効かないだけ。XRandR はモニターの一覧

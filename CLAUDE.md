@@ -1387,6 +1387,7 @@ Simulink の置き換えを目指す仕組みの第 1 段。**ノード式（�
   `emitter:<名前>.rate`（下の「パーティクル」の章）、音の `audio:<名前>.play trigger
   volume pitch`（下の「オーディオ」の章）、パラメータの書き換え
   `param:<名前>`・変数への書き込み `var:<名前>`（下記）、表の再生時刻 `table:<名前>.time`、空気の書き換え `air:<量>`、重力場の中心・強さの書き換え `gravity:cx cy cz strength`、記録だけの `scope:<ラベル>`。
+  共有メモリのチャンネル `shm:<名前>` はセンサにもアクチュエータにもなる（下の「共有メモリ」の章）。
   **単位は SI で角度は rad**（文書の度とは違う。ジョイントの目標値も換算しない）。
   名前はオブジェクト / ジョイントの name で引く（無い・重複は警告）。ポート名に
   `: . -` を通すため `sanitizePortName` を広げた（96 文字まで）。
@@ -1867,6 +1868,7 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
 | `video` | `width` / `height`（偶数）・`fps`・`codec`（h264 / h265 / av1 / vp9）・`encoder`・`bitrate`・`gpuConvert` |
 | `cpu` | `physicsCores` / `renderCores`（"0-11" 形式）・`physicsThreads` |
 | `log` | `level`（debug / info / warn / error。環境変数 `WIZENGINE_LOG` が優先） |
+| `sharedMemory` | `enabled`（既定 false）・`name`（英数字と _ - .）・`channels`（1〜65536）・`bodies`（0〜100000）。下の「共有メモリ」の章 |
 | `scene` | `startupScene`・`startMode`・`maxCameras`・`editorCamera`・`idleWhenUnwatched` |
 | `physics` | `backend`（core / multicore / plugin）・`plugin`（外部物理プラグインの DLL / .so）・`multicoreForSoftBodies`・`multicoreMinBodies`・`terrainForcesCore` |
 | `ai` | `llm`（url / model / apiKey / temperature / timeoutSec / repairs / maxSceneKB）・`meshy`（url / apiKey / refine / artStyle / aiModel / targetPolycount / pollSec / timeoutSec / maxDownloadMB）・`vision`（rounds / width / detail / quality）・`history`・`maxMeshes`・`caFile`・`generatedDir` |
@@ -1993,6 +1995,83 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
 - **値を足すとき**: 構造体にメンバ（既定値付き）→ `parseAppConfig` に 1 行
   （`r.str / r.integer / r.number / r.boolean`、範囲と許す値を書く。読んだパスが
   「知っているキー」になる）→ 同梱の config.json に説明付きで 1 行。
+
+## 共有メモリ（Windows / Linux。`src/shm/` + `components/SharedMemoryComponent`）
+
+外のプログラム（Python・C++・計測器のソフトなど）と**同じマシンの上でデータをやり取りする口**。
+config.json の `sharedMemory.enabled = true` で起動時に名前付きの領域を作る（Windows = 名前付きの
+ファイルマッピング `CreateFileMappingW`（ログオンセッションの名前空間、ページファイルが裏付け）、
+Linux = `shm_open` + `mmap` = `/dev/shm/<名前>`。Android は「使えない」を返す = bionic に shm_open が
+無い）。見本は `assets/scenes/shm_demo.xml`、外のプログラムの見本は `samples/shm/`
+（`charon_shm.py` = 標準ライブラリだけの Python、`shm_tool.cpp` = C++ の道具、README.md）。
+
+```
+src/shm/ShmLayout.h      … 並びの唯一の定義（ヘッダ 256 B・チャンネル 128 B × N・スナップショット
+                            64 B + 8 B × N・フレーム 256 B・物 176 B × M。版 2。標準ライブラリだけ =
+                            外の C++ がそのまま使う）
+src/shm/SharedMemory     … OS の窓口（作る / 開く / 閉じる、持ち主のプロセスが生きているか）
+src/shm/ShmTable         … 表の読み書き（チャンネルの引く・作る・読む・書く、フレームの書く・読む）
+components/SharedMemoryComponent … エンジンの係（作る・物の状態を毎パス書く・/stats の shm）
+ControlComponent         … 制御器の shm:<名前>（センサ = 読む、アクチュエータ = 書く）
+```
+
+- **`src/shm/` はエンジンの他の部分に依存しない**（Log も使わない）: 外の C++ のプログラムは
+  `ShmLayout.h` + `SharedMemory.{h,cpp}` + `ShmTable.{h,cpp}` だけでビルドできる
+  （`samples/shm/CMakeLists.txt`）。並びを変えたら `kLayoutVersion` を上げ、Python の見本の
+  オフセットの表も直す（どちらも開くときに版を照合して断る）。
+- **チャンネル** = 名前付きの double。値は 64 bit の atomic（ビット列）なので読み書きは途中で
+  切れない。`writes` は書くたびに +1（新しい値かの目印）。名前は 1〜63 バイトの英数字と
+  `_ - . : /`（数式のテキストでは `/` が書けないので、式から使う名前は `_ . :` まで）。
+  **作るのは誰でもよく**（制御器は bind = 開始時に無ければ作る、外のプログラムも作れる）、作る
+  ときだけヘッダの `createLock` を取る（同じ名前を 2 つ作らない。持ったまま死んだ相手からは
+  200 ms で奪う。Python は atomic な比較交換を持たないので「印を書いて 2 ms 後に確かめる」近似）。
+  探すのはロック無し。**消せない**（席は前から詰めて使い、領域を作り直すまで残る）。1 つの
+  チャンネルの書き手は 1 か所が望ましい（壊れはしないが後の方が勝つ）。
+- **制御器の `shm:<名前>`**: センサは今の値（無ければ作って 0）、アクチュエータは**値が変わった
+  ときだけ**書く（NaN は書かない）。書いた値はすぐ入る（var: と同じ = 一覧の下の制御器は同じ
+  ステップで読む）。**開始・Reset で 0 に戻さない**（外のデータなので。var: とはここが違う）。
+  共有メモリが無いとき（無効・作れなかった）は読むと 0・書いても捨てる（制御器の警告に出す）。
+  今の値は `/scene` の `control.shm`（0.2 秒ごと）で、ノードエディタの信号名の候補にも出る。
+- **スナップショット = 同じステップの組**（版 2 で足した）: チャンネルは 1 つずつ書かれるので、
+  別々に読むと時刻と値が 1 ステップずれた組になりうる（earthquake で 4 つを順に get すると 3189 回中
+  19 回、最大 50 gal ずれた）。そこで SharedMemoryComponent が**物理のステップごと**
+  （`onPhysicsStep`。制御器より後に登録 = 制御器がそのステップの出力を書き終えた後）に全チャンネルの
+  値を `values[席の番号]` へまとめて写す（seqlock はフレームと同じ。エディタ中は毎パス、一時停止中は
+  写さない）。時刻はそのステップの始め（`Scene::physicsSimTime` = 制御器のセンサを読んだ時刻）。
+  読み手は `ShmTable::readSnapshot`（名前で引く版もある）、Python は `snapshot()` / `group(names)`、
+  `shm_tool snapshot [CH...]`。**式の側の注意**: 1 つの評価の中で「書いてから読む」量（table: の
+  再生時刻など）は、読む値が前の評価で書いた値になる = 時刻のチャンネルには「その値を読んだ時刻」を
+  出す（earthquake の `shm:quake.time = table:quake.time`。`t` を出すと 1 ステップ先になる）。
+- **フレーム**（エンジンが書く。読むのは外）: シーン名・シミュレーション時刻・世代
+  （runGeneration）・モードと、生きている物ごとの名前・番号・固定 / キネマティックの印・位置・
+  姿勢の四元数 (w x y z)・速度・角速度（ワールド、SI）。書くのは PHYSICS スレッドで、シミュレート
+  中は物理の 1 パスの終わり（`onPhysicsPassEnd` = 描画が補間する姿勢と同じ区切り）、エディタ中は
+  毎パス（`onEditorStep`）。一時停止の間は書かない（`heartbeat` も止まる）。**seqlock**: 書く前に
+  `seq` を奇数、書き終えて偶数。読み手は写してから `seq` が同じか確かめる（`ShmTable::readFrame`）。
+  `bodies` の席より多い物は先頭から席の数だけ。
+- **持ち主**: エンジンが作り（`ownerPid`・`ownerAlive = 1`）、作るたびに `epoch` を変えて表を空から
+  始める。閉じると `ownerAlive = 0`（Linux は名前も消す = 次のエンジンは新しい領域を作る。Windows は
+  誰かが開いている限り同じ領域が残り、次のエンジンが引き継いで作り直す。大きさが足りなければ
+  作れない = 開いているプログラムを閉じる）。**読み手の「持ち主が居るか」は印とプロセスの両方**を
+  見る（強制終了・異常終了したエンジンは印を下ろせない）。印が下りた・プロセスが居ない・epoch が
+  変わったら開き直して名前を引き直す（`ShmTable::stale`、Python の `CharonShm` は次の操作で自動）。
+  同じ名前で生きている持ち主が居れば、後から起動したエンジンは共有メモリ無しで走る（LOGW と
+  `/stats` の `shm.error`）。持ち主が死んでいれば引き継ぐ。
+- **書かないもの（未）**: 外から物の姿勢・力を直接書く口（いまはチャンネル → 制御器 → body: / joint:
+  のアクチュエータで動かす）、配列・文字列のチャンネル、変化の通知（イベント / futex。いまは
+  ポーリング）、別のユーザー・管理者のサービスとの共有（Windows の Global\ 名前空間）、
+  フレームの書く頻度の設定、イベントアセットからの読み書き。
+- **確認（Windows 実機）**: エンジン本体と道具が警告なしでビルドできる（道具は /W4）。`shm_tool host`
+  （エンジンの代わりの持ち主）に Python と shm_tool から読み書き・往復（echo）、5 プロセスが同時に
+  計 53 個のチャンネルを作り合って重複・抜け 0、フレームの読みの破れ 0（1200 回）、持ち主が居る
+  名前での 2 つ目の作成を断る、Python が開いたまま持ち主が替わると開き直して新しい表を見る、席が
+  埋まったら理由付きで断る。**エンジン**: `shm_demo.xml` を web モードで回し、Python から
+  `arm_target = 0.8`・`height_offset = 1.0` を書くと腕が 0.800 rad・箱が 2.50 m へ動き、
+  `arm_angle` / `hover_height` が返る・フレームに 3 体が載る・`/stats` の shm・`/scene` の
+  control.shm・Reset で値が残る、エンジンを強制終了すると Python が「居ない」を検出する。
+  スナップショット: earthquake で `group()` を 8 秒（3189 回・801 ステップ）読み、時刻と CSV の
+  補間値が誤差 0 で一致、実時間 1.00 倍のまま。
+  **Linux は未確認**（この開発機に Linux の環境が無い = POSIX の経路はコンパイルもしていない）。
 
 ## AI によるシーン自動構築（`src/autogen/` + `components/AutoGenComponent`）
 
@@ -2713,6 +2792,17 @@ Chrono の「中規模」の機能（新モジュールのリンクか設計変�
   4 本のうち 1 本しか残らず、動いたとたんに枠の底（床から 15 cm）まで沈んで、見た目の脚が
   床に埋まった（椅子・机・棚も同じ。足した箱はモデルごとに計 16 個）。確認（実機）: 本震を通してベッドの
   傾き 0°・4 本の脚の底が床の高さのまま、椅子と机も沈まない。
+- **CSV の値は共有メモリへも出る**（`quake.txt` の末尾、config.json の `sharedMemory.enabled` のとき）:
+  再生時刻で補間した CSV の値そのまま（gal）をチャンネル `quake.NS` / `quake.EW` / `quake.UD` と
+  `quake.time`（列を読んだ再生時刻）/ `quake.duration` / `quake.playing` へ毎ステップ書く（下の
+  「共有メモリ」の章。時刻と値を組で読むならスナップショット）。確認（Windows 実機）: 外の Python が
+  スナップショットで読んだ組が CSV の補間値と誤差 0 で一致、実時間 1.00 倍のまま。
+  **WIZMO（SIMVR）で揺らす** `samples/earthquake/quake_wizmo.py`: その組を cam1 の視点の左右・前後・
+  上下に直し、ロール / ピッチ（±1.0 = ±10° = ±0.5 G）とヒーブ（±1.0 = ±0.3 G）で送る（100 Hz・
+  ローパス・乗降位置からのソフトスタート。速度ゲイン Normal・速度 0.5・加速度 0.1。シミュレート
+  していない（エディタ）・エンジンが居ないときは乗降位置。WIZMO のモジュールは `wizmo_python/`）。
+  確認: 装置なしの `--dry-run` でエンジンの起動 / 終了に追従、実機（SIMVR4DOF）で揺れに付いて動く・
+  エディタへ戻すと乗降位置になる。
 - **カーテンは布（`<cloth>`）**: パックのカーテン（窓の脇へ寄せて束ねた形が 8 枚、幅
   0.3〜0.4 m）は `room.glb` に焼かず、`build_scene.py` が外接箱から `<cloth body="room">` を
   書く（上の辺の中央・幅・高さ・材質の色、束の厚みをひだの深さに、後ろの面 = 窓の側と床の
@@ -4114,6 +4204,7 @@ src/
                  StreamControlComponent, VehicleComponent, PrefabComponent,
                  AutoGenComponent, ControlComponent, EffectsComponent（パーティクル）,
                  ClothComponent（布をワーカースレッドで解いて描く）,
+                 SharedMemoryComponent（共有メモリを作り、物の状態を毎パス公開する）,
                  AtDriveline（AT を Chrono のシャフト網として組む係）,
                  SoftCarComponent（ソフトボディ車の積分・反力・描画）,
                  FluidComponent（水面の浮力・抗力と、水面・流体粒子の描画）,
@@ -4133,6 +4224,8 @@ src/
   transmission/  遊星歯車式 AT の構造・変速制御（TCU）・信号・XML（純粋。動力学は Chrono）
   formula/       計算式（ノード式）の検証・実行（C++ / LuaJIT）・XML・数式テキスト
   control/       制御器の信号名・センサの計算・雛形（純粋。ControlComponent が使う）
+  shm/           共有メモリ（Windows / Linux）の並び・OS の窓口・表の読み書き（エンジンの他の
+                 部分に依存しない = 外のプログラムも使える。samples/shm/）
   terrain/       テレインの高さ格子（HeightField の生成・問い合わせ・メッシュ化、.terrain の
                  読み書き = TerrainFile、assets/terrains/ の窓口 = TerrainLibrary、筆・散布・
                  取り消し・ハイトマップ。純粋）
@@ -4663,6 +4756,8 @@ tune=zerolatency ! rtph264pay ! udpsink host=127.0.0.1 port=5000` に置き換�
   `<ground roughness metallic>`、`<environment skybox>`。上の「フォトリアル
   描画」の章と `docs/photorealism.md`）。
 - 済（実機待ち）: 起動設定の config.json 化（上の「起動設定」の章）。
+- 済（Windows 実機で確認・Linux は未）: 共有メモリ（外のプログラムとチャンネルを読み書きし、物の
+  状態を公開する。制御器の `shm:<名前>`。上の「共有メモリ」の章）。
 - 済（実機待ち）: AI によるシーン自動構築（OpenAI 互換 LLM + Meshy 互換
   Text to 3D。上の「AI によるシーン自動構築」の章）。
 - 済（流体粒子は実機で確認）: 流体（水面の浮力・抗力・波と、Chrono::Multicore の流体粒子。

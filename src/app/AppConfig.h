@@ -5,6 +5,7 @@
 
 #include "autogen/AiConfig.h"
 #include "scene/SceneSystemConfig.h"
+#include "shm/ShmTable.h"
 
 // 起動設定（config.json）。**実行環境・システムに関わる設定はすべてここ**:
 // 出力モードとポート・映像（解像度・コーデック・ビットレート）・CPU コア・
@@ -81,6 +82,13 @@ struct AppConfig {
     } cpu;
 
     std::string logLevel = "info";         // debug / info / warn / error
+
+    // 共有メモリ（Windows / Linux。src/shm/）: 外のプログラムとチャンネル（名前付きの値 =
+    // 制御器の shm:<名前>）を読み書きし、シーンの物の状態を毎パス公開する。
+    struct SharedMemory {
+        bool enabled = false;              // false = 作らない（shm: の信号は 0 を読むだけ）
+        shm::ShmOptions options;           // name / channels / bodies
+    } sharedMemory;
 
     SceneSystemConfig scene;               // "scene" + "physics"
     autogen::AiConfig ai;                  // "ai"

@@ -154,6 +154,17 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
         out = SignalRef{Source::Time, "", Quantity::None, ""};
         return true;
     }
+    if (kind == "shm") {
+        // 共有メモリのチャンネル。名前は . や : や / を含んでよいので split せずにそのまま。
+        // 文字の約束（shm::validChannelName）は bind が確かめる（ここは文書層を軽く保つ）。
+        const std::string cname = name.substr(name.find(':') + 1);
+        if (cname.empty()) {
+            error = "\"" + name + "\": shm needs a channel name (shm:<name>)";
+            return false;
+        }
+        out = SignalRef{Source::Shm, cname, Quantity::None, ""};
+        return true;
+    }
     if (kind == "param" || kind == "var") {
         // パラメータ / 変数の名前は . を含まない（英数字と _ -）ので、そのまま使う。
         // どちらもセンサ（読む）とアクチュエータ（書く）の両方になれる。
@@ -266,9 +277,9 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
         table = &audioActuators();
     } else {
         error = "\"" + name + "\": unknown signal kind \"" + kind + "\" (" +
-                (sensor ? "time, body:, joint:, vehicle:, trans:, table:, air:, gravity:, ray:, param:, var:"
+                (sensor ? "time, body:, joint:, vehicle:, trans:, table:, air:, gravity:, ray:, param:, var:, shm:"
                         : "body:, joint:, vehicle:, trans:, table:, air:, gravity:, ray:, emitter:, audio:, "
-                          "contact:, param:, var:, scope:") +
+                          "contact:, param:, var:, shm:, scope:") +
                 ")";
         return false;
     }

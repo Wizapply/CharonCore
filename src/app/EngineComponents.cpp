@@ -11,13 +11,15 @@
 #include "components/PhysicsControlComponent.h"
 #include "components/PrefabComponent.h"
 #include "components/ScatterComponent.h"
+#include "components/SharedMemoryComponent.h"
 #include "components/SoftCarComponent.h"
 #include "components/TerrainComponent.h"
 #include "components/VehicleComponent.h"
 #include "physics/PhysicsTuning.h"
 #include "scene/Scene.h"
 
-EngineComponents addEngineComponents(Scene& scene, PhysicsTuning& tuning) {
+EngineComponents addEngineComponents(Scene& scene, PhysicsTuning& tuning,
+                                     const wizengine::shm::ShmOptions* shm) {
     EngineComponents out;
     // ブラウザの物理の調整（レート・サブステップ・Pause・Reset など）。値は tuning へ書き、
     // 物理のループ（PhysicsLoop）が読む。
@@ -39,6 +41,14 @@ EngineComponents addEngineComponents(Scene& scene, PhysicsTuning& tuning) {
     auto controlOwner = std::make_unique<ControlComponent>(out.vehicle);
     out.control = controlOwner.get();
     scene.addComponent(std::move(controlOwner));
+    // 共有メモリ（Windows / Linux）。外のプログラムとのチャンネルは制御器の shm:<名前> が
+    // 読み書きし、この係は物の状態を毎パス公開する。作れなければ無いまま続ける。
+    if (shm) {
+        auto shmOwner = std::make_unique<SharedMemoryComponent>(*shm);
+        out.shm = shmOwner.get();
+        out.control->setSharedMemory(shmOwner->table());
+        scene.addComponent(std::move(shmOwner));
+    }
     // パーティクルのエミッタ（見た目だけ）。制御器の emitter:<名前>.rate が
     // そのステップの量を書くので、制御器より後に登録する。
     auto effectsOwner = std::make_unique<EffectsComponent>();

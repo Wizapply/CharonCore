@@ -278,6 +278,21 @@ bool parseAppConfig(const std::string& text, AppConfig& cfg,
     // ---- log ----
     r.str("log.level", cfg.logLevel, {"debug", "info", "warn", "error"});
 
+    // ---- sharedMemory ----
+    auto& sm = cfg.sharedMemory;
+    r.boolean("sharedMemory.enabled", sm.enabled);
+    r.str("sharedMemory.name", sm.options.name);
+    if (std::string why; !shm::validRegionName(sm.options.name, &why)) {
+        warnings.push_back("sharedMemory.name: " + why + " - using \"CharonCore\"");
+        sm.options.name = "CharonCore";
+    }
+    int shmChannels = int(sm.options.channels);
+    int shmBodies = int(sm.options.bodies);
+    r.integer("sharedMemory.channels", shmChannels, 1, 65536);
+    r.integer("sharedMemory.bodies", shmBodies, 0, 100000);
+    sm.options.channels = std::uint32_t(shmChannels);
+    sm.options.bodies = std::uint32_t(shmBodies);
+
     // ---- scene ----
     auto& sc = cfg.scene;
     int maxCameras = int(sc.maxCameras);

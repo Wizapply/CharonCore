@@ -26,6 +26,11 @@
 
 class VehicleComponent;
 class EffectsComponent;
+namespace wizengine {
+namespace shm {
+class ShmTable;
+}
+}  // namespace wizengine
 
 // 制御器（Simulink のブロック線図に相当）を回す SceneComponent。
 //
@@ -79,6 +84,8 @@ public:
     explicit ControlComponent(VehicleComponent* vehicles);
     // パーティクルのエミッタ（emitter:<名前>.rate の書き先）。main が登録時に渡す。
     void setEffects(EffectsComponent* effects) { effects_ = effects; }
+    // 共有メモリの表（shm:<名前> の読み書き先。SharedMemoryComponent が持つ。null = 無い）。
+    void setSharedMemory(wizengine::shm::ShmTable* table) { shm_ = table; }
     ~ControlComponent() override;
 
     void onPhysicsStep(Scene& scene, double dt) override;
@@ -106,6 +113,7 @@ private:
         int transQty = -1;  // AT の量の番号（センサ = atSensorId、出力 = atInputId。transmission/AtSignals）
         int table = -1;     // 表の番号（table:<名前>）
         int tableCol = -1;  // 表の列の番号。kTableTime / kTableDuration = 再生時刻 / 長さ
+        int shm = -1;       // 共有メモリのチャンネルの番号（shm:<名前>）
         double lastApplied = 0.0;  // joint target: 前回渡した値（同じなら渡さない）
         bool applied = false;
     };
@@ -141,6 +149,7 @@ private:
 
     VehicleComponent* vehicles_;
     EffectsComponent* effects_ = nullptr;
+    wizengine::shm::ShmTable* shm_ = nullptr;
     std::uint64_t emitterVersion_ = ~std::uint64_t(0);
     std::uint64_t audioVersion_ = ~std::uint64_t(0);
     // このステップに式が書いた audio:<名前>.volume / pitch（音源の番号 → 値。NaN = 書いて

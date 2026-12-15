@@ -178,6 +178,7 @@ if(CHARON_XRVIEWER_ENGINE)
         ${CHARON_ROOT}/src/xrviewer/EngineApp.cpp
         ${WIZ_ENGINE_LOOP_SOURCES}
         ${WIZ_CORE_SOURCES}
+        ${WIZ_SHM_SOURCES}
         ${WIZ_PHYSICS_SOURCES}
         ${WIZ_AUDIO_SOURCES}
         ${WIZ_DOCUMENT_SOURCES}
@@ -242,6 +243,13 @@ else()
 endif()
 if(NOT ANDROID)
     add_dependencies(${XRVIEWER_TARGET} xrviewer_materials)
+endif()
+# 共有メモリの shm_open（src/shm/。ビューアは作らないがリンクには入る）。glibc 2.34 より前は librt。
+if(UNIX AND NOT APPLE AND NOT ANDROID)
+    find_library(XRVIEWER_RT_LIB rt)
+    if(XRVIEWER_RT_LIB)
+        target_link_libraries(${XRVIEWER_TARGET} PRIVATE ${XRVIEWER_RT_LIB})
+    endif()
 endif()
 
 target_compile_definitions(${XRVIEWER_TARGET} PRIVATE

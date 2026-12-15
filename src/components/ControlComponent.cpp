@@ -16,6 +16,7 @@
 #include "core/Log.h"
 #include "core/MathConstants.h"
 #include "scene/Scene.h"
+#include "shm/ShmTable.h"
 
 namespace ctl = wizengine::control;
 namespace ed = wizengine::editor;
@@ -47,6 +48,7 @@ const char* sourceName(ctl::Source s) {
         case ctl::Source::Contact: return "contact";
         case ctl::Source::Audio: return "audio";
         case ctl::Source::Table: return "table";
+        case ctl::Source::Shm: return "shm";
     }
     return "?";
 }
@@ -566,6 +568,24 @@ void ControlComponent::bind(Scene& scene, Runtime& rt, Binding& b, bool sensor) 
         case ctl::Source::Var:
             b.ok = true;  // 宣言は要らない（最初に書くまでは 0）
             return;
+        case ctl::Source::Shm: {
+            // 共有メモリのチャンネル。無ければ作る（外のプログラムが後から開いても名前で引ける）。
+            if (!shm_) {
+                b.ok = true;  // 読むと 0・書いても捨てる（式は動かす）
+                rt.warnings.push_back(label + ": shared memory is off - " +
+                                      (sensor ? "reads 0" : "ignored") +
+                                      " (config.json sharedMemory.enabled)");
+                return;
+            }
+            std::string why;
+            b.shm = shm_->channel(r.target, true, &why);
+            if (b.shm < 0) {
+                rt.errors.push_back(label + ": " + why);
+                return;
+            }
+            b.ok = true;
+            return;
+        }
         case ctl::Source::Air:
         case ctl::Source::Gravity:
             b.ok = true;  // シーンに 1 つ（量の名前は parse で確かめ済み）
@@ -825,6 +845,8 @@ double ControlComponent::readSensor(Scene& scene, const Binding& b) {
             const auto it = vars_.find(r.target);
             return it == vars_.end() ? 0.0 : it->second;
         }
+        case ctl::Source::Shm:
+            return shm_ && b.shm >= 0 ? shm_->read(b.shm) : 0.0;
         case ctl::Source::Table: {
             if (std::size_t(b.table) >= tables_.size()) return 0.0;
             const TableRuntime& t = tables_[std::size_t(b.table)];
@@ -1019,6 +1041,13 @@ void ControlComponent::applyOutputs(Scene& scene, Runtime& rt, double dt) {
             case ctl::Source::Var:
                 // 表へすぐ書く = 後の制御器が同じステップで読む。
                 vars_[b.ref.target] = v;
+                break;
+            case ctl::Source::Shm:
+                // 共有メモリへすぐ書く（var: と同じ）。値が変わったときだけ = 外の読み手は
+                // writes の数で「新しい値か」を見られる。NaN は書かない。
+                if (shm_ && b.shm >= 0 && std::isfinite(v) && shm_->read(b.shm) != v) {
+                    shm_->write(b.shm, v);
+                }
                 break;
             case ctl::Source::Table:
                 // 再生時刻。すぐ入れる = 後の制御器が同じステップで読む（var: と同じ）。
@@ -1263,6 +1292,13 @@ void ControlComponent::publishStatus() {
     }
     nlohmann::json vars = nlohmann::json::object();
     for (const auto& kv : vars_) vars[kv.first] = std::isfinite(kv.second) ? kv.second : 0.0;
+    // 共有メモリのチャンネル（今の値。外のプログラムが作ったものも含む）。
+    nlohmann::json shmChannels = nlohmann::json::object();
+    if (shm_) {
+        for (const auto& c : shm_->channels()) {
+            shmChannels[c.name] = std::isfinite(c.value) ? c.value : 0.0;
+        }
+    }
     nlohmann::json trans = nlohmann::json::array();
     for (const auto& t : trans_) {
         nlohmann::json e;
@@ -1302,6 +1338,7 @@ void ControlComponent::publishStatus() {
     status_["running"] = !runtimes_.empty();
     status_["controllers"] = std::move(list);
     status_["vars"] = std::move(vars);
+    status_["shm"] = std::move(shmChannels);
     status_["transmissions"] = std::move(trans);
     status_["tables"] = std::move(tables);
 }

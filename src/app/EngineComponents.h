@@ -8,12 +8,15 @@
 //
 // AI のシーン自動構築（AutoGenComponent）はここに入れない: HTTP のクライアントと config.json の
 // ai 節を使うので、本体の main だけが後から足す。
+#include "shm/ShmTable.h"
+
 struct PhysicsTuning;
 class Scene;
 class VehicleComponent;
 class ControlComponent;
 class ClothComponent;
 class SoftCarComponent;
+class SharedMemoryComponent;
 
 // 呼び手が /stats などへ計測値を出すための生ポインタ（所有は Scene）。
 struct EngineComponents {
@@ -21,7 +24,10 @@ struct EngineComponents {
     ControlComponent* control = nullptr;
     ClothComponent* cloth = nullptr;
     SoftCarComponent* softCar = nullptr;
+    SharedMemoryComponent* shm = nullptr;  // 共有メモリ（無効なら null）
 };
 
 // tuning は呼び手が持つ（物理のループと共有する）。scene.build() の後に呼ぶ。
-EngineComponents addEngineComponents(Scene& scene, PhysicsTuning& tuning);
+// shm を渡すと共有メモリ（config.json の sharedMemory）を作る（null = 作らない。XR ビューア）。
+EngineComponents addEngineComponents(Scene& scene, PhysicsTuning& tuning,
+                                     const wizengine::shm::ShmOptions* shm = nullptr);

@@ -17,6 +17,11 @@ set(WIZ_ENGINE_LOOP_SOURCES
 # 「使えない」を返す実装になる（WIZ_HAVE_OPENXR が無いとき）。
 set(WIZ_OPENXR_SOURCES
     ${CHARON_ROOT}/src/openxr/OpenXrSession.cpp)
+# 共有メモリ（Windows / Linux。Android は「使えない」を返す）。エンジンの他の部分に
+# 依存しないので、外のプログラム（samples/shm/）もこの 2 ファイルだけで使える。
+set(WIZ_SHM_SOURCES
+    ${CHARON_ROOT}/src/shm/SharedMemory.cpp
+    ${CHARON_ROOT}/src/shm/ShmTable.cpp)
 set(WIZ_CORE_SOURCES
     ${CHARON_ROOT}/src/core/AssetError.cpp
     ${CHARON_ROOT}/src/core/CpuAffinity.cpp
@@ -135,6 +140,7 @@ set(WIZ_COMPONENT_SOURCES
     ${CHARON_ROOT}/src/components/EditorComponent.cpp
     ${CHARON_ROOT}/src/components/EffectsComponent.cpp
     ${CHARON_ROOT}/src/components/ClothComponent.cpp
+    ${CHARON_ROOT}/src/components/SharedMemoryComponent.cpp
     ${CHARON_ROOT}/src/components/FluidComponent.cpp
     ${CHARON_ROOT}/src/components/GizmoComponent.cpp
     ${CHARON_ROOT}/src/components/PrefabComponent.cpp

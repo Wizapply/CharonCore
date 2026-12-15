@@ -49,6 +49,7 @@
 #include "components/TerrainComponent.h"
 #include "components/ControlComponent.h"
 #include "components/ClothComponent.h"
+#include "components/SharedMemoryComponent.h"
 #include "components/EffectsComponent.h"
 #include "components/FluidComponent.h"
 #include "components/SoftCarComponent.h"
@@ -641,7 +642,8 @@ int run(int argc, char** argv) {
     tuning.recovery.store(scene.contactRecovery());
     // エンジンの係（物理の調整・エディタ・車両・制御器・パーティクル・流体・布・ソフトボディ車・
     // プレハブ・テレイン）。順番と理由は app/EngineComponents.cpp（XR ビューアも同じ）。
-    const EngineComponents engine = addEngineComponents(scene, tuning);
+    const EngineComponents engine = addEngineComponents(
+        scene, tuning, cfg.sharedMemory.enabled ? &cfg.sharedMemory.options : nullptr);
     VehicleComponent* vehicleComp = engine.vehicle;
     ControlComponent* controlComp = engine.control;
     ClothComponent* clothComp = engine.cloth;
@@ -750,6 +752,8 @@ int run(int argc, char** argv) {
                 }
                 // 布（枚数・1 回の時間・飛ばした回数）。
                 if (const auto c = clothComp->statsJson(); c.value("count", 0) > 0) j["cloth"] = c;
+                // 共有メモリ（設定で有効にしたときだけ）。
+                if (engine.shm) j["shm"] = engine.shm->statsJson();
                 // ソフトボディ車（最初の 1 台）。剛体の車両が無ければ「car」欄にも出す。
                 if (const auto c = softCarComp->snapshot(); c.present) {
                     j["softcar"] = {{"rpm", c.rpm},         {"gear", c.gear},
@@ -999,6 +1003,7 @@ int run(int argc, char** argv) {
                 j["softcar"] = {{"rpm", c.rpm},       {"gear", c.gear},     {"speed", c.speed},
                                 {"count", c.count},   {"damage", c.damage}, {"wheels", c.wheels}};
             }
+            if (engine.shm) j["shm"] = engine.shm->statsJson();
             j["mode"] = wizengine::editor::modeName(scene.mode());
             j["versions"] = wizengine::versionsJson();
             j["engine"] = physics.backendName();

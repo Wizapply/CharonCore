@@ -38,6 +38,8 @@
 //   param:<名前>               … 制御器のパラメータ（文書の <control><param>）。
 //                                ブラウザのスライダーでシミュレート中に変えられる
 //   var:<名前>                 … 変数（下の「変数」）。今の値
+//   shm:<名前>                 … 共有メモリのチャンネル（src/shm/、config.json の sharedMemory）。
+//                                外のプログラムが書いた今の値（無ければ作って 0）
 //   table:<名前>.<列名>        … 時系列の表（文書の <control><table>。CSV の列。
 //                                control/TableData）の、再生時刻での値（線形補間。
 //                                列名は大文字小文字を区別しない）
@@ -110,6 +112,10 @@
 //                                ときだけ書く = 式が同じ値を出し続けている間は
 //                                スライダーで上書きできる。保存すると残る）
 //   var:<名前>                 … 変数に書く（下の「変数」）
+//   shm:<名前>                 … 共有メモリのチャンネルに書く（外のプログラムが読む）。
+//                                値が変わったときだけ書き、すぐ入る（var: と同じ = 一覧の下の
+//                                制御器は同じステップで読む）。開始・Reset で 0 に戻さない
+//                                （外のデータなので。名前は 1〜63 文字の英数字と _ - . : /）
 //   table:<名前>.time          … 表の再生時刻を決める (s。最初の行 = 0)。書いている間は
 //                                その値（一時停止・途中から・ボタンで始める、など）、
 //                                書くのをやめたステップからシミュレートの時間に戻る。
@@ -163,7 +169,7 @@ namespace control {
 
 enum class Source {
     Time, Body, Joint, Vehicle, Scope, Param, Emitter, Var, Transmission, Air, Audio, Table,
-    Gravity, Ray, Contact
+    Gravity, Ray, Contact, Shm
 };
 
 enum class Quantity {
