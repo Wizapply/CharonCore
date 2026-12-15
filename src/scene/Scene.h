@@ -477,6 +477,10 @@ public:
     // 物理のループ（app/PhysicsLoop）が次のパスの始めに reset コマンドと同じ道で Reset する
     // （ステップの途中で置き直さない）。
     void requestReset() { resetRequested_.store(true); }
+    // 動く物（設計で固定でもキネマティックでもない物）を全部その場で固定する / 戻す（PHYSICS。
+    // 制御器の scene:freeze）。速度は 0 になる。設計値は変えず、シミュレートの開始・停止・Reset で
+    // 設計の固定状態へ戻る（イベントの SetFixed と同じ記録 = graphRt_.fixedTouched）。
+    void freezeDynamicBodies(bool frozen);
     bool takeResetRequest() { return resetRequested_.exchange(false); }
 
     // マウスの入力 1 回ぶん（ブラウザ・Window の窓が送る `mouse` コマンド）。量はどちらも

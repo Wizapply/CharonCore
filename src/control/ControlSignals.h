@@ -151,6 +151,14 @@
 //                                アクセル・ブレーキ 0..1 / セレクタ 0 P 1 R 2 N 3 D 4 M /
 //                                手動の段 / 台上の出力回転 rpm / 勾配 rad / 剛体との
 //                                結合 1 = つなぐ 0 = 切り離す）。書いた値は次に書くまで保持
+//   ui:<Canvas>:<要素>.<性質>   … UI（<canvas>）の要素の性質を書き換える（実行時だけ = イベントの
+//                                setUiProp と同じ上書き。Reset・停止で設計値へ戻る）。Canvas と要素は
+//                                name で指し、性質は数 1 つか真偽の物（visible alpha enabled
+//                                fontSize outline wrap。真偽は 0.5 より大きいと true）。値が変わった
+//                                ときだけ書く。待機中だけロゴを出す、など
+//   scene:freeze               … 0.5 より大きい間、動く物を全部その場で固定する（速度 0。待機中に
+//                                積み重なった物が接触の解き残しで細かく震えるのを止める）。0.5 以下へ
+//                                戻すと設計の固定状態へ。開始・停止・Reset でも戻る
 //   scene:reset                … シミュレートを最初から（Reset。0.5 を下から上へまたいだら 1 回。
 //                                物理のループが次のパスの始めに、ブラウザの Reset と同じく
 //                                置いた姿勢へ戻してジョイントを張り直す = 制御器も時刻 0 から
@@ -179,7 +187,7 @@ namespace control {
 
 enum class Source {
     Time, Body, Joint, Vehicle, Scope, Param, Emitter, Var, Transmission, Air, Audio, Table,
-    Gravity, Ray, Contact, Shm, Key, Scene
+    Gravity, Ray, Contact, Shm, Key, Scene, Ui
 };
 
 enum class Quantity {
@@ -212,7 +220,7 @@ struct SignalRef {
     Source source = Source::Time;
     std::string target;   // オブジェクト / ジョイント / パラメータの名前、scope のラベル
     Quantity quantity = Quantity::None;
-    std::string sub;      // trans: / air: / gravity: / table: の量の名前（"engine_rpm"、"temperature"、列名 …）
+    std::string sub;      // trans: / air: / gravity: / table: の量の名前（"engine_rpm"、"temperature"、列名 …）、ui: の性質の名前
 };
 
 // 解析。読めなければ false で error に理由（英語、ログ用）。

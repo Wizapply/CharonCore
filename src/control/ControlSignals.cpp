@@ -177,12 +177,28 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
         out = SignalRef{Source::Key, kname, Quantity::None, ""};
         return true;
     }
-    if (!sensor && kind == "scene") {
-        if (name.substr(name.find(':') + 1) != "reset") {
-            error = "\"" + name + "\": unknown scene actuator (scene:reset)";
+    if (!sensor && kind == "ui") {
+        // ui:<Canvas>:<要素>.<性質>。名前（英数字と _ -）は . を含まないので、最後の . の後が性質。
+        // 性質の種類（数 / 真偽）と Canvas・要素があるかは制御器を組むとき（ControlComponent）。
+        const std::string rest = name.substr(name.find(':') + 1);
+        const std::size_t dot = rest.rfind('.');
+        const std::size_t colon = rest.find(':');
+        if (dot == std::string::npos || colon == std::string::npos || colon == 0 ||
+            colon + 1 >= dot || dot + 1 >= rest.size() ||
+            rest.find(':', colon + 1) != std::string::npos) {
+            error = "\"" + name + "\": needs ui:<canvas>:<element>.<property> (visible alpha enabled ...)";
             return false;
         }
-        out = SignalRef{Source::Scene, "reset", Quantity::None, ""};
+        out = SignalRef{Source::Ui, rest.substr(0, dot), Quantity::None, rest.substr(dot + 1)};
+        return true;
+    }
+    if (!sensor && kind == "scene") {
+        const std::string what = name.substr(name.find(':') + 1);
+        if (what != "reset" && what != "freeze") {
+            error = "\"" + name + "\": unknown scene actuator (scene:reset, scene:freeze)";
+            return false;
+        }
+        out = SignalRef{Source::Scene, what, Quantity::None, ""};
         return true;
     }
     if (kind == "param" || kind == "var") {
@@ -299,7 +315,7 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
         error = "\"" + name + "\": unknown signal kind \"" + kind + "\" (" +
                 (sensor ? "time, body:, joint:, vehicle:, trans:, table:, air:, gravity:, ray:, param:, var:, shm:, key:"
                         : "body:, joint:, vehicle:, trans:, table:, air:, gravity:, ray:, emitter:, audio:, "
-                          "contact:, param:, var:, shm:, scene:, scope:") +
+                          "contact:, ui:, param:, var:, shm:, scene:, scope:") +
                 ")";
         return false;
     }

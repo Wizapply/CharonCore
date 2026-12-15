@@ -16,6 +16,8 @@
 #include "core/Log.h"
 #include "core/MathConstants.h"
 #include "scene/Scene.h"
+#include "ui/UiProps.h"
+#include "ui/UiTypes.h"
 #include "shm/ShmTable.h"
 
 namespace ctl = wizengine::control;
@@ -51,6 +53,7 @@ const char* sourceName(ctl::Source s) {
         case ctl::Source::Shm: return "shm";
         case ctl::Source::Key: return "key";
         case ctl::Source::Scene: return "scene";
+        case ctl::Source::Ui: return "ui";
     }
     return "?";
 }
@@ -578,6 +581,45 @@ void ControlComponent::bind(Scene& scene, Runtime& rt, Binding& b, bool sensor) 
         case ctl::Source::Scene:
             b.ok = true;  // 名前は parse で確かめ済み
             return;
+        case ctl::Source::Ui: {
+            // ui:<Canvas>:<要素>.<性質>。Canvas は名前で引いて番号を覚える（組み直すまで）。
+            const std::string canvasName = r.target.substr(0, r.target.find(':'));
+            b.uiElement = r.target.substr(r.target.find(':') + 1);
+            const wizengine::ui::PropInfo* info = wizengine::ui::propFromName(r.sub);
+            using PT = wizengine::ui::PropType;
+            if (!info || !(info->spec.type == PT::Number || info->spec.type == PT::Int ||
+                           info->spec.type == PT::Bool)) {
+                rt.errors.push_back("ui:" + r.target + "." + r.sub +
+                                    ": not a number / true-false UI property (visible alpha "
+                                    "enabled fontSize outline wrap)");
+                return;
+            }
+            b.uiProp = int(info->id);
+            b.uiBool = info->spec.type == PT::Bool;
+            const auto snap = scene.ui().snapshot();
+            for (std::size_t i = 0; i < snap.canvases.size(); ++i) {
+                const wizengine::ui::CanvasDesc* c = snap.liveCanvas(int(i));
+                if (c && wizengine::ui::sameName(c->name, canvasName)) {
+                    b.uiCanvas = int(i);
+                    bool found = false;
+                    for (const auto& e : snap.elementsOf(*c)) {
+                        found = found || wizengine::ui::sameName(e.name, b.uiElement);
+                    }
+                    if (!found) {
+                        rt.warnings.push_back("ui:" + r.target + ": canvas \"" + canvasName +
+                                              "\" has no element named \"" + b.uiElement +
+                                              "\" - ignored");
+                    }
+                    break;
+                }
+            }
+            if (b.uiCanvas < 0) {
+                rt.warnings.push_back("ui:" + r.target + ": no canvas named \"" + canvasName +
+                                      "\" - ignored");
+            }
+            b.ok = true;
+            return;
+        }
         case ctl::Source::Shm: {
             // 共有メモリのチャンネル。無ければ作る（外のプログラムが後から開いても名前で引ける）。
             if (!shm_) {
@@ -862,6 +904,7 @@ double ControlComponent::readSensor(Scene& scene, const Binding& b) {
             return it == keys_.end() ? 0.0 : it->second;
         }
         case ctl::Source::Scene: return 0.0;  // アクチュエータだけ
+        case ctl::Source::Ui: return 0.0;     // アクチュエータだけ
         case ctl::Source::Table: {
             if (std::size_t(b.table) >= tables_.size()) return 0.0;
             const TableRuntime& t = tables_[std::size_t(b.table)];
@@ -1065,6 +1108,15 @@ void ControlComponent::applyOutputs(Scene& scene, Runtime& rt, double dt) {
                 }
                 break;
             case ctl::Source::Scene: {
+                if (!std::isfinite(v)) break;
+                if (b.ref.target == "freeze") {
+                    // scene:freeze: 0.5 をまたいだときだけ（最初の 1 回は今の値で）固定 / 戻す。
+                    const bool on = v > 0.5;
+                    if (!b.applied || (b.lastApplied > 0.5) != on) scene.freezeDynamicBodies(on);
+                    b.applied = true;
+                    b.lastApplied = v;
+                    break;
+                }
                 // scene:reset: 立ち上がりで 1 回頼む（物理のループが次のパスの始めに Reset）。
                 const double prev = b.applied ? b.lastApplied : 0.0;
                 if (prev <= 0.5 && v > 0.5) scene.requestReset();
@@ -1073,6 +1125,18 @@ void ControlComponent::applyOutputs(Scene& scene, Runtime& rt, double dt) {
                 break;
             }
             case ctl::Source::Key: break;  // センサだけ
+            case ctl::Source::Ui: {
+                // 値が変わったときだけ書く（setUiProp と同じ上書き。Reset・停止で消える）。
+                if (b.uiCanvas < 0 || b.uiProp < 0 || !std::isfinite(v)) break;
+                const double w = b.uiBool ? (v > 0.5 ? 1.0 : 0.0) : v;
+                if (b.applied && b.lastApplied == w) break;
+                b.applied = true;
+                b.lastApplied = w;
+                scene.ui().setNodeProp(b.uiCanvas, b.uiElement, -1,
+                                       static_cast<wizengine::ui::Prop>(b.uiProp),
+                                       wizengine::ui::numberValue(w));
+                break;
+            }
             case ctl::Source::Table:
                 // 再生時刻。すぐ入れる = 後の制御器が同じステップで読む（var: と同じ）。
                 if (std::size_t(b.table) < tables_.size()) {

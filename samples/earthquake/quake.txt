@@ -15,16 +15,15 @@
 # 同じく PD のトルクで保つ（部屋は回らない）。
 
 # ---- 操作（ゲームのように）-------------------------------------------------------
-# Space = スタート。止まっている間だけ効き、部屋と家具を置いた場所へ戻してから最初から
-# 揺らす（scene:reset = Reset。揺れている間の Space は無視）。S = ストップ（揺れを止める。
-# 倒れた家具はそのまま = もう一度 Space で元に戻して最初から）。キーの回数は開始・Reset で
-# 0 に戻るので、delay の最初の値 0 と揃う（Reset の直後に押したことにならない）。
-# 状態は制御盤の「地震を始める」スイッチ（param:start）そのもの = スイッチでも操作できる。
+# Space = スタート（待機中だけ効く。揺れている間の Space は無視）。S = 部屋と家具を全部置いた
+# 場所へ戻して（scene:reset = Reset）待機。待機中は画面を薄暗くして真ん中にロゴを出す
+# （下の ui:standby:dim.visible。Canvas "standby" は頭の前に付いてくる板 = HMD にも出る）。
+# キーの回数は開始・Reset で 0 に戻るので、delay の最初の値 0 と揃う（Reset の直後に押した
+# ことにならない）。状態は制御盤の「地震」スイッチ（param:start）そのもの。
 go = key:space > delay(key:space)
 halt = key:s > delay(key:s)
-was = param:start > 0.5
-scene:reset = go * (1 - was)
-param:start = select(go, 1, select(halt, 0, param:start))
+scene:reset = halt
+param:start = select(halt, 0, select(go, 1, param:start))
 
 on = param:start > 0.5
 amp = param:gain * on
@@ -36,6 +35,11 @@ table:quake.time = t
 ax = 0.01 * amp * table:quake.EW
 az = -0.01 * amp * table:quake.NS
 ay = 0.01 * amp * param:vertical * table:quake.UD
+
+# 待機中は画面を薄暗くしてロゴ（幕とロゴ）を出し、動く物を全部その場で止める（積み重なった
+# 小物が接触の解き残しで細かく震えるのを止める。待機は Reset の直後 = 置いた姿勢のまま）。
+ui:standby:dim.visible = 1 - on
+scene:freeze = 1 - on
 
 # ω0 = 2 π × 0.08 Hz = 0.5027 rad/s、ζ = 0.7
 c0 = 0.7037      # 2 ζ ω0

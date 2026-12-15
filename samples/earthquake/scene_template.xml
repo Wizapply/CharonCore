@@ -19,7 +19,7 @@
          強震波形 CSV と同じ書式）。file を差し替えれば別の地震になる。同梱の
          data/quake_sample.csv は samples/earthquake/gen_wave.py が作った**合成波**
          （計測震度 6.2 = 震度 6 強。観測記録ではない）。
-       * 操作: Space = スタート（止まっている間だけ。部屋と家具を戻して最初から）、S = ストップ。
+       * 操作: Space = スタート（待機中だけ）、S = 部屋と家具を全部戻して待機（画面を薄暗くしてロゴ）。
          制御盤（Scene タブの 🎛）: 「地震」スイッチ（Space / S と同じ値）、
          「揺れの倍率」（震度は 2 log10(倍率) だけ変わる: 0.5 倍 = −0.6、0.25 倍 = −1.2）、
          「上下動」。グラフは床の加速度・変位・速度。
@@ -81,6 +81,12 @@
 {{SUN}}
 {{LIGHTS}}
     <camera name="cam0" type="xr" body="room" pos="1.81 0 -0.74" yaw="-170" height="1.2"/>
+    <!-- 待機画面: 頭の前 0.25 m に付いてくる板（camera = HMD の目にも出る）。視野をはみ出す大きさの
+         薄暗い幕 dim と、その真ん中のロゴ。揺れている間は quake の式が dim を隠す（ui:standby:dim.visible）。 -->
+    <canvas name="standby" mode="camera" height="2000" distance="0.25" size="2.4 2">
+      <image id="1" name="dim" anchor="0 0 1 1" size="0 0" color="0 0 0 0.88"/>
+      <image id="2" parent="1" name="logo" anchor="0.5 0.5 0.5 0.5" pivot="0.5 0.5" size="170 45" file="textures/wizapply_logo.png"/>
+    </canvas>
 
     <!-- 部屋: 重力を切った重い剛体（質量は上限の 100 t = 家具の重さや反力でほとんど
          動じない）。制御器 quake が力で揺らすので、質量を変えたら quake.txt の M も直す。
@@ -105,7 +111,7 @@
     <!-- 地震波形（加速度の CSV）。列は見出しの名前（NS / EW / UD）で引く。 -->
     <table name="quake" file="{{WAVE_FILE}}" outside="zero"/>
     <controller formula="quake" period="0"/>
-    <param name="start" value="0" min="0" max="1" step="1" label="地震（Space でスタート・S でストップ）"/>
+    <param name="start" value="0" min="0" max="1" step="1" label="地震（Space でスタート・S でリセットして待機）"/>
     <param name="gain" value="1" min="0" max="2" step="0.05" label="揺れの倍率（1 = 波形のまま）"/>
     <param name="vertical" value="1" min="0" max="1" step="1" label="上下動"/>
     <chart title="床の加速度 (gal): 南北・東西・上下" signals="quake/scope:acc_ns_gal quake/scope:acc_ew_gal quake/scope:acc_ud_gal" span="30"/>

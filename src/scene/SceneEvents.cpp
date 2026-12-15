@@ -878,7 +878,7 @@ void Scene::resetGraphRuntime() {
     ui_.resetRuntime();
     graphRt_.ui = {};
 
-    // SetFixed が触ったオブジェクトだけ設計値の固定状態へ戻す。
+    // SetFixed / scene:freeze が触ったオブジェクトだけ設計値の固定状態へ戻す。
     for (const std::size_t i : graphRt_.fixedTouched) {
         if (i < boxes_.size() && boxes_[i].alive &&
             boxes_[i].physId != GameObject::kInvalidId) {
@@ -1194,4 +1194,14 @@ void Scene::pullToHand(const ed::NodeDesc& n, const GraphContext& ctx, std::size
     }
     const scenemath::Vec3 force = accel * mass;
     physics_.applyForce(o.physId, chrono::ChVector3d(force.x(), force.y(), force.z()), dt);
+}
+
+void Scene::freezeDynamicBodies(bool frozen) {
+    for (std::size_t i = 0; i < boxes_.size(); ++i) {
+        const GameObject& o = boxes_[i];
+        if (!o.alive || o.physId == GameObject::kInvalidId) continue;
+        if (o.desc.fixed || o.desc.kinematic || o.desc.hasSoftCar) continue;
+        physics_.setBodyFixed(o.physId, frozen);
+        graphRt_.fixedTouched.insert(i);
+    }
 }

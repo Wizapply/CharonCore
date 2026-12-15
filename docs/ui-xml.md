@@ -195,6 +195,10 @@ overlay の UI には後処理は掛かりません（後処理を切った 2 �
 | `setUiProp` | アクション | `target` = Canvas（-1 = 押された Canvas）、`element` = 要素の名前（空 = 押された要素）、`prop` = 性質の名前、値 = 性質の型で決まる欄（数は `value`、x y z は `vec`、色は `color`、文字は `text`） |
 
 - 書き換えは実行中だけで、設計値は変えません。シミュレートを止める・Reset すると元に戻ります。
+- 制御器（🧮 計算式）からも書き換えられます: アクチュエータ `ui:<Canvas の名前>:<要素の名前>.<性質>`
+  （数 1 つか真偽の性質 = `visible` `alpha` `enabled` `fontSize` `outline` `wrap`。真偽は 0.5 より
+  大きいと true）。setUiProp と同じ実行時の上書きで、値が変わったときだけ書きます
+  （例: `ui:standby:dim.visible = 1 - on`）。
 - 一時停止の間に押したクリックは捨てます（再開した後に押したぶんだけ効きます）。
 
 ### OpenXR の HMD での UI（`CharonCore xr`）

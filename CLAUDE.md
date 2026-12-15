@@ -1397,6 +1397,17 @@ Simulink の置き換えを目指す仕組みの第 1 段。**ノード式（�
   物理のループが次のパスの始めに reset コマンドと同じ道で）。パラメータの値は残る。
   受け渡しは `Scene::postKey` / `takeKeyPresses`（モードの世代をまたいだ物は捨てる）、回数は
   ControlComponent の `keys_`（世代で空）。HMD のコントローラのボタンは未。
+  **`scene:freeze`**（アクチュエータ）= 0.5 より大きい間、動く物（設計で固定・キネマティック・
+  ソフトボディ車でない物）を全部その場で固定する（`Scene::freezeDynamicBodies` → `setBodyFixed`、
+  速度 0）。0.5 をまたいだときだけ切り替え、戻すと設計の固定状態へ。イベントの SetFixed と同じ記録
+  （`fixedTouched`）なので開始・停止・Reset でも戻る。積み重なった物は Core / NSC の反復ソルバの
+  解き残しで細かく震え続ける（地震の部屋で 99 体中 34 体が 0.05〜0.14 m/s、位置は 1 mm 未満。反復
+  80 回で止まるが物理が実時間の 0.48 倍に落ちる。眠らせても動き続ける部屋に載っているので眠れない）
+  ので、待機画面のように止めて見せたい間はこれで止める。
+  **UI**: アクチュエータ `ui:<Canvas>:<要素>.<性質>` = Canvas の要素の性質（数 1 つか真偽 = visible alpha
+  enabled fontSize outline wrap。真偽は 0.5 より大きいと true）を書き換える。イベントの setUiProp と同じ
+  実行時の上書き（`UiState::setNodeProp`）で、Reset・停止で設計値へ戻る。値が変わったときだけ書く。
+  Canvas は制御器を組むときに名前で番号を引く（無い Canvas・要素は warnings）。
   **単位は SI で角度は rad**（文書の度とは違う。ジョイントの目標値も換算しない）。
   名前はオブジェクト / ジョイントの name で引く（無い・重複は警告）。ポート名に
   `: . -` を通すため `sanitizePortName` を広げた（96 文字まで）。
@@ -2802,13 +2813,17 @@ Chrono の「中規模」の機能（新モジュールのリンクか設計変�
   4 本のうち 1 本しか残らず、動いたとたんに枠の底（床から 15 cm）まで沈んで、見た目の脚が
   床に埋まった（椅子・机・棚も同じ。足した箱はモデルごとに計 16 個）。確認（実機）: 本震を通してベッドの
   傾き 0°・4 本の脚の底が床の高さのまま、椅子と机も沈まない。
-- **操作はゲーム風（Space でスタート・S でストップ）**: シミュレートを始めると揺れずに待ち
-  （`param:start` の既定 0）、Space = 止まっている間だけ `scene:reset` で部屋と家具を置いた
-  場所へ戻して波形の最初から、S = 揺れを止める（家具はそのまま）。式は `quake.txt` の先頭
-  （センサ `key:space` / `key:s`。上の「制御器」の章）。確認（Windows 実機・Window モード）:
-  HTTP の `key` と窓への WM_KEYDOWN の両方で、最初の Space で Reset して開始・揺れている間の
-  Space は無視・S で `quake.playing` 0 と再生時刻 0・止まっている間の Space で最初から・
-  押しっぱなし（WM_KEYDOWN の繰り返し）で 2 回 Reset しない。ブラウザ・HMD は未確認。
+- **操作はゲーム風（Space でスタート・S でリセットして待機）**: シミュレートを始めると揺れずに
+  待ち（`param:start` の既定 0）、Space = 待機中だけ揺らし始める、S = `scene:reset` で部屋と家具を
+  全部置いた場所へ戻して待機。**待機中は画面を薄暗くして真ん中にロゴ**: Canvas `standby`（camera
+  の板 = 頭の前 0.25 m・2.4 × 2 m で視野を覆う = HMD の目にも出る）の幕 `dim`（黒・不透明度 0.88。
+  窓の外のような HDR の明るい所は薄い幕では暗くならないので濃い）と子の `logo`
+  （`assets/textures/wizapply_logo.png` = Wizapply のロゴの .ai を Windows.Data.Pdf で描いた PNG）を、
+  式が `ui:standby:dim.visible = 1 - on` で揺れている間だけ隠す。待機中は `scene:freeze = 1 - on` で
+  動く物を全部その場で止める（止めないと棚の箱や瓶が接触の解き残しで細かく震え続けた）。式は `quake.txt` の先頭（センサ
+  `key:space` / `key:s`。上の「制御器」の章）。確認（Windows 実機・Window モード）: 待機の絵・Space で
+  幕が消えて揺れる・S で `quake.playing` 0・再生時刻 0・幕とロゴが戻る、押しっぱなしで 2 回
+  Reset しない、待機中の動く物の速さが全部 0（止めないと最大 0.14 m/s）・Space で全部が動き出す。ブラウザ・HMD は未確認。
 - **CSV の値は共有メモリへも出る**（`quake.txt` の末尾、config.json の `sharedMemory.enabled` のとき）:
   再生時刻で補間した CSV の値そのまま（gal）をチャンネル `quake.NS` / `quake.EW` / `quake.UD` と
   `quake.time`（列を読んだ再生時刻）/ `quake.duration` / `quake.playing` へ毎ステップ書く（下の

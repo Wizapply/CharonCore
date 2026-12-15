@@ -114,6 +114,10 @@ private:
         int table = -1;     // 表の番号（table:<名前>）
         int tableCol = -1;  // 表の列の番号。kTableTime / kTableDuration = 再生時刻 / 長さ
         int shm = -1;       // 共有メモリのチャンネルの番号（shm:<名前>）
+        int uiCanvas = -1;  // ui: の Canvas の番号（UiState の並び）
+        int uiProp = -1;    // ui: の性質（ui::Prop の番号）
+        bool uiBool = false;  // ui: の性質が真偽（0.5 より大きいと true）
+        std::string uiElement;  // ui: の要素の名前
         double lastApplied = 0.0;  // joint target: 前回渡した値（同じなら渡さない）
         bool applied = false;
     };
