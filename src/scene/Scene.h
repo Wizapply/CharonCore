@@ -722,6 +722,13 @@ public:
     std::size_t ensureHmdCamera();
     // HMD で見ているカメラの番号（どのスレッドからでも。RENDER が毎フレーム読む）。
     std::size_t hmdCamera() const { return hmdCamera_.load(); }
+    // HMD の位置合わせ（CameraObject::xrRecenter）を頼む。エンジンは自分からは頼まない =
+    // いつ合わせるかはシーンが決める: イベントのアクション xrRecenter（🥽）と制御器の
+    // アクチュエータ xr:recenter。どのスレッドからでも（回数を 1 進めるだけ）。
+    void requestHmdRecenter() { hmdRecenter_.fetch_add(1); }
+    // 頼んだ回数。OpenXR のループ（main.cpp・XR ビューアの EngineApp）が前回と違う値を
+    // 見たら、次に描くフレームで今の頭を HMD のカメラのリグへ合わせる。
+    std::uint64_t hmdRecenterSerial() const { return hmdRecenter_.load(); }
 
     // シーン文書（オブジェクト・ジョイント・ライト・カメラ・イベント・設定）。
     // これが保存される中身そのもので、XML と 1 対 1 に対応する
@@ -1676,6 +1683,7 @@ private:
     // OpenXR モード: ensureHmdCamera を呼んだ（= シーンを切り替えたら選び直す）と、その番号。
     bool hmdMode_ = false;
     std::atomic<std::size_t> hmdCamera_{0};
+    std::atomic<std::uint64_t> hmdRecenter_{0};
     std::mutex poseMutex_;
     std::vector<BodyTransform> latestPoses_;  // one per box, in box order
     // 休ませた物（約束 v22、シミュレート中だけ）= 描かない。latestPoses_ と同じ並び（1 = 隠す）。

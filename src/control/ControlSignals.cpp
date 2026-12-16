@@ -201,6 +201,16 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
         out = SignalRef{Source::Scene, what, Quantity::None, ""};
         return true;
     }
+    if (!sensor && kind == "xr") {
+        // XR の HMD への頼みごと。いまは位置合わせだけ（scene: と同じく Source::Scene で運ぶ）。
+        const std::string what = name.substr(name.find(':') + 1);
+        if (what != "recenter") {
+            error = "\"" + name + "\": unknown xr actuator (xr:recenter)";
+            return false;
+        }
+        out = SignalRef{Source::Scene, "xr.recenter", Quantity::None, ""};
+        return true;
+    }
     if (kind == "param" || kind == "var") {
         // パラメータ / 変数の名前は . を含まない（英数字と _ -）ので、そのまま使う。
         // どちらもセンサ（読む）とアクチュエータ（書く）の両方になれる。
@@ -294,6 +304,15 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
         out = SignalRef{Source::Table, target, Quantity::Table, qty};
         return true;
     }
+    if (kind == "audiogroup" && !sensor) {
+        // 音源のグループ（<audiosource group>）の音量をまとめて。量は volume だけ。
+        if (target.empty() || qty != "volume") {
+            error = "\"" + name + "\": needs audiogroup:<group>.volume";
+            return false;
+        }
+        out = SignalRef{Source::Audio, target, Quantity::AudioVolume, "group"};
+        return true;
+    }
     const std::vector<Entry>* table = nullptr;
     Source src = Source::Body;
     if (kind == "body") {
@@ -314,8 +333,8 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
     } else {
         error = "\"" + name + "\": unknown signal kind \"" + kind + "\" (" +
                 (sensor ? "time, body:, joint:, vehicle:, trans:, table:, air:, gravity:, ray:, param:, var:, shm:, key:"
-                        : "body:, joint:, vehicle:, trans:, table:, air:, gravity:, ray:, emitter:, audio:, "
-                          "contact:, ui:, param:, var:, shm:, scene:, scope:") +
+                        : "body:, joint:, vehicle:, trans:, table:, air:, gravity:, ray:, emitter:, audio:, audiogroup:, "
+                          "contact:, ui:, param:, var:, shm:, scene:, xr:, scope:") +
                 ")";
         return false;
     }

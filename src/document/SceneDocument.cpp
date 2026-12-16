@@ -1624,6 +1624,7 @@ xml::Element audioSourceElement(const AudioSourceDesc& a, const std::vector<Body
     xml::Element e("audiosource");
     const AudioSourceDesc d;
     if (!a.name.empty()) e.set("name", a.name);
+    if (!a.group.empty()) e.set("group", a.group);
     e.set("body", bodyRefText(bodies, a.body));
     if (!isZero(a.position)) setVec3(e, "pos", a.position);
     e.set("clip", a.clip);
@@ -1649,6 +1650,11 @@ AudioSourceDesc audioSourceFromXml(const xml::Element& e, const std::vector<Body
     if (!a.name.empty() && sanitizeAudioName(a.name) != a.name) {
         warn(label + ": the name may only use letters, digits, _ and - (read as \"" +
              sanitizeAudioName(a.name) + "\")");
+    }
+    a.group = e.attr("group");
+    if (!a.group.empty() && sanitizeAudioName(a.group) != a.group) {
+        warn(label + ": the group may only use letters, digits, _ and - (read as \"" +
+             sanitizeAudioName(a.group) + "\")");
     }
     a.body = bodyRefIndex(bodies, e.attr("body", "world"), "body", warn);
     a.position = getVec3(e, "pos", a.position);

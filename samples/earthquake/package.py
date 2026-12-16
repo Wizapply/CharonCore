@@ -1,7 +1,7 @@
 """地震体験シーンを顧客へ渡す配布フォルダを作る。
 
     python samples/earthquake/package.py [--out dist/earthquake] [--zip]
-                                         [--no-gstreamer] [--shm] [--fullscreen]
+                                         [--no-gstreamer] [--shm] [--fullscreen] [--simvr]
 
 作るもの（既定 dist/earthquake/）:
     CharonCore.exe と隣の DLL（Chrono・OpenSSL）
@@ -17,6 +17,10 @@
     vc_redist.x64.exe  見つかれば同梱（客先の PC に VC++ ランタイムが無いとき用）
     licenses/     LICENSE・THIRD_PARTY_NOTICES.md・GStreamer の各ライセンス
     README.txt    客先向けの起動手順
+    simvr/        --simvr のとき: SIMVR（WIZMO）で揺れを再現する Python（quake_wizmo.py・
+                  charon_shm.py・wizmo パッケージ = wizmo_python/wizmo の Windows 用）と
+                  simvr.bat。start.bat がエンジンより先に別の窓で起動する（共有メモリも有効に
+                  なる）。客先の PC に Python 3 が要る
 
 **中身には購入したアセットパックのモデルが入る**（assets/confidential/）。配布の可否は
 アセットストアの EULA で確かめること。出力先 dist/ は .gitignore 済み（コミットしない）。
@@ -173,19 +177,43 @@ if exist "%~dp0gstreamer\bin" (
   set "GST_PLUGIN_PATH_1_0="
   set "GST_REGISTRY_1_0=%~dp0gstreamer\registry.bin"
 )
-"%~dp0CharonCore.exe" {mode} {scene}
+{simvr}"%~dp0CharonCore.exe" {mode} {scene}
 if errorlevel 1 pause
 """
+
+# start.bat がエンジンより先に SIMVR の Python を別の窓で起こす（共有メモリを待って揺れに付いていく。
+# エンジンが終わったら台を中立へ戻して自分も終わる = --exit-with-engine）。
+BAT_SIMVR = r"""if exist "%~dp0simvr\simvr.bat" start "SIMVR" "%~dp0simvr\simvr.bat"
+"""
+
+SIMVR_BAT = r"""@echo off
+rem SIMVR（WIZMO）で地震の揺れを再現する（Charon Core の共有メモリを読む）
+cd /d "%~dp0"
+set "PY="
+where py >nul 2>&1 && set "PY=py -3"
+if not defined PY where python >nul 2>&1 && set "PY=python"
+if not defined PY (
+  echo Python 3 が見つかりません。SIMVR を使うときは Python 3 を入れてください。
+  echo 地震の映像と音は SIMVR 無しでも動きます。
+  pause
+  exit /b 1
+)
+%PY% "%~dp0quake_wizmo.py" --exit-with-engine %*
+if errorlevel 1 pause
+"""
+
+# 配布する wizmo パッケージの中身（Windows 用だけ）。
+WIZMO_FILES = ("__init__.py", "wizmo.py", "wizmo.dll", "wizmo32.dll")
 
 README = """Charon Core - 地震体験（earthquake）
 
 ■ 起動
   start.bat         HMD（OpenXR）で起動します。HMD が見つからないときは窓で動きます。
   start_window.bat  モニターの窓で起動します（HMD を使わない確認用）。
-
+{simvr_readme}
 ■ 操作（キーボード。窓にフォーカスがあるとき）
   Space  地震を始める（待機中のみ）
-  S      最初の状態へ戻して待機する
+  S      最初の状態へ戻して待機する（地震を最後まで流したときも自動で戻ります）
   Alt+F / F11  全画面の切り替え（窓）   M  音のミュート
   最後の窓を閉じると終了します。
 
@@ -219,10 +247,18 @@ def main() -> int:
                     help="GStreamer を同梱しない（客先で公式のインストーラを入れる）")
     ap.add_argument("--shm", action="store_true",
                     help="共有メモリを有効にする（WIZMO などの外のプログラムと組むとき）")
+    ap.add_argument("--simvr", action="store_true",
+                    help="SIMVR（WIZMO）の Python を同梱し、start.bat から先に起動する（--shm も入る）")
     ap.add_argument("--fullscreen", action="store_true",
                     help="窓を全画面で始める（F11 / Alt+Enter で戻せる）")
     args = ap.parse_args()
 
+    if args.simvr:
+        args.shm = True
+    wizmo_dir = ROOT / "wizmo_python" / "wizmo"
+    if args.simvr and not all((wizmo_dir / f).is_file() for f in WIZMO_FILES):
+        print(f"wizmo package not found: {wizmo_dir}（WIZMO の Python SDK を wizmo_python/ に置く）")
+        return 1
     exe = EXE_DIR / "CharonCore.exe"
     scene = ASSETS / "scenes" / f"{SCENE}.xml"
     for need in (exe, scene, ASSETS / "shaded.filamat", ASSETS / "web" / "index.html"):
@@ -276,9 +312,21 @@ def main() -> int:
                                      encoding="utf-8")
     # cmd.exe はバッチを ANSI（日本語 Windows は CP932）で読むので cp932 + CRLF で書く。
     for fname, mode in (("start.bat", "xr"), ("start_window.bat", "window")):
-        (out / fname).write_bytes(BAT.format(mode=mode, scene=SCENE)
+        simvr = BAT_SIMVR if (args.simvr and mode == "xr") else ""
+        (out / fname).write_bytes(BAT.format(mode=mode, scene=SCENE, simvr=simvr)
                                   .replace("\n", "\r\n").encode("cp932"))
-    (out / "README.txt").write_bytes(README.replace("\n", "\r\n").encode("utf-8-sig"))
+    simvr_readme = ("  simvr\\simvr.bat  SIMVR（WIZMO）で揺れを再現します。start.bat が先に別の窓で起動します\n"
+                    "                    （Python 3 が必要。地震の映像と音は無くても動きます）。\n"
+                    if args.simvr else "")
+    (out / "README.txt").write_bytes(README.format(simvr_readme=simvr_readme)
+                                     .replace("\n", "\r\n").encode("utf-8-sig"))
+    if args.simvr:
+        sv = out / "simvr"
+        copy(ROOT / "samples" / "earthquake" / "quake_wizmo.py", sv / "quake_wizmo.py")
+        copy(ROOT / "samples" / "shm" / "charon_shm.py", sv / "charon_shm.py")
+        for f in WIZMO_FILES:
+            copy(wizmo_dir / f, sv / "wizmo" / f)
+        (sv / "simvr.bat").write_bytes(SIMVR_BAT.replace("\n", "\r\n").encode("cp932"))
 
     # --- ライセンス
     lic = out / "licenses"

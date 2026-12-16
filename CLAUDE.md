@@ -443,6 +443,21 @@ OpenXR の HMD（`server.mode="xr"`、下の「OpenXR モード」の項）が�
     = 歩く、右スティック X = 回る / Y = 上下（fly）、左スティック押し込み = 走る。
     Oculus Touch・Valve Index・WMR・Vive のバインディング、デッドゾーン 0.15）は
     触っている間だけ `xrSetInput`（離した瞬間に 0 を 1 回 = 窓のキーを潰さない）。
+  * **位置合わせ（シーンが頼んだとき）**: STAGE 空間の原点はプレイエリアの中心なので、座った場所が
+    中心から離れているぶん視点がリグの足元からずれる（Quest 3 の実機で地震の椅子の視点が
+    ずれた）。**エンジンは自分からは合わせない**（Reset でも合わせない）= いつ合わせるかはシーンが
+    決める: イベントのアクション **XrRecenter**（🥽「XR の視点を合わせる」、文書は `<node
+    type="xrRecenter"/>`、target は持たない）と制御器のアクチュエータ **`xr:recenter`**（立ち上がりで
+    1 回）。どちらも `Scene::requestHmdRecenter` で `Scene::hmdRecenterSerial` を進め、OpenXR のループ（main.cpp・XR ビューアの EngineApp）が
+    次に描くフレームで `CameraObject::xrRecenter`（今の頭 = 両目の中点の水平位置と、視線の
+    水平の向き）を呼ぶ。`xrStage` は空間の点を RotY(-ヨー)(p - 頭) へ写してからリグに置く =
+    頭の真下が足元・頭の向きがリグの前。`xrSetHead` はそのヨーを引く。高さは触らない
+    （実際の頭の高さ = 座った人の目線）。値は実行状態でも設計値でもない（Reset・シーンの
+    切り替えで消えず、次に合わせるまで保つ。起動では合わせない = 合わせるまではプレイエリアの
+    中心が足元）。HMD の無い起動では何もしない。地震の見本は S のときに合わせる（`quake.txt` の
+    `xr:recenter = halt`）。確認: Quest 3（Link）の実機で、プレイエリアの中心から離れて座って S を
+    押すと椅子の視点・正面の向きに合う（Reset で合わせていた版で。式とイベントから頼む形に作り直した
+    後は、窓モードで式が警告 0 件で動くところまで。**作り直した版の HMD での確認は未**）。
   * **HMD のカメラはリグの当たり判定を使わない**（`CameraObject::setXrCollision(false)`、
     main が HMD のカメラにだけ立てる。文書には保存しない）: 足場・段差・壁・重力を見ずに
     自由に動く（`updateXrRigs` が world = null で `xrStep` = 物に載っているときと同じ経路。
@@ -1380,7 +1395,8 @@ Simulink の置き換えを目指す仕組みの第 1 段。**ノード式（�
   下の「流体」の章の空気の項）、`gravity:<量>`（重力場の cx cy cz strength）、`ray:<名前>.hit dist px py pz nx ny nz`
   （線分の当たり。線分はアクチュエータ `ray:<名前>.ox oy oz dx dy dz len` で書き、読んだときに直前のステップの後の姿勢で
   全部のボディに当てて一番近い当たりを返す。法線は始点の側を向く。テレインは当てない。Core は Chrono の RayHit、プラグインは約束 v26）。
-  アクチュエータ: `joint:<名前>.target`（モータの目標値）、`joint:<名前>.enabled`（ジョイントを外す / 戻す、約束 v25）、`contact:<名前>:<名前>.enabled`（2 体の接触を切る / 戻す、world = 地面、約束 v30）、`body:<名前>.fx fy fz
+  アクチュエータ: `audiogroup:<グループ>.volume`（`<audiosource group>` の音源をまとめて「文書の音量 ×
+  この値」に。書くのをやめると戻る）、`joint:<名前>.target`（モータの目標値）、`joint:<名前>.enabled`（ジョイントを外す / 戻す、約束 v25）、`contact:<名前>:<名前>.enabled`（2 体の接触を切る / 戻す、world = 地面、約束 v30）、`body:<名前>.fx fy fz
   tx ty tz`（ワールド）/ `lfx lfy lfz ltx lty ltz`（ローカル）、
   `vehicle:<名前>.throttle brake steer handbrake`、AT への入力
   `trans:<名前>.engine_torque engine_rpm throttle brake select manual output_rpm grade couple`、パーティクルの量
@@ -1395,6 +1411,8 @@ Simulink の置き換えを目指す仕組みの第 1 段。**ノード式（�
   瞬間は `key:space > delay(key:space)`。運転・XR の歩行と同じキーでも送る = 何に使うかは式が
   決める。**`scene:reset`**（アクチュエータ）= 立ち上がりで Reset を頼む（`Scene::requestReset` →
   物理のループが次のパスの始めに reset コマンドと同じ道で）。パラメータの値は残る。
+  **`xr:recenter`**（アクチュエータ）= 立ち上がりで OpenXR の HMD の視点を合わせる（上の「XR カメラ」の
+  章の位置合わせ。イベントのアクション XrRecenter と同じ）。
   受け渡しは `Scene::postKey` / `takeKeyPresses`（モードの世代をまたいだ物は捨てる）、回数は
   ControlComponent の `keys_`（世代で空）。HMD のコントローラのボタンは未。
   **`scene:freeze`**（アクチュエータ）= 0.5 より大きい間、動く物（設計で固定・キネマティック・
@@ -2813,9 +2831,22 @@ Chrono の「中規模」の機能（新モジュールのリンクか設計変�
   4 本のうち 1 本しか残らず、動いたとたんに枠の底（床から 15 cm）まで沈んで、見た目の脚が
   床に埋まった（椅子・机・棚も同じ。足した箱はモデルごとに計 16 個）。確認（実機）: 本震を通してベッドの
   傾き 0°・4 本の脚の底が床の高さのまま、椅子と机も沈まない。
+- **物がぶつかったときのガシャン**: イベントアセット `crash`（onCollision minforce 30 N → playAudio
+  target -1 = 触れた相手）を部屋と全部の動く物に付け、動く物ごとに 3D の音源 `crash_<物>`
+  （`audio/quake_crash.wav` = `gen_wave.py` の合成音、重い物ほど低い pitch、音量 0.35、`group="crash"`・
+  `playonawake="false"`）を置く（`build_scene.py` が書く）。部屋には音源が無い = 床・壁に当たれば落ちた
+  物の位置で鳴る。地震 70 秒で発火は 50〜200 回（本震に集中、回ごとに違う）。**揺れている間だけ鳴らす**:
+  `quake.txt` の `audiogroup:crash.volume = on * (t > 1.5)`（S で戻した瞬間・待機中・揺れ始めの 1.5 秒は
+  音量 0）。地鳴りは 350 gal で音量 1.5。確認: 窓モードで音を WAV に録って本震の間に鳴り、Space と S の
+  瞬間に鳴らない。
+- **洗面所と風呂場は消してある**（椅子の席から見えない）: `build_scene.py` の `REMOVED_AREA`（中心が範囲に
+  あるまとまりと、頂点が全部範囲にある躯体の三角形を落とす。動く物 99 → 85 体）と `CLOSE_DOORS`
+  （洗面所の入口の開いた扉を閉める）。
 - **操作はゲーム風（Space でスタート・S でリセットして待機）**: シミュレートを始めると揺れずに
   待ち（`param:start` の既定 0）、Space = 待機中だけ揺らし始める、S = `scene:reset` で部屋と家具を
-  全部置いた場所へ戻して待機。**待機中は画面を薄暗くして真ん中にロゴ**: Canvas `standby`（camera
+  全部置いた場所へ戻して待機（同じ S で `xr:recenter` も立て、HMD の視点をその場で椅子へ合わせる =
+  体験者を座らせてから S。上の「XR カメラ」の章の位置合わせ）。**波形を最後まで流したら、終わってから
+  3 秒で S と同じく待機へ戻る**（`fin`。視点の位置合わせはしない = S だけ）。**待機中は画面を薄暗くして真ん中にロゴ**: Canvas `standby`（camera
   の板 = 頭の前 0.25 m・2.4 × 2 m で視野を覆う = HMD の目にも出る）の幕 `dim`（黒・不透明度 0.88。
   窓の外のような HDR の明るい所は薄い幕では暗くならないので濃い）と子の `logo`
   （`assets/textures/wizapply_logo.png` = Wizapply のロゴの .ai を Windows.Data.Pdf で描いた PNG）を、
@@ -2829,7 +2860,9 @@ Chrono の「中規模」の機能（新モジュールのリンクか設計変�
   `quake.time`（列を読んだ再生時刻）/ `quake.duration` / `quake.playing` へ毎ステップ書く（下の
   「共有メモリ」の章。時刻と値を組で読むならスナップショット）。確認（Windows 実機）: 外の Python が
   スナップショットで読んだ組が CSV の補間値と誤差 0 で一致、実時間 1.00 倍のまま。
-  **WIZMO（SIMVR）で揺らす** `samples/earthquake/quake_wizmo.py`: その組を cam0 の視点（ヨー −170°）の左右・前後・
+  **WIZMO（SIMVR）で揺らす** `samples/earthquake/quake_wizmo.py`（配布物は `package.py --simvr` で
+  `simvr/` に同梱し、`start.bat` がエンジンより先に別の窓で起動する。`--exit-with-engine` = エンジンが
+  終わったら中立へ戻して終わる。客先に Python 3 が要る）: その組を cam0 の視点（ヨー −170°）の左右・前後・
   上下に直し、ロール / ピッチ（±1.0 = ±10° = ±0.5 G）とヒーブ（±1.0 = ±0.3 G）で送る（100 Hz・
   ローパス・乗降位置からのソフトスタート。速度ゲイン Normal・速度 0.5・加速度 0.1。シミュレート
   していない（エディタ）・エンジンが居ないときは乗降位置。WIZMO のモジュールは `wizmo_python/`）。
@@ -3001,9 +3034,10 @@ Window / OpenXR モード: ミキサーは 1 つ（耳 = 操作した窓のカ�
        -> appsrc ! queue ! audioconvert ! audioresample ! volume ! autoaudiosink
 ```
 
-- **AudioSource**（`<worldbody>` の `<audiosource name body pos clip volume pitch loop
+- **AudioSource**（`<worldbody>` の `<audiosource name group body pos clip volume pitch loop
   playonawake mute spatialblend pan mindistance maxdistance rolloff doppler>`、
-  `ed::AudioSourceDesc`）: 付け先（body、world = -1）のローカルの点にある音源。clip は
+  `ed::AudioSourceDesc`）: 付け先（body、world = -1）のローカルの点にある音源。group = グループの名前
+  （Unity の AudioMixerGroup に当たる。制御器の `audiogroup:<名前>.volume` がまとめて動かす。空 = 属さない）。clip は
   assets/ 相対の音のファイル（.wav はエンジンが自前で読む = `audio::decodeWav`、
   .ogg .mp3 .flac .m4a .aac .opus .webm は GStreamer の decodebin = 
   `streaming/AudioDecode`。`audioClipAllowed` = `assetFileAllowed` + 拡張子）。
@@ -3085,6 +3119,10 @@ Window / OpenXR モード: ミキサーは 1 つ（耳 = 操作した窓のカ�
   いないページは回さない）。ドップラーの速度はミキサーが前のフレームとの位置の差を
   シミュレーション時刻で割って出す（音源も耳も。追従カメラなら相対速度 0 = 偽の
   ドップラーが掛からない。音速の半分で頭打ち = 置き直しの跳びを拾わない）。
+  **実行中の指示（`audioRt_`）の世代は進むだけ**（`audioSyncLocked`）: RENDER がロックの前に読んだ世代は
+  Reset で古くなっていることがあり、古い世代で作り直すと制御器の音量の上書きが消えて、音量 0 で黙らせて
+  いた声が 1 フレームまとめて聞こえた（地震の見本で S の瞬間に衝突音が 30 ms 鳴った）。古い世代では
+  作り直さず、フレームの世代は中身の世代に合わせる。
 - **映像との同期**: 映像の PTS は `appsrc do-timestamp=true` = 絵をエンコーダへ押し込んだ
   時刻 = 描いた時刻 + 読み戻しの遅れ（`Renderer` は非同期の読み戻しで 1〜2 フレーム後に
   届ける）。そこで `Renderer::readbackLatency(view)`（描画を投げてから onFrame までの秒、

@@ -1433,6 +1433,8 @@ int run(int argc, char** argv) {
         scene.idleWhenUnwatched() && outputMode == OutputMode::None;
     bool wasActive = true;
     bool xrPadActive = false;  // OpenXR のコントローラを前のフレームで触っていたか
+    // HMD の位置合わせ（Scene::hmdRecenterSerial）の番号。起動時の値から = 起動では合わせない。
+    std::uint64_t xrRecenterSeen = scene.hmdRecenterSerial();
 
     while (g_run) {
         if (gateOnViewer) {
@@ -1561,6 +1563,18 @@ int run(int argc, char** argv) {
                 const wizengine::xr::Vec3 d = hq.rotate(wizengine::xr::Vec3{0.0, 0.0, -1.0});
                 const double headYaw = std::atan2(-d.x, -d.z);
                 const double headPitch = std::asin(std::clamp(d.y, -1.0, 1.0));
+                // Reset（地震の見本の S）の後の最初のフレームで、今の頭をリグの足元と前へ
+                // 合わせる（CameraObject::xrRecenter）。向きはこの後の xrSetHead から効く。
+                const std::uint64_t recenter = scene.hmdRecenterSerial();
+                if (recenter != xrRecenterSeen) {
+                    xrRecenterSeen = recenter;
+                    const double mid[3] = {(xrViews[0].pos[0] + xrViews[1].pos[0]) * 0.5,
+                                           (xrViews[0].pos[1] + xrViews[1].pos[1]) * 0.5,
+                                           (xrViews[0].pos[2] + xrViews[1].pos[2]) * 0.5};
+                    xc.xrRecenter(mid, xrViews[0].rot);
+                    LOGI("xr", "recentered: head (%.2f, %.2f) yaw %.0f deg in the tracking space",
+                         mid[0], mid[2], headYaw * 57.29577951308232);
+                }
                 xc.xrSetHead(headYaw, headPitch);
                 // UI の板（カメラの前の板・ビルボード）は、リグの目ではなく本当の頭から置く
                 // （Scene::setHmdHead。頭 = 両目の中点・向きは左目）。

@@ -73,6 +73,9 @@ inline bool audioClipAllowed(const std::string& file) {
 
 struct AudioSourceDesc {
     std::string name;               // 制御器の audio:<名前> とノードの element が引く
+    // グループ（Unity の AudioMixerGroup に当たる）。制御器の audiogroup:<名前>.volume などが
+    // 同じグループの音源をまとめて動かす（例: 待機中は衝突音を全部黙らせる）。空 = 属さない。
+    std::string group;
     int body = -1;                  // 付け先のオブジェクト番号（-1 = ワールド）
     Vec3d position{0.0, 0.0, 0.0};  // 付け先のローカル (m)
     std::string clip;               // assets/ からの相対パス（空 = 鳴らない）
@@ -113,6 +116,7 @@ inline AudioSourceDesc clampAudioSource(AudioSourceDesc a) {
     const AudioSourceDesc d;
     const auto cl = clampOrFallback;
     a.name = sanitizeAudioName(a.name);
+    a.group = sanitizeAudioName(a.group);
     if (!a.clip.empty() && !audioClipAllowed(a.clip)) a.clip.clear();
     a.volume = cl(a.volume, 0.0, 4.0, d.volume);
     a.pitch = cl(a.pitch, 0.05, 4.0, d.pitch);
@@ -142,6 +146,7 @@ inline AudioListenerDesc clampAudioListener(AudioListenerDesc l) {
 inline nlohmann::json toJson(const AudioSourceDesc& a) {
     nlohmann::json j;
     j["name"] = a.name;
+    j["group"] = a.group;
     j["body"] = a.body;
     j["pos"] = toJson(a.position);
     j["clip"] = a.clip;
@@ -163,6 +168,7 @@ inline AudioSourceDesc audioSourceFromJson(const nlohmann::json& j, const AudioS
     AudioSourceDesc a = base;
     if (!j.is_object()) return a;
     a.name = jsonString(j, "name", a.name);
+    a.group = jsonString(j, "group", a.group);
     a.body = jsonInt(j, "body", a.body);
     if (j.contains("pos")) a.position = vec3FromJson(j["pos"], a.position);
     a.clip = jsonString(j, "clip", a.clip);

@@ -113,6 +113,10 @@
 //                                細かい間隔（6800 rpm の点火 = 340 回 / 秒）でも並びが崩れない
 //   audio:<名前>.volume pitch  … 音量・高さ（再生速度の倍率）。書いている間は文書の値より
 //                                勝つ（エンジン音の高さを回転数で、など。止めると戻る）
+//   audiogroup:<グループ>.volume … <audiosource group="…"> の音源を全部まとめて、文書の
+//                                音量 × この値にする（例: 待機中は衝突音を 0 = 鳴らさない）。
+//                                書くのをやめると戻る。SignalRef は Source::Audio・
+//                                sub = "group"・target = グループの名前
 //   param:<名前>               … パラメータを書き換える（制御盤のスライダーも動く。
 //                                範囲は <param> の min / max で丸める。値が変わった
 //                                ときだけ書く = 式が同じ値を出し続けている間は
@@ -163,6 +167,11 @@
 //                                物理のループが次のパスの始めに、ブラウザの Reset と同じく
 //                                置いた姿勢へ戻してジョイントを張り直す = 制御器も時刻 0 から
 //                                やり直す。パラメータの値はそのまま）
+//   xr:recenter                … OpenXR の HMD の視点を合わせる（0.5 を下から上へまたいだら 1 回。
+//                                今の頭の水平位置と向きを HMD の XR カメラの足元とリグの前へ =
+//                                CameraObject::xrRecenter。STAGE 空間の原点はプレイエリアの中心
+//                                なので、座らせた場所へ視点を合わせるときに。HMD の無い起動では
+//                                何もしない。エンジンは自分からは合わせない = いつかは式が決める）
 //   scope:<ラベル>             … 記録だけ（スコープに出る）
 //
 // ---- 変数（var:<名前>）----------------------------------------------------------
@@ -220,7 +229,7 @@ struct SignalRef {
     Source source = Source::Time;
     std::string target;   // オブジェクト / ジョイント / パラメータの名前、scope のラベル
     Quantity quantity = Quantity::None;
-    std::string sub;      // trans: / air: / gravity: / table: の量の名前（"engine_rpm"、"temperature"、列名 …）、ui: の性質の名前
+    std::string sub;      // trans: / air: / gravity: / table: の量の名前（"engine_rpm"、"temperature"、列名 …）、ui: の性質の名前、audiogroup: は "group"
 };
 
 // 解析。読めなければ false で error に理由（英語、ログ用）。

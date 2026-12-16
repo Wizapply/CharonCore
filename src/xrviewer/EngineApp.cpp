@@ -229,6 +229,8 @@ int runLoop(const Options& options, openxr::Session& session) {
     openxr::EyeView views[2];
     bool floorLevel = true;
     bool padActive = false;
+    // HMD の位置合わせ（Scene::hmdRecenterSerial）の番号。起動時の値から（main.cpp と同じ）。
+    std::uint64_t recenterSeen = scene.hmdRecenterSerial();
     long frames = 0;
     auto statSince = std::chrono::steady_clock::now();
 
@@ -262,10 +264,16 @@ int runLoop(const Options& options, openxr::Session& session) {
             const double* q = views[0].rot;  // x y z w
             const vehicle::Quat hq{q[3], q[0], q[1], q[2]};
             const xr::Vec3 d = hq.rotate(xr::Vec3{0.0, 0.0, -1.0});
-            xc.xrSetHead(std::atan2(-d.x, -d.z), std::asin(std::clamp(d.y, -1.0, 1.0)));
             const double headPos[3] = {(views[0].pos[0] + views[1].pos[0]) * 0.5,
                                        (views[0].pos[1] + views[1].pos[1]) * 0.5,
                                        (views[0].pos[2] + views[1].pos[2]) * 0.5};
+            // Reset の後の最初のフレームで、今の頭をリグの足元と前へ合わせる（main.cpp と同じ）。
+            const std::uint64_t recenter = scene.hmdRecenterSerial();
+            if (recenter != recenterSeen) {
+                recenterSeen = recenter;
+                xc.xrRecenter(headPos, views[0].rot);
+            }
+            xc.xrSetHead(std::atan2(-d.x, -d.z), std::asin(std::clamp(d.y, -1.0, 1.0)));
             scene.setHmdHead(xrCam, headPos, views[0].rot, floorLevel);
         }
         // コントローラ: 触っている間だけ入れ、離した瞬間に 0 を 1 回。

@@ -3988,6 +3988,8 @@
     // シーンの切り替え（Unity の SceneManager.LoadScene）。シミュレート中に発火したら
     // assets/scenes/<名前>.xml でシミュレートを始め直す。止めると切り替える前のシーンへ戻る。
     loadScene:      { icon: '🎬', label: 'シーンを切り替える', trigger: false, target: 'none' },
+    // OpenXR の HMD の視点を合わせる（今の頭の位置と向き → HMD の XR カメラの足元と正面）。
+    xrRecenter:     { icon: '🥽', label: 'XR の視点を合わせる', trigger: false, target: 'none' },
   };
   let nodeEdOpen = false;
   let ndGraphKey = '';   // 前回組み立てたグラフ+選択肢のキー（変化検知）
@@ -4537,7 +4539,8 @@
   const NODE_MENU_ACTIONS = ['setColor', 'impulse', 'setVelocity', 'setFixed', 'grabPull',
                              'setMotor', 'lightColor', 'lightIntensity', 'cameraLookAt',
                              'cameraBehind', 'cameraOrbit', 'cameraRotate', 'cameraPan',
-                             'cameraZoom', 'setUiProp', 'playAudio', 'stopAudio', 'loadScene'];
+                             'cameraZoom', 'setUiProp', 'playAudio', 'stopAudio', 'loadScene',
+                             'xrRecenter'];
   function nodeMenuItems(x, y) {
     const item = (kind) => {
       const def = NODE_DEF[kind];

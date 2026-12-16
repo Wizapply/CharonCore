@@ -109,6 +109,8 @@ private:
         int joint = -1;   // 文書のジョイント番号
         int emitter = -1; // エミッタの番号（emitter:<名前>）
         int audio = -1;   // オーディオソースの番号（audio:<名前>）
+        // audiogroup:<グループ>: そのグループの音源の番号と文書の音量（書く値 = 音量 × 出力）
+        std::vector<std::pair<int, double>> audioGroup;
         int trans = -1;   // AT の番号（trans:<名前>）
         int transQty = -1;  // AT の量の番号（センサ = atSensorId、出力 = atInputId。transmission/AtSignals）
         int table = -1;     // 表の番号（table:<名前>）

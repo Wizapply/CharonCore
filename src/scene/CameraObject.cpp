@@ -203,7 +203,7 @@ void CameraObject::xrSetHead(double headYawRad, double headPitchRad) {
     if (!std::isfinite(headYawRad) || !std::isfinite(headPitchRad)) return;
     constexpr double kMaxPitch = 85.0 * kDegToRad;
     std::lock_guard<std::mutex> lk(xrMutex_);
-    xrState_.headYaw = std::remainder(headYawRad, 2.0 * kPi);
+    xrState_.headYaw = std::remainder(headYawRad - xrCalibYaw_, 2.0 * kPi);
     xrState_.headPitch = std::clamp(headPitchRad, -kMaxPitch, kMaxPitch);
     xrUpdateViewLocked(xrLastParent_);
 }
@@ -226,6 +226,26 @@ bool CameraObject::xrTeleport(const wizengine::xr::Vec3& feetWorld,
     return true;
 }
 
+void CameraObject::xrRecenter(const double headPos[3], const double headRot[4]) {
+    // 視線 = 空間の -Z を頭の向きで回したもの。ヨーは xrSetHead と同じ測り方
+    // （RotY(a) が -Z を (-sin a, 0, -cos a) へ写す = ヨー a）。真上 / 真下を向いていて
+    // 水平の向きが決まらないときは、頭の上（+Y）の水平成分から取る。
+    const wizengine::vehicle::Quat q{headRot[3], headRot[0], headRot[1], headRot[2]};
+    wizengine::xr::Vec3 d = q.rotate(wizengine::xr::Vec3{0.0, 0.0, -1.0});
+    if (d.x * d.x + d.z * d.z < 1e-4) {
+        const wizengine::xr::Vec3 up = q.rotate(wizengine::xr::Vec3{0.0, 1.0, 0.0});
+        d = d.y < 0.0 ? up : up * -1.0;
+    }
+    if (!std::isfinite(headPos[0]) || !std::isfinite(headPos[2]) || !std::isfinite(d.x) ||
+        !std::isfinite(d.z) || d.x * d.x + d.z * d.z < 1e-8) {
+        return;
+    }
+    std::lock_guard<std::mutex> lk(xrMutex_);
+    xrCalibX_ = headPos[0];
+    xrCalibZ_ = headPos[2];
+    xrCalibYaw_ = std::atan2(-d.x, -d.z);
+}
+
 CameraObject::XrStage CameraObject::xrStage(bool floorLevel) const {
     std::lock_guard<std::mutex> lk(xrMutex_);
     XrStage st;
@@ -235,6 +255,14 @@ CameraObject::XrStage CameraObject::xrStage(bool floorLevel) const {
     // なので θ = yaw + π（右 +X も (-cos yaw, 0, sin yaw) = リグの右へ写る）。
     st.rot = wizengine::vehicle::Quat::fromAxisAngle(wizengine::xr::Vec3{0.0, 1.0, 0.0},
                                                      xrState_.yaw + kPi);
+    // 位置合わせ（xrRecenter）: 空間の点 p を RotY(-ヨー)(p - 頭) へ写してからリグに置く
+    // = 合わせた瞬間の頭の真下が足元、頭の向きがリグの前。
+    if (xrCalibX_ != 0.0 || xrCalibZ_ != 0.0 || xrCalibYaw_ != 0.0) {
+        const auto c = wizengine::vehicle::Quat::fromAxisAngle(
+            wizengine::xr::Vec3{0.0, 1.0, 0.0}, -xrCalibYaw_);
+        st.rot = (st.rot * c).normalized();
+        st.pos = st.pos - st.rot.rotate(wizengine::xr::Vec3{xrCalibX_, 0.0, xrCalibZ_});
+    }
     if (xrLastParent_.valid) {
         st.pos = xrLastParent_.pos + xrLastParent_.rot.rotate(st.pos);
         st.rot = (xrLastParent_.rot * st.rot).normalized();

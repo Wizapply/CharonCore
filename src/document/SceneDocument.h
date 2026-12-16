@@ -151,9 +151,10 @@
 //       <audiosource name="engine" body="car" pos="0 0.5 -1" clip="audio/engine_loop.wav"
 //                    volume="0.8" pitch="1" loop="true" playonawake="true" mute="false"
 //                    spatialblend="1" pan="0" mindistance="1" maxdistance="60"
-//                    rolloff="logarithmic|linear" doppler="1"/>
+//                    rolloff="logarithmic|linear" doppler="1" group="crash"/>
 //                                    ... 音源（Unity の AudioSource。鳴らすのはブラウザ。
-//                                        spatialblend 0 = 2D・1 = 3D。document/AudioTypes.h）
+//                                        spatialblend 0 = 2D・1 = 3D。group = 制御器の
+//                                        audiogroup:<名前> がまとめて動かす。document/AudioTypes.h）
 //       <audiolistener body="car" pos="0 1 0" euler="0 0 0" volume="1" doppler="1"
 //                      soundspeed="343"/>
 //       <audiolistener camera="cam1"/>

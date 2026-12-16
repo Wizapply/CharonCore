@@ -64,6 +64,15 @@ std::vector<std::string> listAudioFiles() {
 // ---- 実行中の指示 -------------------------------------------------------------------
 
 void Scene::audioSyncLocked(std::uint64_t generation, std::size_t count) {
+    // 世代は進むだけ。呼び手がロックの前に読んだ世代が、もう進んだ後の古い値のことがある
+    // （RENDER が世代を読んだ直後に PHYSICS が Reset して、制御器が新しい世代の上書きを
+    // 書いた）。古い世代で作り直すと上書きが消え、音量 0 で黙らせていた音源が文書の音量に
+    // 戻ったフレームがミキサーへ渡って、鳴っていた声が一瞬まとめて聞こえた（地震の見本で
+    // S を押した瞬間に衝突音が 30 ms 鳴った）。古い世代は作り直さない。
+    if (audioRtGeneration_ != ~std::uint64_t(0) && generation < audioRtGeneration_) {
+        if (audioRt_.size() < count) audioRt_.resize(count);
+        return;
+    }
     if (generation != audioRtGeneration_) {
         audioRt_.assign(count, AudioRuntime{});
         audioRtGeneration_ = generation;
@@ -211,6 +220,9 @@ void Scene::buildAudioFrame(std::size_t cameraIndex, wizengine::audio::AudioFram
         std::lock_guard<std::mutex> lk(audioMutex_);
         audioSyncLocked(gen, sources.size());
         rt = audioRt_;
+        // フレームの世代は中身（audioRt_）の世代に合わせる（上で読んだ後に進んでいれば
+        // 新しい方 = ミキサーが前の世代の声を止める）。
+        if (audioRtGeneration_ != ~std::uint64_t(0)) out.generation = audioRtGeneration_;
     }
     out.sources.reserve(sources.size());
     for (std::size_t i = 0; i < sources.size(); ++i) {

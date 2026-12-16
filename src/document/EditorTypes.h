@@ -1222,6 +1222,12 @@ enum class NodeKind {
     // 暗くなるまでの秒数（明けるのも同じ、既定 kSceneFadeSeconds）、color = 塗る色（リニア、
     // 既定 = 黒）。XML では fade / fadetime / fadergba（SceneSwitch.cpp の冒頭）。
     LoadScene,
+    // ---- XR（OpenXR の HMD）: 視点の位置合わせ。今の頭の水平位置と向きを、HMD で見ている
+    // XR カメラの足元とリグの前へ合わせる（CameraObject::xrRecenter。合わせるのは次に描く
+    // フレーム）。STAGE 空間の原点はプレイエリアの中心なので、座った場所に視点を合わせるとき
+    // に使う（「体験者を座らせてから押す」ボタン・開始など、いつ合わせるかはシーンが決める）。
+    // HMD の無い起動では何もしない。target は持たない。
+    XrRecenter,
 };
 
 // マウスの入力のトリガーか（INPUT スレッドで評価する種類。物理のステップでは見ない）。
@@ -1353,6 +1359,7 @@ inline const char* nodeKindName(NodeKind k) {
         case NodeKind::CameraPan: return "cameraPan";
         case NodeKind::CameraZoom: return "cameraZoom";
         case NodeKind::LoadScene: return "loadScene";
+        case NodeKind::XrRecenter: return "xrRecenter";
         case NodeKind::OnCollision: break;
     }
     return "onCollision";
@@ -1386,6 +1393,7 @@ inline NodeKind nodeKindFromName(const std::string& s, NodeKind fallback) {
     if (s == "playAudio" || s == "playSound" || s == "play") return NodeKind::PlayAudio;
     if (s == "stopAudio" || s == "stopSound" || s == "stop") return NodeKind::StopAudio;
     if (s == "loadScene" || s == "switchScene") return NodeKind::LoadScene;
+    if (s == "xrRecenter" || s == "recenter") return NodeKind::XrRecenter;
     return fallback;
 }
 
@@ -1433,7 +1441,8 @@ inline NodeTargetKind nodeTargetKind(NodeKind k) {
         case NodeKind::OnMessage:
         case NodeKind::OnMouseDrag:
         case NodeKind::OnWheel:
-        case NodeKind::LoadScene: break;
+        case NodeKind::LoadScene:
+        case NodeKind::XrRecenter: break;
     }
     return NodeTargetKind::None;
 }

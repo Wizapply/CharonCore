@@ -830,6 +830,9 @@ void Scene::runGraphAction(const ed::NodeDesc& n, const GraphContext& ctx,
             requestSceneSwitch(n.element, fade);
             return;
         }
+        case ed::NodeKind::XrRecenter:
+            requestHmdRecenter();  // 合わせるのは OpenXR のループ（次に描くフレーム）
+            return;
         default:
             runUiAction(n, ctx);  // UI のアクション（SceneUiEvents.cpp）
             return;  // トリガーに in は無い（EditorState が張らせない）

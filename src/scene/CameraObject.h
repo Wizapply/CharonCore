@@ -123,9 +123,16 @@ public:
     // 段差を登る・壁で止まると、体の感覚と食い違って酔う・おかしく見える。
     void setXrCollision(bool on) { xrCollide_.store(on, std::memory_order_relaxed); }
     bool xrCollision() const { return xrCollide_.load(std::memory_order_relaxed); }
-    // HMD の向きを頭へ（リグからの相対のヨーとピッチ、ラジアン。ピッチは ±85° で頭打ち）。
+    // HMD の向きを頭へ（トラッキング空間で測ったヨーとピッチ、ラジアン。位置合わせ
+    // （xrRecenter）のヨーを引いてリグからの相対にする。ピッチは ±85° で頭打ち）。
     // 移動の「頭の向き」とミラーの窓の視点がこれに付いていく。
     void xrSetHead(double headYawRad, double headPitchRad);
+    // HMD の位置合わせ: トラッキング空間で測った今の頭（位置 x y z、向き x y z w）の真下が
+    // リグの足元に、頭の向き（水平）がリグの前に来るように空間をずらす（xrStage が掛ける）。
+    // STAGE 空間の原点はプレイエリアの中心なので、合わせないと座った場所が中心から
+    // 離れているぶん視点がずれる。高さは触らない（実際の頭の高さのまま）。実行状態でも
+    // 設計値でもない = Reset・シーンの切り替えでは消えず、次に合わせるまで保つ。
+    void xrRecenter(const double headPos[3], const double headRot[4]);
     // OpenXR のトラッキング空間（STAGE / LOCAL）をワールドのどこに置くか。原点 = 足元
     // （floorLevel = false のときは目の高さを足す = LOCAL は原点が目の高さ）、向き = 空間の
     // -Z がリグの前。載っている物があればその姿勢も掛ける。
@@ -163,6 +170,8 @@ private:
     wizengine::xr::RigInput xrInput_;
     double xrInputExpires_ = -1.0;
     XrParent xrLastParent_;
+    // xrRecenter の値（トラッキング空間の頭の水平位置とヨー。既定 = ずらさない）。
+    double xrCalibX_ = 0.0, xrCalibZ_ = 0.0, xrCalibYaw_ = 0.0;
     filament::math::double3 xrEye_{0.0, 1.6, 0.0};
     filament::math::double3 xrTarget_{0.0, 1.6, -1.0};
 };

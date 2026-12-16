@@ -60,19 +60,63 @@ py -3.14 samples/earthquake/build_scene.py     # モデル（.glb）とシーン
 | キー | 動き |
 |---|---|
 | **Space** | スタート。待機中だけ効き、波形の最初から揺らす（揺れている間の Space は無視）。幕とロゴが消える |
+| （自動） | 波形を最後まで流したら、終わってから 3 秒で S と同じく最初の状態へ戻して待機（`quake.txt` の `fin`。視点の位置合わせはしない） |
 | **S** | 部屋と家具を全部置いた場所へ戻して（Reset）待機。揺れは止まり、幕とロゴが戻る（WIZMO は中立へ） |
 
 ブラウザの映像のページ（シミュレート中）・Window モードの窓・制御盤の単独ページのどれで
 押してもよい。しくみはエンジンの組み込みではなく `quake.txt` の先頭の式: キーを押した回数を
 センサ `key:space` / `key:s` で読み、増えた瞬間（`key:space > delay(key:space)`）で状態
 （`param:start`）を切り替え、S ではアクチュエータ `scene:reset` で Reset を頼む（ブラウザの
-Reset と同じ = 置いた姿勢へ戻し、制御器も時刻 0 から）。幕は `ui:standby:dim.visible = 1 - on`
+Reset と同じ = 置いた姿勢へ戻し、制御器も時刻 0 から）。同じ S でアクチュエータ `xr:recenter` も立て、
+HMD（OpenXR モード）の**視点の位置合わせ**をする: その瞬間の頭の水平位置と向きを、椅子の視点
+（cam0 の pos と yaw）に合わせる（エンジンは自分からは合わせない = 合わせるタイミングを変えるなら
+この 1 行を直す。イベントのアクション 🥽「XR の視点を合わせる」でも同じことができる）。Quest の座標の原点はプレイエリアの中心なので、合わせないと座った場所が中心から離れて
+いるぶん視点がずれる。体験者を座らせて正面を向いてもらってから S を押す。高さは実際の頭の高さの
+まま。幕は `ui:standby:dim.visible = 1 - on`
 （揺れている間だけ隠す）。待機中は `scene:freeze = 1 - on` で動く物を全部その場で止める（止めないと
 棚の箱や瓶が接触の計算の解き残しで細かく震え続ける）。状態は制御盤のスイッチそのものなので、スイッチを手で入れ切りしても
 同じ（ただしスイッチは家具を元に戻さない）。キーを変えるなら `quake.txt` の `key:` の名前を
 替える（小文字の英数字と _。`enter` `escape` `left` など）。車両のあるシーンでは Space / S は運転
 （ハンドブレーキ / ブレーキ）にも使われるが、このシーンには車が無いので関係しない。HMD
 （OpenXR モード）のコントローラのボタンには割り当てていない（キーボードか制御盤で操作する）。
+
+## 物がぶつかったときのガシャン（イベント crash）
+
+強くぶつかった（倒れた・落ちた）物から「ガシャン」と鳴らす。エンジンの組み込みではなく
+**イベントアセット `crash`**（⚡ onCollision → 🔊 playAudio）で、ノードエディタで変えられる:
+
+- `onCollision` の `minforce="30"` = 鳴らす最小の接触力 (N)。地震 70 秒の回数の目安（測った値。
+  物理の結果は回ごとに少し違う）: 床・壁に当たったのは 30 N 以上で 20 回・60 N 以上で 12 回・
+  150 N 以上で 5 回、家具どうしを含めると 30 N 以上で約 80 回・60 N 以上で 50〜200 回（本震の 10 秒ほどに集中）。
+  うるさければ上げる。
+- `playAudio` の target -1 = 触れた相手。イベントは部屋と全部の動く物に付けてあり、相手に付いた音源
+  `crash_<物>` が鳴る = 床・壁に当たれば落ちた物の位置で鳴り、家具どうしなら両方が鳴る（部屋には
+  音源が無いので部屋の側は鳴らない）。
+- 音源は動く物ごとの 3D の音（`<audiosource name="crash_<物>" group="crash">`、`build_scene.py` が
+  書く）。重い物ほど低く鳴らす（`pitch` = (5 kg / 質量)^0.15 を 0.7〜1.4 に丸めた値）、音量 0.35
+  （地鳴りに対して控えめ）、ドップラーなし、`playonawake="false"`（書かないと開始・Reset のたびに
+  全部が一斉に鳴る）。
+- **鳴らすのは揺れている間だけ**: `quake.txt` の `audiogroup:crash.volume = on * (t > 1.5)` がグループ
+  crash の音量をまとめて 0 にする = S で部屋と家具を戻した瞬間・待機中・揺れ始めの 1.5 秒（止めて
+  いた物を放して落ち着くときの接触）は鳴らない。
+- 地鳴り（rumble）は床の加速度 350 gal で音量 1.5（以前は 1）。
+- 音は `gen_wave.py` の `write_crash` が作る `assets/audio/quake_crash.wav`（合成。低いドスン +
+  割れの破裂音 + 破片の高い鳴り、1.2 秒）。
+
+確認（Windows 実機・窓モード）: 地震を流して音を WAV に録り、本震の間に破片の高い音の立ち上がりが
+並ぶこと、Space で揺らし始めた瞬間と、揺れている最中の S で鳴らないこと。**HMD で聞いた感じは未確認**
+（音量を変えた後）。
+
+## 洗面所と風呂場を消す
+
+椅子の席（cam0）から見えない洗面所（洗濯機・洗面台）と風呂場は、`build_scene.py` の `REMOVED_AREA`
+（x −4〜−0.5、z 0〜5.5 m）で消している: 中心がこの範囲にあるまとまり（家具・設備・照明・扉。動く物は
+99 → 85 体）と、頂点が全部この範囲にある躯体の三角形（床・天井・内壁）を落とす。廊下側の壁の面は
+残る。洗面所の入口で開いていた扉（door03）は `CLOSE_DOORS` で閉めてある（空になった部屋が廊下から
+見えないように）。戻すときは `REMOVED_AREA` を消して作り直す（`room.glb` も書き直すので `--no-glb` は
+付けない）。
+
+
 
 ## 本物の地震波形に差し替える
 
@@ -121,7 +165,7 @@ python samples/earthquake/quake_wizmo.py --gain 0.3  # 実機（まず小さく�
 ## 顧客へ渡す（配布フォルダ）
 
 ```
-python samples/earthquake/package.py [--zip] [--shm] [--fullscreen] [--no-gstreamer]
+python samples/earthquake/package.py [--zip] [--shm] [--fullscreen] [--simvr] [--no-gstreamer]
 ```
 
 Release のビルドとシーンを作った後に回すと、`dist/earthquake/` に配布フォルダを作る（`dist/` は
@@ -136,7 +180,12 @@ Release のビルドとシーンを作った後に回すと、`dist/earthquake/`
 - `config.json`（配布用の最小。AI のキーは書かない）、`start.bat`（`xr earthquake`。HMD が無ければ窓）、
   `start_window.bat`、`README.txt`（客先向けの手順）、`licenses/`、`vc_redist.x64.exe`（見つかれば）
 
-`--fullscreen` は窓を全画面で始める（F11 / Alt+Enter で戻せる）。`--shm` は共有メモリを有効にする（WIZMO と組むとき。`quake_wizmo.py` と `wizmo_python/` は入れない）。
+`--fullscreen` は窓を全画面で始める（F11 / Alt+Enter で戻せる）。`--shm` は共有メモリを有効にする（WIZMO と組むとき）。
+`--simvr` は SIMVR（WIZMO）の Python も入れる（`--shm` も入る）: `simvr/` に `quake_wizmo.py`・`charon_shm.py`・
+`wizmo/`（`wizmo_python/wizmo` の Windows 用 = `__init__.py`・`wizmo.py`・`wizmo.dll`・`wizmo32.dll`）と `simvr.bat`
+（`py -3` か `python` を探して `quake_wizmo.py --exit-with-engine` を回す。Python が無ければ理由を出して止まる）。
+`start.bat` がエンジンより先に別の窓（「SIMVR」）で起動し、共有メモリができるのを待って揺れに付いていく。エンジンを
+閉じると台を中立へ戻して終わる。客先の PC に Python 3 が要る（標準ライブラリだけで動く）。`start_window.bat` は起動しない。
 全部で約 97 MB。**配布してよいかはアセットストアの EULA で確かめること**（.glb のまま入っている）。
 
 確認（Windows 実機）: PATH を System32 だけにして `start_window.bat` を起動し、GStreamer の DLL と

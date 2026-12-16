@@ -22,8 +22,15 @@
 # ことにならない）。状態は制御盤の「地震」スイッチ（param:start）そのもの。
 go = key:space > delay(key:space)
 halt = key:s > delay(key:s)
-scene:reset = halt
-param:start = select(halt, 0, select(go, 1, param:start))
+# 波形を最後まで流したら（終わってから 3 秒 = 揺れの名残りと物が落ち着くのを見せてから）S と同じく
+# 最初の状態へ戻して待機。duration が 0（CSV が読めない）のときは戻さない（Reset を繰り返さない）。
+# t は下で進める再生の時計（ここで読むのは前のステップの値）。
+fin = on * (table:quake.duration > 0) * (t > table:quake.duration + 3)
+scene:reset = max(halt, fin)
+# HMD の視点もその場で椅子へ合わせる（今の頭の位置と向き → cam0 の足元と正面。体験者を座らせて
+# 正面を向いてもらってから S。STAGE の原点はプレイエリアの中心なので、合わせないとずれる）
+xr:recenter = halt
+param:start = select(max(halt, fin), 0, select(go, 1, param:start))
 
 on = param:start > 0.5
 amp = param:gain * on
@@ -93,8 +100,12 @@ scope:vel_kine = 100 * sqrt(vx * vx + vy * vy + vz * vz)
 scope:err_mm = 1000 * sqrt((px + vx * dt - dx) * (px + vx * dt - dx) + (py + vy * dt - dy) * (py + vy * dt - dy) + (pz + vz * dt - dz) * (pz + vz * dt - dz))
 scope:tilt_mdeg = 57296 * sqrt(body:room.rx * body:room.rx + body:room.ry * body:room.ry + body:room.rz * body:room.rz)
 
-# 揺れの音: 床の加速度が大きいほど大きく（350 gal で最大）。
-audio:rumble.volume = lag(min(1, 100 * sqrt(ax * ax + ay * ay + az * az) / 350), 0.25)
+# 揺れの音: 床の加速度が大きいほど大きく（350 gal で最大 = 音量 1.5）。
+audio:rumble.volume = lag(1.5 * min(1, 100 * sqrt(ax * ax + ay * ay + az * az) / 350), 0.25)
+# ぶつかったときのガシャン（イベント crash、音源は group="crash"）は揺れている間だけ。S で
+# 部屋と家具を戻した瞬間の物の動きでは鳴らさない（待機中は音量 0）。揺れ始めの 1.5 秒も
+# 鳴らさない（待機中に止めていた物を放すと、落ち着くときに新しい接触ができて鳴るため）。
+audiogroup:crash.volume = on * (t > 1.5)
 
 # ---- 共有メモリ（config.json の sharedMemory.enabled = true のとき、外のプログラムへ）--------
 # CSV（<control><table name="quake">）から読んだ値を、再生時刻で補間したまま（gain・スイッチ・

@@ -47,6 +47,7 @@ OUT_DIR = os.path.join(REPO, "assets", "confidential", "jp_apartment")
 OUT_REL = "confidential/jp_apartment"
 SCENE_PATH = os.path.join(REPO, "assets", "scenes", "earthquake.xml")
 WAVE_FILE = "data/quake_sample.csv"
+CRASH_CLIP = "audio/quake_crash.wav"  # 物がぶつかったときのガシャン（gen_wave.py が作る）
 
 # ---- 仕分け -------------------------------------------------------------------
 # 動く物: FBX の名前の頭 → (質量 kg、当たり判定の箱の最大数)。上から順に見るので、
@@ -89,6 +90,16 @@ SHELL = "apartment01"
 # 残すと窓から日が入らない。
 NO_DRAW = re.compile(r"^window\d+_glass")
 
+# 消す場所: 洗面所（洗濯機・洗面台）と風呂場 = 部屋の北西の一角（x, z の範囲 m、エンジンの
+# 座標）。XR カメラ cam0 の席から見えないので、中の物・照明・躯体の床 / 天井 / 内壁をまとめて
+# 描かない（動く物が減って軽くなる）。中心がこの範囲にあるまとまりと、頂点が全部この範囲に
+# ある躯体の三角形を落とす。廊下側の壁の面（x = -0.43）は範囲の外なので残る。
+REMOVED_AREA = (-4.0, -0.5, 0.0, 5.5)
+# 消す場所の入口で開いている扉を閉める（空になった洗面所が廊下から見えないように）。
+# まとまりの名前 → (Y まわりに回す角 度, 閉めた扉の中心の x, z)。枠（_frame）は動かさない。
+# 角度は開いた扉の板の向き（-X から 9.5° 開いた所）を -Z（枠の向き）へ揃える値。
+CLOSE_DOORS = {"door03": (-99.5, -0.51, 2.20)}
+
 ROOM_NAME = "room"
 # 布（<cloth>）にする物。部屋のモデルには焼かず、エンジンが Chrono の FEA のシェルで揺らす
 # （見た目は色 1 つ + ひだ。元のメッシュとテクスチャは使わない）。
@@ -121,6 +132,17 @@ def rider_rule(stems):
 
 
 # ---- 小さな数学 -----------------------------------------------------------------
+def in_removed_area(x: float, z: float) -> bool:
+    x0, x1, z0, z1 = REMOVED_AREA
+    return x0 <= x <= x1 and z0 <= z <= z1
+
+
+def rot_y(deg: float) -> np.ndarray:
+    a = np.radians(deg)
+    c, s_ = np.cos(a), np.sin(a)
+    return np.array([[c, 0.0, s_], [0.0, 1.0, 0.0], [-s_, 0.0, c]])
+
+
 def orthonormal(m3: np.ndarray) -> np.ndarray:
     u, _, vt = np.linalg.svd(m3)
     r = u @ vt
@@ -242,6 +264,13 @@ def build(args):
         g = groups.setdefault(r.group, Group(r.group, r.group_name))
         g.renderers.append(r)
         g.world = us.to_engine(r.group_world)
+    # 洗面所と風呂場（REMOVED_AREA）の中の物を落とす。躯体（中心が原点）と閉める扉は残す。
+    removed = [k for k, g in groups.items()
+               if g.name not in CLOSE_DOORS and SHELL not in g.stems
+               and in_removed_area(g.center()[0], g.center()[2])]
+    for k in removed:
+        del groups[k]
+    print(f"removed area: {len(removed)} groups dropped")
 
     # 載り物を相手のまとまりへ移す。
     riders = []
@@ -276,7 +305,7 @@ def build(args):
     dynamic_groups.sort(key=lambda item: (item[1][0], tuple(np.round(item[0].center(), 3))))
 
     report = []
-    xml_assets, xml_bodies = [], []
+    xml_assets, xml_bodies, xml_crash = [], [], []
 
     # ---- 部屋（動かない物）---------------------------------------------------
     per_material: dict = {}
@@ -286,8 +315,31 @@ def build(args):
     cloth_items = []      # (レンダラ, 材質, 最小の角, 最大の角)
     for g in static_groups:
         stems_ = g.stems
+        # 閉める扉: 枠以外（扉の板と取っ手）をまとめて Y まわりに回し、中心を閉めた位置へ。
+        door_fix = None
+        if g.name in CLOSE_DOORS:
+            deg, cx, cz = CLOSE_DOORS[g.name]
+            leaf = [p for r in g.renderers if not (r.mesh or r.name).endswith("_frame")
+                    for _, p, _, _, _ in baker.parts(r)]
+            pts = np.concatenate(leaf)
+            c = 0.5 * (pts.min(axis=0) + pts.max(axis=0))
+            door_fix = (rot_y(deg), c, np.array([cx, c[1], cz]))
         for r in g.renderers:
             parts = baker.parts(r)
+            if door_fix is not None and not (r.mesh or r.name).endswith("_frame"):
+                R, c, target = door_fix
+                parts = [(mat, (p - c) @ R.T + target, n @ R.T, uv, flip) for mat, p, n, uv, flip in parts]
+            if stem(r.fbx) == SHELL:
+                # 躯体のうち、消す場所に収まる三角形（床・天井・内壁）を落とす。
+                kept = []
+                for mat, p, n, uv, flip in parts:
+                    t = p.reshape(-1, 3, 3)
+                    inside = ((t[:, :, 0] >= REMOVED_AREA[0]) & (t[:, :, 0] <= REMOVED_AREA[1]) &
+                              (t[:, :, 2] >= REMOVED_AREA[2]) & (t[:, :, 2] <= REMOVED_AREA[3])).all(axis=1)
+                    keep = np.repeat(~inside, 3)
+                    if keep.any():
+                        kept.append((mat, p[keep], n[keep], uv[keep], flip))
+                parts = kept
             if stem(r.fbx) in CLOTH and parts:
                 pts = np.concatenate([p for _, p, _, _, _ in parts])
                 cloth_items.append((r, parts[0][0], pts.min(axis=0), pts.max(axis=0)))
@@ -316,6 +368,8 @@ def build(args):
                     continue
                 world = us.to_engine(r.world)
                 rot = orthonormal(world[:3, :3])
+                if door_fix is not None and not label.endswith("_frame"):
+                    rot = door_fix[0] @ rot   # 閉めた扉の向き（部品の点は上で回してある）
                 local = np.concatenate([p for _, p, _, _, _ in parts]) @ rot    # = rot^T · p
                 extent = local.max(axis=0) - local.min(axis=0)
                 pitch = float(np.clip(extent.max() / 40.0, 0.015, 0.04))
@@ -529,7 +583,14 @@ def build(args):
         rot_attr = "" if max(abs(v) for v in e) < 1e-3 else f' euler="{fmt(e, 2)}"'
         xml_bodies.append(f'    <body name="{body}" pos="{fmt(origin)}"{rot_attr} mass="{fmt([m], 3)}">\n'
                           f'      <prefab name="{asset}"/>\n'
+                          f'      <event name="crash"/>\n'
                           f'    </body>')
+        # ぶつかったときのガシャン（イベント crash が鳴らす 3D の音。group="crash" = 待機中は
+        # quake.txt の audiogroup:crash.volume が黙らせる）。重い物ほど低く、軽い物ほど
+        # 高く鳴らす（5 kg で元の高さ）。部屋が揺れて動くのでドップラーは切る。
+        pitch = float(np.clip((5.0 / m) ** 0.15, 0.7, 1.4))
+        xml_crash.append(f'    <audiosource name="crash_{body}" body="{body}" clip="{CRASH_CLIP}" '
+                         f'pitch="{fmt([pitch], 2)}" volume="0.35" group="crash" playonawake="false" spatialblend="1" mindistance="2" doppler="0"/>')
     report.append(f"dynamic: {len(xml_bodies)} bodies, {len(made)} unique models")
 
     # ---- めり込みの点検 -------------------------------------------------------
@@ -571,6 +632,8 @@ def build(args):
         if not info["enabled"] or info["type"] not in (0, 2):
             continue
         pos = us.to_engine(light.world)[:3, 3]
+        if in_removed_area(pos[0], pos[2]):
+            continue   # 消した洗面所・風呂場の照明
         near = next((l for l in lamps if np.linalg.norm(l["pos"] - pos) < 0.6), None)
         if near is None:
             lamps.append({"pos": pos, "color": np.asarray(info["color"][:3], dtype=float),
@@ -611,6 +674,7 @@ def build(args):
             .replace("{{ASSETS}}", "\n".join(xml_assets))
             .replace("{{BODIES}}", "\n".join(xml_bodies))
             .replace("{{CLOTHS}}", "\n".join(xml_cloths))
+            .replace("{{CRASH_SOURCES}}", "\n".join(xml_crash))
             .replace("{{LIGHTS}}", "\n".join(lights))
             .replace("{{SUN}}", sun)
             .replace("{{ENV_FILE}}", f"{OUT_REL}/room_env.hdr")

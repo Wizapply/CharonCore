@@ -65,6 +65,16 @@
       <wire from="1" to="2"/>
     </event>
     <event name="camera_control" file="events/camera_control.xml"/>
+    <!-- ガシャン: 強くぶつかったとき（物が倒れる・落ちる）に、ぶつかった相手の音源を鳴らす。
+         onCollision の相手（target -1 = 触れた物）に付いた音源 crash_<物> が鳴る。部屋と全部の
+         動く物に付けてあるので、床・壁に当たれば落ちた物、家具どうしなら両方が鳴る（部屋には
+         音源が無い = 部屋の側は鳴らない）。minforce = 鳴らす最小の接触力 (N)。地震 70 秒で
+         30 N 以上は床・壁に約 20 回、家具どうしを含めて約 80 回（60 N なら約 12 回・約 50 回）。 -->
+    <event name="crash">
+      <node id="1" type="onCollision" pos="40 40" target="-1" other="-2" minforce="30"/>
+      <node id="2" type="playAudio" pos="300 40" target="-1"/>
+      <wire from="1" to="2"/>
+    </event>
   </asset>
 
   <worldbody>
@@ -94,6 +104,7 @@
          開始直後に発散したのでやめた。 -->
     <body name="room" pos="0 0 0" grabbable="false" mass="100000" gravity="false">
       <prefab name="room"/>
+      <event name="crash"/>
     </body>
 
 {{BODIES}}
@@ -104,6 +115,8 @@
 
     <!-- 揺れの音（地鳴りとがたつき）。音量は制御器が床の加速度から決める。 -->
     <audiosource name="rumble" body="world" clip="audio/quake_rumble.wav" volume="0" loop="true"/>
+    <!-- ガシャン（動く物ごとの 3D の音。イベント crash が鳴らす。重い物ほど低い = pitch）。 -->
+{{CRASH_SOURCES}}
   </worldbody>
 
 

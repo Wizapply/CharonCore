@@ -8,6 +8,8 @@ WIZMO のモーションへ直して送る。
     python samples/earthquake/quake_wizmo.py             # 実機を動かす
     python samples/earthquake/quake_wizmo.py --dry-run   # 装置なし: 送る値を表示するだけ
     python samples/earthquake/quake_wizmo.py --check     # 向きの確認（+roll / +pitch / +heave を順に）
+    python quake_wizmo.py --exit-with-engine             # 配布物の start.bat から: エンジンが終わったら
+                                                         # 中立へ戻して終わる
 
 変換（値はこのファイルの定数と引数で変えられる）:
   * 揺れ（地面の加速度）を、部屋に載った視点（XR カメラ cam0、ヨー −170° = ダイニングの椅子から）から見た
@@ -37,6 +39,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "samples", "shm"))
+sys.path.insert(0, HERE)   # 配布フォルダ（simvr/）では charon_shm.py と wizmo/ がこのファイルの隣
 from charon_shm import CharonShm, ShmError  # noqa: E402
 
 G0 = 9.80665
@@ -227,6 +230,7 @@ def run(args, dev):
     last_try = last_wait_msg = -1e9
     next_t = time.perf_counter()
     state = "wait"
+    seen = False   # エンジンの共有メモリを一度でも読めたか（--exit-with-engine）
     while dev is None or dev.running():
         # ---- 共有メモリ（無ければ乗降位置で待ち、1 秒おきに開き直す）----
         sample = None
@@ -240,10 +244,14 @@ def run(args, dev):
         if shm is not None:
             try:
                 sample = shm.group(CH_NAMES)
+                seen = True
             except ShmError as e:
                 print("shared memory lost: %s" % e)
                 shm.close()
                 shm = None
+                if args.exit_with_engine and seen:
+                    print("Charon Core has exited: stopping")
+                    return
 
         if sample is None or sample["mode"] != "simulate":
             # エンジンが居ない・シミュレートしていない（エディタ）= 乗降位置（origin）で待つ
@@ -312,7 +320,11 @@ def main(argv):
     ap.add_argument("--app-code", default="", help="WIZMO のアプリケーションコード")
     ap.add_argument("--serial", default="", help="WIZMO のシリアル番号（空 = 自動）")
     ap.add_argument("--ready-timeout", type=float, default=30.0, help="キャリブレーションを待つ秒数")
-    ap.add_argument("--wizmo-dir", default=os.path.join(REPO, "wizmo_python"),
+    ap.add_argument("--exit-with-engine", action="store_true",
+                    help="エンジンが終わったら（共有メモリが消えたら）中立へ戻して終わる")
+    ap.add_argument("--wizmo-dir",
+                    default=HERE if os.path.isdir(os.path.join(HERE, "wizmo"))
+                    else os.path.join(REPO, "wizmo_python"),
                     help="wizmo パッケージのあるフォルダ（pip で入れていなければ）")
     ap.add_argument("--dry-run", action="store_true", help="装置を使わず、送る値を表示するだけ")
     ap.add_argument("--check", action="store_true", help="向きの確認（共有メモリは読まない）")

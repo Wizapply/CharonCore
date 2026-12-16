@@ -7,6 +7,7 @@
     assets/data/quake_sample.csv     … 気象庁の強震波形 CSV と同じ書式（前置き + NS,EW,UD、
                                         単位 gal = cm/s²、100 Hz）。本物の記録と差し替えられる
     assets/audio/quake_rumble.wav    … 揺れの音（地鳴り + 物のがたつき、継ぎ目の無いループ）
+    assets/audio/quake_crash.wav     … ガシャン（物が倒れる・落ちて割れる音。イベント crash が鳴らす）
 
 **これは観測記録ではない**。乱数から作った合成波で、形だけ本物に似せてある:
   * 初期微動（P 波）: 3 秒から。細かい揺れ（2〜12 Hz）、上下動が大きめ
@@ -181,6 +182,44 @@ def write_rumble(path, seconds=8.0, rate=48000, seed=7):
         w.writeframes((mix * 32767.0).astype("<i2").tobytes())
 
 
+def write_crash(path, seconds=1.2, rate=48000, seed=11):
+    """ガシャン（物が倒れる・落ちて割れる音）: 低いドスン + 割れの破裂音 + 破片の高い鳴り。"""
+    rng = np.random.default_rng(seed)
+    n = int(seconds * rate)
+    t = np.arange(n) / rate
+    out = np.zeros(n)
+    # ドスン: 140 → 60 Hz へ下がる低音（0.12 s で減衰）。
+    f = 60.0 + 80.0 * np.exp(-t / 0.05)
+    out += 0.9 * np.sin(2 * np.pi * np.cumsum(f) / rate) * np.exp(-t / 0.12)
+    # 割れの瞬間: 広い帯域のノイズの破裂（数 ms）と、少し長い中域のざらつき。
+    noise = rng.standard_normal(n)
+    out += 0.8 * noise * np.exp(-t / 0.006)
+    spec = np.fft.rfft(rng.standard_normal(n))
+    fr = np.fft.rfftfreq(n, 1.0 / rate)
+    mid = np.fft.irfft(spec * ((fr > 900) & (fr < 7000)), n)
+    mid /= np.max(np.abs(mid)) + 1e-12
+    out += 0.35 * mid * np.exp(-t / 0.09)
+    # 破片: 高い音の粒が最初に密に、あとはまばらに（チャリン・ガラガラ）。
+    for _ in range(70):
+        start = int(rate * min(rng.exponential(0.09), seconds - 0.2))
+        freq = rng.uniform(1800.0, 9000.0)
+        decay = rng.uniform(0.015, 0.09)
+        amp = rng.uniform(0.15, 0.5) * np.exp(-start / rate / 0.25)
+        m = n - start
+        tt = np.arange(m) / rate
+        # 2 つの近い周波数 = 割れた陶器・ガラスの鳴り
+        tone = np.sin(2 * np.pi * freq * tt) + 0.6 * np.sin(2 * np.pi * freq * 1.47 * tt + 1.3)
+        out[start:] += amp * tone * np.exp(-tt / decay)
+    out *= np.minimum(1.0, (n - np.arange(n)) / (0.05 * rate))  # 終わりを 50 ms で絞る
+    out = out / np.max(np.abs(out)) * 0.9
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with wave.open(path, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes((out * 32767.0).astype("<i2").tobytes())
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--intensity", type=float, default=6.2, help="計測震度（6.0〜6.4 = 震度 6 強）")
@@ -203,6 +242,9 @@ def main():
     if not args.no_sound:
         path = os.path.join(REPO, "assets", "audio", "quake_rumble.wav")
         write_rumble(path)
+        print(f"wrote {os.path.relpath(path, REPO)}")
+        path = os.path.join(REPO, "assets", "audio", "quake_crash.wav")
+        write_crash(path)
         print(f"wrote {os.path.relpath(path, REPO)}")
 
 

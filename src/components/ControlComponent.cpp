@@ -786,6 +786,17 @@ void ControlComponent::bind(Scene& scene, Runtime& rt, Binding& b, bool sensor) 
         }
         case ctl::Source::Audio: {
             const auto sources = scene.editor().audioSources();
+            if (r.sub == "group") {
+                for (std::size_t i = 0; i < sources.size(); ++i) {
+                    if (sources[i].group == r.target) b.audioGroup.emplace_back(int(i), sources[i].volume);
+                }
+                b.ok = !b.audioGroup.empty();
+                if (!b.ok) {
+                    rt.warnings.push_back(label + ": no audio source in that group - ignored "
+                                          "(add group=\"" + r.target + "\" to <audiosource>)");
+                }
+                return;
+            }
             for (std::size_t i = 0; i < sources.size(); ++i) {
                 if (sources[i].name != r.target) continue;
                 b.audio = int(i);
@@ -1083,6 +1094,9 @@ void ControlComponent::applyOutputs(Scene& scene, Runtime& rt, double dt) {
                     if (prev <= 0.5 && v > 0.5) scene.audioPlay(b.audio, scene.physicsSimTime());
                     b.applied = true;
                     b.lastApplied = v;
+                } else if (b.ref.quantity == ctl::Quantity::AudioVolume && !b.audioGroup.empty()) {
+                    // グループ: 文書の音量 × 出力（負は 0）。
+                    for (const auto& [i, vol] : b.audioGroup) audioWrites_[i].volume = vol * std::max(0.0, v);
                 } else if (b.ref.quantity == ctl::Quantity::AudioVolume) {
                     audioWrites_[b.audio].volume = v;
                 } else if (b.ref.quantity == ctl::Quantity::AudioPitch) {
@@ -1118,8 +1132,15 @@ void ControlComponent::applyOutputs(Scene& scene, Runtime& rt, double dt) {
                     break;
                 }
                 // scene:reset: 立ち上がりで 1 回頼む（物理のループが次のパスの始めに Reset）。
+                // xr:recenter: 立ち上がりで HMD の位置合わせを 1 回頼む（次に描くフレーム）。
                 const double prev = b.applied ? b.lastApplied : 0.0;
-                if (prev <= 0.5 && v > 0.5) scene.requestReset();
+                if (prev <= 0.5 && v > 0.5) {
+                    if (b.ref.target == "xr.recenter") {
+                        scene.requestHmdRecenter();
+                    } else {
+                        scene.requestReset();
+                    }
+                }
                 b.applied = true;
                 b.lastApplied = v;
                 break;
