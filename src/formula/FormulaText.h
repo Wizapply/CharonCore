@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>
@@ -56,7 +57,8 @@
 //     実装は**展開**（呼び出しごとに本体を名前を付け替えて平らに開く）なので、実行は
 //     今までどおりのグラフ = C++ と LuaJIT の結果が一致する。起こしたノードには呼び出しの
 //     id（FormulaNodeDesc::group）と呼び出しの一覧（FormulaGraphDesc::groups）が付く。
-//     標準ライブラリ（formulaLibraryText）の関数も同じ書式で、名前は再定義できない。
+//     標準ライブラリ（assets/formulas/lib/std.fml）の関数も同じ書式。同じ名前を def で書く・
+//     変数に代入すると、その式では自分の方が勝つ。
 //
 // 起こしたグラフは compile まで通して確かめる（循環や未知の関数はここで
 // エラー = 壊れた式をアセットに入れない）。位置は依存の深さで左から並べる。
@@ -75,9 +77,24 @@ using FormulaModuleResolver =
     std::function<bool(const std::string& name, std::string& text, std::string& reason)>;
 void setFormulaModuleResolver(FormulaModuleResolver resolver);
 
-// 標準ライブラリ（どの式からも呼べる def の並び。FormulaLibrary.cpp）の数式テキスト。
-// 仕様の一覧（LLM 向け）もここから作る。
-const std::string& formulaLibraryText();
+// 標準ライブラリ（どの式からも呼べる def の並び）は assets/formulas/lib/std.fml（C++ に
+// 焼き込まない = 実行中にユーザー・LLM が直せる）。式を起こすたびに更新時刻を見て読み直し、
+// 壊れていたら前に読めた中身のまま続ける。今の中身のテキスト（仕様の一覧もここから作る）:
+std::string formulaLibraryText();
+// 標準ライブラリを読んだときの問題（空 = 無し。壊れている・読めない・前の中身で続けている）。
+std::string formulaLibraryStatus();
+// 標準ライブラリと、これまでに use で読んだ関数ファイルの更新時刻 + 大きさの要約。変わったら
+// テキストの計算式を起こし直す（ControlComponent が 1 秒ごとに見る）。
+std::uint64_t formulaFilesStamp();
+// 既定の読み手（assets/formulas/<名前>.fml）。差し替えた読み手から既定へ回すのに使う。
+bool formulaReadLibraryFile(const std::string& name, std::string& text, std::string& reason);
+// 関数ファイルの名前（"lib/std"、"lib/kinematics"）として正しいか / そのファイルのパス。
+bool formulaLibraryNameOk(const std::string& name);
+std::string formulaLibraryPath(const std::string& name);
+// 関数ファイルのテキストを書く前に確かめる（"lib/std" は標準ライブラリ = def だけ、他は def と
+// 名前付きの定数）。読めれば true と関数の数。
+bool formulaCheckLibraryText(const std::string& name, const std::string& text, std::string& error,
+                             int* functions = nullptr);
 
 // 組み込みの関数名の一覧（sin … curve、time / dt、別名の if も）。仕様の一覧と検査が使う。
 std::vector<std::string> formulaBuiltinFunctions();

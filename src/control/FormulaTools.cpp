@@ -2,12 +2,15 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
+#include <filesystem>
 #include <memory>
 #include <sstream>
 #include <vector>
 
 #include "control/ControlSpec.h"
+#include "core/FileBytes.h"
 #include "core/Json.h"
 #include "formula/Formula.h"
 #include "formula/FormulaText.h"
@@ -184,6 +187,84 @@ std::string formulaRunJson(const std::string& body) {
 
 std::string formulaSpecMarkdown() {
     return fml::formulaSpecText() + controlSignalSpecText();
+}
+
+std::string formulaLibraryListJson() {
+    nlohmann::json j;
+    j["files"] = nlohmann::json::array();
+    std::vector<std::string> names;
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it("assets/formulas/lib", ec), end; !ec && it != end;
+         it.increment(ec)) {
+        const auto& p = it->path();
+        if (p.extension() == ".fml") names.push_back("lib/" + p.stem().string());
+    }
+    std::sort(names.begin(), names.end(), [](const std::string& a, const std::string& b) {
+        if (a == "lib/std" || b == "lib/std") return a == "lib/std" && b != "lib/std";  // 先頭に
+        return a < b;
+    });
+    for (const auto& n : names) {
+        nlohmann::json e;
+        e["name"] = n;
+        std::string text, reason, error;
+        int functions = 0;
+        if (!fml::formulaReadLibraryFile(n, text, reason)) {
+            e["error"] = reason;
+        } else if (!fml::formulaCheckLibraryText(n, text, error, &functions)) {
+            e["error"] = error;
+        }
+        e["functions"] = functions;
+        j["files"].push_back(std::move(e));
+    }
+    j["status"] = fml::formulaLibraryStatus();
+    return jsonDumpLenient(j);
+}
+
+std::string formulaLibraryRead(const std::string& name) {
+    std::string text, reason;
+    if (!fml::formulaLibraryNameOk(name) || !fml::formulaReadLibraryFile(name, text, reason)) return "";
+    return text;
+}
+
+std::string formulaLibraryCheckJson(const std::string& name, const std::string& text) {
+    nlohmann::json j;
+    std::string error;
+    int functions = 0;
+    j["ok"] = fml::formulaCheckLibraryText(name, text, error, &functions);
+    if (!error.empty()) {
+        j["error"] = error;
+        j["errors"] = nlohmann::json::array({diagnostic(error)});
+    }
+    j["functions"] = functions;
+    return jsonDumpLenient(j);
+}
+
+std::string formulaLibraryWriteJson(const std::string& name, const std::string& text) {
+    nlohmann::json j;
+    j["ok"] = false;
+    std::string error;
+    int functions = 0;
+    if (text.size() > kMaxText) {
+        j["error"] = "the text is larger than 1 MB";
+        return jsonDumpLenient(j);
+    }
+    // 読めないテキストは書かない（書くと、壊れたファイルを前の中身で読み続けることになる）。
+    if (!fml::formulaCheckLibraryText(name, text, error, &functions)) {
+        j["error"] = error;
+        return jsonDumpLenient(j);
+    }
+    const std::string path = fml::formulaLibraryPath(name);
+    std::error_code ec;
+    std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
+    std::string reason;
+    if (!writeFileBytes(utf8Path(path), std::vector<std::uint8_t>(text.begin(), text.end()), reason)) {
+        j["error"] = "cannot write " + path + " (" + reason + ")";
+        return jsonDumpLenient(j);
+    }
+    j["ok"] = true;
+    j["functions"] = functions;
+    j["path"] = path;
+    return jsonDumpLenient(j);
 }
 
 }  // namespace control

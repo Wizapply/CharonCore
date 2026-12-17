@@ -63,15 +63,16 @@
       <source line="Za = 16; Zb = 22; Zc = 60"/>
       <source line="ns = param:sun_rpm"/>
       <source line="nr = param:ring_rpm"/>
-      <source line="joint:sun_axle.target = ns * pi / 30      # 速度モータの目標 (rad/s)"/>
-      <source line="joint:ring_axle.target = nr * pi / 30"/>
-      <source line="s = joint:sun_axle.rate * 30 / pi"/>
-      <source line="c = joint:carrier_axle.rate * 30 / pi"/>
+      <source line="# rpm ⇄ rad/s とウィリスの式は標準ライブラリ（radps / rpm / planet_carrier）"/>
+      <source line="joint:sun_axle.target = radps(ns)      # 速度モータの目標 (rad/s)"/>
+      <source line="joint:ring_axle.target = radps(nr)"/>
+      <source line="s = rpm(joint:sun_axle.rate)"/>
+      <source line="c = rpm(joint:carrier_axle.rate)"/>
       <source line="scope:sun_rpm = s"/>
-      <source line="scope:ring_rpm = joint:ring_axle.rate * 30 / pi"/>
+      <source line="scope:ring_rpm = rpm(joint:ring_axle.rate)"/>
       <source line="scope:carrier_rpm = c"/>
-      <source line="scope:carrier_theory_rpm = (Za * ns + Zc * nr) / (Za + Zc)"/>
-      <source line="scope:planet_rpm = joint:planet1_pin.rate * 30 / pi"/>
+      <source line="scope:carrier_theory_rpm = planet_carrier(ns, nr, Za, Zc)"/>
+      <source line="scope:planet_rpm = rpm(joint:planet1_pin.rate)"/>
       <source line="scope:planet_theory_rpm = -(s - c) * Za / Zb"/>
       <source line="scope:ratio = select(abs(c) &gt; 0.5, s / c, 0)   # 太陽 / キャリヤ（キャリヤがほぼ止まっていれば 0）"/>
     </formula>

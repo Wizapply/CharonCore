@@ -20,8 +20,8 @@
 # （下の ui:standby:dim.visible。Canvas "standby" は頭の前に付いてくる板 = HMD にも出る）。
 # キーの回数は開始・Reset で 0 に戻るので、delay の最初の値 0 と揃う（Reset の直後に押した
 # ことにならない）。状態は制御盤の「地震」スイッチ（param:start）そのもの。
-go = key:space > delay(key:space)
-halt = key:s > delay(key:s)
+go = increased(key:space)        # 押した瞬間（標準ライブラリ: 前の評価より増えた）
+halt = increased(key:s)
 # 波形を最後まで流したら（終わってから 3 秒 = 揺れの名残りと物が落ち着くのを見せてから）S と同じく
 # 最初の状態へ戻して待機。duration が 0（CSV が読めない）のときは戻さない（Reset を繰り返さない）。
 # t は下で進める再生の時計（ここで読むのは前のステップの値）。
@@ -36,7 +36,7 @@ on = param:start > 0.5
 amp = param:gain * on
 
 # 再生の時計: スイッチを入れると 0 から進み、切ると 0 に戻る（入れ直すと最初から）。
-t = select(on, delay(t) + dt, 0)
+t = timer(on)                    # 標準ライブラリ: on の間の経過時間、切れば 0
 table:quake.time = t
 
 ax = 0.01 * amp * table:quake.EW
@@ -53,20 +53,20 @@ c0 = 0.7037      # 2 ζ ω0
 k0 = 0.2527      # ω0²
 
 # 床の加速度（ウォッシュアウト後）。±3 G で頭打ち（壊れた波形の安全弁）。
-axr = saturate(ax - c0 * vx - k0 * px, -30, 30)
-azr = saturate(az - c0 * vz - k0 * pz, -30, 30)
-ayr = saturate(ay - c0 * vy - k0 * py, -30, 30)
-vx = integrate(axr)
-px = integrate(vx)
-vz = integrate(azr)
-pz = integrate(vz)
-vy = integrate(ayr)
-py = integrate(vy)
+# 1 軸ぶん: 入力の加速度 a → 床の加速度・速度・変位（ウォッシュアウト x'' + c0 x' + k0 x = a）
+def washout_axis(a) -> (acc, vel, pos)
+  acc = saturate(a - c0 * vel - k0 * pos, -30, 30)
+  vel = integrate(acc)
+  pos = integrate(vel)
+end
+axr, vx, px = washout_axis(ax)
+azr, vz, pz = washout_axis(az)
+ayr, vy, py = washout_axis(ay)
 
 # 部屋の変位（シミュレートを始めたときの位置から）。
-x0 = select(time > 0, delay(x0), body:room.x)
-y0 = select(time > 0, delay(y0), body:room.y)
-z0 = select(time > 0, delay(z0), body:room.z)
+x0 = initial(body:room.x)        # 標準ライブラリ: 最初の評価の値を保つ
+y0 = initial(body:room.y)
+z0 = initial(body:room.z)
 dx = body:room.x - x0
 dy = body:room.y - y0
 dz = body:room.z - z0
@@ -75,16 +75,19 @@ M = 100000       # 部屋の質量 (kg)。シーンの <body name="room" mass> �
 kp = 625         # 25² (1/s²)
 kd = 50          # 2 × 25 (1/s)
 # 物理は「速度を進めてから位置を進める」ので、位置の目標は 1 刻み先（px + vx dt）。
-body:room.fx = M * (axr + kd * (vx - body:room.vx) + kp * (px + vx * dt - dx))
-body:room.fz = M * (azr + kd * (vz - body:room.vz) + kp * (pz + vz * dt - dz))
-body:room.fy = M * (ayr + kd * (vy - body:room.vy) + kp * (py + vy * dt - dy))
+# 1 軸の力: 目標の加速度・速度・変位（acc vel pos）と部屋の速度 v・変位 d → 力
+def room_force(acc, vel, pos, v, d) = M * (acc + kd * (vel - v) + kp * (pos + vel * dt - d))
+body:room.fx = room_force(axr, vx, px, body:room.vx, dx)
+body:room.fz = room_force(azr, vz, pz, body:room.vz, dz)
+body:room.fy = room_force(ayr, vy, py, body:room.vy, dy)
 
 # 向きを保つ（rx ry rz = オイラー角 rad。小さい角なので軸ごとに独立）。慣性の目安は
 # 当たり判定の外接箱（7 × 2.8 × 10.6 m）のいちばん小さい軸で M × 5 → 余裕を見て M × 4。
 Ir = M * 4
-body:room.tx = -Ir * (400 * body:room.rx + 40 * body:room.wx)
-body:room.ty = -Ir * (400 * body:room.ry + 40 * body:room.wy)
-body:room.tz = -Ir * (400 * body:room.rz + 40 * body:room.wz)
+def hold_angle(r, w) = -Ir * (400 * r + 40 * w)   # 1 軸の向きを保つトルク（角度 r・角速度 w）
+body:room.tx = hold_angle(body:room.rx, body:room.wx)
+body:room.ty = hold_angle(body:room.ry, body:room.wy)
+body:room.tz = hold_angle(body:room.rz, body:room.wz)
 
 # ---- 計測（スコープ・制御盤のグラフ）---------------------------------------------
 scope:time_s = t

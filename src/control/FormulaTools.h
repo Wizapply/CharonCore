@@ -20,5 +20,17 @@ std::string formulaRunJson(const std::string& body);
 // 書き方の仕様（Markdown）= formula::formulaSpecText + 信号の一覧。
 std::string formulaSpecMarkdown();
 
+// 関数ファイル（assets/formulas/lib/*.fml = 標準ライブラリ lib/std と use の関数ファイル）を
+// 実行中に読む・直す口。書いたファイルはエンジンが 1 秒以内に気づき、テキストの計算式を
+// 起こし直す（ControlComponent::watchFormulaFiles）。
+//   一覧 → {files:[{name, functions, error?}], status}
+std::string formulaLibraryListJson();
+//   中身（テキスト。無ければ空）
+std::string formulaLibraryRead(const std::string& name);
+//   書く前の検査 → {ok, error?, functions}
+std::string formulaLibraryCheckJson(const std::string& name, const std::string& text);
+//   書く（読めないテキストは書かない）→ {ok, error?, functions, path}
+std::string formulaLibraryWriteJson(const std::string& name, const std::string& text);
+
 }  // namespace control
 }  // namespace wizengine

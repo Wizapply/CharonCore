@@ -111,10 +111,23 @@ BOOL WINAPI onConsoleCtrl(DWORD type) {
 #endif
 
 // 計算式の道具（/formula/spec・check・run。保存しない・シーンを触らない純粋な処理）。
-std::string formulaToolsHandler(const std::string& op, const std::string& body) {
-    if (op == "spec") return wizengine::control::formulaSpecMarkdown();
-    if (op == "check") return wizengine::control::formulaCheckJson(body);
-    return wizengine::control::formulaRunJson(body);
+// 関数ファイルを書く（lib.write）のはエディタカメラのページだけ（canWrite）。
+std::string formulaToolsHandler(const std::string& op, const std::string& name,
+                                const std::string& body, bool canWrite) {
+    namespace ctl = wizengine::control;
+    if (op == "spec") return ctl::formulaSpecMarkdown();
+    if (op == "check") return ctl::formulaCheckJson(body);
+    if (op == "run") return ctl::formulaRunJson(body);
+    if (op == "lib.list") return ctl::formulaLibraryListJson();
+    if (op == "lib.read") return ctl::formulaLibraryRead(name);
+    if (op == "lib.check") return ctl::formulaLibraryCheckJson(name, body);
+    if (op == "lib.write") {
+        if (!canWrite) {
+            return "{\"ok\":false,\"error\":\"関数ファイルを書けるのはエディタカメラのページだけです\"}";
+        }
+        return ctl::formulaLibraryWriteJson(name, body);
+    }
+    return "{}";
 }
 
 void installStopHandler() {
@@ -833,7 +846,12 @@ int run(int argc, char** argv) {
                 [controlComp](const std::string& formula) {
                     return controlComp->samplesCsv(formula);
                 });
-            ep->http->setFormulaTools(formulaToolsHandler);
+            ep->http->setFormulaTools([&scene, camIndex](const std::string& op,
+                                                         const std::string& name,
+                                                         const std::string& body) {
+                return formulaToolsHandler(op, name, body,
+                                           scene.editorEnabled() && camIndex == scene.editorCamera());
+            });
 
             // このカメラの音（音声のスレッドが 10 ms ごとに作る）→ 音声のトラック。
             audioOut->setSink(camIndex, [rtc](const int16_t* pcm, std::size_t frames,
@@ -1042,7 +1060,10 @@ int run(int argc, char** argv) {
             [controlComp](const std::string& formula) {
                 return controlComp->samplesCsv(formula);
             });
-        controlHttp->setFormulaTools(formulaToolsHandler);
+        controlHttp->setFormulaTools([](const std::string& op, const std::string& name,
+                                        const std::string& body) {
+            return formulaToolsHandler(op, name, body, false);  // Window モードにエディタは無い
+        });
         listener->mount(*controlHttp, "/cam0");
 
         // 窓のキー / マウス（GStreamer のスレッドから来る）→ その窓のカメラのコマンド。

@@ -109,7 +109,72 @@
   // ステータスに出て、何も変わらない。
   let fxOpen = false;
   let fxStatusSeq = -1;
+  // 'formula' = 計算式（✓ 適用 = edit.formula.text）、'lib' = 関数ファイル
+  // （assets/formulas/lib/*.fml。✓ 保存 = POST formula/lib。エンジンが 1 秒以内に気づいて
+  // テキストの計算式を起こし直す）。
+  let fxMode = 'formula';
+  function fxSetMode(mode, name) {
+    fxMode = mode;
+    document.getElementById('fxTitle').textContent =
+      mode === 'lib' ? '📚︎ 関数ファイル ' + name : '📝︎ 数式で編集';
+    document.getElementById('fxTemplate').hidden = mode === 'lib';
+    document.getElementById('fxName').readOnly = mode === 'lib';
+  }
+  // 関数ファイルの一覧を見出しの選択に入れる。
+  async function fxFillLibraries() {
+    const sel = document.getElementById('fxLib');
+    let h = '<option value="">📚 関数ファイル…</option>';
+    try {
+      const j = await (await fetch('formula/lib')).json();
+      for (const f of j.files || []) {
+        h += '<option value="' + ndEsc(f.name) + '">' + ndEsc(f.name) +
+             (f.name === 'lib/std' ? '（標準ライブラリ）' : '') + ' — ' + f.functions + ' 関数' +
+             (f.error ? ' ⚠' : '') + '</option>';
+      }
+    } catch (e) { /* 一覧が取れなくても新規は作れる */ }
+    h += '<option value="+">＋ 新しい関数ファイル…</option>';
+    if (fxMode === 'lib') h += '<option value="-">↩ 計算式へ戻る</option>';
+    sel.innerHTML = h;
+    sel.value = '';
+  }
+  async function pickFormulaLibrary(v) {
+    document.getElementById('fxLib').value = '';
+    if (!v) return;
+    if (v === '-') {
+      openFormulaText(typeof ndFormula !== 'undefined' && ndFormula ? ndFormula : 'formula');
+      return;
+    }
+    let name = v;
+    if (v === '+') {
+      const n = prompt('新しい関数ファイルの名前（英数字と _ -。assets/formulas/lib/<名前>.fml になり、' +
+                       '式からは use "lib/<名前>" で読む）', 'mylib');
+      if (!n) return;
+      name = 'lib/' + n.trim().replace(/\.fml$/, '');
+    }
+    await openFormulaLibrary(name, v === '+');
+  }
+  async function openFormulaLibrary(name, isNew) {
+    let text = '';
+    if (!isNew) {
+      try { text = await (await fetch('formula/lib?name=' + encodeURIComponent(name))).text(); }
+      catch (e) { text = ''; }
+    }
+    if (isNew || !text) {
+      text = '# 関数ファイル ' + name + '（式から use "' + name + '" で読む）。書けるのは def と' +
+             '名前付きの定数だけ。\n\n# 例: 2 乗の和の平方根\ndef norm2(x, y) = sqrt(x * x + y * y)\n';
+    }
+    document.getElementById('fxName').value = name;
+    document.getElementById('fxText').value = text;
+    document.getElementById('fxStatus').textContent = isNew ? '新しい関数ファイル（✓ で保存）' : '';
+    fxSetMode('lib', name);
+    document.getElementById('fxEd').hidden = false;
+    fxOpen = true;
+    fxFillLibraries();
+    checkFormulaText(true);
+  }
   function openFormulaText(name, isNew) {
+    fxSetMode('formula', '');
+    fxFillLibraries();
     const a = formulaAssets().find((x) => x.name === name);
     document.getElementById('fxName').value = name || 'formula';
     document.getElementById('fxText').value = a && !isNew ? (a.text || '') : '';
@@ -142,7 +207,10 @@
     const seq = ++fxCheckSeq;
     const text = document.getElementById('fxText').value;
     try {
-      const r = await fetch('formula/check', { method: 'POST', body: text });
+      const url = fxMode === 'lib'
+        ? 'formula/lib/check?name=' + encodeURIComponent(document.getElementById('fxName').value)
+        : 'formula/check';
+      const r = await fetch(url, { method: 'POST', body: text });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const j = await r.json();
       if (seq !== fxCheckSeq) return;
@@ -161,7 +229,9 @@
       '" data-col="' + (d.col || 0) + '" title="クリックでこの場所へ">' +
       (kind === 'err' ? '✗ ' : '⚠ ') + ndEsc(d.message) + '</div>';
     let h = '';
-    if (j.ok) {
+    if (j.ok && fxMode === 'lib') {
+      h += '<div class="fxDiagRow okay">✓ 問題なし（関数 ' + j.functions + ' 個）</div>';
+    } else if (j.ok) {
       h += '<div class="fxDiagRow okay">✓ 問題なし（ノード ' + j.nodes + '、関数の呼び出し ' + j.calls +
            '、入力 ' + (j.inputs || []).length + '、出力 ' + (j.outputs || []).length + '）</div>';
     }
@@ -202,7 +272,8 @@
       const name = document.getElementById('fxName').value || 'formula';
       const [spec, check] = await Promise.all([
         fetch('formula/spec').then((r) => r.text()),
-        fetch('formula/check', { method: 'POST', body: text }).then((r) => r.json()),
+        fetch(fxMode === 'lib' ? 'formula/lib/check?name=' + encodeURIComponent(name) : 'formula/check',
+              { method: 'POST', body: text }).then((r) => r.json()),
       ]);
       const names = (list) => (list || []).map((x) => x.name).filter((x) => x).join(' ') || '(なし)';
       const f = sceneData.formulas || {};
@@ -214,7 +285,8 @@
         '- joint: ' + names(sceneData.joints) + '\n' +
         '- param: ' + params + '\n' +
         '- table: ' + names(f.tables) + '\n\n' +
-        '## 今の式（計算式 "' + name + '"）\n```text\n' + text + (text.endsWith('\n') ? '' : '\n') + '```\n\n' +
+        (fxMode === 'lib' ? '## 今の関数ファイル（' + name + '.fml。def と名前付きの定数だけ）\n```text\n'
+                          : '## 今の式（計算式 "' + name + '"）\n```text\n') + text + (text.endsWith('\n') ? '' : '\n') + '```\n\n' +
         '## 今の検査結果\n';
       if (check.ok && !(check.warnings || []).length) out += '- 問題なし\n';
       for (const d of check.errors || []) out += '- エラー: ' + d.message + '\n';
@@ -243,7 +315,23 @@
     document.execCommand('copy');
     ta.remove();
   }
-  function applyFormulaText() {
+  async function applyFormulaText() {
+    if (fxMode === 'lib') {
+      const name = document.getElementById('fxName').value;
+      const st = document.getElementById('fxStatus');
+      st.textContent = '保存中…';
+      try {
+        const j = await (await fetch('formula/lib?name=' + encodeURIComponent(name),
+          { method: 'POST', body: document.getElementById('fxText').value })).json();
+        st.textContent = j.ok
+          ? '保存しました（' + j.functions + ' 関数、' + j.path + '）。テキストの計算式は 1 秒ほどで起こし直されます'
+          : '保存できません: ' + (j.error || '?');
+        if (j.ok) fxFillLibraries();
+      } catch (e) {
+        st.textContent = '保存できません: ' + (e.message || e);
+      }
+      return;
+    }
     const name = cleanAssetName(document.getElementById('fxName').value || '');
     if (!name) return;
     document.getElementById('fxName').value = name;

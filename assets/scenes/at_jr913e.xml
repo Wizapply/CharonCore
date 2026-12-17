@@ -161,19 +161,27 @@
       <source line="rpm = trans:jr913e.engine_rpm"/>
       <source line="kmh = trans:jr913e.speed_kmh"/>
       <source line=""/>
-      <source line="th_wot = (t &gt; 1) * (t &lt; 30)"/>
-      <source line="br_wot = (t &gt; 30) * 0.25"/>
-      <source line="th_city = curve(t, 0, 0, 1, 0, 1.05, 0.3, 10, 0.3, 10.05, 0.15, 25, 0.15, 25.05, 1, 32, 1, 32.05, 0, 100, 0)"/>
-      <source line="br_city = curve(t, 0, 0, 45, 0, 45.05, 0.12, 100, 0.12)"/>
-      <source line="th = select(prog &lt; 0.5, param:throttle, select(prog &lt; 1.5, th_wot, select(prog &lt; 2.5, th_city, t &gt; 1)))"/>
-      <source line="br = select(prog &lt; 0.5, param:brake, select(prog &lt; 1.5, br_wot, select(prog &lt; 2.5, br_city, 1)))"/>
+      <source line="# 運転のしかた（prog）と時刻 t → アクセルとブレーキ（手動のときは制御盤の値 throttle / brake）"/>
+      <source line="def program_pedals(prog, t, throttle, brake) -&gt; (th, br)"/>
+      <source line="  th_wot = (t &gt; 1) * (t &lt; 30)"/>
+      <source line="  br_wot = (t &gt; 30) * 0.25"/>
+      <source line="  th_city = curve(t, 0, 0, 1, 0, 1.05, 0.3, 10, 0.3, 10.05, 0.15, 25, 0.15, 25.05, 1, 32, 1, 32.05, 0, 100, 0)"/>
+      <source line="  br_city = curve(t, 0, 0, 45, 0, 45.05, 0.12, 100, 0.12)"/>
+      <source line="  th = select(prog &lt; 0.5, throttle, select(prog &lt; 1.5, th_wot, select(prog &lt; 2.5, th_city, t &gt; 1)))"/>
+      <source line="  br = select(prog &lt; 0.5, brake, select(prog &lt; 1.5, br_wot, select(prog &lt; 2.5, br_city, 1)))"/>
+      <source line="end"/>
+      <source line="th, br = program_pedals(prog, t, param:throttle, param:brake)"/>
       <source line="# 手動以外はいつも D"/>
       <source line="sel = select(prog &lt; 0.5, param:shifter, 3)"/>
       <source line=""/>
       <source line="# ---- エンジン（燃焼・摩擦込みの正味のトルク。アイドル制御と燃料カットは AT の &lt;engine&gt; が持つ）"/>
-      <source line="wot = curve(rpm, 0, 0, 800, 200, 1000, 267, 1250, 349, 1500, 431, 1600, 462, 1700, 472, 1800, 475, 5600, 475, 5800, 470, 6000, 464, 6200, 457, 6400, 445, 6600, 418, 6850, 378, 7000, 354)"/>
-      <source line="fric = 12 + 0.004 * rpm + 0.0000012 * rpm * rpm"/>
-      <source line="tq = th * min(wot, 220) + lag(th * max(wot - 220, 0), 0.35) - fric"/>
+      <source line="# 回転数 rpm・開度 th → 正味のトルク（全開の曲線、220 N m を超える過給のぶんは 0.35 s 遅れる、摩擦は 2 次式）"/>
+      <source line="def engine_torque(rpm, th) -&gt; tq"/>
+      <source line="  wot = curve(rpm, 0, 0, 800, 200, 1000, 267, 1250, 349, 1500, 431, 1600, 462, 1700, 472, 1800, 475, 5600, 475, 5800, 470, 6000, 464, 6200, 457, 6400, 445, 6600, 418, 6850, 378, 7000, 354)"/>
+      <source line="  fric = 12 + 0.004 * rpm + 0.0000012 * rpm * rpm"/>
+      <source line="  tq = th * min(wot, 220) + lag(th * max(wot - 220, 0), 0.35) - fric"/>
+      <source line="end"/>
+      <source line="tq = engine_torque(rpm, th)"/>
       <source line=""/>
       <source line="trans:jr913e.engine_torque = tq"/>
       <source line="trans:jr913e.throttle = th"/>

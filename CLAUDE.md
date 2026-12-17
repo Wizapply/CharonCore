@@ -1398,6 +1398,17 @@ WheelController**。`<body>` に `<vehicle>` 節を書いたオブジェクト�
   状態 / 係数への定数 / 本体の中の輪 / 入れ子 / curve）、エラーの文（信号・定数でない名前・
   再帰・引数の数・end 抜け・ライブラリとの衝突）。V6 の combustion をバンク・気筒の関数で
   書き直して（243 → 201 行、28 か所の繰り返しが消えた）元の式と出力がビット一致。
+- **同梱シーンの式は関数でまとめてある**（どれも書き直す前と出力がビット一致 = C++ / LuaJIT の両方・
+  テキストの往復も。比べたのは HEAD の式）: V6 の combustion（気筒・バンクに加えて吸気温度
+  `intake_temp`・コンプレッサーの効率 / 速度線 `compressor_eff` / `compressor_pr`・閉じ込める空気
+  `trapped_air`・熱 `heat`・排気温度 `exhaust_temp`・ECU の目標過給圧 `ecu_target`・タービン `turbine`）・
+  valvetrain（カムの位相ロック `camlock` / `camlock_vtc`・バルブのリフト `lift`）・dyno（`dynamometer`・
+  `freerun`・`car`）、at_jr913e の driver（`program_pedals`・`engine_torque`）、planetary_gear
+  （標準ライブラリの `rpm` / `radps` / `planet_carrier`）、double_wishbone の rig（`timer` / `initial` +
+  `lib/kinematics`）、地震の quake（`samples/earthquake/quake.txt`: `washout_axis`・`room_force`・
+  `hold_angle` + `increased` / `timer` / `initial`）。小さい式（cloth・control_arm・shm_demo・vehicle の
+  cruise・at_jr913e の anim）は繰り返しが無いのでそのまま。**標準ライブラリの関数を使うので、
+  assets/formulas/lib/std.fml が無いとこれらの式は起こせない**（警告が出て式が空になる）。
 - **関数ファイル（`use "lib/名前"`）**: 一番外に `use "lib/kinematics"` と書くと
   `assets/formulas/lib/kinematics.fml` の def を読む（シーンをまたいで関数を使い回す。名前は
   英数字と _ - を / でつないだ assets/formulas/ からのパス、拡張子なし）。ファイルに書けるのは
@@ -1423,8 +1434,8 @@ WheelController**。`<body>` に `<vehicle>` 節を書いたオブジェクト�
 - **LLM で直しやすくする口（仕様・検査・試し回し）**:
   * **仕様の文書** `GET <prefix>/formula/spec`（Markdown を text/plain で）= 文法とよくある間違い・
     組み込み関数の表（`FormulaSpec.cpp` の `builtinDocs`。`formulaBuiltinFunctions` と名前を
-    突き合わせ、説明の無い関数は「(説明なし)」で出る）・標準ライブラリ（`FormulaLibrary.cpp` の
-    def の直前の `# ` 行と `# ---- ` の見出しから）・信号の一覧（`control/ControlSpec.cpp`。量の名前は
+    突き合わせ、説明の無い関数は「(説明なし)」で出る）・標準ライブラリと関数ファイル（`lib/*.fml` の
+    def の直前の `# ` 行と `# ---- ` の見出しから = ファイルを直せば一覧も変わる）・信号の一覧（`control/ControlSpec.cpp`。量の名前は
     ControlSignals の表から）。中身は `control::formulaSpecMarkdown`。
   * **エラー**: 場所は `line 3, col 12`（列は文字単位）、一番外の文ごとに読み続けて**全部**を返す
     （20 件まで。複数行の def で壊れたら end まで飛ばして続ける）、展開のエラー（知らない関数・
@@ -1461,7 +1472,26 @@ WheelController**。`<body>` に `<vehicle>` 節を書いたオブジェクト�
   一番外が 797 → 433 項目（箱 8 個）、cylinder の中は 57 項目（中の箱 3 個・ピン 17 個）、
   volume の中へ入ってパンくずで戻る、全部の箱の入力ポートに線があり、使わない出力（`_`）だけ
   線が無い、関数の無い計算式は従来の表示。
-- **標準ライブラリ**（`FormulaLibrary.cpp` の `formulaLibraryText`）: 同じ書式の def の並びで、
+- **標準ライブラリは C++ に焼き込まない = `assets/formulas/lib/std.fml`**（実行中にユーザー・LLM が
+  直せるように。以前は `FormulaLibrary.cpp` の文字列）。`FormulaText.cpp` の `loadLibrary` が式を
+  起こすたびに更新時刻 + 大きさを見て、変わっていれば読み直す（同じなら前に読んだ中身）。
+  **壊れた・消えた**ら前に読めた中身のまま続け、理由を式の警告・ステータス・ログ・仕様の文書の
+  「注意」に出す（`formulaLibraryStatus`。一度も読めていなければ空 = ライブラリの関数を使う式は
+  「知らない関数」）。読み直しで FuncDef が消えないよう、式を起こす間は中身を shared_ptr で握る。
+  **実行中の読み直し**: ControlComponent（PHYSICS、エディタ中も）が 1 秒ごとに
+  `formulaFilesStamp`（std.fml とこれまでに use で読んだ関数ファイルの更新時刻 + 大きさ）を見て、
+  変わったらテキストで書いた計算式を全部起こし直し、計算が変わった式（`formulaSignature`）だけ
+  `replaceFormulaAsset` で差し替える（変わらない式の制御器は作り直さない = 状態が続く。起こせない
+  式は前のグラフのまま、ステータスに本数）。**ブラウザから直す**: 数式エディタの見出しの
+  「📚 関数ファイル…」で std / lib/* を開いて直し ✓ で保存（打つたびに検査、新しいファイルも作れる）。
+  口は `GET <prefix>/formula/lib`（一覧 = 名前・関数の数・問題）・`GET …/formula/lib?name=lib/x`
+  （中身）・`POST …/formula/lib/check?name=`（検査）・`POST …/formula/lib?name=`（書く。**読めない
+  テキストは書かない**、エディタカメラのページだけ = main の handler、Window モードは不可）、中身は
+  `control/FormulaTools.cpp`。書く先は実行フォルダの assets/（保存したシーンと同じ = リポジトリの
+  assets/ へは手で写す）。確認: 単体テスト（一時フォルダで std.fml を書き換えて読み直す・壊すと
+  前の中身・消しても前の中身・直すと戻る・更新の要約が変わる）、実機で口から kinematics.fml を
+  書き換えて rig が 1 秒で起こし直される・壊れたテキストは書かない・数式エディタで std を開いて検査。
+- **標準ライブラリの中身**（`assets/formulas/lib/std.fml`）: 同じ書式の def の並びで、
   どの式からも呼べる（展開されて普通のノードになる = 実行系は無変更）。本体が読めるのは
   引数・本体の変数・time / dt / pi だけ、中から呼べるのはライブラリの関数だけ（利用者が
   同じ名前を書いても中身は変わらない）。**利用者の式が同じ名前を def で書く・一番外の変数に

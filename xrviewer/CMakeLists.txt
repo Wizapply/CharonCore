@@ -121,7 +121,6 @@ set(XRVIEWER_SOURCES
     ${CHARON_ROOT}/src/core/Xml.cpp
     ${CHARON_ROOT}/src/document/SceneDocument.cpp
     ${CHARON_ROOT}/src/formula/Formula.cpp
-    ${CHARON_ROOT}/src/formula/FormulaLibrary.cpp
     ${CHARON_ROOT}/src/formula/FormulaSpec.cpp
     ${CHARON_ROOT}/src/formula/FormulaText.cpp
     ${CHARON_ROOT}/src/formula/FormulaXml.cpp

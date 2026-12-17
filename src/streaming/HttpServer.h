@@ -64,10 +64,16 @@ public:
     //   GET  "<prefix>/formula/spec"  … 書き方の仕様（Markdown）
     //   POST "<prefix>/formula/check" … 本文 = 数式のテキスト → 検査の結果（JSON）
     //   POST "<prefix>/formula/run"   … 本文 = JSON → 試し回しの結果（JSON）
-    // handler は (op = "spec" | "check" | "run", 本文) を受けて応答の本文を返す
-    // （中身は control/FormulaTools）。無ければ 503。
-    using FormulaToolsHandler = std::function<std::string(const std::string& op,
-                                                          const std::string& body)>;
+    //   GET  "<prefix>/formula/lib"            … 関数ファイルの一覧（JSON）
+    //   GET  "<prefix>/formula/lib?name=lib/x" … その中身（テキスト）
+    //   POST "<prefix>/formula/lib/check?name=" … 本文 = テキスト → 書く前の検査（JSON）
+    //   POST "<prefix>/formula/lib?name="       … 本文 = テキスト → 書く（JSON。エディタカメラの
+    //                                             ページだけ = main の handler が断る）
+    // handler は (op = "spec" | "check" | "run" | "lib.list" | "lib.read" | "lib.check" |
+    // "lib.write", name = ?name=, 本文) を受けて応答の本文を返す（中身は control/FormulaTools）。
+    // 無ければ 503。
+    using FormulaToolsHandler = std::function<std::string(
+        const std::string& op, const std::string& name, const std::string& body)>;
     void setFormulaTools(FormulaToolsHandler handler);
 
     // "<prefix>/clip?file=audio/x.wav": assets/ の音のファイルをそのまま返す（Inspector の

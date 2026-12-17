@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <filesystem>
 #include <map>
 #include <sstream>
 #include <string>
@@ -10,7 +12,8 @@
 //   * 文法とよくある間違いはここに書いた文（FormulaText.h の書式と同じ内容）
 //   * 組み込み関数は下の表（kBuiltins）。FormulaText.cpp の関数表と名前が揃っているかを
 //     作るたびに確かめ、表に無い名前は「(説明なし)」で出す（足し忘れが一覧で見える）
-//   * 標準ライブラリは FormulaLibrary.cpp の def の直前の「# 」の行と「# ---- 」の見出し
+//   * 標準ライブラリ（assets/formulas/lib/std.fml）と関数ファイル（lib/*.fml）は、def の直前の
+//     「# 」の行と「# ---- 」の見出しから（ファイルを直せば一覧も変わる）
 namespace wizengine {
 namespace formula {
 
@@ -141,10 +144,10 @@ struct LibFunc {
     std::string section, signature, text;
 };
 
-// FormulaLibrary.cpp の本文から: 「# ---- 見出し」・def の直前の「# 説明」の行・def の行。
-std::vector<LibFunc> libraryDocs() {
+// .fml の本文から: 「# ---- 見出し」・def の直前の「# 説明」の行・def の行。
+std::vector<LibFunc> libraryDocs(const std::string& text) {
     std::vector<LibFunc> out;
-    std::istringstream in(formulaLibraryText());
+    std::istringstream in(text);
     std::string line, section, comment;
     while (std::getline(in, line)) {
         if (line.rfind("# ---- ", 0) == 0) {
@@ -185,14 +188,42 @@ std::string formulaSpecText() {
         }
         o << "| `" << it->second->signature << "` | " << it->second->text << " |\n";
     }
-    o << "\n## 標準ライブラリ（def で書いた関数。そのまま呼べる）\n";
-    std::string section;
-    for (const LibFunc& f : libraryDocs()) {
-        if (f.section != section) {
-            section = f.section;
-            o << "\n### " << section << "\n| 関数 | 説明 |\n|---|---|\n";
+    auto table = [&o](const std::string& text, const char* level) {
+        std::string section = "\x01";
+        for (const LibFunc& f : libraryDocs(text)) {
+            if (f.section != section) {
+                section = f.section;
+                o << "\n" << level << " " << (section.empty() ? std::string("関数") : section)
+                  << "\n| 関数 | 説明 |\n|---|---|\n";
+            }
+            o << "| `" << f.signature << "` | " << (f.text.empty() ? "(説明なし)" : f.text) << " |\n";
         }
-        o << "| `" << f.signature << "` | " << (f.text.empty() ? "(説明なし)" : f.text) << " |\n";
+    };
+    o << "\n## 標準ライブラリ（assets/formulas/lib/std.fml。use なしでそのまま呼べる。"
+         "実行中に直してよい = 直すとテキストの計算式は自動で起こし直される）\n";
+    const std::string status = formulaLibraryStatus();
+    if (!status.empty()) o << "\n> 注意: " << status << "\n";
+    table(formulaLibraryText(), "###");
+    // use で読む関数ファイル（assets/formulas/lib/*.fml の std 以外）。
+    std::vector<std::string> files;
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it("assets/formulas/lib", ec), end; !ec && it != end;
+         it.increment(ec)) {
+        const auto& p = it->path();
+        if (p.extension() == ".fml" && p.stem() != "std") files.push_back(p.stem().string());
+    }
+    std::sort(files.begin(), files.end());
+    if (!files.empty()) {
+        o << "\n## 関数ファイル（assets/formulas/lib/。式の一番外に use \"lib/名前\" と書いて読む）\n";
+        for (const auto& f : files) {
+            std::string text, reason;
+            o << "\n### use \"lib/" << f << "\"\n";
+            if (!formulaReadLibraryFile("lib/" + f, text, reason)) {
+                o << "（読めません: " << reason << "）\n";
+                continue;
+            }
+            table(text, "####");
+        }
     }
     o << kRun;
     return o.str();

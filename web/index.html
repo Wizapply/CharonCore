@@ -2200,13 +2200,15 @@
       <div class="ndBack" onclick="closeFormulaText()" title="クリックで閉じる"></div>
       <div class="ndWin">
         <div class="ndHead">
-          <span class="ndTitle">📝&#xFE0E; 数式で編集</span>
+          <span class="ndTitle" id="fxTitle">📝&#xFE0E; 数式で編集</span>
           <input id="fxName" class="txt" type="text" spellcheck="false"
                  title="計算式の名前（英数字と _ -）。既にあれば置き換える">
           <button onclick="applyFormulaText()"
                   title="この式でノードのグラフを作り直す（同じ名前があれば置き換え）">✓ 適用</button>
           <select id="fxTemplate" class="strSel" onchange="insertFormulaTemplate(this.value)"
                   title="雛形の式を差し込む（いまのテキストは置き換え）"></select>
+          <select id="fxLib" class="strSel" onchange="pickFormulaLibrary(this.value)"
+                  title="関数ファイル（assets/formulas/lib/*.fml。標準ライブラリ lib/std と use で読むファイル）を開いて直す。保存するとテキストの計算式は自動で起こし直される"></select>
           <button onclick="checkFormulaText(true)"
                   title="保存せずに検査する（打つたびにも自動で検査している）">🔍 検査</button>
           <button onclick="openFormulaSpec()"

@@ -104,51 +104,37 @@
       <source line="# 高速で 0。部分負荷は遅角（ミラーサイクル = 実圧縮を減らしてポンプ損失を減らす）。"/>
       <source line="vtc_map = curve(rpm, 0, -0.17453, 1500, -0.5236, 3500, -0.5236, 5000, 0, 7000, 0)"/>
       <source line="vtc = ratelimit(lerp(0.698132, vtc_map, throttle), 5, 5)   # 電動 VTC は速い（5 rad/s）"/>
+      <source line="# カムシャフトの速度モータの目標: クランクの半分の速さ + 位相のずれをゲイン K で戻す（吸気は VTC の位相を足す）"/>
+      <source line="def camlock(w, th, cam) = w / 2 + K * (th / 2 - cam)"/>
+      <source line="def camlock_vtc(w, th, cam, vtc) = w / 2 + K * (th / 2 + vtc / 2 - cam)"/>
+      <source line="# バルブのリフト: カム角 cam をローブの中心へずらして（center）-180..180 度へ折り返し、余弦形のリフト（最大 L）"/>
+      <source line="def lift(cam, center, L) -&gt; y"/>
+      <source line="  d = wrap(cam + center)"/>
+      <source line="  y = L * 0.5 * (1 + cos(pi * d / q)) * (abs(d) &lt; q)"/>
+      <source line="end"/>
+      <source line=""/>
       <source line="cRi = joint:camRi.angle"/>
       <source line="cRe = joint:camRe.angle"/>
-      <source line="joint:camRi.target = w / 2 + K * (th / 2 + vtc / 2 - cRi)"/>
-      <source line="joint:camRe.target = w / 2 + K * (th / 2 - cRe)"/>
       <source line="cLi = joint:camLi.angle"/>
       <source line="cLe = joint:camLe.angle"/>
-      <source line="joint:camLi.target = w / 2 + K * (th / 2 + vtc / 2 - cLi)"/>
-      <source line="joint:camLe.target = w / 2 + K * (th / 2 - cLe)"/>
+      <source line="joint:camRi.target = camlock_vtc(w, th, cRi, vtc)"/>
+      <source line="joint:camRe.target = camlock(w, th, cRe)"/>
+      <source line="joint:camLi.target = camlock_vtc(w, th, cLi, vtc)"/>
+      <source line="joint:camLe.target = camlock(w, th, cLe)"/>
       <source line=""/>
-      <source line="e1i = cRi + 2.1816616     # カム角 - ローブの中心"/>
-      <source line="d1i = atan2(sin(e1i), cos(e1i))"/>
-      <source line="joint:in1.target = Li * 0.5 * (1 + cos(pi * d1i / q)) * (abs(d1i) &lt; q)"/>
-      <source line="e1e = cRe - 2.1816616     # カム角 - ローブの中心"/>
-      <source line="d1e = atan2(sin(e1e), cos(e1e))"/>
-      <source line="joint:ex1.target = Le * 0.5 * (1 + cos(pi * d1e / q)) * (abs(d1e) &lt; q)"/>
-      <source line="e2i = cLi + 1.1344640     # カム角 - ローブの中心"/>
-      <source line="d2i = atan2(sin(e2i), cos(e2i))"/>
-      <source line="joint:in2.target = Li * 0.5 * (1 + cos(pi * d2i / q)) * (abs(d2i) &lt; q)"/>
-      <source line="e2e = cLe + 3.0543262     # カム角 - ローブの中心"/>
-      <source line="d2e = atan2(sin(e2e), cos(e2e))"/>
-      <source line="joint:ex2.target = Le * 0.5 * (1 + cos(pi * d2e / q)) * (abs(d2e) &lt; q)"/>
-      <source line="e3i = cRi + 0.0872665     # カム角 - ローブの中心"/>
-      <source line="d3i = atan2(sin(e3i), cos(e3i))"/>
-      <source line="joint:in3.target = Li * 0.5 * (1 + cos(pi * d3i / q)) * (abs(d3i) &lt; q)"/>
-      <source line="e3e = cRe + 2.0071286     # カム角 - ローブの中心"/>
-      <source line="d3e = atan2(sin(e3e), cos(e3e))"/>
-      <source line="joint:ex3.target = Le * 0.5 * (1 + cos(pi * d3e / q)) * (abs(d3e) &lt; q)"/>
-      <source line="e4i = cLi - 0.9599311     # カム角 - ローブの中心"/>
-      <source line="d4i = atan2(sin(e4i), cos(e4i))"/>
-      <source line="joint:in4.target = Li * 0.5 * (1 + cos(pi * d4i / q)) * (abs(d4i) &lt; q)"/>
-      <source line="e4e = cLe + 0.9599311     # カム角 - ローブの中心"/>
-      <source line="d4e = atan2(sin(e4e), cos(e4e))"/>
-      <source line="joint:ex4.target = Le * 0.5 * (1 + cos(pi * d4e / q)) * (abs(d4e) &lt; q)"/>
-      <source line="e5i = cRi - 2.0071286     # カム角 - ローブの中心"/>
-      <source line="d5i = atan2(sin(e5i), cos(e5i))"/>
-      <source line="joint:in5.target = Li * 0.5 * (1 + cos(pi * d5i / q)) * (abs(d5i) &lt; q)"/>
-      <source line="e5e = cRe - 0.0872665     # カム角 - ローブの中心"/>
-      <source line="d5e = atan2(sin(e5e), cos(e5e))"/>
-      <source line="joint:ex5.target = Le * 0.5 * (1 + cos(pi * d5e / q)) * (abs(d5e) &lt; q)"/>
-      <source line="e6i = cLi - 3.0543262     # カム角 - ローブの中心"/>
-      <source line="d6i = atan2(sin(e6i), cos(e6i))"/>
-      <source line="joint:in6.target = Li * 0.5 * (1 + cos(pi * d6i / q)) * (abs(d6i) &lt; q)"/>
-      <source line="e6e = cLe - 1.1344640     # カム角 - ローブの中心"/>
-      <source line="d6e = atan2(sin(e6e), cos(e6e))"/>
-      <source line="joint:ex6.target = Le * 0.5 * (1 + cos(pi * d6e / q)) * (abs(d6e) &lt; q)"/>
+      <source line="# 気筒ごとの吸気 / 排気のバルブ（ローブの中心 = 点火順 1-2-3-4-5-6 の位相）"/>
+      <source line="joint:in1.target = lift(cRi, 2.1816616, Li)"/>
+      <source line="joint:ex1.target = lift(cRe, -2.1816616, Le)"/>
+      <source line="joint:in2.target = lift(cLi, 1.1344640, Li)"/>
+      <source line="joint:ex2.target = lift(cLe, 3.0543262, Le)"/>
+      <source line="joint:in3.target = lift(cRi, 0.0872665, Li)"/>
+      <source line="joint:ex3.target = lift(cRe, 2.0071286, Le)"/>
+      <source line="joint:in4.target = lift(cLi, -0.9599311, Li)"/>
+      <source line="joint:ex4.target = lift(cLe, 0.9599311, Le)"/>
+      <source line="joint:in5.target = lift(cRi, -2.0071286, Li)"/>
+      <source line="joint:ex5.target = lift(cRe, -0.0872665, Le)"/>
+      <source line="joint:in6.target = lift(cLi, -3.0543262, Li)"/>
+      <source line="joint:ex6.target = lift(cLe, -1.1344640, Le)"/>
       <source line=""/>
       <source line="scope:vtc_deg = vtc * 180 / pi"/>
       <source line="scope:lift_in1_mm = joint:in1.pos * 1000"/>
@@ -221,7 +207,6 @@
       <source line="afr = clamp(param:afr, 9, 18)"/>
       <source line="Jt = 0.00003 * clamp(param:turbo_inertia, 0.2, 5)   # タービン軸の慣性 (kg m^2)"/>
       <source line="wt = integrate(dwt, 0, 26000)     # タービン軸の角速度 (rad/s)"/>
-      <source line="PR0 = 1 + 0.0000000045 * wt * wt  # 流量 0 での圧力比（翼端速度の 2 乗に比例）"/>
       <source line="PR = 1 + integrate((pline - PR) / tman, -0.7, 4)   # コンプレッサー出口（スロットル手前）の圧力比"/>
       <source line="pin = lerp(35000, PR * patm, throttle)   # 吸気圧 (Pa abs) = スロットルで絞った過給圧"/>
       <source line="VEv = 1 / (1 + (Sp / Sp0)^mv)     # 吸気バルブを通る流れの詰まり（高回転で急に効く）"/>
@@ -230,45 +215,68 @@
       <source line="# 吸気温度: 圧縮で上がり（効率 etac）、インタークーラーで冷える。流量（= 効率）と温度は"/>
       <source line="# 互いに依存するので、まず効率 0.72 で見積もった流量 ma0 から効率を決める（代数ループを切る）。"/>
       <source line="# 左右のバンクは VTC が同じなので、充填は右バンクの値（vivcR / resR）で代表する。"/>
-      <source line="T20 = T1 * (1 + (PR^0.2857 - 1) / 0.72)"/>
-      <source line="Tin0 = T20 - eps * (T20 - Tcool)"/>
+      <source line="# コンプレッサー（圧力比 PR、効率 eff）で上がってインタークーラー（効率 eps、冷却側 Tcool）で冷えた吸気温度 (K)"/>
+      <source line="def intake_temp(T1, PR, eff, eps, Tcool) -&gt; Tin"/>
+      <source line="  T2 = T1 * (1 + (PR^0.2857 - 1) / eff)"/>
+      <source line="  Tin = T2 - eps * (T2 - Tcool)"/>
+      <source line="end"/>
+      <source line="# コンプレッサーの効率（1 基の流量がチョーク流量 mch に近づくと落ちる）"/>
+      <source line="def compressor_eff(m) = max(0.4, 0.72 - 1.2 * max(0, m / mch - 0.75)^2)"/>
+      <source line="Tin0 = intake_temp(T1, PR, 0.72, eps, Tcool)"/>
       <source line="ma0 = 6 * (pivc * vivcR - resR) / (Rg * Tin0) * rpm / 120"/>
-      <source line="etac = max(0.4, 0.72 - 1.2 * max(0, ma0 / 2 / mch - 0.75)^2)   # チョークに近づくと効率が落ちる"/>
-      <source line="T2 = T1 * (1 + (PR^0.2857 - 1) / etac)"/>
-      <source line="Tin = T2 - eps * (T2 - Tcool)     # 吸気温度 (K)"/>
+      <source line="etac = compressor_eff(ma0 / 2)   # チョークに近づくと効率が落ちる"/>
+      <source line="Tin = intake_temp(T1, PR, etac, eps, Tcool)   # 吸気温度 (K)"/>
       <source line="# 1 気筒・1 サイクルに閉じ込める新しい空気 (kg)。IVC で筒の中は吸気圧で、前のサイクルの残留ガス"/>
       <source line="# （排気上死点のすきま容積に背圧で残った分、掃気で追い出した残り）と混ざる。同じ比熱で混ぜると"/>
       <source line="# p V = R (m_air T_air + m_res T_res) なので、残留ガスのぶん（resR = (1 - 掃気) 背圧 × Vc）を引けばよい。"/>
-      <source line="mR = max(0, pivc * vivcR - resR) / (Rg * Tin)"/>
-      <source line="mL = max(0, pivc * vivcL - resL) / (Rg * Tin)"/>
+      <source line="def trapped_air(pivc, vivc, res, Tin) = max(0, pivc * vivc - res) / (Rg * Tin)"/>
+      <source line="mR = trapped_air(pivc, vivcR, resR, Tin)"/>
+      <source line="mL = trapped_air(pivc, vivcL, resL, Tin)"/>
       <source line="mres = resR / (Rg * max(delay(egt, 1000), 400))   # 残留ガスの質量（右バンク）"/>
       <source line="ma = 3 * (mR + mL) * rpm / 120    # 吸気量 (kg/s)"/>
       <source line="mc = ma / 2                       # コンプレッサー 1 基の流量"/>
-      <source line="pline = PR0 * max(0, 1 - (mc / mch)^4)   # 速度線: その流量で出せる圧力比（チョーク流量で 0）"/>
+      <source line="# コンプレッサーの速度線: 軸の角速度 wt・1 基の流量 m で出せる圧力比（流量 0 で翼端速度の 2 乗に比例、チョーク流量で 0）"/>
+      <source line="def compressor_pr(wt, m) -&gt; pr"/>
+      <source line="  PR0 = 1 + 0.0000000045 * wt * wt"/>
+      <source line="  pr = PR0 * max(0, 1 - (m / mch)^4)"/>
+      <source line="end"/>
+      <source line="pline = compressor_pr(wt, mc)"/>
       <source line="# 燃焼の熱（1 気筒・1 サイクル、J）。理論空燃比より濃いぶんの燃料は燃えない（酸素が足りない）"/>
       <source line="qloss = qref * (3000 / max(rpm, 500))^qe"/>
-      <source line="QR = fire * eta_comb * LHV * (1 - qloss) * mR / max(afr, 14.7)"/>
-      <source line="QL = fire * eta_comb * LHV * (1 - qloss) * mL / max(afr, 14.7)"/>
+      <source line="def heat(fire, qloss, m, afr) = fire * eta_comb * LHV * (1 - qloss) * m / max(afr, 14.7)"/>
+      <source line="QR = heat(fire, qloss, mR, afr)"/>
+      <source line="QL = heat(fire, qloss, mL, afr)"/>
       <source line="# 排気温度: EVO の筒内（状態方程式）→ 排気管の圧力まで膨張 → ポートと排気管で壁へ熱が逃げる。"/>
       <source line="# 濃い混合気は燃えない燃料のぶん冷える"/>
       <source line="me = ma * (1 + 1 / afr)           # 排気の流量（空気 + 燃料）"/>
-      <source line="pevo = pivc * (vivcR / vevo)^n + (n - 1) * QR * Gend * (Vc / vevo)^(n - 1) / vevo"/>
-      <source line="Tblow = pevo * vevo / ((mR * (1 + 1 / afr) + mres) * Rg) * min(1, pex / pevo)^((n - 1) / n)   # 筒から出た直後（背圧より低ければ膨張しない）"/>
-      <source line="egt = Twall + (Tblow - Twall) * exp(-kport * max(me / 2, 0.002)^(-0.2))   # 排気温度 (K) = タービン入口"/>
+      <source line="def exhaust_temp(pivc, vivc, Q, m, mres, afr, pex, me) -&gt; egt"/>
+      <source line="  pevo = pivc * (vivc / vevo)^n + (n - 1) * Q * Gend * (Vc / vevo)^(n - 1) / vevo"/>
+      <source line="  Tblow = pevo * vevo / ((m * (1 + 1 / afr) + mres) * Rg) * min(1, pex / pevo)^((n - 1) / n)   # 筒から出た直後（背圧より低ければ膨張しない）"/>
+      <source line="  egt = Twall + (Tblow - Twall) * exp(-kport * max(me / 2, 0.002)^(-0.2))   # 排気温度 (K) = タービン入口"/>
+      <source line="end"/>
+      <source line="egt = exhaust_temp(pivc, vivcR, QR, mR, mres, afr, pex, me)"/>
       <source line="# ECU: 1 サイクルの仕事 W = Q Hw + 圧縮・膨張 + 吸排気（吸気圧に比例する部分と背圧の部分）から、"/>
       <source line="# トルクの上限になる吸気圧を逆算する（今の吸気温度・背圧・掃気・摩擦で）。"/>
       <source line="Tlim = clamp(param:torque_limit, 0, 800)"/>
       <source line="Tf = (f0 + f1 * Sp + f2 * Sp * Sp + f3 * pin / 100000) * 23.856   # 摩擦トルク (N m) = FMEP × 行程容積 × 6 / 4π"/>
-      <source line="cq = eta_comb * LHV * (1 - qloss) / max(afr, 14.7) / (Rg * Tin)"/>
-      <source line="aw = cq * vivcR * Hw + vivcR^n / (1 - n) * (vevo^(1 - n) - vivcR^(1 - n)) + vivcR - Vc"/>
-      <source line="bw = pex * (Vc - vevo) - cq * resR * Hw"/>
-      <source line="target = lag(min(((Tlim + Tf) * 2.0943951 - bw) / aw / VEv, patm * (1 + clamp(param:boost, 0, 2.5))), 0.3)   # 目標の吸気圧 (Pa abs)。背圧はウェイストゲートで変わるので ECU の中で 0.3 s のフィルタ"/>
+      <source line="# ECU: トルクの上限 Tlim（+ 摩擦 Tf）になる吸気圧を 1 サイクルの仕事の式から逆算し、過給圧の上限 boost (bar) で抑える"/>
+      <source line="def ecu_target(Tlim, Tf, qloss, afr, Tin, vivc, res, pex, VEv, boost) -&gt; target"/>
+      <source line="  cq = eta_comb * LHV * (1 - qloss) / max(afr, 14.7) / (Rg * Tin)"/>
+      <source line="  aw = cq * vivc * Hw + vivc^n / (1 - n) * (vevo^(1 - n) - vivc^(1 - n)) + vivc - Vc"/>
+      <source line="  bw = pex * (Vc - vevo) - cq * res * Hw"/>
+      <source line="  target = lag(min(((Tlim + Tf) * 2.0943951 - bw) / aw / VEv, patm * (1 + boost)), 0.3)   # 背圧はウェイストゲートで変わるので ECU の中で 0.3 s のフィルタ"/>
+      <source line="end"/>
+      <source line="# タービン: 排気の流量 me・ウェイストゲートの開度 wg・排気温度 egt → 入口の圧力 pt3・出力 Pt (W)・1 基を通る流量 mt"/>
+      <source line="def turbine(me, wg, egt) -&gt; (pt3, Pt, mt)"/>
+      <source line="  wgf = 1.5 * wg / (1 + 1.5 * wg)   # タービンを素通りする排気の割合"/>
+      <source line="  mt = (1 - wgf) * me / 2           # 1 基のタービンを通る流量"/>
+      <source line="  pt4 = patm * 1.03                 # タービンの出口（触媒・マフラー）"/>
+      <source line="  pt3 = sqrt(pt4 * pt4 + (Kn * mt)^2 * egt)   # タービンの入口 = ノズルを流れる量で決まる"/>
+      <source line="  Pt = eta_t * mt * 1150 * egt * (1 - (pt4 / pt3)^0.2481)   # タービンの出力 (W)"/>
+      <source line="end"/>
+      <source line="target = ecu_target(Tlim, Tf, qloss, afr, Tin, vivcR, resR, pex, VEv, clamp(param:boost, 0, 2.5))   # 目標の吸気圧 (Pa abs)"/>
       <source line="wg = pid(max((PR * patm - target) / patm, (wt - wtcap) / wtcap * 3), 2, 8, 0, 0, 0.95)   # ウェイストゲートの開度"/>
-      <source line="wgf = 1.5 * wg / (1 + 1.5 * wg)   # タービンを素通りする排気の割合"/>
-      <source line="mt = (1 - wgf) * me / 2           # 1 基のタービンを通る流量"/>
-      <source line="pt4 = patm * 1.03                 # タービンの出口（触媒・マフラー）"/>
-      <source line="pt3 = sqrt(pt4 * pt4 + (Kn * mt)^2 * egt)   # タービンの入口 = ノズルを流れる量で決まる"/>
-      <source line="Pt = eta_t * mt * 1150 * egt * (1 - (pt4 / pt3)^0.2481)   # タービンの出力 (W)"/>
+      <source line="pt3, Pt, _ = turbine(me, wg, egt)"/>
       <source line="Pc = mc * 1005 * T1 * (PR^0.2857 - 1) / etac             # コンプレッサーが要る仕事 (W)"/>
       <source line="dwt = (Pt - Pc) / (Jt * max(wt, 2000))"/>
       <source line="# 炎のパーティクル（見た目だけ）: 燃えている間（点火から燃焼期間）だけ、1 回の燃焼で"/>
@@ -385,32 +393,40 @@
       <source line="# タービンがさらに回る正の帰還なので、回転を速く上げると過給が追いつかずトルクが低く出る）、"/>
       <source line="# そこから 6800 rpm まで 30 秒。公表の曲線は定常の値なので、比べるなら dyno_rpm で保つのが正確。"/>
       <source line="# 途中でダイナモへ切り替えると、その時刻の値から始まる。"/>
-      <source line="sweep = curve(time, 0, 0, 1, 1200, 6, 1200, 36, 2000, 66, 6800, 72, 6800)"/>
-      <source line="hold = clamp(param:dyno_rpm, 0, 7000)"/>
-      <source line="# ダイナモ以外のときは指令を今の回転数に追従させておく（戻したときに跳ねない・積分が溜まらない）"/>
-      <source line="rl = ratelimit(select(dyno, select(hold &gt; 1, hold, sweep), rpm), 1500, 1500)"/>
-      <source line="rpm_cmd = select(dyno, rl, rpm)"/>
-      <source line="Tdyno = pid(rpm_cmd * pi / 30 - w, 30, 150, 0, -2000, 2000)"/>
+      <source line="# on = ダイナモのモード、hold = 保つ回転数（0 = 掃引）→ 負荷トルクと回転数の指令"/>
+      <source line="def dynamometer(on, w, rpm, hold) -&gt; (T, rpm_cmd)"/>
+      <source line="  sweep = curve(time, 0, 0, 1, 1200, 6, 1200, 36, 2000, 66, 6800, 72, 6800)"/>
+      <source line="  # ダイナモ以外のときは指令を今の回転数に追従させておく（戻したときに跳ねない・積分が溜まらない）"/>
+      <source line="  rl = ratelimit(select(on, select(hold &gt; 1, hold, sweep), rpm), 1500, 1500)"/>
+      <source line="  rpm_cmd = select(on, rl, rpm)"/>
+      <source line="  T = pid(rpm_cmd * pi / 30 - w, 30, 150, 0, -2000, 2000)"/>
+      <source line="end"/>
+      <source line="Tdyno, rpm_cmd = dynamometer(dyno, w, rpm, clamp(param:dyno_rpm, 0, 7000))"/>
       <source line=""/>
       <source line="# ---- フリーラン"/>
       <source line="kload = 0.00115                   # 負荷 = kload w^2（全開の釣り合いが約 6000 rpm）"/>
-      <source line="Tfree = -kload * w * abs(w) + idle"/>
+      <source line="def freerun(w, idle) = -kload * w * abs(w) + idle"/>
+      <source line="Tfree = freerun(w, idle)"/>
       <source line=""/>
       <source line="# ---- 車両（数値は仮定: 車重・タイヤ・ギア比は RZ34 フェアレディ Z 9AT 相当）"/>
       <source line="m = 1650; rw = 0.345; fd = 3.13; eta = 0.9   # 車重 kg・タイヤ半径 m・最終減速比・伝達効率"/>
       <source line="crr = 0.012; cda = 0.65; rho = 1.2; g = 9.81  # 転がり抵抗・Cd×前面積 m^2・空気密度"/>
       <source line="gear = param:gear"/>
       <source line="brake = clamp(param:brake, 0, 1)"/>
-      <source line="ratio = curve(gear, 0, 0, 1, 5.425, 2, 3.263, 3, 2.25, 4, 1.649, 5, 1.221, 6, 1, 7, 0.862, 8, 0.713, 9, 0.597)"/>
-      <source line="ig = ratio * fd                   # 総減速比"/>
-      <source line="wv = v / rw * ig                  # 車速から決まるトルコンの出力側の回転 (rad/s)"/>
-      <source line="cap = clamp(0.0066 * w * w, 0, 700)   # トルコンが伝えられるトルク（ストール 2500 rpm で約 450 N m）"/>
-      <source line="Ttc = select(gear &gt; 0.5, clamp(200 * (w - wv), -cap, cap), 0)   # トルコンのトルク（N では切る）"/>
-      <source line="Fd = Ttc * ig * eta / rw          # 駆動力 (N)。負ならエンジンブレーキ"/>
-      <source line="Fr = m * g * crr * (v &gt; 0.05) + 0.5 * rho * cda * v * v   # 転がり + 空気抵抗"/>
-      <source line="Fb = brake * 12000 * (v &gt; 0.01)   # ブレーキ（全開で約 0.75 G）"/>
-      <source line="v = integrate((Fd - Fr - Fb) / m, 0, 120)   # 車速 m/s（後退はしない）"/>
-      <source line="Tcar = -Ttc + idle"/>
+      <source line="# 9 速 AT の車: エンジン回転 w・ギア・ブレーキ → エンジンへ返す負荷、車速 v、トルコンの出力側の回転 wv"/>
+      <source line="def car(w, gear, brake, idle) -&gt; (T, v, wv)"/>
+      <source line="  ratio = curve(gear, 0, 0, 1, 5.425, 2, 3.263, 3, 2.25, 4, 1.649, 5, 1.221, 6, 1, 7, 0.862, 8, 0.713, 9, 0.597)"/>
+      <source line="  ig = ratio * fd                   # 総減速比"/>
+      <source line="  wv = v / rw * ig                  # 車速から決まるトルコンの出力側の回転 (rad/s)"/>
+      <source line="  cap = clamp(0.0066 * w * w, 0, 700)   # トルコンが伝えられるトルク（ストール 2500 rpm で約 450 N m）"/>
+      <source line="  Ttc = select(gear &gt; 0.5, clamp(200 * (w - wv), -cap, cap), 0)   # トルコンのトルク（N では切る）"/>
+      <source line="  Fd = Ttc * ig * eta / rw          # 駆動力 (N)。負ならエンジンブレーキ"/>
+      <source line="  Fr = m * g * crr * (v &gt; 0.05) + 0.5 * rho * cda * v * v   # 転がり + 空気抵抗"/>
+      <source line="  Fb = brake * 12000 * (v &gt; 0.01)   # ブレーキ（全開で約 0.75 G）"/>
+      <source line="  v = integrate((Fd - Fr - Fb) / m, 0, 120)   # 車速 m/s（後退はしない）"/>
+      <source line="  T = -Ttc + idle"/>
+      <source line="end"/>
+      <source line="Tcar, v, wv = car(w, gear, brake, idle)"/>
       <source line=""/>
       <source line="# ---- AT（JR913E）。AT を使わないモードでは切り離す（couple = 0 = フレックスプレートを外した"/>
       <source line="# 状態。トルコンもポンプもクランクに掛からない）。"/>

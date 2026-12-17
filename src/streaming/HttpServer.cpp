@@ -301,8 +301,8 @@ void HttpServer::registerRoutes(httplib::Server& srv,
     });
 
     // 計算式の道具（仕様・検査・試し回し）。どれも保存しないので、どのページからでも。
-    auto formulaTool = [this](const std::string& op, const std::string& body,
-                              httplib::Response& res, const char* type) {
+    auto formulaTool = [this](const std::string& op, const std::string& name,
+                              const std::string& body, httplib::Response& res, const char* type) {
         FormulaToolsHandler handler;
         {
             std::lock_guard<std::mutex> lock(offerMutex_);
@@ -313,18 +313,36 @@ void HttpServer::registerRoutes(httplib::Server& srv,
             return;
         }
         res.set_header("Cache-Control", "no-store");
-        res.set_content(handler(op, body), type);
+        res.set_content(handler(op, name, body), type);
     };
     srv.Get(prefix + "/formula/spec", [formulaTool](const httplib::Request&, httplib::Response& res) {
-        formulaTool("spec", "", res, "text/plain; charset=utf-8");  // Markdown（ブラウザでそのまま読めるように text/plain）
+        formulaTool("spec", "", "", res, "text/plain; charset=utf-8");  // Markdown（ブラウザでそのまま読めるように text/plain）
     });
     srv.Post(prefix + "/formula/check", [formulaTool](const httplib::Request& req,
                                                       httplib::Response& res) {
-        formulaTool("check", req.body, res, "application/json");
+        formulaTool("check", "", req.body, res, "application/json");
     });
     srv.Post(prefix + "/formula/run", [formulaTool](const httplib::Request& req,
                                                     httplib::Response& res) {
-        formulaTool("run", req.body, res, "application/json");
+        formulaTool("run", "", req.body, res, "application/json");
+    });
+    srv.Get(prefix + "/formula/lib", [formulaTool](const httplib::Request& req,
+                                                   httplib::Response& res) {
+        if (req.has_param("name")) {
+            formulaTool("lib.read", req.get_param_value("name"), "", res, "text/plain; charset=utf-8");
+        } else {
+            formulaTool("lib.list", "", "", res, "application/json");
+        }
+    });
+    srv.Post(prefix + "/formula/lib/check", [formulaTool](const httplib::Request& req,
+                                                          httplib::Response& res) {
+        const std::string name = req.has_param("name") ? req.get_param_value("name") : "";
+        formulaTool("lib.check", name, req.body, res, "application/json");
+    });
+    srv.Post(prefix + "/formula/lib", [formulaTool](const httplib::Request& req,
+                                                    httplib::Response& res) {
+        const std::string name = req.has_param("name") ? req.get_param_value("name") : "";
+        formulaTool("lib.write", name, req.body, res, "application/json");
     });
 
     // 音のファイル（assets/ の下だけ。パスの関所は setClipSource の allowed）。

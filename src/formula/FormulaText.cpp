@@ -4,8 +4,11 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdint>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <functional>
 #include <map>
 #include <memory>
@@ -1158,42 +1161,11 @@ struct Expander {
     }
 };
 
-// 標準ライブラリ（formulaLibraryText）の関数。読むのは最初の 1 回だけ（静的な初期化は
-// スレッドに安全）。読めないのはこのエンジンのバグなので、理由をそのまま返す。
+// 標準ライブラリの関数（assets/formulas/lib/std.fml。loadLibrary は後ろの名前空間）。
+struct LibSnapshot;
+std::shared_ptr<const LibSnapshot> loadLibrary(std::string& warning);
 bool collectFuncs(std::vector<FuncDef>& defs, std::map<std::string, const FuncDef*>& table,
                   std::string& error);
-bool libraryFuncs(std::map<std::string, const FuncDef*>& table, std::string& error) {
-    struct Lib {
-        std::vector<FuncDef> defs;
-        std::string error;
-    };
-    static const Lib lib = [] {
-        Lib l;
-        std::vector<Token> tokens;
-        Lexer lex(formulaLibraryText());
-        std::vector<Statement> stray;
-        if (!lex.run(tokens)) {
-            l.error = lex.error;
-        } else {
-            Parser parser(tokens);
-            if (!parser.statements(stray, &l.defs)) l.error = parser.error;
-            else if (!stray.empty()) l.error = "the library has a statement outside a def";
-        }
-        for (FuncDef& f : l.defs) f.library = true;
-        if (l.error.empty()) {
-            std::map<std::string, const FuncDef*> check;
-            collectFuncs(l.defs, check, l.error);
-        }
-        if (!l.error.empty()) l.error = "formula library: " + l.error;
-        return l;
-    }();
-    if (!lib.error.empty()) {
-        error = lib.error;
-        return false;
-    }
-    for (const FuncDef& f : lib.defs) table[f.name] = &f;
-    return true;
-}
 
 // 関数の定義を確かめて表にする（library = 標準ライブラリ）。
 bool collectFuncs(std::vector<FuncDef>& defs, std::map<std::string, const FuncDef*>& table,
@@ -1388,9 +1360,17 @@ FormulaModuleResolver& moduleResolver() {
 }
 
 // 既定の読み手: assets/formulas/<名前>.fml（実行ファイルの隣の assets/）。
+std::filesystem::path utf8PathLocal(const std::string& p) {
+#if defined(__cpp_lib_char8_t)
+    return std::filesystem::path(std::u8string(p.begin(), p.end()));
+#else
+    return std::filesystem::u8path(p);
+#endif
+}
+
 bool readModuleFile(const std::string& name, std::string& text, std::string& reason) {
     const std::string path = std::string("assets/formulas/") + name + ".fml";
-    std::ifstream f(path, std::ios::binary);
+    std::ifstream f(utf8PathLocal(path), std::ios::binary);
     if (!f) {
         reason = "cannot open " + path;
         return false;
@@ -1405,11 +1385,113 @@ bool readModuleFile(const std::string& name, std::string& text, std::string& rea
     return true;
 }
 
+// ---- 標準ライブラリ（assets/formulas/lib/std.fml）---------------------------------
+// C++ に焼き込まず、実行中に直せるファイルにしてある。式を起こすたびに更新時刻と大きさを
+// 見て、変わっていれば読み直す（同じなら前に読んだものを使う）。壊れていたら前に読めた
+// 中身のまま続け、理由を警告に出す（一度も読めていなければライブラリは空 = ライブラリの
+// 関数を使う式は「知らない関数」になる）。読み手を差し替えている（テスト）ときは毎回読む。
+// FuncDef を指す表は、使う間 shared_ptr で中身を握っておく（読み直しで消えないように）。
+constexpr const char* kStdLibraryName = "lib/std";
+
+std::uint64_t fileStamp(const std::string& path) {
+    std::error_code ec;
+    const auto t = std::filesystem::last_write_time(utf8PathLocal(path), ec);
+    if (ec) return 0;
+    const auto size = std::filesystem::file_size(utf8PathLocal(path), ec);
+    if (ec) return 0;
+    const std::uint64_t ticks = std::uint64_t(t.time_since_epoch().count());
+    return (ticks * 1099511628211ull) ^ (std::uint64_t(size) + 0x9E3779B97F4A7C15ull);
+}
+
+std::string moduleFilePath(const std::string& name) {
+    return std::string("assets/formulas/") + name + ".fml";
+}
+
+struct LibSnapshot {
+    std::vector<FuncDef> defs;
+    std::map<std::string, const FuncDef*> table;
+    std::string text;
+};
+
+std::mutex& libMutex() {
+    static std::mutex m;
+    return m;
+}
+struct LibState {
+    std::shared_ptr<const LibSnapshot> good;  // 最後に読めた中身
+    std::uint64_t stamp = 0;                  // その時の更新時刻 + 大きさ
+    std::string error;                        // 最後に読んだときの問題（空 = 無し）
+    std::set<std::string> modulesSeen;        // use で読んだ関数ファイル（更新の見張り）
+};
+LibState& libState() {
+    static LibState s;
+    return s;
+}
+
+bool parseLibrary(const std::string& text, LibSnapshot& snap, std::string& error) {
+    std::vector<Token> tokens;
+    Lexer lex(text);
+    if (!lex.run(tokens)) {
+        error = lex.error;
+        return false;
+    }
+    Parser parser(tokens);
+    std::vector<Statement> stray;
+    if (!parser.statements(stray, &snap.defs)) {
+        error = parser.errors.empty() ? parser.error : parser.errors.front();
+        return false;
+    }
+    if (!stray.empty()) {
+        error = "line " + std::to_string(stray.front().line) +
+                ": the standard library can only have def";
+        return false;
+    }
+    for (FuncDef& f : snap.defs) f.library = true;
+    if (!collectFuncs(snap.defs, snap.table, error)) return false;
+    snap.text = text;
+    return true;
+}
+
+std::shared_ptr<const LibSnapshot> loadLibrary(std::string& warning) {
+    std::lock_guard<std::mutex> lk(libMutex());
+    LibState& st = libState();
+    const FormulaModuleResolver& r = moduleResolver();
+    std::uint64_t stamp = 0;
+    if (!r) {
+        stamp = fileStamp(moduleFilePath(kStdLibraryName));
+        if (stamp != 0 && st.good && stamp == st.stamp) {
+            if (!st.error.empty()) warning = st.error;
+            return st.good;
+        }
+    }
+    std::string text, reason;
+    const bool read = r ? r(kStdLibraryName, text, reason)
+                        : readModuleFile(kStdLibraryName, text, reason);
+    auto snap = std::make_shared<LibSnapshot>();
+    std::string err;
+    if (!read) err = "cannot read " + moduleFilePath(kStdLibraryName) + " (" + reason + ")";
+    else if (!parseLibrary(text, *snap, err)) err = moduleFilePath(kStdLibraryName) + ": " + err;
+    st.stamp = stamp;
+    if (!err.empty()) {
+        st.error = "the standard library is not loaded: " + err +
+                   (st.good ? " - using the last good version" : "");
+        warning = st.error;
+        if (st.good) return st.good;
+        return std::make_shared<LibSnapshot>();  // 空のライブラリ
+    }
+    st.error.clear();
+    if (!r) st.good = snap;
+    return snap;
+}
+
 // use のファイルの定数の参照を "@名前.定数" に付け替える（ファイルの定数どうしだけ）。
 void renameModuleConsts(Expr& e, const ModuleDef& m) {
     if (e.kind == Expr::Name && m.constNames.count(e.name)) e.name = "@" + m.name + "." + e.name;
     for (auto& a : e.args) renameModuleConsts(*a, m);
 }
+
+bool parseModuleText(const std::string& name, const std::string& text, ModuleDef& m,
+                     std::string& error);
 
 // use "名前" のファイルを読んで、def と名前付きの定数に分ける。
 bool loadModule(const std::string& name, ModuleDef& m, std::string& error) {
@@ -1418,6 +1500,10 @@ bool loadModule(const std::string& name, ModuleDef& m, std::string& error) {
                 "folders, e.g. use \"lib/kinematics\")";
         return false;
     }
+    {
+        std::lock_guard<std::mutex> lk(libMutex());
+        libState().modulesSeen.insert(name);  // 更新の見張り（formulaFilesStamp）に入れる
+    }
     std::string text, reason;
     const FormulaModuleResolver& r = moduleResolver();
     const bool ok = r ? r(name, text, reason) : readModuleFile(name, text, reason);
@@ -1425,6 +1511,12 @@ bool loadModule(const std::string& name, ModuleDef& m, std::string& error) {
         error = "cannot read the library \"" + name + "\" (" + reason + ")";
         return false;
     }
+    return parseModuleText(name, text, m, error);
+}
+
+// 関数ファイルのテキストを def と名前付きの定数に分ける（読み込みと、書く前の検査が使う）。
+bool parseModuleText(const std::string& name, const std::string& text, ModuleDef& m,
+                     std::string& error) {
     m.name = name;
     const std::string in = "in \"" + name + "\": ";
     std::vector<Token> tokens;
@@ -1481,6 +1573,57 @@ void setFormulaModuleResolver(FormulaModuleResolver resolver) {
     moduleResolver() = std::move(resolver);
 }
 
+bool formulaReadLibraryFile(const std::string& name, std::string& text, std::string& reason) {
+    return readModuleFile(name, text, reason);
+}
+
+bool formulaLibraryNameOk(const std::string& name) { return moduleNameOk(name); }
+
+std::string formulaLibraryPath(const std::string& name) { return moduleFilePath(name); }
+
+bool formulaCheckLibraryText(const std::string& name, const std::string& text, std::string& error,
+                             int* functions) {
+    if (!moduleNameOk(name)) {
+        error = "\"" + name + "\" is not a library name";
+        return false;
+    }
+    if (name == kStdLibraryName) {
+        LibSnapshot snap;
+        if (!parseLibrary(text, snap, error)) return false;
+        if (functions) *functions = int(snap.defs.size());
+        return true;
+    }
+    ModuleDef m;
+    if (!parseModuleText(name, text, m, error)) return false;
+    if (functions) *functions = int(m.defs.size());
+    return true;
+}
+
+std::string formulaLibraryText() {
+    std::string warning;
+    return loadLibrary(warning)->text;
+}
+
+std::string formulaLibraryStatus() {
+    std::string warning;
+    loadLibrary(warning);
+    return warning;
+}
+
+std::uint64_t formulaFilesStamp() {
+    std::set<std::string> names;
+    {
+        std::lock_guard<std::mutex> lk(libMutex());
+        names = libState().modulesSeen;
+    }
+    names.insert(kStdLibraryName);
+    std::uint64_t h = 1469598103934665603ull;
+    for (const auto& n : names) {
+        h = (h ^ fileStamp(moduleFilePath(n))) * 1099511628211ull;
+    }
+    return h;
+}
+
 bool formulaFromText(const std::string& text, const std::string& name, FormulaGraphDesc& out,
                      std::string& error, std::vector<std::string>* warnings) {
     std::vector<Token> tokens;
@@ -1503,9 +1646,11 @@ bool formulaFromText(const std::string& text, const std::string& name, FormulaGr
     // 見える関数 = この式の def + ライブラリ。ただし、この式が同じ名前を def で書く・
     // 一番外の変数として代入するなら利用者の方が勝つ（ライブラリに後から関数を足しても、
     // 既存の式の rpm = … のような変数が壊れない）。
-    std::map<std::string, const FuncDef*> libTable, userFuncs;
-    if (!libraryFuncs(libTable, error)) return false;
+    std::string libWarning;
+    const std::shared_ptr<const LibSnapshot> lib = loadLibrary(libWarning);  // 使う間握る
+    std::map<std::string, const FuncDef*> libTable = lib->table, userFuncs;
     if (!collectFuncs(defs, userFuncs, error)) return false;
+    if (!libWarning.empty() && warnings) warnings->push_back(libWarning);
     std::set<std::string> topNames;
     for (const Statement& st : parsed) {
         if (st.multi.empty()) topNames.insert(st.target);

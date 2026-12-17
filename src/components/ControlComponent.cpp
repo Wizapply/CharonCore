@@ -15,6 +15,7 @@
 #include "core/FileBytes.h"
 #include "core/Log.h"
 #include "core/MathConstants.h"
+#include "formula/FormulaText.h"
 #include "scene/Scene.h"
 #include "ui/UiProps.h"
 #include "ui/UiTypes.h"
@@ -122,8 +123,52 @@ ControlComponent::ControlComponent(VehicleComponent* vehicles) : vehicles_(vehic
 
 ControlComponent::~ControlComponent() = default;
 
+// 関数ファイル（標準ライブラリ・use）が変わったら、テキストで書いた計算式を起こし直す。
+// 起こし直した計算が前と違う式だけ差し替える（formulaSignature で比べる = 変わらない式の
+// 制御器は作り直さない = PID の積分などの状態が続く）。起こせない式は前のグラフのまま。
+void ControlComponent::watchFormulaFiles(Scene& scene) {
+    const auto now = std::chrono::steady_clock::now();
+    if (now - lastLibCheck_ < std::chrono::seconds(1)) return;
+    lastLibCheck_ = now;
+    const std::uint64_t stamp = fml::formulaFilesStamp();
+    if (libStamp_ == 0 || stamp == libStamp_) {
+        libStamp_ = stamp;
+        return;
+    }
+    libStamp_ = stamp;
+    int rebuilt = 0;
+    std::vector<std::string> failed;
+    for (const auto& g : scene.editor().formulaAssets()) {
+        if (g.source.empty()) continue;
+        fml::FormulaGraphDesc fresh;
+        std::string err;
+        std::vector<std::string> warns;
+        if (!fml::formulaFromText(g.source, g.name, fresh, err, &warns)) {
+            failed.push_back(g.name);
+            LOGW("control", "formula '%s' cannot be rebuilt after a library file changed: %s",
+                 g.name.c_str(), err.c_str());
+            continue;
+        }
+        if (fml::formulaSignature(fresh) == fml::formulaSignature(g)) continue;
+        fresh.name = g.name;
+        fresh.source = g.source;
+        fresh.file = g.file;
+        if (scene.editor().replaceFormulaAsset(std::move(fresh))) ++rebuilt;
+    }
+    const std::string libError = fml::formulaLibraryStatus();
+    if (!libError.empty()) LOGW("control", "%s", libError.c_str());
+    LOGI("control", "formula library files changed: %d formula(s) rebuilt, %d failed", rebuilt,
+         int(failed.size()));
+    std::string msg = "関数ファイルが変わったので式を起こし直しました（" + std::to_string(rebuilt) + " 本";
+    if (!failed.empty()) msg += "、起こせない式 " + std::to_string(failed.size()) + " 本は前のまま";
+    msg += "）";
+    if (!libError.empty()) msg += " 標準ライブラリに問題: 前に読めた中身で続けています（詳細はログ）";
+    scene.editor().setStatus(msg);
+}
+
 void ControlComponent::onEditorStep(Scene& scene, double dt) {
     (void)dt;
+    watchFormulaFiles(scene);
     // 表はエディタ中も読んでおく（列名を /scene の control.tables に出す = 信号名の候補）。
     const std::uint64_t tbv = scene.editor().tableVersion();
     const bool tablesChanged = tbv != tableVersion_;
@@ -153,6 +198,7 @@ void ControlComponent::onEditorStep(Scene& scene, double dt) {
 }
 
 void ControlComponent::onPhysicsStep(Scene& scene, double dt) {
+    watchFormulaFiles(scene);
     const std::uint64_t gen = scene.runGeneration();
     if (gen != generation_) {
         // シミュレートの開始・Reset: 状態（積分・遅延・ジョイントの基準）を捨て、

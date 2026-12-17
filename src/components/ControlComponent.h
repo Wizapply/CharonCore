@@ -232,6 +232,11 @@ private:
     // 1 ステップに 1 回だけ進む）。
     std::map<int, wizengine::control::JointMeasure::Result> jointResults_;
     std::chrono::steady_clock::time_point lastStatus_{};
+    // 標準ライブラリ（assets/formulas/lib/std.fml）と use の関数ファイルの見張り。1 秒ごとに
+    // 更新時刻を見て、変わったらテキストで書いた計算式を起こし直す（実行中に直せる）。
+    std::chrono::steady_clock::time_point lastLibCheck_{};
+    std::uint64_t libStamp_ = 0;
+    void watchFormulaFiles(Scene& scene);
     bool jointStatsFetched_ = false;
     // 空気（air:<量>）: 読むのはステップの始めに 1 回取った状態、書いた値はステップの
     // 終わりに Scene::setAirOverride へまとめて渡す（毎ステップ作り直す = 書く制御器が
