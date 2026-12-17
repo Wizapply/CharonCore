@@ -28,6 +28,7 @@
 #include "app/EngineComponents.h"
 #include "components/ClothComponent.h"
 #include "app/PhysicsLoop.h"
+#include "app/XrControllerModels.h"
 #include "audio/AudioClip.h"
 #include "audio/AudioOutput.h"
 #include "core/AssetError.h"
@@ -229,6 +230,8 @@ int runLoop(const Options& options, openxr::Session& session) {
     openxr::EyeView views[2];
     bool floorLevel = true;
     bool padActive = false;
+    // コントローラの本物のモデル（main.cpp と同じ）。
+    XrControllerModels controllerModels;
     // HMD の位置合わせ（Scene::hmdRecenterSerial）の番号。起動時の値から（main.cpp と同じ）。
     std::uint64_t recenterSeen = scene.hmdRecenterSerial();
     long frames = 0;
@@ -302,6 +305,11 @@ int runLoop(const Options& options, openxr::Session& session) {
             {
                 openxr::HandPose hp[2];
                 session.hands(hp);
+                {
+                    openxr::ControllerModel cm[2];
+                    session.controllerModels(cm);
+                    controllerModels.update(renderer, cm, hp, session.controllers(), st.pos, st.rot);
+                }
                 xr::HandInput hands[2];
                 auto toWorld = [&st](const double p[3]) {
                     return st.pos + st.rot.rotate(xr::Vec3{p[0], p[1], p[2]});
@@ -324,6 +332,7 @@ int runLoop(const Options& options, openxr::Session& session) {
                     }
                     hi.grab = hp[h].grab;
                     hi.teleport = hp[h].teleport;
+                    hi.modelShown = controllerModels.shown(h);
                 }
                 const xr::Vec3 head = toWorld(views[0].pos) * 0.5 + toWorld(views[1].pos) * 0.5;
                 scene.updateXrHands(xrCam, hands, head);

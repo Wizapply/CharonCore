@@ -15,6 +15,7 @@
 #include <filament/Scene.h>
 #include <filament/TransformManager.h>
 #include <utils/EntityManager.h>
+#include <utils/NameComponentManager.h>
 
 #ifdef WIZ_HAVE_GLTFIO
 #include <gltfio/AssetLoader.h>
@@ -39,6 +40,9 @@ GltfLoader::GltfLoader(filament::Engine& engine, filament::Scene& scene)
     config.engine = &engine_;
     config.materials = materials_;
     config.entities = &utils::EntityManager::get();
+    // ノードに glTF の名前を付ける（setInstanceNodeTransform が名前で引く）。
+    names_ = new utils::NameComponentManager(utils::EntityManager::get());
+    config.names = names_;
     loader_ = filament::gltfio::AssetLoader::create(config);
 }
 
@@ -57,6 +61,7 @@ GltfLoader::~GltfLoader() {
     models_.clear();
     filament::gltfio::AssetLoader::destroy(&loader_);
     delete materials_;
+    delete names_;
 }
 
 std::size_t GltfLoader::loadModel(const std::string& pathIn) {
@@ -75,13 +80,27 @@ std::size_t GltfLoader::loadModel(const std::string& pathIn) {
     if (!read || bytes.empty()) {
         throw wizengine::AssetError(path, "model file is missing or empty");
     }
+    return loadFromBytes(path, path, bytes.data(), bytes.size());
+}
 
+std::size_t GltfLoader::loadModelFromMemory(const std::string& key, const std::uint8_t* data,
+                                            std::size_t size) {
+    for (std::size_t i = 0; i < models_.size(); ++i) {
+        if (models_[i].path == key) return i;  // 同じ鍵は 1 回だけ
+    }
+    if (!data || size == 0) throw wizengine::AssetError(key, "model data is empty");
+    // 外部のファイルは無い（GLB）ので、gltfPath は空。
+    return loadFromBytes(key, std::string(), data, size);
+}
+
+std::size_t GltfLoader::loadFromBytes(const std::string& path, const std::string& gltfPath,
+                                      const std::uint8_t* data, std::size_t size) {
     // 原型はインスタンス化アセットとして作る（あとから createInstance で
     // 実体を増やせるのはこの形だけ）。最初の 1 実体は「まだ誰の物でもない」
     // ので、スケール 0 で隠して空きリストに入れておく。
     filament::gltfio::FilamentInstance* first = nullptr;
     filament::gltfio::FilamentAsset* asset = loader_->createInstancedAsset(
-        bytes.data(), static_cast<uint32_t>(bytes.size()), &first, 1);
+        data, static_cast<uint32_t>(size), &first, 1);
     if (!asset || !first) {
         throw wizengine::AssetError(path, "is not a readable glTF/GLB file");
     }
@@ -90,7 +109,7 @@ std::size_t GltfLoader::loadModel(const std::string& pathIn) {
     // file lives so relative URIs in a .gltf resolve; .glb has none.
     filament::gltfio::ResourceConfiguration rc{};
     rc.engine = &engine_;
-    rc.gltfPath = path.c_str();
+    rc.gltfPath = gltfPath.empty() ? nullptr : gltfPath.c_str();
     rc.normalizeSkinningWeights = true;
     filament::gltfio::ResourceLoader resourceLoader(rc);
     resourceLoader.addTextureProvider(
@@ -180,6 +199,59 @@ void GltfLoader::setInstanceTransform(std::size_t index,
     tcm.setTransform(tcm.getInstance(instances_[index]->getRoot()), transform);
 }
 
+bool GltfLoader::setInstanceNodeTransform(std::size_t index, const std::string& name,
+                                          const std::string& parent,
+                                          const filament::math::mat4f& local, bool relative) {
+    if (index >= instances_.size() || !names_ || name.empty()) return false;
+    auto& tcm = engine_.getTransformManager();
+    auto nameOf = [&](utils::Entity e) -> const char* {
+        const auto ni = names_->getInstance(e);
+        return ni ? names_->getName(ni) : nullptr;
+    };
+    auto it = nodeNames_.find(index);
+    if (it == nodeNames_.end()) {
+        // 実体の木を深さ優先でたどって「名前 → ノード」を作る（同じ名前はたどった順 =
+        // MSFT の「深さ優先で最初に合うノード」）。
+        auto& table = nodeNames_[index];
+        auto& rest = nodeRest_[index];
+        std::vector<utils::Entity> stack{instances_[index]->getRoot()};
+        while (!stack.empty()) {
+            const utils::Entity e = stack.back();
+            stack.pop_back();
+            const auto ti = tcm.getInstance(e);
+            if (const char* n = nameOf(e); n && *n) {
+                table[n].push_back(e);
+                if (ti) rest[e.getId()] = tcm.getTransform(ti);
+            }
+            if (!ti) continue;
+            const std::size_t count = tcm.getChildCount(ti);
+            std::vector<utils::Entity> kids(count);
+            if (count > 0) tcm.getChildren(ti, kids.data(), count);
+            for (std::size_t k = count; k-- > 0;) stack.push_back(kids[k]);  // 先の子から
+        }
+        it = nodeNames_.find(index);
+    }
+    const auto found = it->second.find(name);
+    if (found == it->second.end()) return false;
+    for (const utils::Entity e : found->second) {
+        const auto ti = tcm.getInstance(e);
+        if (!ti) continue;
+        if (!parent.empty()) {
+            const char* pn = nameOf(tcm.getParent(ti));
+            if (!pn || parent != pn) continue;
+        }
+        if (relative) {
+            const auto& rest = nodeRest_[index];
+            const auto r = rest.find(e.getId());
+            tcm.setTransform(ti, r != rest.end() ? r->second * local : local);
+        } else {
+            tcm.setTransform(ti, local);
+        }
+        return true;
+    }
+    return false;
+}
+
 namespace {
 
 // 材質のパラメータ name の型（無い・サンプラーなら false）。Filament は型の合わない
@@ -251,6 +323,18 @@ std::size_t GltfLoader::loadModel(const std::string& path) {
     throw wizengine::AssetError(
         path, "this build has no glTF support (gltfio libraries were not found "
               "at configure time)");
+}
+
+std::size_t GltfLoader::loadModelFromMemory(const std::string& key, const std::uint8_t*,
+                                            std::size_t) {
+    throw wizengine::AssetError(
+        key, "this build has no glTF support (gltfio libraries were not found "
+             "at configure time)");
+}
+
+bool GltfLoader::setInstanceNodeTransform(std::size_t, const std::string&, const std::string&,
+                                          const filament::math::mat4f&, bool) {
+    return false;
 }
 
 float GltfLoader::modelSize(std::size_t) const { return 0.0f; }

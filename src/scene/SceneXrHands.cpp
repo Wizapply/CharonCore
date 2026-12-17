@@ -240,7 +240,9 @@ void Scene::updateXrHands(std::size_t camera, const wxr::HandInput hands[2],
         // 手: 握りの前後に伸びる短い柄（指す向きへ少し長く）。
         const wxr::Vec3 fwd = in.gripRot.rotate(wxr::Vec3{0.0, 0.0, -1.0});
         const Batch handBatch = st.held ? kHeld : (candidateNear ? kHover : kHand);
-        addSeg(shapes[handBatch], in.gripPos - fwd * 0.05, in.gripPos + fwd * 0.07, 0.028);
+        if (!in.modelShown || handBatch != kHand) {
+            addSeg(shapes[handBatch], in.gripPos - fwd * 0.05, in.gripPos + fwd * 0.07, 0.028);
+        }
         if (!arc.empty()) {
             auto& list = shapes[st.aimValid ? kTeleOk : kTeleBad];
             for (std::size_t i = 1; i < arc.size(); ++i) addSeg(list, arc[i - 1], arc[i], 0.012);

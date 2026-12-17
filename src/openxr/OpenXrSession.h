@@ -19,8 +19,10 @@
 // OpenXR・Vulkan・Filament の型はこのヘッダに出さない（main.cpp が OpenXR の
 // ヘッダを要らないように）。実装は OpenXrSession.cpp（WIZ_HAVE_OPENXR のビルドだけ。
 // 無いビルドは createInstance が理由を返して失敗する）。
+#include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace filament::backend {
 class Platform;
@@ -59,6 +61,31 @@ struct HandPose {
     double angVel[3] = {0, 0, 0};
     bool grab = false;      // 握りボタン（squeeze）= 掴む
     bool teleport = false;  // トリガー = テレポートの狙い（離したら跳ぶ）
+};
+
+// コントローラの見た目（デバイス本物の 3D モデル）。ランタイムが拡張で渡す glTF（GLB）を
+// そのまま使う。拡張は XR_EXT_interaction_render_model（Khronos 共通）> XR_FB_render_model
+// （Meta）> XR_MSFT_controller_model（WMR）の順で、ランタイムが持つ最初の 1 つ
+// （OpenXrRenderModels.cpp）。どれも無ければ key が空のまま（呼び手は線の印で描く）。
+struct ControllerModelNode {
+    bool visible = true;
+    double pos[3] = {0, 0, 0};
+    double rot[4] = {0, 0, 0, 1};  // 四元数 x y z w（親のノードの座標 = glTF のノードの local）
+};
+struct ControllerModel {
+    // GLB を見分ける鍵（変わったら読み直す。空 = この手のモデルは無い）と中身。
+    std::string key;
+    std::shared_ptr<const std::vector<std::uint8_t>> glb;
+    const char* source = "";  // "EXT" / "FB" / "MSFT"（ログ用）
+    // 動くノード（ボタン・トリガー・スティック）の glTF のノード名（MSFT は親の名前も
+    // 合わせて引く。空 = 名前だけ）と、その今の姿勢（nodeNames と同じ並び）。
+    std::vector<std::string> nodeNames;
+    std::vector<std::string> nodeParents;
+    std::vector<ControllerModelNode> nodes;
+    // このフレームに描くか（追えている）と、glTF のルートの姿勢（参照空間 = 目と同じ）。
+    bool visible = false;
+    double pos[3] = {0, 0, 0};
+    double rot[4] = {0, 0, 0, 1};  // 四元数 x y z w
 };
 
 class Session {
@@ -108,6 +135,8 @@ public:
     ControllerInput controllers() const;
     // 左右の手（0 = 左、1 = 右。beginFrame で HMD の表示時刻に合わせて測った値）。
     void hands(HandPose out[2]) const;
+    // 左右のコントローラのモデル（beginFrame で手と同じ表示時刻に合わせて測った値）。
+    void controllerModels(ControllerModel out[2]) const;
 
     // 目のスワップチェーンと深度の画像を返し、セッションを閉じる。Renderer::releaseXrEyes（Filament の
     // SwapChain を壊して GPU を待つ）の後、Renderer（= Engine と Vulkan のデバイス）を

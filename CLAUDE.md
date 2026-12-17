@@ -398,7 +398,7 @@ OpenXR の HMD（`server.mode="xr"`、下の「OpenXR モード」の項）が�
   **Window モード + HMD**（エディタ無し・シミュレート固定・起動シーンは引数、制御盤の
   ブラウザも同じ）。窓は HMD で見ている XR カメラのミラー 1 つだけ。**OpenXR が使えない
   （ランタイムが無い・HMD が無い = `XR_ERROR_FORM_FACTOR_UNAVAILABLE`・セッションを作れない）
-  ときは LOGW を出して Window モードとして走る**。見るカメラは最初の有効な XR カメラ、
+  ときは LOGW を出して Window モードとして走る**。ランタイムが HMD の GPU を Vulkan で選べない（`xrGetVulkanGraphicsDevice2KHR` の失敗 = HMD が別の GPU に挿さっている・その GPU の Vulkan ドライバが古い / 無い）ときも、Renderer を作る前の下見（`Session::Impl::probeVulkanDevice` = 一時的な VkInstance で試して壊す）が見つけて、Vulkan から見える GPU の一覧（名前・種類・LUID）をログに出して Window モードへ落ちる（以前は Filament の中で止まった）。見るカメラは最初の有効な XR カメラ、
   無ければカメラ 0 を XR カメラにする（文書は書き換えない。`editXrCamera` の「エディタ
   カメラは XR にできない」はエディタのある起動だけ）。規則は `Scene::ensureHmdCamera` の
   1 か所で、main が起動時に呼び、イベントでシーンを切り替えたら Scene が呼び直す（main は
@@ -534,11 +534,55 @@ OpenXR の HMD（`server.mode="xr"`、下の「OpenXR モード」の項）が�
     （水色）・離れた物を掴んでいる間は手から物まで（黄）、テレポートの放物線と着地点の輪。
   * **確認**: Windows で Release ビルドが通るところまで。**HMD での実機確認は未**（握り /
     トリガーのバインディング、手の向き = grip / aim の -Z、掴み心地の利得、投げ、テレポート）。
+- **コントローラの本物のモデル**（`openxr/OpenXrRenderModels.{h,cpp}` + `app/XrControllerModels.{h,cpp}`）:
+  3D を作らず、**ランタイムが拡張で渡すデバイス本物の glTF（GLB）**を手に描く。拡張はランタイムが
+  持つ最初の 1 つだけを有効にする（`RenderModels::chooseExtensions`、起動ログの
+  `controller model extensions offered by the runtime:` に出ている物の一覧）:
+  ①**XR_EXT_interaction_render_model**（+ XR_EXT_render_model + XR_EXT_uuid。Khronos 共通。SteamVR が
+  出しているのを確認）= 最初の xrSyncActions の後とモデルが入れ替わったイベントで ID を数え上げ、ID ごとに
+  モデル → 性質（cacheId・動くノードの数）→ 資産（GLB とノード名、cacheId ごとに覚えて読み直さない）。
+  置き場所はモデルの空間（原点 = glTF の原点）を目と同じ表示時刻で測り、追えていなければ描かない。
+  どの手かは `xrGetRenderModelPoseTopLevelUserPathEXT`（毎フレーム）。ボタン・トリガー・スティックの
+  ノードは `xrGetRenderModelStateEXT`（親のノードの座標で glTF のノードの local を置き換える。見えない
+  ノードはスケール 0）。glTF の拡張は gltfio が読める物の一覧を渡す（`kGltfExtensions`）。
+  ②**XR_FB_render_model**（Meta。PC の Meta のランタイムは出していない = Quest 単体向け。APK の
+  マニフェストに `com.oculus.permission.RENDER_MODEL`）= `/model_fb/controller/left|right` の性質を
+  60 フレームごとに見て、鍵が出たら `xrLoadRenderModelFB`。動くノードは無い。
+  ③**XR_MSFT_controller_model**（WMR、EXT に置き換えられた古い物）= 手ごとの鍵 → GLB・ノード（名前 +
+  親の名前）→ 毎フレームのノードの姿勢。
+  **FB と MSFT の「モデルの原点 = 握りの姿勢（grip）」は仕様の本文で確かめていない**（実機で向き・位置が
+  ずれていたらここ）。glTF とモデルの空間の座標は変換せずそのまま使っている（EXT も実機で確認していない）。
+  OpenXR の値は `Session::controllerModels`（`ControllerModel` = 鍵・GLB・ノード名・ルートとノードの姿勢。
+  OpenXR の型を出さない）で、描画のループ（main の xr モードと XR ビューアの EngineApp）が目を描く前に
+  `XrControllerModels::update` へ渡す: GLB が替わったら `Renderer::loadModelFromMemory`（`GltfLoader` に
+  メモリから読む口を足した。鍵は "openxr:" + 鍵）で読んで手ごとに実体を 1 つ、ルート = 空間の置き場所
+  （`xrStage`）× ランタイムの姿勢、ノードは `Renderer::setModelInstanceNodeTransform`（GltfLoader が
+  `NameComponentManager` で glTF のノード名を付けるようにした。実体ごとに名前の表を深さ優先で 1 回作る）。
+  モデルを描いた手は `xr::HandInput::modelShown` で Scene がふだんの灰色の柄を描かない（掴める物が
+  近い = 水色・掴んでいる = 黄の柄は描く = 材質を書き換えずに知らせる）。モデルはシーンのレイヤ =
+  ミラーの窓・他のカメラにも映る。GLB は出てきた瞬間に描画のループで読む（1 フレーム遅れることがある）。
+  物理なしの版（XrViewerApp）は未対応。
+  **ランタイムがモデルをくれない手は汎用のコントローラ**（`assets/models/xr/generic_controller.glb` =
+  `samples/xr_controller/gen_controller.py`。標準ライブラリだけで GLB を書く = 回転体と角の丸い箱の
+  組み合わせ。特定の製品は写していない。約 1 万三角形・250 KB）: 座標が OpenXR の握りの姿勢そのもの
+  （-Z = 親指の側、+X = 右、+Y = 手の甲の側、トリガーと握りボタンは -Y の側）なので、ルートを握りの姿勢に
+  置くだけ。左右で同じモデル。動くノード `trigger`（X 軸まわりに -16°）・`squeeze`（+Y へ 2.5 mm）・
+  `thumbstick`（18° まで傾く）を、このエンジンが読んでいる入力（トリガー = テレポート・握りボタン = 掴むの
+  真偽、スティック = 左手は歩く・右手は回る / 上下の値）で 0.05 s なまらせて動かす。動かすのは置いた姿勢に
+  重ねる形（`setModelInstanceNodeTransform` の relative = GltfLoader が名前の表を作るときに glTF の元の
+  local を覚える）。ノード名と動き方を変えたら gen_controller.py の冒頭と XrControllerModels.cpp の両方を
+  直す。ランタイムのモデルを読めなかった手も汎用に替わる、汎用も読めなければ線の印のまま。本物のモデルは
+  あるがそのフレームは追えていない手は何も描かない（汎用に替えない）。
+  **確認**: Windows で本体と XR ビューア（PC 版）の Release ビルドが通る、SteamVR のランタイムで 3 つの
+  EXT の拡張を有効にしたインスタンスが作れる（HMD が無いので xrGetSystem で窓モードへ）、PC の Meta の
+  ランタイムはどれも出さない。汎用のモデルは一時シーンに置いて形をブラウザで確かめた。**HMD での実機確認は
+  未**（モデルが出るか・向きと位置・ボタンの動き・FB の Quest 単体・MSFT、汎用のモデルの握りの姿勢への
+  合い方とノードの動き）。
 - **UI**: 3D の板（camera / world の Canvas）は HMD の目に出て、手のレイ + トリガーでボタンを押せる
   （下の「UI（Canvas）」の章。overlay の Canvas は映像の重ね描きなので HMD には出ない）。
 - **未（次の段）**: HMD の目に出す overlay の UI、
-  Phase 4 = 全天球（360°）の配信。しゃがみ、XR カメラのギズモのアイコンの区別、手のモデル
-  （いまは線の印）、手と物の当たり（押す・叩く）、両手で持つ、掴んだ物をスティックで
+  Phase 4 = 全天球（360°）の配信。しゃがみ、XR カメラのギズモのアイコンの区別、手の
+  モデル（コントローラではなく手そのもの = ハンドトラッキング）、手と物の当たり（押す・叩く）、両手で持つ、掴んだ物をスティックで
   近づける / 遠ざける も未。
 
 ## XR ビューア（Quest / Pico のスタンドアロン。`src/xrviewer/` + `xrviewer/` + `android/`）
@@ -4248,7 +4292,8 @@ src/
   xr/           XR カメラ（一人称のリグ）の設計値と移動の計算（XrTypes / XrRig。純粋）と
                  手の値型（XrHand）
   openxr/        OpenXR モードの係（OpenXrSession: ランタイム・HMD・セッション・目の
-                 スワップチェーン・コントローラと、Filament の Vulkan の platform の差し替え）
+                 スワップチェーン・コントローラと、Filament の Vulkan の platform の差し替え。
+                 OpenXrRenderModels: ランタイムがくれるコントローラの本物のモデル）
   xrviewer/      XR ビューア（物理なしでシーン文書を描いて HMD へ。Quest / Pico の
                  スタンドアロンの第 1 段。ビルドはリポジトリ直下の xrviewer/CMakeLists.txt、
                  Android の殻は android/）
@@ -4316,6 +4361,7 @@ samples/         見本シーンの素材を作るもの（エンジンのビル
                  ocean/ = 海の見本の空の環境マップ（assets/env/ocean_sky.hdr）を作る Python
                  audio/ = オーディオの見本クリップ（assets/audio/*.wav）を作る Python
                  xr_gallery/ = XR の見本（xr_gallery.xml）の床のテクスチャを作る Python
+                 xr_controller/ = XR の手に描く汎用のコントローラの .glb を作る Python（標準ライブラリだけ）
                  splat/ = ガウシアンスプラッティングの見本の合成データ（assets/models/splat/*.ply）を作る Python
                  meshgen/ = 手元の Text to 3D（LLM が cad.py の API で CSG のスクリプトを書き、
                  ここで回して .glb にする。動く物は部品ごとの .glb + ジョイントのシーン文書。

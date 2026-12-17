@@ -1,8 +1,12 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <vector>
+
+#include <utils/Entity.h>
 
 #include <math/mat4.h>
 #include <math/vec3.h>
@@ -11,6 +15,10 @@ namespace filament {
 class Engine;
 class Scene;
 }  // namespace filament
+
+namespace utils {
+class NameComponentManager;
+}  // namespace utils
 
 namespace filament::gltfio {
 class AssetLoader;
@@ -53,6 +61,11 @@ public:
     // 非対応ビルド）- 読む側が投げるので、シーンに足したモデルの検証漏れが
     // 起きない（AssetError.h の方針）。RENDER スレッド。
     std::size_t loadModel(const std::string& path);
+    // メモリ上の GLB からモデルの原型を読む（OpenXR のランタイムがくれるコントローラの
+    // モデルなど）。key がキャッシュの鍵（同じ鍵は 1 回だけ読む。ファイルのパスと重ならない
+    // ように呼び手が印を付ける）。外部のファイルを参照する .gltf は読めない。THROWS AssetError。
+    std::size_t loadModelFromMemory(const std::string& key, const std::uint8_t* data,
+                                    std::size_t size);
 
     // モデルのバウンディングボックスの最長辺（モデル自身の単位）。
     // 起動ログに出して、<mesh scale> を決める目安にする。
@@ -69,6 +82,13 @@ public:
                               const filament::math::mat4f& transform);
     void setInstanceTint(std::size_t index, const filament::math::float3& color,
                          float amount);
+    // 実体の中のノード（glTF の node の名前。parent が空でなければ親のノードの名前も合わせる）
+    // の local の変換を置き換える（コントローラのボタン・スティックを動かす）。relative なら
+    // glTF に書かれた元の local に重ねる（元 × local）。見つからなければ false。名前の表と元の
+    // local は実体ごとに 1 回だけ取る。
+    bool setInstanceNodeTransform(std::size_t index, const std::string& name,
+                                  const std::string& parent,
+                                  const filament::math::mat4f& local, bool relative = false);
 
 private:
     struct Model {
@@ -85,6 +105,18 @@ private:
     std::vector<Model> models_;
     std::vector<filament::gltfio::FilamentInstance*> instances_;
     std::vector<std::size_t> instanceModel_;  // 実体番号 → モデル番号
+    // glTF のノード名（setInstanceNodeTransform が引く。AssetLoader に渡すと全部の
+    // ノードに名前が付く）。
+    utils::NameComponentManager* names_ = nullptr;
+    // 実体ごとの「名前 → そのノード（同じ名前が複数あれば全部、深さ優先の順）」。
+    std::unordered_map<std::size_t, std::unordered_map<std::string, std::vector<utils::Entity>>>
+        nodeNames_;
+    // 実体ごとの「ノード → glTF に書かれた元の local」（名前の表を作るときに取る）。
+    std::unordered_map<std::size_t, std::unordered_map<std::uint32_t, filament::math::mat4f>>
+        nodeRest_;
+
+    std::size_t loadFromBytes(const std::string& key, const std::string& gltfPath,
+                              const std::uint8_t* data, std::size_t size);
 };
 
 }  // namespace wizengine

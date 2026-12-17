@@ -51,6 +51,10 @@ void Session::hands(HandPose out[2]) const {
     out[0] = HandPose{};
     out[1] = HandPose{};
 }
+void Session::controllerModels(ControllerModel out[2]) const {
+    out[0] = ControllerModel{};
+    out[1] = ControllerModel{};
+}
 void Session::releaseEyes() {}
 void Session::shutdown() {}
 
@@ -76,6 +80,8 @@ void Session::shutdown() {}
 #endif
 #include <openxr/openxr.h>
 #include <openxr/openxr_platform.h>
+
+#include "openxr/OpenXrRenderModels.h"
 
 #include <algorithm>
 #include <array>
@@ -190,7 +196,10 @@ struct Session::Impl {
     XrPath leftHand = XR_NULL_PATH, rightHand = XR_NULL_PATH;
     ControllerInput input;
     std::array<HandPose, 2> handPoses;
+    // コントローラの見た目（ランタイムの拡張がくれる glTF）。
+    RenderModels renderModels;
 
+    bool probeVulkanDevice(std::string& error);
     bool createSwapchains(std::string& error);
     bool createActions();
     void syncActions();
@@ -372,6 +381,89 @@ private:
     Session::Impl* s_;
 };
 
+// ---- Vulkan の下見 ------------------------------------------------------------
+
+namespace {
+
+std::string luidText(const VkPhysicalDeviceIDProperties& id) {
+    if (!id.deviceLUIDValid) return "none";
+    char buf[3 * VK_LUID_SIZE + 1] = {};
+    for (uint32_t i = 0; i < VK_LUID_SIZE; ++i) {
+        std::snprintf(buf + 2 * i, 3, "%02x", id.deviceLUID[i]);
+    }
+    return buf;
+}
+
+}  // namespace
+
+// 一時的な VkInstance を OpenXR に作らせ、xrGetVulkanGraphicsDevice2KHR で HMD の GPU が
+// 返るかを見る（失敗したら Vulkan の GPU の一覧をログに出す）。下見のインスタンスは壊す。
+bool Session::Impl::probeVulkanDevice(std::string& error) {
+    Impl& s = *this;
+    if (!bluevk::initialize()) {
+        error = "the Vulkan loader (vulkan-1) could not be loaded - install or update the GPU driver";
+        return false;
+    }
+    VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
+    app.pApplicationName = "Charon Core (probe)";
+    app.apiVersion = VK_API_VERSION_1_1;  // LUID（VkPhysicalDeviceIDProperties）に 1.1 が要る
+    const uint32_t need = VK_MAKE_API_VERSION(0, XR_VERSION_MAJOR(s.minVulkan),
+                                              XR_VERSION_MINOR(s.minVulkan), 0);
+    if (app.apiVersion < need) app.apiVersion = need;
+    VkInstanceCreateInfo ci{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+    ci.pApplicationInfo = &app;
+    XrVulkanInstanceCreateInfoKHR info{XR_TYPE_VULKAN_INSTANCE_CREATE_INFO_KHR};
+    info.systemId = s.systemId;
+    info.pfnGetInstanceProcAddr = vkGetInstanceProcAddr;
+    info.vulkanCreateInfo = &ci;
+    VkInstance inst = VK_NULL_HANDLE;
+    VkResult vr = VK_SUCCESS;
+    XrResult r = s.createVkInstance(s.instance, &info, &inst, &vr);
+    if (XR_FAILED(r) || vr != VK_SUCCESS || inst == VK_NULL_HANDLE) {
+        error = "xrCreateVulkanInstanceKHR failed: " + xrResultText(s.instance, r) +
+                " (VkResult " + std::to_string(int(vr)) + ")";
+        return false;
+    }
+    bluevk::bindInstance(inst);
+
+    XrVulkanGraphicsDeviceGetInfoKHR gi{XR_TYPE_VULKAN_GRAPHICS_DEVICE_GET_INFO_KHR};
+    gi.systemId = s.systemId;
+    gi.vulkanInstance = inst;
+    VkPhysicalDevice pd = VK_NULL_HANDLE;
+    r = s.getVkDevice(s.instance, &gi, &pd);
+
+    // Vulkan から見える GPU の一覧（成功しても HMD の GPU がどれかを出す）。
+    uint32_t n = 0;
+    vkEnumeratePhysicalDevices(inst, &n, nullptr);
+    std::vector<VkPhysicalDevice> devices(n);
+    if (n > 0) vkEnumeratePhysicalDevices(inst, &n, devices.data());
+    std::string list;
+    for (VkPhysicalDevice d : devices) {
+        VkPhysicalDeviceIDProperties id{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES};
+        VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+        p2.pNext = &id;
+        vkGetPhysicalDeviceProperties2(d, &p2);
+        const auto& p = p2.properties;
+        LOGI("xr", "Vulkan GPU: %s (type %d, api %u.%u, driver 0x%x, LUID %s)%s", p.deviceName,
+             int(p.deviceType), VK_API_VERSION_MAJOR(p.apiVersion),
+             VK_API_VERSION_MINOR(p.apiVersion), p.driverVersion, luidText(id).c_str(),
+             d == pd ? "  <- headset" : "");
+        if (!list.empty()) list += ", ";
+        list += p.deviceName;
+    }
+    vkDestroyInstance(inst, nullptr);
+
+    if (XR_FAILED(r) || pd == VK_NULL_HANDLE) {
+        error = "xrGetVulkanGraphicsDevice2KHR failed: " + xrResultText(s.instance, r) +
+                " - the runtime's GPU is not among the Vulkan GPUs [" +
+                (list.empty() ? std::string("none") : list) +
+                "] (connect the headset to the GPU the runtime uses, update that GPU's driver, "
+                "or set Windows graphics settings to the high-performance GPU)";
+        return false;
+    }
+    return true;
+}
+
 // ---- Session ----------------------------------------------------------------
 
 Session::Session() : impl_(std::make_unique<Impl>()) {}
@@ -450,6 +542,8 @@ bool Session::createInstance(std::string& error) {
     for (const char* name : kOptionalExtensions) {
         if (offered(name)) enabled.push_back(name);
     }
+    // コントローラのモデル（EXT > FB > MSFT のうちランタイムが持つ最初の 1 つ）。
+    RenderModels::chooseExtensions(offered, enabled);
     XrInstanceCreateInfo ci{XR_TYPE_INSTANCE_CREATE_INFO};
 #if defined(__ANDROID__)
     XrInstanceCreateInfoAndroidKHR androidInfo{XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR};
@@ -491,6 +585,8 @@ bool Session::createInstance(std::string& error) {
     }
     XrSystemProperties sp{XR_TYPE_SYSTEM_PROPERTIES};
     if (XR_SUCCEEDED(xrGetSystemProperties(s.instance, s.systemId, &sp))) s.system = sp.systemName;
+    s.renderModels.init(s.instance, s.systemId,
+                        [&s](const char* name) { return s.hasExtension(name); });
 
     // 合成の混ぜ方（VR = 不透明が基本。無ければランタイムの最初の物）。
     uint32_t bn = 0;
@@ -526,6 +622,9 @@ bool Session::createInstance(std::string& error) {
         return false;
     }
     s.minVulkan = req.minApiVersionSupported;
+    // Filament へ渡す前に、ランタイムが HMD の GPU を Vulkan で選べるかを試す。Filament の
+    // selectVkPhysicalDevice が失敗すると Engine が止まり、窓モードへ戻れないため。
+    if (!s.probeVulkanDevice(error)) return false;
     s.platform = std::make_unique<XrVulkanPlatform>(&s);
     return true;
 }
@@ -584,6 +683,7 @@ bool Session::start(std::string& error) {
     if (!s.createActions()) {
         LOGW("xr", "controller actions could not be set up - move with the keyboard instead");
     }
+    s.renderModels.start(s.session, s.leftHand, s.rightHand);
     return true;
 }
 
@@ -942,6 +1042,7 @@ void Session::Impl::locateHands(XrTime time) {
 void Session::Impl::pollEvents() {
     XrEventDataBuffer ev{XR_TYPE_EVENT_DATA_BUFFER};
     while (xrPollEvent(instance, &ev) == XR_SUCCESS) {
+        renderModels.onEvent(ev);
         switch (ev.type) {
             case XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED: {
                 const auto& sc = *reinterpret_cast<XrEventDataSessionStateChanged*>(&ev);
@@ -1003,6 +1104,7 @@ Session::Frame Session::beginFrame(EyeView out[2], bool& floorLevel) {
     s.displayTime = fs.predictedDisplayTime;
     s.syncActions();
     s.locateHands(fs.predictedDisplayTime);  // 目と同じ表示時刻の手
+    s.renderModels.update(s.space, fs.predictedDisplayTime, s.handPoses);  // 手の後（握りの姿勢を使う）
     if (!fs.shouldRender) return Frame::Skip;
 
     XrViewLocateInfo li{XR_TYPE_VIEW_LOCATE_INFO};
@@ -1074,6 +1176,10 @@ void Session::hands(HandPose out[2]) const {
     out[1] = impl_->handPoses[1];
 }
 
+void Session::controllerModels(ControllerModel out[2]) const {
+    impl_->renderModels.models(out);
+}
+
 void Session::releaseEyes() {
     Impl& s = *impl_;
     s.destroySwapchains();
@@ -1085,6 +1191,7 @@ void Session::releaseEyes() {
 
 void Session::Impl::endSessionHandles() {
     if (session == XR_NULL_HANDLE) return;
+    renderModels.endSession();  // モデルと空間はセッションの子
     if (running) {
         xrEndSession(session);
         running = false;

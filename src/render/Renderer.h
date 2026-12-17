@@ -343,6 +343,10 @@ public:
     static constexpr std::size_t kInvalidModel = static_cast<std::size_t>(-1);
     // THROWS AssetError（見つからない・壊れている・glTF 非対応ビルド）。
     std::size_t loadModel(const std::string& path);
+    // メモリ上の GLB（glTF だけ。OpenXR のランタイムがくれるコントローラのモデル）。key が
+    // キャッシュの鍵。THROWS AssetError。
+    std::size_t loadModelFromMemory(const std::string& key, const std::uint8_t* data,
+                                    std::size_t size);
     // モデルのバウンディングボックスの最長辺（モデル自身の単位、0 = 無い）。
     // <mesh scale> を決める目安として起動ログに出す。
     float modelSize(std::size_t modelId) const;
@@ -350,6 +354,12 @@ public:
     void releaseModelInstance(std::size_t instanceId);
     void setModelInstanceTransform(std::size_t index,
                                    const filament::math::mat4f& transform);
+    // glTF の実体の中のノード（名前、parent が空でなければ親の名前も）の local の変換を
+    // 置き換える（relative なら glTF に書かれた元の local に重ねる）。見つからない・スプラット
+    // なら false。
+    bool setModelInstanceNodeTransform(std::size_t index, const std::string& name,
+                                       const std::string& parent,
+                                       const filament::math::mat4f& local, bool relative = false);
 
     // Replaces the flat ambient light with an environment generated from an
     // HDR panorama. `name` is a Radiance .hdr file under assets/, e.g.

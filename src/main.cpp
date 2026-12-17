@@ -62,6 +62,7 @@
 #include "app/AppConfig.h"
 #include "app/EngineComponents.h"
 #include "app/PhysicsLoop.h"
+#include "app/XrControllerModels.h"
 #include "autogen/AiConfig.h"
 #include "autogen/HttpClient.h"
 #include "physics/PhysicsTuning.h"
@@ -460,6 +461,8 @@ int run(int argc, char** argv) {
     // Renderer より先。Renderer より後に壊れるようにここで宣言する（インスタンスは
     // Vulkan の後に返す）。
     wizengine::openxr::Session xrSession;
+    // コントローラの本物のモデル（ランタイムの拡張がくれる glTF）を手の姿勢に描く。
+    wizengine::XrControllerModels xrControllerModels;
     bool xrOn = false;
     if (xrMode) {
         std::string why;
@@ -1638,6 +1641,14 @@ int run(int argc, char** argv) {
                     using wizengine::vehicle::Quat;
                     wizengine::openxr::HandPose hp[2];
                     xrSession.hands(hp);
+                    // コントローラのモデル（ランタイムの本物か汎用の物。描いた手は Scene が
+                    // 灰色の柄を描かない）。
+                    {
+                        wizengine::openxr::ControllerModel cm[2];
+                        xrSession.controllerModels(cm);
+                        xrControllerModels.update(renderer, cm, hp, xrSession.controllers(), st.pos,
+                                                  st.rot);
+                    }
                     wizengine::xr::HandInput hands[2];
                     auto toWorld = [&st](const double p[3]) {
                         return st.pos + st.rot.rotate(Vec3{p[0], p[1], p[2]});
@@ -1660,6 +1671,7 @@ int run(int argc, char** argv) {
                         }
                         hi.grab = hp[h].grab;
                         hi.teleport = hp[h].teleport;
+                        hi.modelShown = xrControllerModels.shown(h);
                     }
                     // 頭 = 両目の中点。
                     const Vec3 head = toWorld(xrViews[0].pos) * 0.5 + toWorld(xrViews[1].pos) * 0.5;

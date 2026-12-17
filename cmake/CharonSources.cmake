@@ -11,12 +11,14 @@ set(WIZ_APP_SOURCES
 # 本体の main と Android の入口（xrviewer/）が同じものを使う。
 set(WIZ_ENGINE_LOOP_SOURCES
     ${CHARON_ROOT}/src/app/EngineComponents.cpp
-    ${CHARON_ROOT}/src/app/PhysicsLoop.cpp)
+    ${CHARON_ROOT}/src/app/PhysicsLoop.cpp
+    ${CHARON_ROOT}/src/app/XrControllerModels.cpp)
 # OpenXR の係（XR モード）。Filament の Vulkan の platform のヘッダを含むので
 # WIZ_RENDER_SOURCES と同じく MSVC では C++20。OpenXR が無いビルドでも同じファイルが
 # 「使えない」を返す実装になる（WIZ_HAVE_OPENXR が無いとき）。
 set(WIZ_OPENXR_SOURCES
-    ${CHARON_ROOT}/src/openxr/OpenXrSession.cpp)
+    ${CHARON_ROOT}/src/openxr/OpenXrSession.cpp
+    ${CHARON_ROOT}/src/openxr/OpenXrRenderModels.cpp)
 # 共有メモリ（Windows / Linux。Android は「使えない」を返す）。エンジンの他の部分に
 # 依存しないので、外のプログラム（samples/shm/）もこの 2 ファイルだけで使える。
 set(WIZ_SHM_SOURCES

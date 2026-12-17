@@ -172,6 +172,19 @@ std::size_t Renderer::loadModel(const std::string& path) {
     return gltf_->loadModel(path);  // throws AssetError on failure
 }
 
+std::size_t Renderer::loadModelFromMemory(const std::string& key, const std::uint8_t* data,
+                                          std::size_t size) {
+    if (!gltf_) gltf_ = std::make_unique<GltfLoader>(*engine_, *scene_);
+    return gltf_->loadModelFromMemory(key, data, size);  // throws AssetError on failure
+}
+
+bool Renderer::setModelInstanceNodeTransform(std::size_t index, const std::string& name,
+                                             const std::string& parent,
+                                             const filament::math::mat4f& local, bool relative) {
+    if (isSplatId(index) || !gltf_) return false;
+    return gltf_->setInstanceNodeTransform(index, name, parent, local, relative);
+}
+
 float Renderer::modelSize(std::size_t modelId) const {
     if (isSplatId(modelId)) return splat_ ? splat_->modelSize(modelId & ~kSplatIdBit) : 0.0f;
     return gltf_ ? gltf_->modelSize(modelId) : 0.0f;
