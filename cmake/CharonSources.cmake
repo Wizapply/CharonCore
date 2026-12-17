@@ -158,11 +158,14 @@ set(WIZ_COMPONENT_SOURCES
 set(WIZ_FORMULA_SOURCES
     ${CHARON_ROOT}/src/formula/Formula.cpp
     ${CHARON_ROOT}/src/formula/FormulaLibrary.cpp
+    ${CHARON_ROOT}/src/formula/FormulaSpec.cpp
     ${CHARON_ROOT}/src/formula/FormulaText.cpp
     ${CHARON_ROOT}/src/formula/FormulaXml.cpp
     ${CHARON_ROOT}/src/formula/LuaFormula.cpp)
 set(WIZ_CONTROL_SOURCES
     ${CHARON_ROOT}/src/control/ControlSignals.cpp
+    ${CHARON_ROOT}/src/control/ControlSpec.cpp
+    ${CHARON_ROOT}/src/control/FormulaTools.cpp
     ${CHARON_ROOT}/src/control/ControlTemplates.cpp
     ${CHARON_ROOT}/src/control/TableData.cpp)
 set(WIZ_TRANSMISSION_SOURCES

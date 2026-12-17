@@ -536,6 +536,16 @@ bool EditorState::removeFormulaAsset(const std::string& name) {
     return true;
 }
 
+namespace {
+// ノード / ワイヤーを直接直した計算式はノードが正になる: テキストを捨て、テキストから
+// 起こしたときだけの派生物（関数の呼び出しの境目）も捨てる（直したグラフと合わなくなる）。
+void detachFormulaText(wizengine::formula::FormulaGraphDesc& g) {
+    g.source.clear();
+    g.groups.clear();
+    for (auto& n : g.nodes) n.group.clear();
+}
+}  // namespace
+
 int EditorState::addFormulaNode(const std::string& asset,
                                 wizengine::formula::FormulaNodeDesc node) {
     std::lock_guard<std::mutex> lk(mutex_);
@@ -544,7 +554,7 @@ int EditorState::addFormulaNode(const std::string& asset,
     node.id = a->nextNodeId++;
     const int id = node.id;
     a->desc.nodes.push_back(std::move(node));
-    a->desc.source.clear();  // グラフを直接変えたら元のテキストはもう合わない
+    detachFormulaText(a->desc);  // グラフを直接変えたら元のテキストはもう合わない
     formulaVersion_.fetch_add(1);
     return id;
 }
@@ -561,7 +571,7 @@ bool EditorState::updateFormulaNode(const std::string& asset, int id,
         next.id = n.id;
         next.kind = n.kind;  // 種類はポート数を決めるので変えさせない
         // 位置だけの移動なら元のテキストを保つ（中身は変わらない）。
-        if (next.name != n.name || next.params != n.params) a->desc.source.clear();
+        if (next.name != n.name || next.params != n.params) detachFormulaText(a->desc);
         n = next;
         formulaVersion_.fetch_add(1);
         return true;
@@ -587,7 +597,7 @@ bool EditorState::removeFormulaNode(const std::string& asset, int id) {
                                    return w.from == id || w.to == id;
                                }),
                 wires.end());
-    a->desc.source.clear();
+    detachFormulaText(a->desc);
     formulaVersion_.fetch_add(1);
     return true;
 }
@@ -641,7 +651,7 @@ bool EditorState::addFormulaWire(const std::string& asset,
                                }),
                 wires.end());
     wires.push_back(w);
-    st->desc.source.clear();
+    detachFormulaText(st->desc);
     formulaVersion_.fetch_add(1);
     return true;
 }
@@ -660,7 +670,7 @@ bool EditorState::removeFormulaWire(const std::string& asset,
                                }),
                 wires.end());
     if (wires.size() == before) return false;
-    st->desc.source.clear();
+    detachFormulaText(st->desc);
     formulaVersion_.fetch_add(1);
     return true;
 }

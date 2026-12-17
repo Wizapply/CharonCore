@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -35,6 +36,7 @@
 //       gain(x, k)  saturate(x, lo, hi)  deadzone(x, lo, hi)
 //       ratelimit(x, rise, fall)  pid(e, kp[, ki, kd, lo, hi, tf])
 //       curve(x, x0, y0, x1, y1, ...)
+//       floor(x)  ceil(x)  round(x)  mod(a, b)  movavg(x, n)  rand([seed])
 //     （clamp と saturate の違い: clamp の範囲は信号でよい、saturate は定数）
 //
 //   * 関数（def）。同じ形の式を何度も書かずに済む。使う所より後に書いてもよい:
@@ -67,9 +69,23 @@ bool formulaFromText(const std::string& text, const std::string& name,
                      FormulaGraphDesc& out, std::string& error,
                      std::vector<std::string>* warnings = nullptr);
 
+// use "lib/name" の関数ファイルの読み手（名前 → テキスト。失敗なら false と理由）。
+// 既定（null）は assets/formulas/<名前>.fml を読む。テストが差し替える。
+using FormulaModuleResolver =
+    std::function<bool(const std::string& name, std::string& text, std::string& reason)>;
+void setFormulaModuleResolver(FormulaModuleResolver resolver);
+
 // 標準ライブラリ（どの式からも呼べる def の並び。FormulaLibrary.cpp）の数式テキスト。
 // 仕様の一覧（LLM 向け）もここから作る。
 const std::string& formulaLibraryText();
+
+// 組み込みの関数名の一覧（sin … curve、time / dt、別名の if も）。仕様の一覧と検査が使う。
+std::vector<std::string> formulaBuiltinFunctions();
+
+// 数式の書き方の仕様（Markdown。文法・組み込み関数・標準ライブラリ = def の直前の説明から
+// 作る）。LLM に渡す・人が読む一覧（FormulaSpec.cpp）。信号名は制御器の側
+// （control/ControlSpec.h）が足す。
+std::string formulaSpecText();
 
 // グラフ → テキスト。1 回しか使われない値は式の中へ埋め込み、何度も使う値・
 // フィードバックで後から参照される値は変数（v<id>）にする。formulaFromText で

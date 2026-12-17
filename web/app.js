@@ -4654,6 +4654,14 @@
                   param: 'list', plabel: '上昇 下降 /s', ph: '1 1' },
     pid:        { label: 'PID',       ins: ['e'], outs: ['u'],  group: '制御ブロック',
                   param: 'list', plabel: 'kp ki kd lo hi tf', ph: '1 0 0 0 0 0' },
+    floor:      { label: '切り捨て',  ins: ['x'], outs: ['⌊x⌋'], group: '関数' },
+    ceil:       { label: '切り上げ',  ins: ['x'], outs: ['⌈x⌉'], group: '関数' },
+    round:      { label: '四捨五入',  ins: ['x'], outs: ['値'],  group: '関数' },
+    mod:        { label: '剰余 a mod b', ins: ['a', 'b'], outs: ['値'], group: '算術' },
+    movavg:     { label: '移動平均',  ins: ['x'], outs: ['平均'], group: '状態',
+                  param: 'list', plabel: '回数 n', ph: '8' },
+    rand:       { label: '乱数 0..1', ins: [],    outs: ['値'],  group: '状態',
+                  param: 'list', plabel: '種', ph: '1' },
   };
   const FNODE_GROUPS = ['入出力', '算術', '関数', '制御', '状態', '制御ブロック'];
   const FPORT_Y0 = 40;   // 1 行目のポート中心（ノード上端から）
@@ -4863,6 +4871,7 @@
     if (w > el.offsetWidth || h > el.offsetHeight) ndSetCanvasSize(w, h);
   }
   function fDrawWires(posOverride) {
+    if (fvActive()) { fvDrawWires(posOverride); return; }
     const g = currentFormulaGraph();
     const pt = (id, out, port) => {
       const p = posOverride && posOverride[id];
@@ -4904,6 +4913,9 @@
     }
     ndGraphKey = key;
     ndFillAssetSelect();
+    // 関数（def）を使った計算式は階層で見せる（呼び出し = 1 つの箱、web/formulaview.js）。
+    if (fvActive()) { fvRenderNodes(); return; }
+    fvRenderCrumbs();
     let h = '';
     for (const n of g.nodes || []) {
       const def = FNODE_DEF[n.type];
@@ -5340,6 +5352,8 @@
     nodesEl.addEventListener('pointerdown', (e) => {
       if (!owner) return;
       const fout = e.target.closest('[data-fout]');
+      // 階層で見せている計算式（テキストが正）は線を引いて直さない（📝 数式で直す）。
+      if (fout && ndKind === 'formula' && fvActive()) return;
       if (fout) {
         const id = parseInt(fout.dataset.fout, 10);
         const port = parseInt(fout.dataset.port, 10) || 0;
@@ -5402,7 +5416,9 @@
       if (ndDrag) {
         // 動かした結果だけ送る（ドラッグ中はローカルの見た目だけ）。
         if (ndDrag.x !== undefined) {
-          if (ndKind === 'formula') {
+          if (ndKind === 'formula' && fvActive()) {
+            fvMoved(ndDrag.id, ndDrag.x, ndDrag.y);  // 階層の見え方の位置はこのページだけ
+          } else if (ndKind === 'formula') {
             fPatch(ndDrag.id, { x: ndDrag.x, y: ndDrag.y });
           } else {
             send('edit.node.set',
@@ -5482,6 +5498,22 @@
       const nodeEl = e.target.closest ? e.target.closest('.ndNode') : null;
       if (nodeEl) {
         const id = parseInt(nodeEl.dataset.id, 10);
+        if (ndKind === 'formula' && fvActive()) {
+          const it = fvItemFromNum(id);
+          if (it && it.type === 'box') {
+            showContextMenu(e, [
+              { head: 'ƒ ' + it.group.func + (it.group.library ? '（標準ライブラリ）'
+                                                              : '（' + it.group.line + ' 行目）') },
+              { label: '▸ 中を開く', onClick: () => fvGo(it.group.id) },
+              { label: '📝 数式で編集', onClick: () => openFormulaText(ndFormula) },
+            ]);
+            return;
+          }
+          if (!it || it.type === 'pin' || it.type === 'pout') {
+            e.preventDefault();
+            return;
+          }
+        }
         let head = 'ノード';
         if (ndKind === 'formula') {
           const n = fNodeById(id);

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
 #include <functional>
 #include <map>
 #include <memory>
@@ -12,6 +13,7 @@
 #include <sstream>
 
 #include "core/MathConstants.h"
+#include "core/NearestName.h"
 
 namespace wizengine {
 namespace formula {
@@ -26,15 +28,50 @@ struct Token {
     std::string text;  // Ident / Signal / String / Op
     double number = 0.0;
     int line = 1;
+    int col = 1;  // 行の中の何文字目か（1 から。UTF-8 は 1 文字 = 1）
 };
+
+// エラーの場所: "line 3, col 12"（列が分からなければ "line 3"）。
+std::string where(int line, int col) {
+    std::string w = "line " + std::to_string(line);
+    if (col > 0) w += ", col " + std::to_string(col);
+    return w;
+}
+
+// 「もしかして」: cands のうち name に近い名前（編集距離 2 以内、3 文字以下は 1 以内。
+// 大文字小文字だけの違いは 0）があれば " (did you mean \"x\"?)"、無ければ空。
+std::string didYouMean(const std::string& name, const std::vector<std::string>& cands) {
+    if (name.empty()) return "";
+    const std::size_t maxD = name.size() <= 3 ? 1 : 2;
+    std::string best;
+    std::size_t bestD = maxD + 1;
+    for (const std::string& c : cands) {
+        if (c == name || c.empty() || c.find('#') != std::string::npos) continue;
+        const std::size_t d = editDistanceIcase(name, c);
+        if (d < bestD) {
+            bestD = d;
+            best = c;
+        }
+    }
+    return best.empty() ? std::string() : " (did you mean \"" + best + "\"?)";
+}
 
 struct Lexer {
     const std::string& s;
     std::size_t i = 0;
     int line = 1;
+    std::size_t lineStart = 0;  // いまの行の先頭（列を数える起点）
     std::string error;
 
     explicit Lexer(const std::string& text) : s(text) {}
+
+    int colOf(std::size_t pos) const {
+        int c = 1;
+        for (std::size_t k = lineStart; k < pos && k < s.size(); ++k) {
+            if ((static_cast<unsigned char>(s[k]) & 0xC0) != 0x80) ++c;
+        }
+        return c;
+    }
 
     static bool identStart(char c) {
         return std::isalpha(static_cast<unsigned char>(c)) || c == '_';
@@ -46,9 +83,13 @@ struct Lexer {
     bool run(std::vector<Token>& out) {
         while (i < s.size()) {
             const char c = s[i];
+            const int col = colOf(i);
             if (c == '\n' || c == ';') {
-                out.push_back(Token{Tok::Newline, "", 0.0, line});
-                if (c == '\n') ++line;
+                out.push_back(Token{Tok::Newline, "", 0.0, line, col});
+                if (c == '\n') {
+                    ++line;
+                    lineStart = i + 1;
+                }
                 ++i;
                 continue;
             }
@@ -67,7 +108,7 @@ struct Lexer {
                 char* end = nullptr;
                 const double v = std::strtod(begin, &end);
                 i += std::size_t(end - begin);
-                out.push_back(Token{Tok::Number, "", v, line});
+                out.push_back(Token{Tok::Number, "", v, line, col});
                 continue;
             }
             if (identStart(c)) {
@@ -77,9 +118,9 @@ struct Lexer {
                 // 続きまで 1 語として読む（- は引き算と区別できないので " " で囲む）。
                 if (i < s.size() && s[i] == ':') {
                     while (i < s.size() && (identChar(s[i]) || s[i] == ':' || s[i] == '.')) ++i;
-                    out.push_back(Token{Tok::Signal, s.substr(b, i - b), 0.0, line});
+                    out.push_back(Token{Tok::Signal, s.substr(b, i - b), 0.0, line, col});
                 } else {
-                    out.push_back(Token{Tok::Ident, s.substr(b, i - b), 0.0, line});
+                    out.push_back(Token{Tok::Ident, s.substr(b, i - b), 0.0, line, col});
                 }
                 continue;
             }
@@ -87,24 +128,23 @@ struct Lexer {
                 const std::size_t b = ++i;
                 while (i < s.size() && s[i] != '"' && s[i] != '\n') ++i;
                 if (i >= s.size() || s[i] != '"') {
-                    error = "line " + std::to_string(line) + ": unterminated string";
+                    error = where(line, col) + ": unterminated string";
                     return false;
                 }
-                out.push_back(Token{Tok::String, s.substr(b, i - b), 0.0, line});
+                out.push_back(Token{Tok::String, s.substr(b, i - b), 0.0, line, col});
                 ++i;
                 continue;
             }
             if (std::string("+-*/^(),=<>").find(c) != std::string::npos) {
-                out.push_back(Token{Tok::Op, std::string(1, c), 0.0, line});
+                out.push_back(Token{Tok::Op, std::string(1, c), 0.0, line, col});
                 ++i;
                 continue;
             }
-            error = "line " + std::to_string(line) + ": unexpected character '" +
-                    std::string(1, c) + "'";
+            error = where(line, col) + ": unexpected character '" + std::string(1, c) + "'";
             return false;
         }
-        out.push_back(Token{Tok::Newline, "", 0.0, line});
-        out.push_back(Token{Tok::End, "", 0.0, line});
+        out.push_back(Token{Tok::Newline, "", 0.0, line, colOf(i)});
+        out.push_back(Token{Tok::End, "", 0.0, line, colOf(i)});
         return true;
     }
 };
@@ -117,6 +157,7 @@ struct Expr {
     std::string name;  // Name: 変数名 / Input: 入力名 / Call: 関数名（ノードの種類）
     std::vector<std::unique_ptr<Expr>> args;
     int line = 1;
+    int col = 0;    // 式が始まる列（0 = 不明）
     int depth = 1;  // この式木の深さ（葉 = 1）。Parser が上限を見る
 };
 using ExprP = std::unique_ptr<Expr>;
@@ -127,6 +168,7 @@ ExprP clone(const Expr& e) {
     c->number = e.number;
     c->name = e.name;
     c->line = e.line;
+    c->col = e.col;
     c->depth = e.depth;
     for (const auto& a : e.args) c->args.push_back(clone(*a));
     return c;
@@ -161,6 +203,18 @@ struct FuncDef {
     std::vector<Statement> body;
     int line = 1;
     bool library = false;
+    // use で読んだ関数ファイル（"lib/kinematics"）。空 = この式の def か標準ライブラリ。
+    std::string module;
+};
+
+// use で読んだ関数ファイル 1 つ: 中の def と、ファイルの一番外の名前付きの定数
+// （本体から読める。展開では "@lib/x.名前" の変数になる。'@' は数式に書けない字）。
+struct ModuleDef {
+    std::string name;
+    std::vector<FuncDef> defs;
+    std::vector<Statement> consts;
+    std::map<std::string, const FuncDef*> table;  // 本体から見える関数（同じファイル + 標準ライブラリ）
+    std::set<std::string> constNames;
 };
 
 // 関数名 → ノードの種類・信号の引数の数・係数の数（最小 / 最大）。
@@ -191,6 +245,9 @@ const std::vector<FuncInfo>& funcTable() {
         {"deadzone", "deadzone", 1, 2, 2}, {"ratelimit", "ratelimit", 1, 2, 2},
         {"pid", "pid", 1, 0, 6},           {"curve", "curve", 1, 2, -1},
         {"time", "time", 0, 0, 0},         {"dt", "dt", 0, 0, 0},
+        {"floor", "floor", 1, 0, 0},       {"ceil", "ceil", 1, 0, 0},
+        {"round", "round", 1, 0, 0},       {"mod", "mod", 2, 0, 0},
+        {"movavg", "movavg", 1, 1, 1},     {"rand", "rand", 0, 0, 1},
     };
     return t;
 }
@@ -210,7 +267,19 @@ const FuncInfo* funcForKind(const std::string& kind) {
 
 bool reserved(const std::string& name) {
     return name == "time" || name == "dt" || name == "pi" || name == "out" || name == "def" ||
-           name == "end" || name == "_" || findFunc(name) != nullptr;
+           name == "end" || name == "use" || name == "_" || findFunc(name) != nullptr;
+}
+
+// use の名前（assets/formulas/ からのパス、拡張子なし）: 英数字と _ - の段を / でつなぐ。
+bool moduleNameOk(const std::string& n) {
+    if (n.empty() || n.size() > 128 || n.front() == '/' || n.back() == '/') return false;
+    char prev = '/';
+    for (char c : n) {
+        const bool ok = std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-' || c == '/';
+        if (!ok || (c == '/' && prev == '/')) return false;
+        prev = c;
+    }
+    return true;
 }
 
 // ---- 構文解析（再帰下降）------------------------------------------------------
@@ -246,10 +315,40 @@ struct Parser {
 
     explicit Parser(const std::vector<Token>& tokens) : t(tokens) {}
 
+    // 一番外の文ごとのエラー（1 つの文で止めずに続けて読み、全部を返す = 直す人・LLM が
+    // 1 回で全部を見られる）。多すぎる時は打ち切る。
+    std::vector<std::string> errors;
+    static constexpr std::size_t kMaxErrors = 20;
+    bool inBlockDef = false;  // いま読んでいる def が複数行（-> … end）か
+    struct Use {
+        std::string name;
+        int line, col;
+    };
+    std::vector<Use> uses;  // 一番外の use "lib/x"
+
+    // エラーの後の立て直し: 行の終わりまで（複数行の def なら end の行まで）読み飛ばす。
+    void recover() {
+        if (inBlockDef) {
+            while (peek().kind != Tok::End) {
+                const bool lineStart = p > 0 && t[p - 1].kind == Tok::Newline;
+                if (lineStart && peek().kind == Tok::Ident && peek().text == "end") break;
+                ++p;
+            }
+            inBlockDef = false;
+        }
+        while (peek().kind != Tok::End && peek().kind != Tok::Newline) ++p;
+    }
+    bool record() {
+        errors.push_back(error);
+        error.clear();
+        recover();
+        return errors.size() < kMaxErrors;
+    }
+
     const Token& peek() const { return t[p]; }
     bool isOp(const char* op) const { return peek().kind == Tok::Op && peek().text == op; }
     bool fail(const std::string& msg) {
-        if (error.empty()) error = "line " + std::to_string(peek().line) + ": " + msg;
+        if (error.empty()) error = where(peek().line, peek().col) + ": " + msg;
         return false;
     }
 
@@ -300,7 +399,26 @@ struct Parser {
             }
             if (isKeyword("end")) {
                 if (inFunc) return true;
-                return fail("'end' without 'def'");
+                fail("'end' without 'def'");
+                if (!record()) return false;
+                continue;
+            }
+            if (isKeyword("use")) {
+                if (inFunc || !defs) return fail("'use' can only be written at the top level");
+                Use u{"", peek().line, peek().col};
+                ++p;
+                if (peek().kind == Tok::String || peek().kind == Tok::Ident) {
+                    u.name = peek().text;
+                    ++p;
+                }
+                if (u.name.empty() || peek().kind != Tok::Newline) {
+                    fail("expected a library name after 'use' (use \"lib/name\" reads "
+                         "assets/formulas/lib/name.fml)");
+                    if (!record()) return false;
+                    continue;
+                }
+                uses.push_back(u);
+                continue;
             }
             if (isKeyword("def")) {
                 if (inFunc || !defs) {
@@ -308,10 +426,28 @@ struct Parser {
                                 "missing?)");
                 }
                 FuncDef f;
-                if (!funcDef(f)) return false;
+                if (!funcDef(f)) {
+                    if (!record()) return false;
+                    continue;
+                }
                 defs->push_back(std::move(f));
                 continue;
             }
+            if (!inFunc) {  // 一番外の文: エラーでも次の行から読み続ける
+                if (!statement(out, false)) {
+                    if (!record()) return false;
+                }
+                continue;
+            }
+            if (!statement(out, true)) return false;
+        }
+        if (inFunc) return fail("the function is missing 'end'");
+        return errors.empty();
+    }
+
+    // 代入の文 1 つ。
+    bool statement(std::vector<Statement>& out, bool inFunc) {
+        {
             Statement st;
             st.line = peek().line;
             Target first;
@@ -346,7 +482,6 @@ struct Parser {
             }
             out.push_back(std::move(st));
         }
-        if (inFunc) return fail("the function is missing 'end'");
         return true;
     }
 
@@ -401,6 +536,7 @@ struct Parser {
             return fail("expected '= expression' or '-> output' after def " + f.name + "(...)");
         }
         p += 2;
+        inBlockDef = true;
         const bool paren = isOp("(");
         if (paren) ++p;
         for (;;) {
@@ -428,18 +564,20 @@ struct Parser {
         if (peek().kind != Tok::Newline) return fail("expected a new line after def " + f.name + "(...) -> ...");
         if (!statements(f.body, nullptr, true)) return false;
         ++p;  // end
+        inBlockDef = false;
         if (peek().kind != Tok::Newline) return fail("unexpected '" + peek().text + "' after 'end'");
         return true;
     }
 
-    ExprP make(Expr::Kind k, int line) {
+    ExprP make(Expr::Kind k, int line, int col = 0) {
         auto e = std::make_unique<Expr>();
         e->kind = k;
         e->line = line;
+        e->col = col;
         return e;
     }
     ExprP call(const char* fn, ExprP a, ExprP b = nullptr) {
-        auto e = make(Expr::Call, a->line);
+        auto e = make(Expr::Call, a->line, a->col);
         e->name = fn;
         e->depth = 1 + std::max(a->depth, b ? b->depth : 0);
         e->args.push_back(std::move(a));
@@ -517,13 +655,13 @@ struct Parser {
         const Token& k = peek();
         if (k.kind == Tok::Number) {
             ++p;
-            auto e = make(Expr::Num, k.line);
+            auto e = make(Expr::Num, k.line, k.col);
             e->number = k.number;
             return e;
         }
         if (k.kind == Tok::Signal || k.kind == Tok::String) {
             ++p;
-            auto e = make(Expr::Input, k.line);
+            auto e = make(Expr::Input, k.line, k.col);
             e->name = k.text;
             return e;
         }
@@ -541,12 +679,13 @@ struct Parser {
         if (k.kind == Tok::Ident) {
             const std::string name = k.text;
             const int line = k.line;
+            const int col = k.col;
             ++p;
             if (isOp("(")) {
                 ++p;
                 // 組み込みでない名前はユーザー定義関数（def）の呼び出し。有無と引数の数は
                 // 展開（Expander）で確かめる（def は使う所より後に書いてもよい）。
-                auto e = make(findFunc(name) ? Expr::Call : Expr::UCall, line);
+                auto e = make(findFunc(name) ? Expr::Call : Expr::UCall, line, col);
                 e->name = name;
                 if (!isOp(")")) {
                     for (;;) {
@@ -569,12 +708,12 @@ struct Parser {
                 return e;
             }
             if (name == "pi") {
-                auto e = make(Expr::Num, line);
+                auto e = make(Expr::Num, line, col);
                 e->number = kPi;
                 return e;
             }
             if (name == "time" || name == "dt") {
-                auto e = make(Expr::Call, line);
+                auto e = make(Expr::Call, line, col);
                 e->name = name;
                 return e;
             }
@@ -582,7 +721,7 @@ struct Parser {
                 fail("\"" + name + "\" is a function - write " + name + "(...)");
                 return nullptr;
             }
-            auto e = make(Expr::Name, line);
+            auto e = make(Expr::Name, line, col);
             e->name = name;
             return e;
         }
@@ -646,6 +785,8 @@ struct Builder {
         int line;
     };
     std::vector<Pending> pending;
+    // 入力（in ノード）を最初に読んだ場所（打ち間違いの警告に使う）。
+    std::map<std::string, std::pair<int, int>> inputAt;
     // いま起こしている文の関数呼び出し（ノードの group）とエラーの文脈。
     std::string group;
     std::string ctx;
@@ -703,14 +844,17 @@ struct Builder {
             case Expr::Input: {
                 out = Value{};
                 auto it = inputs.find(e.name);
-                if (it == inputs.end()) it = inputs.emplace(e.name, node("in", e.name)).first;
+                if (it == inputs.end()) {
+                    it = inputs.emplace(e.name, node("in", e.name)).first;
+                    inputAt[e.name] = {e.line, e.col};
+                }
                 out.node = it->second;
                 return true;
             }
             case Expr::Call: break;
         }
         const FuncInfo* f = findFunc(e.name);
-        if (!f) return fail(e.line, "unknown function \"" + e.name + "\"");
+        if (!f) return fail(e.line, e.col, "unknown function \"" + e.name + "\"");
         if (f->inputs == 0 && f->minParams == 0 && f->maxParams == 0) {
             // time / dt は 1 個だけ作って使い回す。
             int& slot = std::string(f->kind) == "time" ? timeNode : dtNode;
@@ -726,21 +870,21 @@ struct Builder {
             if (f->maxParams != f->minParams) {
                 want += f->maxParams < 0 ? " or more" : " to " + std::to_string(maxArgs);
             }
-            return fail(e.line, std::string(e.name) + "() takes " + want + " arguments, got " +
+            return fail(e.line, e.col, std::string(e.name) + "() takes " + want + " arguments, got " +
                                     std::to_string(nargs));
         }
         std::vector<double> params;
         for (int i = f->inputs; i < nargs; ++i) {
             double v = 0.0;
             if (!constValue(*e.args[std::size_t(i)], v, constVars)) {
-                return fail(e.line, "argument " + std::to_string(i + 1) + " of " + e.name +
+                return fail(e.line, e.col, "argument " + std::to_string(i + 1) + " of " + e.name +
                                         "() must be a constant number (it becomes a "
                                         "parameter of the block)");
             }
             params.push_back(v);
         }
         if (f->maxParams < 0 && params.size() % 2 != 0) {
-            return fail(e.line, std::string(e.name) + "() needs x y pairs after the input");
+            return fail(e.line, e.col, std::string(e.name) + "() needs x y pairs after the input");
         }
         const int id = node(f->kind, "", params);
         for (int i = 0; i < f->inputs; ++i) {
@@ -753,8 +897,9 @@ struct Builder {
         return true;
     }
 
-    bool fail(int line, const std::string& msg) {
-        if (error.empty()) error = "line " + std::to_string(line) + ctx + ": " + msg;
+    bool fail(int line, const std::string& msg) { return fail(line, 0, msg); }
+    bool fail(int line, int col, const std::string& msg) {
+        if (error.empty()) error = where(line, col) + ctx + ": " + msg;
         return false;
     }
 };
@@ -781,7 +926,8 @@ struct Expander {
     std::vector<std::string> stack;  // 展開中の関数（再帰の検出）
     struct GlobalUse {
         std::string name, func, ctx;
-        int line;
+        int line, col;
+        std::vector<std::string> locals;  // その本体の引数と変数（もしかしての候補）
     };
     std::vector<GlobalUse> globals;  // 本体から読んだ一番外の名前（後で定数か確かめる）
     std::size_t statementLimit = 200000;
@@ -793,7 +939,10 @@ struct Expander {
 
 
     bool fail(int line, const std::string& ctx, const std::string& msg) {
-        if (error.empty()) error = "line " + std::to_string(line) + ctx + ": " + msg;
+        return fail(line, 0, ctx, msg);
+    }
+    bool fail(int line, int col, const std::string& ctx, const std::string& msg) {
+        if (error.empty()) error = where(line, col) + ctx + ": " + msg;
         return false;
     }
 
@@ -804,14 +953,18 @@ struct Expander {
         std::string group;             // "f#3"（入れ子でも呼び出しの id）
         std::string ctx;               // エラーの文脈
         std::set<std::string> locals;  // 引数 + 本体の変数
-        bool library = false;          // ライブラリの関数の本体
+        bool library = false;          // 標準ライブラリか use のファイルの関数の本体
+        const ModuleDef* module = nullptr;  // use のファイルの関数なら、そのファイル
     };
 
-    // 名前を引く表: ライブラリの本体はライブラリの関数だけを見る（利用者が同じ名前の
-    // 関数や変数を書いても、ライブラリの中身は変わらない）。
+    // 名前を引く表: 標準ライブラリの本体は標準ライブラリだけを、use のファイルの本体は
+    // そのファイル + 標準ライブラリを見る（利用者が同じ名前の関数や変数を書いても、
+    // ライブラリの中身は変わらない）。
     const std::map<std::string, const FuncDef*>& table(const Scope& sc) const {
+        if (sc.module) return sc.module->table;
         return sc.library ? lib : funcs;
     }
+    const std::map<std::string, ModuleDef>* modules = nullptr;
 
     bool rewrite(ExprP& e, const Scope& sc) {
         switch (e->kind) {
@@ -819,7 +972,7 @@ struct Expander {
             case Expr::Name:
                 if (!sc.def) {
                     if (funcs.count(e->name)) {
-                        return fail(e->line, sc.ctx, "\"" + e->name + "\" is a function - write " +
+                        return fail(e->line, e->col, sc.ctx, "\"" + e->name + "\" is a function - write " +
                                                          e->name + "(...)");
                     }
                     return true;
@@ -828,19 +981,34 @@ struct Expander {
                     e->name = sc.prefix + e->name;
                     return true;
                 }
+                if (sc.module && sc.module->constNames.count(e->name)) {  // ファイルの定数
+                    e->name = "@" + sc.module->name + "." + e->name;
+                    return true;
+                }
+                if (sc.module) {
+                    std::vector<std::string> cands(sc.locals.begin(), sc.locals.end());
+                    cands.insert(cands.end(), sc.module->constNames.begin(), sc.module->constNames.end());
+                    return fail(e->line, e->col, sc.ctx, "function " + sc.def->name + " reads \"" + e->name +
+                                "\", which is not a parameter, a local variable or a constant of \"" +
+                                sc.module->name + "\"" + didYouMean(e->name, cands));
+                }
                 if (sc.library) {  // ライブラリは利用者の名前に頼らない（読み手の式で意味が変わる）
-                    return fail(e->line, sc.ctx, "library function " + sc.def->name +
+                    return fail(e->line, e->col, sc.ctx, "library function " + sc.def->name +
                                                      " reads \"" + e->name + "\" (a library bug)");
                 }
                 if (funcs.count(e->name)) {
-                    return fail(e->line, sc.ctx, "\"" + e->name + "\" is a function - write " +
+                    return fail(e->line, e->col, sc.ctx, "\"" + e->name + "\" is a function - write " +
                                                      e->name + "(...)");
                 }
-                globals.push_back(GlobalUse{e->name, sc.def->name, sc.ctx, e->line});
+                {
+                    GlobalUse gu{e->name, sc.def->name, sc.ctx, e->line, e->col, {}};
+                    for (const auto& l : sc.locals) gu.locals.push_back(l);
+                    globals.push_back(std::move(gu));
+                }
                 return true;
             case Expr::Input:
                 if (sc.def) {
-                    return fail(e->line, sc.ctx, "function " + sc.def->name + " cannot read the signal \"" +
+                    return fail(e->line, e->col, sc.ctx, "function " + sc.def->name + " cannot read the signal \"" +
                                                      e->name + "\" - pass it as an argument");
                 }
                 return true;
@@ -854,7 +1022,7 @@ struct Expander {
                 if (!expandCall(*e, sc, outs)) return false;
                 const auto it = table(sc).find(e->name);
                 if (outs.size() != 1) {
-                    return fail(e->line, sc.ctx, e->name + "() returns " + std::to_string(outs.size()) +
+                    return fail(e->line, e->col, sc.ctx, e->name + "() returns " + std::to_string(outs.size()) +
                                                      " values - write " + joinOuts(*it->second) +
                                                      " = " + e->name + "(...)");
                 }
@@ -879,15 +1047,21 @@ struct Expander {
     bool expandCall(Expr& call, const Scope& caller, std::vector<std::string>& outs) {
         const auto& tbl = table(caller);
         const auto it = tbl.find(call.name);
-        if (it == tbl.end()) return fail(call.line, caller.ctx, "unknown function \"" + call.name + "\"");
+        if (it == tbl.end()) {
+            std::vector<std::string> cands;
+            for (const FuncInfo& fi : funcTable()) cands.push_back(fi.name);
+            for (const auto& kv : tbl) cands.push_back(kv.first);
+            return fail(call.line, call.col, caller.ctx,
+                        "unknown function \"" + call.name + "\"" + didYouMean(call.name, cands));
+        }
         const FuncDef& f = *it->second;
         if (call.args.size() != f.params.size()) {
-            return fail(call.line, caller.ctx,
+            return fail(call.line, call.col, caller.ctx,
                         f.name + "() takes " + std::to_string(f.params.size()) + " arguments, got " +
                             std::to_string(call.args.size()));
         }
         if (std::find(stack.begin(), stack.end(), f.name) != stack.end()) {
-            return fail(call.line, caller.ctx, "function " + f.name + " calls itself (recursion is not allowed)");
+            return fail(call.line, call.col, caller.ctx, "function " + f.name + " calls itself (recursion is not allowed)");
         }
         // 引数は呼び手の名前で読む（先に開く = 引数の中の呼び出しは呼び手の側の呼び出し）。
         for (auto& a : call.args) {
@@ -898,11 +1072,17 @@ struct Expander {
         sc.def = &f;
         sc.prefix = gid + ".";
         sc.group = gid;
-        sc.library = f.library;
+        sc.library = f.library || !f.module.empty();
+        if (!f.module.empty() && modules) {
+            const auto m = modules->find(f.module);
+            if (m != modules->end()) sc.module = &m->second;
+        }
         // 文脈: " (in f, called from line 12)"。入れ子は外側の文脈を続ける。ライブラリの
-        // 関数の行番号はライブラリの中の行なので、そう書く。
-        sc.ctx = " (in " + std::string(f.library ? "library function " : "") + f.name +
-                 ", called from line " + std::to_string(call.line) + caller.ctx + ")";
+        // 関数の行番号はライブラリ（use のファイル）の中の行なので、そう書く。
+        sc.ctx = " (in " +
+                 (f.library ? std::string("library function ")
+                            : f.module.empty() ? std::string() : "\"" + f.module + "\" function ") +
+                 f.name + ", called from line " + std::to_string(call.line) + caller.ctx + ")";
         for (const auto& pn : f.params) sc.locals.insert(pn);
         for (const auto& st : f.body) sc.locals.insert(st.target);
         FormulaGroupDesc gd;
@@ -911,6 +1091,7 @@ struct Expander {
         gd.parent = caller.group;
         gd.line = call.line;
         gd.library = f.library;
+        gd.module = f.module;
         gd.params = f.params;
         gd.outputs = f.outs;
         groups.push_back(gd);
@@ -935,7 +1116,7 @@ struct Expander {
             if (!rewrite(st.value, sc)) return false;
             out.push_back(std::move(st));
             if (out.size() > statementLimit) {
-                return fail(call.line, caller.ctx, "the functions expand to too many statements");
+                return fail(call.line, call.col, caller.ctx, "the functions expand to too many statements");
             }
         }
         stack.pop_back();
@@ -1057,7 +1238,7 @@ bool collectFuncs(std::vector<FuncDef>& defs, std::map<std::string, const FuncDe
 double nodeHeight(const FormulaNodeDesc& n) {
     static const std::set<std::string> withField = {
         "in", "out", "const", "curve", "integrate", "gain", "saturate", "deadzone",
-        "delay", "ratelimit", "pid"};
+        "delay", "ratelimit", "pid", "movavg", "rand"};
     int rows = 1;
     if (const FormulaKindInfo* k = formulaKind(n.kind)) rows = std::max({1, k->inputs, k->outputs});
     return 34.0 + 18.0 * rows + 8.0 + (withField.count(n.kind) ? 42.0 : 0.0);
@@ -1199,6 +1380,107 @@ std::string nameToken(const std::string& s) {
 
 }  // namespace
 
+namespace {
+
+FormulaModuleResolver& moduleResolver() {
+    static FormulaModuleResolver r;
+    return r;
+}
+
+// 既定の読み手: assets/formulas/<名前>.fml（実行ファイルの隣の assets/）。
+bool readModuleFile(const std::string& name, std::string& text, std::string& reason) {
+    const std::string path = std::string("assets/formulas/") + name + ".fml";
+    std::ifstream f(path, std::ios::binary);
+    if (!f) {
+        reason = "cannot open " + path;
+        return false;
+    }
+    std::ostringstream ss;
+    ss << f.rdbuf();
+    text = ss.str();
+    if (text.size() > 1024 * 1024) {
+        reason = path + " is larger than 1 MB";
+        return false;
+    }
+    return true;
+}
+
+// use のファイルの定数の参照を "@名前.定数" に付け替える（ファイルの定数どうしだけ）。
+void renameModuleConsts(Expr& e, const ModuleDef& m) {
+    if (e.kind == Expr::Name && m.constNames.count(e.name)) e.name = "@" + m.name + "." + e.name;
+    for (auto& a : e.args) renameModuleConsts(*a, m);
+}
+
+// use "名前" のファイルを読んで、def と名前付きの定数に分ける。
+bool loadModule(const std::string& name, ModuleDef& m, std::string& error) {
+    if (!moduleNameOk(name)) {
+        error = "\"" + name + "\" is not a library name (letters, digits, _ and - with / between "
+                "folders, e.g. use \"lib/kinematics\")";
+        return false;
+    }
+    std::string text, reason;
+    const FormulaModuleResolver& r = moduleResolver();
+    const bool ok = r ? r(name, text, reason) : readModuleFile(name, text, reason);
+    if (!ok) {
+        error = "cannot read the library \"" + name + "\" (" + reason + ")";
+        return false;
+    }
+    m.name = name;
+    const std::string in = "in \"" + name + "\": ";
+    std::vector<Token> tokens;
+    Lexer lex(text);
+    if (!lex.run(tokens)) {
+        error = in + lex.error;
+        return false;
+    }
+    Parser parser(tokens);
+    std::vector<Statement> stmts;
+    if (!parser.statements(stmts, &m.defs)) {
+        std::vector<std::string> all = parser.errors;
+        if (!parser.error.empty()) all.push_back(parser.error);
+        error = in + (all.empty() ? std::string("cannot be read") : all.front());
+        return false;
+    }
+    if (!parser.uses.empty()) {
+        error = in + where(parser.uses.front().line, parser.uses.front().col) +
+                ": a library file cannot use another library";
+        return false;
+    }
+    // 一番外は名前付きの定数だけ（変わる値や出力は書けない = どの式から読んでも同じ意味）。
+    ConstVars cv;
+    for (const Statement& st : stmts) {
+        if (!st.multi.empty() || st.isOutput) {
+            error = in + "line " + std::to_string(st.line) + ": a library file can only have def and "
+                    "named constants (name = number)";
+            return false;
+        }
+        cv[st.target] = st.value.get();
+    }
+    for (const Statement& st : stmts) {
+        double v = 0.0;
+        if (!constValue(*st.value, v, &cv)) {
+            error = in + "line " + std::to_string(st.line) + ": \"" + st.target +
+                    "\" is not a constant (a library file can only have def and named constants)";
+            return false;
+        }
+        m.constNames.insert(st.target);
+    }
+    m.consts = std::move(stmts);
+    for (FuncDef& f : m.defs) f.module = name;
+    std::map<std::string, const FuncDef*> own;
+    if (!collectFuncs(m.defs, own, error)) {
+        error = in + error;
+        return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+void setFormulaModuleResolver(FormulaModuleResolver resolver) {
+    moduleResolver() = std::move(resolver);
+}
+
 bool formulaFromText(const std::string& text, const std::string& name, FormulaGraphDesc& out,
                      std::string& error, std::vector<std::string>* warnings) {
     std::vector<Token> tokens;
@@ -1211,7 +1493,10 @@ bool formulaFromText(const std::string& text, const std::string& name, FormulaGr
     std::vector<FuncDef> defs;
     Parser parser(tokens);
     if (!parser.statements(parsed, &defs)) {
-        error = parser.error;
+        std::vector<std::string> all = parser.errors;
+        if (!parser.error.empty()) all.push_back(parser.error);
+        error.clear();
+        for (const auto& e : all) error += (error.empty() ? "" : "\n") + e;
         return false;
     }
     // 関数: 標準ライブラリ（formulaLibraryText）+ この式の def。呼び出しを平らに開く。
@@ -1226,18 +1511,80 @@ bool formulaFromText(const std::string& text, const std::string& name, FormulaGr
         if (st.multi.empty()) topNames.insert(st.target);
         for (const Target& tg : st.multi) topNames.insert(tg.name);
     }
+    // use で読む関数ファイル（assets/formulas/<名前>.fml）。
+    std::map<std::string, ModuleDef> modules;
+    std::vector<Statement> stmts;
+    {
+        std::vector<std::string> useErrors;
+        for (const auto& u : parser.uses) {
+            if (modules.count(u.name)) continue;
+            ModuleDef m;
+            std::string err;
+            if (!loadModule(u.name, m, err)) {
+                useErrors.push_back(where(u.line, u.col) + ": " + err);
+                continue;
+            }
+            modules.emplace(u.name, std::move(m));
+        }
+        // 見える関数の衝突: 2 つのファイル・ファイルとこの式の def で同じ名前は不可。
+        std::map<std::string, std::string> owner;
+        for (const auto& kv : userFuncs) owner[kv.first] = "this formula";
+        for (auto& mv : modules) {
+            for (const FuncDef& f : mv.second.defs) {
+                const auto o = owner.find(f.name);
+                if (o != owner.end()) {
+                    useErrors.push_back("function \"" + f.name + "\" is defined in both \"" + mv.first +
+                                        "\" and " + (o->second == "this formula" ? o->second
+                                                                                  : "\"" + o->second + "\""));
+                    continue;
+                }
+                owner[f.name] = mv.first;
+            }
+            // 本体から見える関数 = 同じファイル + 標準ライブラリ（同じ名前はファイルが勝つ）。
+            for (const FuncDef& f : mv.second.defs) mv.second.table[f.name] = &f;
+            for (const auto& kv : libTable) mv.second.table.insert(kv);
+        }
+        if (!useErrors.empty()) {
+            error.clear();
+            for (const auto& e : useErrors) error += (error.empty() ? "" : "\n") + e;
+            return false;
+        }
+        // ファイルの名前付きの定数は "@lib/x.名前" の変数（同じファイルの定数だけを参照できる）。
+        for (const auto& mv : modules) {
+            for (const Statement& c : mv.second.consts) {
+                Statement st;
+                st.target = "@" + mv.first + "." + c.target;
+                st.value = clone(*c.value);
+                st.line = c.line;
+                st.ctx = " (in \"" + mv.first + "\")";
+                renameModuleConsts(*st.value, mv.second);
+                stmts.push_back(std::move(st));
+            }
+        }
+    }
     std::map<std::string, const FuncDef*> funcTable = userFuncs;
+    for (const auto& mv : modules) {
+        for (const FuncDef& f : mv.second.defs) funcTable.insert({f.name, &f});
+    }
     for (const auto& kv : libTable) {
         if (!funcTable.count(kv.first) && !topNames.count(kv.first)) funcTable.insert(kv);
     }
-    std::vector<Statement> stmts;
     std::vector<FormulaGroupDesc> groups;
     Expander expander(funcTable, libTable, stmts, groups);
+    expander.modules = &modules;
+    std::vector<std::string> expandErrors;
     for (Statement& st : parsed) {
-        if (!expander.top(st)) {
-            error = expander.error;
-            return false;
+        if (!expander.top(st)) {  // 文ごとに集めて続ける
+            expandErrors.push_back(expander.error);
+            expander.error.clear();
+            expander.stack.clear();
+            if (expandErrors.size() >= 20) break;
         }
+    }
+    if (!expandErrors.empty()) {
+        error.clear();
+        for (const auto& e : expandErrors) error += (error.empty() ? "" : "\n") + e;
+        return false;
     }
     // 変数（左辺の名前）を先に集める = 後で代入するものも参照できる。
     std::set<std::string> vars;
@@ -1252,7 +1599,8 @@ bool formulaFromText(const std::string& text, const std::string& name, FormulaGr
             }
             continue;
         }
-        if (userFuncs.count(st.target)) {
+        const auto fit = funcTable.find(st.target);
+        if (fit != funcTable.end() && !fit->second->library) {  // この式の def か use の関数
             error = "line " + std::to_string(st.line) + ": \"" + st.target +
                     "\" is a function and cannot be assigned";
             return false;
@@ -1280,10 +1628,20 @@ bool formulaFromText(const std::string& text, const std::string& name, FormulaGr
     for (const auto& gu : expander.globals) {
         double cv = 0.0;
         const auto it = constVars.find(gu.name);
-        if (it == constVars.end() || gu.name.find('#') != std::string::npos ||
-            !constValue(*it->second, cv, &constVars)) {
-            error = "line " + std::to_string(gu.line) + gu.ctx + ": function " + gu.func +
-                    " reads \"" + gu.name + "\", which is not a named constant - pass it as an argument";
+        if (it == constVars.end() || gu.name.find('#') != std::string::npos) {
+            std::vector<std::string> cands = gu.locals;
+            for (const auto& kv : constVars) {
+                double v = 0.0;
+                if (constValue(*kv.second, v, &constVars)) cands.push_back(kv.first);
+            }
+            error = where(gu.line, gu.col) + gu.ctx + ": function " + gu.func + " reads \"" + gu.name +
+                    "\", which is not a parameter, a local variable or a named constant" +
+                    didYouMean(gu.name, cands);
+            return false;
+        }
+        if (!constValue(*it->second, cv, &constVars)) {
+            error = where(gu.line, gu.col) + gu.ctx + ": function " + gu.func + " reads \"" + gu.name +
+                    "\", which is not a named constant - pass it as an argument";
             return false;
         }
     }
@@ -1329,15 +1687,57 @@ bool formulaFromText(const std::string& text, const std::string& name, FormulaGr
             const Expr* ex = constVars[kv.first];
             if (ex && constValue(*ex, cv, &constVars)) continue;  // 名前付きの定数
             if (kv.first.find('#') != std::string::npos) continue;  // 関数の中（展開した名前）
+            if (kv.first.find('@') != std::string::npos) continue;  // use のファイルの定数
             if (!used.count(kv.first)) {
                 warnings->push_back("line " + std::to_string(kv.second) + ": \"" + kv.first +
                                     "\" is assigned but never used");
             }
         }
     }
+    // 代入していない素の名前は入力として読む（制御器が知らない名前なら 0）。代入した
+    // 変数に近い名前なら打ち間違いの見込みが高いので知らせる。
+    if (warnings) {
+        std::vector<std::string> cands;
+        for (const auto& kv : assignedAt) cands.push_back(kv.first);
+        for (const auto& kv : userFuncs) cands.push_back(kv.first);
+        for (const auto& kv : b.inputAt) {
+            const std::string& nm = kv.first;
+            // 信号名（joint:… など）は制御器が確かめる。短い名前（a, u, k1）は入力として
+            // 書くことが多く、近い名前もたくさんあるので言わない。
+            if (!plainIdent(nm) || nm.size() < 4) continue;
+            std::vector<std::string> near;
+            for (const auto& c : cands) {
+                if (c.size() >= 4) near.push_back(c);
+            }
+            const std::string dym = didYouMean(nm, near);
+            if (dym.empty()) continue;
+            warnings->push_back(where(kv.second.first, kv.second.second) + ": \"" + nm +
+                                "\" is never assigned, so it is read as an input" + dym);
+        }
+    }
     if (outputs.empty() && warnings) {
         warnings->push_back("the formula has no outputs (write 'out name = ...' or a signal "
                             "name such as joint:arm.target = ...)");
+    }
+    // 呼び出しの境目: 引数と出力がどのノードの値か（ノードエディタが呼び出しを箱にして、
+    // 箱へ入る線・出る線を引くのに使う）。変数の別名は辿る。定数の引数は定数のノード
+    // （使われていなければ -1）。
+    auto valueNode = [&](const std::string& name) -> int {
+        auto it = varValue.find(name);
+        std::set<std::string> seen;
+        while (it != varValue.end() && !it->second.var.empty() && seen.insert(it->first).second) {
+            it = varValue.find(it->second.var);
+        }
+        if (it == varValue.end()) return -1;
+        if (it->second.isConst) {
+            const auto c = b.consts.find(it->second.number);
+            return c == b.consts.end() ? -1 : c->second;
+        }
+        return it->second.node;
+    };
+    for (FormulaGroupDesc& gd : groups) {
+        for (const std::string& pn : gd.params) gd.paramNodes.push_back(valueNode(gd.id + "." + pn));
+        for (const std::string& on : gd.outputs) gd.outputNodes.push_back(valueNode(gd.id + "." + on));
     }
     g.groups = std::move(groups);
     layout(g);
@@ -1356,6 +1756,12 @@ bool formulaFromText(const std::string& text, const std::string& name, FormulaGr
     if (warnings) warnings->insert(warnings->end(), warns.begin(), warns.end());
     out = std::move(g);
     return true;
+}
+
+std::vector<std::string> formulaBuiltinFunctions() {
+    std::vector<std::string> out;
+    for (const FuncInfo& f : funcTable()) out.push_back(f.name);
+    return out;
 }
 
 std::string formulaToText(const FormulaGraphDesc& graph) {
@@ -1451,8 +1857,11 @@ std::string formulaToText(const FormulaGraphDesc& graph) {
             } else if (pr == 0) {  // 比較は連ねられない
                 needL = l.prec <= 0;
                 needR = r.prec <= 0;
-            } else if (n.kind == "sub" || n.kind == "div") {
-                needR = r.prec <= pr;  // a - (b + c)、a / (b * c)
+            } else {
+                // 右が同じ優先順位なら括弧を残す: a - (b + c)、a / (b * c) は意味が変わり、
+                // a + (b - c)、a * (b / c) も浮動小数点では a + b - c と丸めの順が違う
+                // （以前は + と * の右を外していて、読み戻すと末尾の桁がずれた）。
+                needR = r.prec <= pr;
             }
             return Text{paren(l, needL) + op->second.op + paren(r, needR), pr};
         }

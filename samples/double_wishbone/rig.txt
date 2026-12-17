@@ -41,15 +41,10 @@ scope:travel_mm = 1000 * (wheel - heave)
 
 # キャンバーとトー: アップライトの姿勢（R = Rz Ry Rx）でホイールの軸
 # （アップライトのローカルの ({AX}, {AY}, {AZ}) = 設計姿勢のワールド +X）を回す。
-rx = body:upright.rx; ry = body:upright.ry; rz = body:upright.rz
-y1 = cos(rx) * {AY} - sin(rx) * {AZ}
-z1 = sin(rx) * {AY} + cos(rx) * {AZ}
-x2 = cos(ry) * {AX} + sin(ry) * z1
-z2 = cos(ry) * z1 - sin(ry) * {AX}
-x3 = cos(rz) * x2 - sin(rz) * y1
-y3 = sin(rz) * x2 + cos(rz) * y1
-scope:camber_deg = deg(atan2(-y3, x3))   # + = 上が外へ倒れる
-scope:toe_deg = deg(atan2(z2, x3))       # + = トーイン
+# 回し方と角度の出し方は関数ファイル assets/formulas/lib/kinematics.fml（use で読む）。
+use "lib/kinematics"
+wx, wy, wz = rotate_euler(body:upright.rx, body:upright.ry, body:upright.rz, {AX}, {AY}, {AZ})
+scope:camber_deg, scope:toe_deg = camber_toe(wx, wy, wz)   # + = 上が外へ倒れる / トーイン
 
 # 力: コイルは Chrono のばねの力（大きさ）、タイヤは符号付き（負 = 実車なら浮いている）
 scope:spring_N = joint:coil.force

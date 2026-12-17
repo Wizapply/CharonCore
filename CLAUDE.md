@@ -1398,6 +1398,69 @@ WheelController**。`<body>` に `<vehicle>` 節を書いたオブジェクト�
   状態 / 係数への定数 / 本体の中の輪 / 入れ子 / curve）、エラーの文（信号・定数でない名前・
   再帰・引数の数・end 抜け・ライブラリとの衝突）。V6 の combustion をバンク・気筒の関数で
   書き直して（243 → 201 行、28 か所の繰り返しが消えた）元の式と出力がビット一致。
+- **関数ファイル（`use "lib/名前"`）**: 一番外に `use "lib/kinematics"` と書くと
+  `assets/formulas/lib/kinematics.fml` の def を読む（シーンをまたいで関数を使い回す。名前は
+  英数字と _ - を / でつないだ assets/formulas/ からのパス、拡張子なし）。ファイルに書けるのは
+  def と名前付きの定数（`g = 9.81`）だけで、他のファイルを use できない。本体が読めるのは
+  引数・本体の変数・そのファイルの定数（展開では `@lib/x.名前` の変数）・time / dt / pi、
+  呼べるのはそのファイルと標準ライブラリの関数（`ModuleDef::table`）。2 つのファイル・
+  ファイルとこの式の def で同じ関数名はエラー、標準ライブラリと同じ名前はファイルが勝つ。
+  読み手は `setFormulaModuleResolver`（既定 = カレントの assets/formulas/<名前>.fml を読む、
+  テストが差し替える）。ノードエディタの箱は 📦 と黄土色。見本は `kinematics.fml`
+  （`rotate_euler` = R = Rz Ry Rx でベクトルを回す、`camber_toe`）で、double_wishbone の rig が
+  使う（元の式とビット一致）。グローバルの計算式アセット（`formulas/*.xml`）とは別物
+  （あちらは式全体、こちらは関数の部品）。
+- **丸め・剰余・移動平均・乱数**（組み込みのブロック。`Formula.cpp` のインタプリタと
+  `luaSource` に同じ式・同じ順で）: `floor` `ceil` `round`（.5 は 0 から遠い方 = x >= 0 なら
+  floor(x + 0.5)、std::round ではなく両方この式）`mod(a, b)` = a - b floor(a / b)、`movavg(x, n)`
+  = 直近 n 回（定数の整数 1..4096）の評価の平均（状態 2 + n = 書く席・埋まった数・輪。和は席の
+  順に足す = 両方で同じ丸め。状態の数が params で決まる唯一のブロック = compile が数える）、
+  `rand([seed])` = 0..1 の一様乱数（Park-Miller 16807 / 2^31 - 1 を double で厳密に。reset で種から）。
+  時間の窓の移動平均は評価の周期 × n（`<controller period>` で決まる）。
+- **数式テキストの往復の不具合を直した**: `formulaToText` が `a + (b - c)` / `a * (b / c)` の
+  右の括弧を外していて（数学では同じだが浮動小数点の丸めの順が違う）、読み戻すと末尾の桁が
+  ずれた。右が同じ優先順位なら + と * でも括弧を残す。
+- **LLM で直しやすくする口（仕様・検査・試し回し）**:
+  * **仕様の文書** `GET <prefix>/formula/spec`（Markdown を text/plain で）= 文法とよくある間違い・
+    組み込み関数の表（`FormulaSpec.cpp` の `builtinDocs`。`formulaBuiltinFunctions` と名前を
+    突き合わせ、説明の無い関数は「(説明なし)」で出る）・標準ライブラリ（`FormulaLibrary.cpp` の
+    def の直前の `# ` 行と `# ---- ` の見出しから）・信号の一覧（`control/ControlSpec.cpp`。量の名前は
+    ControlSignals の表から）。中身は `control::formulaSpecMarkdown`。
+  * **エラー**: 場所は `line 3, col 12`（列は文字単位）、一番外の文ごとに読み続けて**全部**を返す
+    （20 件まで。複数行の def で壊れたら end まで飛ばして続ける）、展開のエラー（知らない関数・
+    引数の数など）も文ごとに全部。知らない関数・関数の本体の知らない名前には「did you mean」
+    （`core/NearestName.h` の編集距離）。代入していない 4 文字以上の素の名前が代入した変数に
+    近ければ警告（`"sped" is never assigned, so it is read as an input (did you mean "speed"?)`）。
+  * **検査** `POST <prefix>/formula/check`（本文 = テキスト）→ `{ok, errors:[{line, col, message}],
+    warnings, inputs, outputs, nodes, calls}`、**試し回し** `POST <prefix>/formula/run`（本文 = JSON
+    `{text, dt, steps, inputs:{名前: 数 | [列]}}`）→ `{ok, time, outputs:{名前:[...]}}`（C++ の
+    インタプリタ。シーンを使わない、10 万ステップ・200 万値まで、NaN は null）。どれも保存も
+    シーンの書き換えもしないので、どのカメラのページからでも（`HttpServer::setFormulaTools`、
+    中身は `control/FormulaTools.cpp`、Window モードの /cam0 にもある）。
+  * **数式エディタ**（`#fxEd`、control.js）: 打つたびに 0.6 秒待って検査し、エラーと警告を
+    全部並べる（`#fxDiag`、クリックでその場所へ）。「📖 仕様」、「🤖 LLM 用にコピー」= 仕様 +
+    このシーンの名前（body / joint / param と範囲 / table）+ 今の式 + 検査結果 + 「直した全文を
+    返して」の指示を 1 つの文章にしてクリップボードへ（外のチャットで直して貼り戻す）。
+  * 確認: 列・全件（parse と展開）・もしかして・打ち間違いの警告の単体テスト、仕様に説明の
+    抜けが無い、実機の web モードで spec / check / run を curl、ブラウザで打つたびの検査・
+    クリックでその場所へ・LLM 用のコピー（22,000 文字）。
+- **ノードの中にノード（`web/formulaview.js`）**: 関数を使った計算式（/scene の計算式に
+  `groups` がある = テキストから起こしたもの）は、ノードエディタで階層として見せる:
+  いま見ている階層（一番外か呼び出しの id）のノードはそのまま、そこから呼んだ関数は
+  **1 つの箱**（左に引数・右に出力のポート、見出しに関数名と呼んだ行、標準ライブラリは緑）、
+  ダブルクリック（か「▸ 開く」・右クリック）で中へ入り、中では左端に引数のピン ▶（値の出どころ =
+  定数・入力の名前）、右端に出力のピン ◀、共有の入力・定数・time / dt は破線の写し。
+  見出しの下のパンくず（`#fvCrumbs`）で上の階層へ戻る。サーバーは平らなグラフにノードごとの
+  `group`（呼び出しの id、`FormulaNodeDesc::group`）と呼び出しの一覧（`groups` = id・関数名・
+  親・行・引数と出力の名前・**引数 / 出力の値を出すノードの id** `paramNodes` / `outputNodes`）を
+  付けるだけで、見え方（どのノードがどの箱・ピンに当たるか、線をどのポートへ引くか）と並べ方は
+  formulaview.js が階層ごとに組む（サーバーの layout と同じ考え方の簡易版。ドラッグした位置は
+  このページだけが覚える = テキストが正なので保存しない）。階層の見え方では線を引いて直せない
+  （直すなら 📝 数式で）。ノードを直接直すとテキストと一緒に呼び出しの境目も捨てる
+  （EditorState の `detachFormulaText`）= 平らな表示に戻る。確認（Windows 実機・ブラウザ・V6）:
+  一番外が 797 → 433 項目（箱 8 個）、cylinder の中は 57 項目（中の箱 3 個・ピン 17 個）、
+  volume の中へ入ってパンくずで戻る、全部の箱の入力ポートに線があり、使わない出力（`_`）だけ
+  線が無い、関数の無い計算式は従来の表示。
 - **標準ライブラリ**（`FormulaLibrary.cpp` の `formulaLibraryText`）: 同じ書式の def の並びで、
   どの式からも呼べる（展開されて普通のノードになる = 実行系は無変更）。本体が読めるのは
   引数・本体の変数・time / dt / pi だけ、中から呼べるのはライブラリの関数だけ（利用者が

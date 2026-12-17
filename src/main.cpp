@@ -50,6 +50,7 @@
 #include "components/StreamControlComponent.h"
 #include "components/TerrainComponent.h"
 #include "components/ControlComponent.h"
+#include "control/FormulaTools.h"
 #include "components/ClothComponent.h"
 #include "components/SharedMemoryComponent.h"
 #include "components/EffectsComponent.h"
@@ -108,6 +109,13 @@ BOOL WINAPI onConsoleCtrl(DWORD type) {
     }
 }
 #endif
+
+// 計算式の道具（/formula/spec・check・run。保存しない・シーンを触らない純粋な処理）。
+std::string formulaToolsHandler(const std::string& op, const std::string& body) {
+    if (op == "spec") return wizengine::control::formulaSpecMarkdown();
+    if (op == "check") return wizengine::control::formulaCheckJson(body);
+    return wizengine::control::formulaRunJson(body);
+}
 
 void installStopHandler() {
 #ifdef _WIN32
@@ -825,6 +833,7 @@ int run(int argc, char** argv) {
                 [controlComp](const std::string& formula) {
                     return controlComp->samplesCsv(formula);
                 });
+            ep->http->setFormulaTools(formulaToolsHandler);
 
             // このカメラの音（音声のスレッドが 10 ms ごとに作る）→ 音声のトラック。
             audioOut->setSink(camIndex, [rtc](const int16_t* pcm, std::size_t frames,
@@ -1033,6 +1042,7 @@ int run(int argc, char** argv) {
             [controlComp](const std::string& formula) {
                 return controlComp->samplesCsv(formula);
             });
+        controlHttp->setFormulaTools(formulaToolsHandler);
         listener->mount(*controlHttp, "/cam0");
 
         // 窓のキー / マウス（GStreamer のスレッドから来る）→ その窓のカメラのコマンド。

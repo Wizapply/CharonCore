@@ -88,15 +88,10 @@
       <source line=""/>
       <source line="# キャンバーとトー: アップライトの姿勢（R = Rz Ry Rx）でホイールの軸"/>
       <source line="# （アップライトのローカルの (0.992278, -0.124035, 0.000000) = 設計姿勢のワールド +X）を回す。"/>
-      <source line="rx = body:upright.rx; ry = body:upright.ry; rz = body:upright.rz"/>
-      <source line="y1 = cos(rx) * -0.124035 - sin(rx) * 0.000000"/>
-      <source line="z1 = sin(rx) * -0.124035 + cos(rx) * 0.000000"/>
-      <source line="x2 = cos(ry) * 0.992278 + sin(ry) * z1"/>
-      <source line="z2 = cos(ry) * z1 - sin(ry) * 0.992278"/>
-      <source line="x3 = cos(rz) * x2 - sin(rz) * y1"/>
-      <source line="y3 = sin(rz) * x2 + cos(rz) * y1"/>
-      <source line="scope:camber_deg = deg(atan2(-y3, x3))   # + = 上が外へ倒れる"/>
-      <source line="scope:toe_deg = deg(atan2(z2, x3))       # + = トーイン"/>
+      <source line="# 回し方と角度の出し方は関数ファイル assets/formulas/lib/kinematics.fml（use で読む）。"/>
+      <source line="use &quot;lib/kinematics&quot;"/>
+      <source line="wx, wy, wz = rotate_euler(body:upright.rx, body:upright.ry, body:upright.rz, 0.992278, -0.124035, 0.000000)"/>
+      <source line="scope:camber_deg, scope:toe_deg = camber_toe(wx, wy, wz)   # + = 上が外へ倒れる / トーイン"/>
       <source line=""/>
       <source line="# 力: コイルは Chrono のばねの力（大きさ）、タイヤは符号付き（負 = 実車なら浮いている）"/>
       <source line="scope:spring_N = joint:coil.force"/>

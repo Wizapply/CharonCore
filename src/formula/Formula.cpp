@@ -29,6 +29,9 @@ const std::vector<FormulaKindInfo>& kindTable() {
         {"time", 0, 1, 1},     {"gain", 1, 1, 0},     {"saturate", 1, 1, 0},
         {"deadzone", 1, 1, 0}, {"delay", 1, 1, 2},    {"derivative", 1, 1, 2},
         {"ratelimit", 1, 1, 2}, {"pid", 1, 1, 4},
+        // 丸め・剰余・移動平均・乱数（states は movavg だけ params の窓で決まる = compile）
+        {"floor", 1, 1, 0},    {"ceil", 1, 1, 0},     {"round", 1, 1, 0},
+        {"mod", 2, 1, 0},      {"movavg", 1, 1, 0},   {"rand", 0, 1, 1},
     };
     return table;
 }
@@ -54,6 +57,9 @@ FormulaOp opFor(const std::string& kind) {
         {"saturate", FormulaOp::Saturate}, {"deadzone", FormulaOp::Deadzone},
         {"delay", FormulaOp::Delay},   {"derivative", FormulaOp::Derivative},
         {"ratelimit", FormulaOp::RateLimit}, {"pid", FormulaOp::Pid},
+        {"floor", FormulaOp::Floor},   {"ceil", FormulaOp::Ceil},
+        {"round", FormulaOp::Round},   {"mod", FormulaOp::Mod},
+        {"movavg", FormulaOp::MovAvg}, {"rand", FormulaOp::Rand},
     };
     return ops.at(kind);
 }
@@ -67,6 +73,8 @@ const std::vector<double>* paramDefaults(FormulaOp op) {
     static const std::vector<double> delay = {0.0};
     static const std::vector<double> ratelimit = {1.0, 1.0};
     static const std::vector<double> pid = {1.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+    static const std::vector<double> movavg = {8.0};  // 窓（評価の回数）
+    static const std::vector<double> rand = {1.0};    // 種
     switch (op) {
         case FormulaOp::Gain: return &gain;
         case FormulaOp::Saturate: return &saturate;
@@ -74,6 +82,8 @@ const std::vector<double>* paramDefaults(FormulaOp op) {
         case FormulaOp::Delay: return &delay;
         case FormulaOp::RateLimit: return &ratelimit;
         case FormulaOp::Pid: return &pid;
+        case FormulaOp::MovAvg: return &movavg;
+        case FormulaOp::Rand: return &rand;
         default: return nullptr;
     }
 }
@@ -180,6 +190,37 @@ public:
                     s[0] = a;
                     s[1] = 1.0;
                     continue;
+                }
+                // ---- 丸め・剰余・移動平均・乱数。式は luaSource と同じ並び ----
+                case FormulaOp::Floor: r = std::floor(a); break;
+                case FormulaOp::Ceil: r = std::ceil(a); break;
+                case FormulaOp::Round: r = a >= 0.0 ? std::floor(a + 0.5) : -std::floor(-a + 0.5); break;
+                case FormulaOp::Mod: r = a - b * std::floor(a / b); break;
+                case FormulaOp::MovAvg: {
+                    // s[0] = 次に書く席、s[1] = 埋まった数、s[2..2+n) = 輪の値。平均は席の順に足す。
+                    double* s = &state_[std::size_t(k.index)];
+                    const double n = params[std::size_t(k.paramBegin)];
+                    s[2 + std::size_t(s[0])] = a;
+                    s[0] = s[0] + 1.0;
+                    if (s[0] >= n) s[0] = 0.0;
+                    if (s[1] < n) s[1] = s[1] + 1.0;
+                    double sum = 0.0;
+                    for (std::size_t j = 0; double(j) < s[1]; ++j) sum = sum + s[2 + j];
+                    r = sum / s[1];
+                    break;
+                }
+                case FormulaOp::Rand: {
+                    // Park-Miller（16807、2^31 - 1）。double で厳密（積は 2^46 未満）。
+                    double& st = state_[std::size_t(k.index)];
+                    const double m = 2147483647.0;
+                    double x = st > 0.5 ? st : params[std::size_t(k.paramBegin)];
+                    x = x * 16807.0;
+                    x = x - m * std::floor(x / m);
+                    if (x < 0.0) x = x + m;
+                    if (x >= m) x = x - m;
+                    st = x;
+                    r = x / m;
+                    break;
                 }
                 case FormulaOp::Derivative: {
                     double* s = &state_[std::size_t(k.index)];
@@ -495,6 +536,14 @@ std::shared_ptr<FormulaProgram> FormulaProgram::compile(
                                    " has more params than it uses (" +
                                    std::to_string(v.size()) + ") - extra values ignored");
             }
+            if (k.op == FormulaOp::MovAvg) {
+                // 窓 = 評価の回数（整数、1..4096）。状態 = 書く席 + 埋まった数 + 輪の n 個。
+                v[0] = std::min(4096.0, std::max(1.0, std::floor(v[0] + 0.5)));
+                k.index = states;
+                states += 2 + int(v[0]);
+            } else if (k.op == FormulaOp::Rand) {
+                v[0] = std::min(2147483646.0, std::max(1.0, std::floor(std::fabs(v[0]) + 0.5)));
+            }
             k.paramBegin = int(prog->params_.size());
             k.paramCount = int(v.size());
             prog->params_.insert(prog->params_.end(), v.begin(), v.end());
@@ -538,6 +587,7 @@ std::string FormulaProgram::luaSource() const {
          "  math.sin, math.cos, math.tan, math.atan, math.atan2 or math.atan, math.sqrt,\n"
          "  math.exp, math.log, math.abs, math.min, math.max, math.pow or function(a, b) "
          "return a ^ b end\n"
+         "local floor, ceil = math.floor, math.ceil\n"
          "local function curve(t, n, x)\n"
          "  if n <= 0 then return 0.0 end\n"
          "  if x <= t[0] then return t[1] end\n"
@@ -743,6 +793,30 @@ std::string FormulaProgram::luaSource() const {
                 break;
             case FormulaOp::DelayStore:
                 o << "  S[" << S(0) << "] = " << a << "; S[" << S(1) << "] = 1.0\n";
+                break;
+            case FormulaOp::Floor: o << r << "floor(" << a << ")\n"; break;
+            case FormulaOp::Ceil: o << r << "ceil(" << a << ")\n"; break;
+            case FormulaOp::Round:
+                o << r << "(" << a << " >= 0.0) and floor(" << a << " + 0.5) or -floor(-" << a
+                  << " + 0.5)\n";
+                break;
+            case FormulaOp::Mod: o << r << a << " - " << b << " * floor(" << a << " / " << b << ")\n"; break;
+            case FormulaOp::MovAvg:
+                o << "  do local i = S[" << S(0) << "]; S[" << S(2) << " + i] = " << a
+                  << "; i = i + 1.0; if i >= " << P(0) << " then i = 0.0 end; S[" << S(0)
+                  << "] = i\n"
+                  << "    local c = S[" << S(1) << "]; if c < " << P(0) << " then c = c + 1.0; S["
+                  << S(1) << "] = c end\n"
+                  << "    local sum = 0.0; for j = 0, c - 1 do sum = sum + S[" << S(2)
+                  << " + j] end\n"
+                  << "  " << y0 << " = sum / c end\n";
+                break;
+            case FormulaOp::Rand:
+                o << "  do local x = S[" << S(0) << "]; if not (x > 0.5) then x = " << P(0)
+                  << " end; x = x * 16807.0; x = x - 2147483647.0 * floor(x / 2147483647.0)\n"
+                  << "    if x < 0.0 then x = x + 2147483647.0 end; if x >= 2147483647.0 then x = x - "
+                     "2147483647.0 end\n"
+                  << "    S[" << S(0) << "] = x; " << y0 << " = x / 2147483647.0 end\n";
                 break;
             case FormulaOp::Derivative:
                 o << r << "0.0\n"

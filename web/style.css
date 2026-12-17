@@ -907,6 +907,35 @@
     padding: 4px 8px; border-top: 1px solid #262930;
   }
   .ndHint.ndTextNote { color: #d8b36a; }
+  /* 数式エディタの検査の結果（web/control.js の renderFormulaDiag）。 */
+  .fxDiag { flex: 0 0 auto; max-height: 9em; overflow: auto; font-size: 11px;
+            border-top: 1px solid #262930; }
+  .fxDiagRow { padding: 2px 8px; cursor: pointer; white-space: pre-wrap; }
+  .fxDiagRow:hover { background: #22252c; }
+  .fxDiagRow.err { color: #ff8a8a; }
+  .fxDiagRow.warn { color: #d8b36a; }
+  .fxDiagRow.okay { color: #7fd08c; cursor: default; }
+  /* 計算式の階層（関数の呼び出しを箱にまとめる。web/formulaview.js）。 */
+  .fvCrumbs {
+    flex: 0 0 auto; font-size: 12px; color: #c9ccd3; padding: 5px 10px;
+    border-bottom: 1px solid #262930; background: #1b1d22;
+  }
+  .fvCrumb { cursor: pointer; color: #8fc1ff; }
+  .fvCrumb:hover { text-decoration: underline; }
+  .fvCrumb small { color: #7b7f88; margin-left: 2px; }
+  .fvHint { color: #7b7f88; margin-left: 14px; font-size: 10.5px; }
+  .ndNode.fvBox { border-color: #5a7fbf; background: #1f2633; }
+  .ndNode.fvBox.lib { border-color: #4f8a6a; background: #1d2a24; }
+  .ndNode.fvBox.mod { border-color: #a08a4f; background: #2a2618; }
+  .ndNode.fvBox .ndTitleRow { cursor: grab; }
+  .fvLine { margin-left: auto; font-size: 10px; color: #8a90a0; padding-left: 6px; }
+  .ndBody.fvOpen { cursor: pointer; color: #8fc1ff; font-size: 11px; }
+  .ndBody.fvOpen:hover { text-decoration: underline; }
+  .ndNode.fvPin { border-color: #8a6fbf; background: #241f2e; }
+  .ndNode.fvPin.out { border-color: #bf8a5a; background: #2e241c; }
+  .ndBody.fvSrc { font-size: 10.5px; color: #9aa0ab; white-space: nowrap; overflow: hidden;
+                  text-overflow: ellipsis; }
+  .ndNode.fvShared { opacity: 0.75; border-style: dashed; }
   /* キャンバス。スクロール領域の広さは #ndNodes / #ndWires の固定サイズが
      決める（作業机。足りなければ数字を増やすだけ）。 */
   #ndCanvas {

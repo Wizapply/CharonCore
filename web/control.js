@@ -122,10 +122,126 @@
     document.getElementById('fxEd').hidden = false;
     fxOpen = true;
     document.getElementById('fxText').focus();
+    document.getElementById('fxDiag').innerHTML = '';
+    checkFormulaText(true);
   }
   function closeFormulaText() {
     document.getElementById('fxEd').hidden = true;
     fxOpen = false;
+  }
+
+  // ---- 検査（保存しない。POST formula/check = control/FormulaTools）----------------
+  // 打つたびに 0.6 秒待って検査し、エラーと警告を全部並べる（行・列つき、クリックで
+  // その場所へ）。最後に結果の届いた依頼だけを描く（遅れて届いた古い結果は捨てる）。
+  let fxCheckTimer = null;
+  let fxCheckSeq = 0;
+  let fxLastCheck = null;
+  async function checkFormulaText(now) {
+    clearTimeout(fxCheckTimer);
+    if (!now) { fxCheckTimer = setTimeout(() => checkFormulaText(true), 600); return; }
+    const seq = ++fxCheckSeq;
+    const text = document.getElementById('fxText').value;
+    try {
+      const r = await fetch('formula/check', { method: 'POST', body: text });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json();
+      if (seq !== fxCheckSeq) return;
+      fxLastCheck = j;
+      renderFormulaDiag(j);
+    } catch (e) {
+      if (seq === fxCheckSeq) {
+        document.getElementById('fxDiag').innerHTML =
+          '<div class="fxDiagRow warn">検査できません（' + ndEsc(String(e.message || e)) + '）</div>';
+      }
+    }
+  }
+  function renderFormulaDiag(j) {
+    const el = document.getElementById('fxDiag');
+    const row = (d, kind) => '<div class="fxDiagRow ' + kind + '" data-line="' + (d.line || 0) +
+      '" data-col="' + (d.col || 0) + '" title="クリックでこの場所へ">' +
+      (kind === 'err' ? '✗ ' : '⚠ ') + ndEsc(d.message) + '</div>';
+    let h = '';
+    if (j.ok) {
+      h += '<div class="fxDiagRow okay">✓ 問題なし（ノード ' + j.nodes + '、関数の呼び出し ' + j.calls +
+           '、入力 ' + (j.inputs || []).length + '、出力 ' + (j.outputs || []).length + '）</div>';
+    }
+    for (const d of j.errors || []) h += row(d, 'err');
+    for (const d of j.warnings || []) h += row(d, 'warn');
+    el.innerHTML = h;
+  }
+  // 行・列（1 から、列は文字単位）→ テキストの場所へカーソルを置いて見せる。
+  function fxJump(line, col) {
+    const ta = document.getElementById('fxText');
+    const lines = ta.value.split('\n');
+    let pos = 0;
+    for (let i = 0; i < Math.min(line - 1, lines.length); ++i) pos += lines[i].length + 1;
+    const lineText = lines[Math.max(0, line - 1)] || '';
+    pos += Math.min(Math.max(0, col - 1), lineText.length);
+    ta.focus();
+    ta.setSelectionRange(pos, Math.max(pos, pos + (col > 0 ? 1 : lineText.length)));
+    const lh = parseFloat(getComputedStyle(ta).lineHeight) || 16;
+    ta.scrollTop = Math.max(0, (line - 4) * lh);
+  }
+  document.getElementById('fxDiag').addEventListener('click', (e) => {
+    const r = e.target.closest ? e.target.closest('[data-line]') : null;
+    if (r && parseInt(r.dataset.line, 10) > 0) {
+      fxJump(parseInt(r.dataset.line, 10), parseInt(r.dataset.col, 10) || 0);
+    }
+  });
+  document.getElementById('fxText').addEventListener('input', () => checkFormulaText(false));
+
+  function openFormulaSpec() { window.open('formula/spec', '_blank'); }
+
+  // LLM に貼る 1 つの文章: 仕様 + このシーンの名前（物・ジョイント・パラメータ・表）+
+  // 今の式 + 検査の結果。外のチャット（Claude / ChatGPT など）で直してもらい、返ってきた
+  // 式を貼り戻して ✓ 適用する使い方。
+  async function copyFormulaForLlm() {
+    const status = document.getElementById('fxStatus');
+    try {
+      const text = document.getElementById('fxText').value;
+      const name = document.getElementById('fxName').value || 'formula';
+      const [spec, check] = await Promise.all([
+        fetch('formula/spec').then((r) => r.text()),
+        fetch('formula/check', { method: 'POST', body: text }).then((r) => r.json()),
+      ]);
+      const names = (list) => (list || []).map((x) => x.name).filter((x) => x).join(' ') || '(なし)';
+      const f = sceneData.formulas || {};
+      const params = (f.params || []).map((p) => p.name + ' (' + p.min + '..' + p.max + ')').join(' ') || '(なし)';
+      let out = '以下は Charon Core の計算式（制御器の式）の書き方の仕様と、直したい式です。' +
+        '仕様どおりの書き方で式を直し、直した式の全文だけを ```text のコードブロックで返してください。\n\n' +
+        spec + '\n\n## このシーンの名前\n' +
+        '- body: ' + names(sceneData.objects) + '\n' +
+        '- joint: ' + names(sceneData.joints) + '\n' +
+        '- param: ' + params + '\n' +
+        '- table: ' + names(f.tables) + '\n\n' +
+        '## 今の式（計算式 "' + name + '"）\n```text\n' + text + (text.endsWith('\n') ? '' : '\n') + '```\n\n' +
+        '## 今の検査結果\n';
+      if (check.ok && !(check.warnings || []).length) out += '- 問題なし\n';
+      for (const d of check.errors || []) out += '- エラー: ' + d.message + '\n';
+      for (const d of check.warnings || []) out += '- 警告: ' + d.message + '\n';
+      out += '\n## 直してほしいこと\n（ここに書く）\n';
+      await copyText(out);
+      status.textContent = 'LLM 用の文章をコピーしました（' + out.length + ' 文字）';
+    } catch (e) {
+      status.textContent = 'コピーできません: ' + (e.message || e);
+    }
+  }
+  async function copyText(s) {
+    if (navigator.clipboard && window.isSecureContext) {
+      try {
+        await navigator.clipboard.writeText(s);
+        return;
+      } catch (e) { /* フォーカスが無い等: 下の方法で */ }
+    }
+    // http の別のマシンからのページは clipboard API が使えないので、昔ながらの方法で。
+    const ta = document.createElement('textarea');
+    ta.value = s;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
   }
   function applyFormulaText() {
     const name = cleanAssetName(document.getElementById('fxName').value || '');

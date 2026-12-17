@@ -55,6 +55,13 @@
 //                                         飽和を深める向きの積分を止める
 //                                         （アンチワインドアップ）。tf > 0 なら
 //                                         微分に時定数 tf の一次フィルタ。状態 4
+//   floor(x) ceil(x)                   … 切り捨て / 切り上げ
+//   round(x)                           … 四捨五入（.5 は 0 から遠い方。x >= 0 なら floor(x + 0.5)）
+//   mod(a, b)                          … a - b floor(a / b)（b と同じ符号。b = 0 は NaN）
+//   movavg(x) params="n"               … 直近 n 回の評価の平均（n は 1..4096 の整数、既定 8。
+//                                         埋まるまでは来た分の平均）。状態 2 + n
+//   rand params="seed"                 … 0..1 の一様乱数（Park-Miller。種は 1..2^31-2 の整数、
+//                                         既定 1。評価ごとに次の値、reset で種から）。状態 1
 namespace wizengine {
 namespace formula {
 
@@ -79,8 +86,13 @@ struct FormulaGroupDesc {
     std::string parent;   // 外側の呼び出しの id（空 = 一番外から呼んだ）
     int line = 0;         // 呼び出しを書いた行（数式のテキストの行）
     bool library = false; // 標準ライブラリの関数
+    std::string module;   // use で読んだ関数ファイル（"lib/kinematics"）の関数ならその名前
     std::vector<std::string> params;
     std::vector<std::string> outputs;
+    // 引数 i / 出力 j の値を出すノードの id（-1 = 無い = 使われていない定数など）。箱へ入る
+    // 線は paramNodes[i] から、箱から出る線は outputNodes[j] から引く。
+    std::vector<int> paramNodes;
+    std::vector<int> outputNodes;
 };
 
 struct FormulaWireDesc {
@@ -130,6 +142,8 @@ enum class FormulaOp {
     Clamp, Lerp, Select, Curve, Lag, Integrate,
     // 制御ブロック
     Time, Gain, Saturate, Deadzone, Delay, Derivative, RateLimit, Pid,
+    // 丸め・剰余・移動平均・乱数
+    Floor, Ceil, Round, Mod, MovAvg, Rand,
     // delay / integrate の取り込み（命令列の最後。in[0] = 入力、index = 状態の先頭）
     DelayStore, IntegrateStore,
 };

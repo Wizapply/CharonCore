@@ -60,6 +60,16 @@ public:
     void setControlProviders(std::function<std::string(std::uint64_t)> samples,
                              std::function<std::string(const std::string&)> csv);
 
+    // 計算式の道具（保存しない・シーンを書き換えない = どのページからでも）:
+    //   GET  "<prefix>/formula/spec"  … 書き方の仕様（Markdown）
+    //   POST "<prefix>/formula/check" … 本文 = 数式のテキスト → 検査の結果（JSON）
+    //   POST "<prefix>/formula/run"   … 本文 = JSON → 試し回しの結果（JSON）
+    // handler は (op = "spec" | "check" | "run", 本文) を受けて応答の本文を返す
+    // （中身は control/FormulaTools）。無ければ 503。
+    using FormulaToolsHandler = std::function<std::string(const std::string& op,
+                                                          const std::string& body)>;
+    void setFormulaTools(FormulaToolsHandler handler);
+
     // "<prefix>/clip?file=audio/x.wav": assets/ の音のファイルをそのまま返す（Inspector の
     // ▶ 試聴だけが使う。シミュレート中の音はサーバーが作って WebRTC で送る）。root は assets/ のフォルダ、allowed がパスと拡張子の関所。
     void setClipSource(std::string root, std::function<bool(const std::string&)> allowed);
@@ -104,6 +114,7 @@ private:
     std::function<std::string()> sceneXmlProvider_;
     std::function<std::string(std::uint64_t)> controlProvider_;
     std::function<std::string(const std::string&)> controlCsvProvider_;
+    FormulaToolsHandler formulaTools_;
     std::string clipRoot_;
     std::function<bool(const std::string&)> clipAllowed_;
     UploadHandler uploadHandler_;

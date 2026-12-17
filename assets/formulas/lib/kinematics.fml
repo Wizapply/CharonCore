@@ -1,0 +1,20 @@
+# 計算式の関数ファイル（use "lib/kinematics" で読む）。書けるのは def と名前付きの定数だけ。
+# 本体が読めるのは引数・本体の変数・このファイルの定数・time / dt / pi と、このファイルと
+# 標準ライブラリの関数（書式は src/formula/FormulaText.h、仕様は /camN/formula/spec）。
+
+# ---- 姿勢
+# ローカルのベクトル (ax, ay, az) を姿勢 R = Rz Ry Rx（body:<名前>.rx ry rz、エディタの回転と同じ並び）で回す
+def rotate_euler(rx, ry, rz, ax, ay, az) -> (x, y, z)
+  y1 = cos(rx) * ay - sin(rx) * az
+  z1 = sin(rx) * ay + cos(rx) * az
+  x2 = cos(ry) * ax + sin(ry) * z1
+  z = cos(ry) * z1 - sin(ry) * ax
+  x = cos(rz) * x2 - sin(rz) * y1
+  y = sin(rz) * x2 + cos(rz) * y1
+end
+# 車輪の軸（ワールドの向き、設計姿勢で +X = 車の外向き）からキャンバー角とトー角（度）。
+# キャンバーは上が外へ倒れると +、トーはトーインが +
+def camber_toe(x, y, z) -> (camber, toe)
+  camber = deg(atan2(-y, x))
+  toe = deg(atan2(z, x))
+end

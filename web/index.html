@@ -2104,6 +2104,8 @@
         </span>
         <button id="ndClose" onclick="closeNodeEditor()" title="閉じる">✕</button>
       </div>
+      <!-- 関数（def）を使った計算式の階層（全体 › 呼び出し › …。web/formulaview.js）。 -->
+      <div id="fvCrumbs" class="fvCrumbs" hidden></div>
       <div id="ndCanvas">
         <svg id="ndWires"></svg>
         <div id="ndNodes"></div>
@@ -2205,11 +2207,19 @@
                   title="この式でノードのグラフを作り直す（同じ名前があれば置き換え）">✓ 適用</button>
           <select id="fxTemplate" class="strSel" onchange="insertFormulaTemplate(this.value)"
                   title="雛形の式を差し込む（いまのテキストは置き換え）"></select>
+          <button onclick="checkFormulaText(true)"
+                  title="保存せずに検査する（打つたびにも自動で検査している）">🔍 検査</button>
+          <button onclick="openFormulaSpec()"
+                  title="書き方の仕様（文法・関数・標準ライブラリ・信号）を別のタブで開く">📖 仕様</button>
+          <button onclick="copyFormulaForLlm()"
+                  title="仕様 + このシーンの名前 + 今の式 + 検査結果をまとめてクリップボードへ（LLM に貼って直してもらう）">🤖 LLM 用にコピー</button>
           <span id="fxStatus" class="xmStatus"></span>
           <button onclick="closeFormulaText()" title="閉じる">✕</button>
         </div>
         <textarea id="fxText" spellcheck="false" wrap="off"
                   placeholder="# 例: PID でジョイント arm の角度を目標へ&#10;kp = 40; ki = 10; kd = 4&#10;e = 0.5 - joint:arm.angle&#10;joint:arm.target = pid(e, kp, ki, kd, -50, 50)&#10;scope:err = e"></textarea>
+        <!-- 検査の結果（打つたびに保存せずに検査。クリックでその場所へ）。 -->
+        <div id="fxDiag" class="fxDiag"></div>
         <div class="ndHint"><b>1 行 1 文</b>（; で区切れば複数）、# はコメント。
           <code>e = ref - y</code> は変数、<code>out u = …</code> と信号名
           （<code>joint:arm.target = …</code>、<code>scope:ラベル = …</code>）は出力、
@@ -2340,6 +2350,7 @@
   </aside>
 </div>
 <script src="app.js"></script>
+<script src="formulaview.js"></script>
 <script src="ui.js"></script>
 <script src="ui-inspector.js"></script>
 <script src="terrain.js"></script>

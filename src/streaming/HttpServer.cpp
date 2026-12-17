@@ -300,6 +300,33 @@ void HttpServer::registerRoutes(httplib::Server& srv,
         res.set_content(csv, "text/csv; charset=utf-8");
     });
 
+    // 計算式の道具（仕様・検査・試し回し）。どれも保存しないので、どのページからでも。
+    auto formulaTool = [this](const std::string& op, const std::string& body,
+                              httplib::Response& res, const char* type) {
+        FormulaToolsHandler handler;
+        {
+            std::lock_guard<std::mutex> lock(offerMutex_);
+            handler = formulaTools_;
+        }
+        if (!handler) {
+            res.status = 503;
+            return;
+        }
+        res.set_header("Cache-Control", "no-store");
+        res.set_content(handler(op, body), type);
+    };
+    srv.Get(prefix + "/formula/spec", [formulaTool](const httplib::Request&, httplib::Response& res) {
+        formulaTool("spec", "", res, "text/plain; charset=utf-8");  // Markdown（ブラウザでそのまま読めるように text/plain）
+    });
+    srv.Post(prefix + "/formula/check", [formulaTool](const httplib::Request& req,
+                                                      httplib::Response& res) {
+        formulaTool("check", req.body, res, "application/json");
+    });
+    srv.Post(prefix + "/formula/run", [formulaTool](const httplib::Request& req,
+                                                    httplib::Response& res) {
+        formulaTool("run", req.body, res, "application/json");
+    });
+
     // 音のファイル（assets/ の下だけ。パスの関所は setClipSource の allowed）。
     srv.Get(prefix + "/clip", [this](const httplib::Request& req, httplib::Response& res) {
         std::string root;
@@ -438,6 +465,11 @@ void HttpServer::setControlProviders(
     std::lock_guard<std::mutex> lock(offerMutex_);
     controlProvider_ = std::move(samples);
     controlCsvProvider_ = std::move(csv);
+}
+
+void HttpServer::setFormulaTools(FormulaToolsHandler handler) {
+    std::lock_guard<std::mutex> lock(offerMutex_);
+    formulaTools_ = std::move(handler);
 }
 
 void HttpServer::setClipSource(std::string root,

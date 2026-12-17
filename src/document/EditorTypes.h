@@ -2620,6 +2620,7 @@ inline nlohmann::json toJson(const wizengine::formula::FormulaNodeDesc& n) {
     j["params"] = n.params;
     j["x"] = n.x;
     j["y"] = n.y;
+    if (!n.group.empty()) j["group"] = n.group;  // 関数の呼び出し（FormulaGroupDesc::id）
     return j;
 }
 inline wizengine::formula::FormulaNodeDesc formulaNodeFromJson(
@@ -2674,6 +2675,26 @@ inline nlohmann::json toJson(const wizengine::formula::FormulaGraphDesc& g) {
     for (const auto& n : g.nodes) j["nodes"].push_back(toJson(n));
     j["wires"] = nlohmann::json::array();
     for (const auto& w : g.wires) j["wires"].push_back(toJson(w));
+    // 数式の関数（def）の呼び出し（テキストから起こしたときだけ）。ノードエディタは
+    // 呼び出しを 1 つの箱にまとめ、開くと中のノードを見せる（web/formulaview.js）。
+    if (!g.groups.empty()) {
+        nlohmann::json gs = nlohmann::json::array();
+        for (const auto& gd : g.groups) {
+            nlohmann::json e;
+            e["id"] = gd.id;
+            e["func"] = gd.func;
+            e["parent"] = gd.parent;
+            e["line"] = gd.line;
+            e["library"] = gd.library;
+            if (!gd.module.empty()) e["module"] = gd.module;
+            e["params"] = gd.params;
+            e["outputs"] = gd.outputs;
+            e["paramNodes"] = gd.paramNodes;
+            e["outputNodes"] = gd.outputNodes;
+            gs.push_back(std::move(e));
+        }
+        j["groups"] = std::move(gs);
+    }
     return j;
 }
 
