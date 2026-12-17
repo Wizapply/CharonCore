@@ -306,8 +306,7 @@
       <source line="end"/>
       <source line="# 1 気筒: 点火上死点のクランク角 ofs (rad)、バンクの向き (sx, sy) → 筒内圧・ピストンへの力・炎・点火音"/>
       <source line="def cylinder(th, ofs, sx, sy, vivc, Q, ivc, evo, pivc, pex, nflame, snd) -&gt; (p, fx, fy, flame, fire)"/>
-      <source line="  h = (th - ofs) / 2"/>
-      <source line="  psi = 2 * atan2(sin(h), cos(h))     # 点火上死点からのクランク角（-360..360 度 = 1 サイクル）"/>
+      <source line="  psi = wrapcycle(th - ofs)     # 点火上死点からのクランク角（-360..360 度 = 1 サイクル。標準ライブラリ）"/>
       <source line="  V = volume(psi)"/>
       <source line="  pc = pivc * (vivc / V)^n + (n - 1) * Q * Gw(psi) * (Vc / V)^(n - 1) / V"/>
       <source line="  p = select(psi &gt; evo, pex, select(psi &gt; ivc, pc, pivc))"/>

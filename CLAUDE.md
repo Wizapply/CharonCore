@@ -1393,14 +1393,31 @@ WheelController**。`<body>` に `<vehicle>` 節を書いたオブジェクト�
   （`FormulaNodeDesc::group`、入力・定数・time / dt は共有なので空）と呼び出しの一覧
   （`FormulaGraphDesc::groups` = id・関数名・外側の呼び出し・行・引数と出力の名前）が付く
   （ノードエディタで呼び出しを 1 つの箱にまとめるため。文書には書かない）。エラーは
-  `line 12 (in cylinder, called from line 140): …`。**標準ライブラリ**
-  （`FormulaLibrary.cpp` の `formulaLibraryText`）も同じ書式の def の並びで、どの式からも
-  呼べる（ライブラリの本体はライブラリの関数だけを見る。利用者の式が同じ名前を def で
-  書く・一番外の変数に代入するなら、その式では利用者が勝つ）。確認: 展開した式と手で開いた式の出力がビット一致・LuaJIT と
+  `line 12 (in cylinder, called from line 140): …`。確認: 展開した式と手で開いた式の出力がビット一致・LuaJIT と
   一致・グラフ → テキスト → グラフの往復も一致（1 行 / 複数行 / 複数の値 / 呼び出しごとの
   状態 / 係数への定数 / 本体の中の輪 / 入れ子 / curve）、エラーの文（信号・定数でない名前・
   再帰・引数の数・end 抜け・ライブラリとの衝突）。V6 の combustion をバンク・気筒の関数で
   書き直して（243 → 201 行、28 か所の繰り返しが消えた）元の式と出力がビット一致。
+- **標準ライブラリ**（`FormulaLibrary.cpp` の `formulaLibraryText`）: 同じ書式の def の並びで、
+  どの式からも呼べる（展開されて普通のノードになる = 実行系は無変更）。本体が読めるのは
+  引数・本体の変数・time / dt / pi だけ、中から呼べるのはライブラリの関数だけ（利用者が
+  同じ名前を書いても中身は変わらない）。**利用者の式が同じ名前を def で書く・一番外の変数に
+  代入するなら、その式では利用者が勝つ**（V6 の `rpm = …` のように、関数を足しても既存の
+  式が壊れない）。def の直前の `# ` の行が説明、`# ---- ` が節の見出し。状態を持つ関数は
+  最初の評価（time = 0）で落ち着いた値から始まる（フィルタは入力そのまま、ハイパスは 0）。
+  中身: 角度と単位（wrap wrap2pi wrapcycle deg rad rpm radps kmh mps）・数学（sq hypot norm3
+  clamp01 remap smoothstep polar rotate2）・論理と時間（rising falling increased initial hold
+  latch toggle hysteresis inrange timer counter pulse）・信号（stepat rampat phase sine square
+  sawtooth triangle chirp）・フィルタ（smooth lowpass highpass bandpass biquad bqk lowpass2
+  highpass2 bandpass2 notch ddt washout。一次は指数の厳密な離散化、二次は双一次変換 +
+  プリワープの双 2 次 = 刻みが粗くても安定）・機械（piston_disp piston_vel cyl_volume
+  gear_speed planet_carrier planet_ring planet_sun）・物理（spring_damper drag drag3 friction
+  polytropic air_density kinetic power）。名前と引数の並びは変えない（足すのはよい）。
+  確認: 全関数を 1 つの式で呼んで LuaJIT と一致・NaN 無し、値の検査（ローパスの時定数と
+  最初の落ち着き、2 次の直流利得と遮断周波数で -3 dB、ハイパス / ノッチの直流、ノッチの
+  中心、時計・回数・開始値、ピストンの変位と速度（数値微分と一致）、行程容積、遊星歯車の
+  逆算、正弦の位相、ウォッシュアウトで変位が戻る）。double_wishbone の rig（timer / initial /
+  deg）と V6 の combustion（wrapcycle）を書き換えて元の式とビット一致。
 - **Lua の作法**（`LuaFormula.cpp`）: Lua ステートは使い手ごとに 1 つ（物理
   スレッド専用。ControlComponent が持つ）。1 グラフ = 1 関数
   `function(I, O, S, dt)` で、ノードは関数のローカル変数になる = トレース JIT が

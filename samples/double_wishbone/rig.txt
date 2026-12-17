@@ -9,13 +9,13 @@ m2 = abs(mode - 2) < 0.5
 m3 = abs(mode - 3) < 0.5
 
 # 段差: 縁石を 0.6 m/s で上り下りする台形波
-t1 = select(m1, delay(t1) + dt, 0)
+t1 = timer(m1)                 # m1 の間の経過時間（選んだときに 0 から）
 up = sin(2 * pi * (t1 - 1) / 4) > 0
 step = ratelimit(amp * up * m1, 0.6, 0.6)
 
 # 正弦掃引（線形チャープ）
 T = 40; f0 = 0.5; f1 = 20
-t2 = select(m2, delay(t2) + dt, 0)
+t2 = timer(m2)
 ts = min(t2, T)
 fs = f0 + (f1 - f0) * ts / T
 ph2 = 2 * pi * (f0 * ts + (f1 - f0) * ts * ts / (2 * T))
@@ -29,9 +29,9 @@ road = ratelimit(step + sweep + sine, 5, 5)
 joint:pad.target = road
 
 # ---- 計測 ----------------------------------------------------------------------
-# 開始時の値を覚える（最初の評価だけ今の値、あとは前回の値を保つ）
-yc0 = select(time > 0, delay(yc0), body:chassis.y)
-yw0 = select(time > 0, delay(yw0), body:wheel.y)
+# 開始時の値を覚える（標準ライブラリの initial = 最初の評価の値を保つ）
+yc0 = initial(body:chassis.y)
+yw0 = initial(body:wheel.y)
 heave = body:chassis.y - yc0
 wheel = body:wheel.y - yw0
 scope:road_mm = 1000 * road
@@ -48,8 +48,8 @@ x2 = cos(ry) * {AX} + sin(ry) * z1
 z2 = cos(ry) * z1 - sin(ry) * {AX}
 x3 = cos(rz) * x2 - sin(rz) * y1
 y3 = sin(rz) * x2 + cos(rz) * y1
-scope:camber_deg = atan2(-y3, x3) * 180 / pi   # + = 上が外へ倒れる
-scope:toe_deg = atan2(z2, x3) * 180 / pi       # + = トーイン
+scope:camber_deg = deg(atan2(-y3, x3))   # + = 上が外へ倒れる
+scope:toe_deg = deg(atan2(z2, x3))       # + = トーイン
 
 # 力: コイルは Chrono のばねの力（大きさ）、タイヤは符号付き（負 = 実車なら浮いている）
 scope:spring_N = joint:coil.force

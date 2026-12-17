@@ -56,13 +56,13 @@
       <source line="m3 = abs(mode - 3) &lt; 0.5"/>
       <source line=""/>
       <source line="# 段差: 縁石を 0.6 m/s で上り下りする台形波"/>
-      <source line="t1 = select(m1, delay(t1) + dt, 0)"/>
+      <source line="t1 = timer(m1)                 # m1 の間の経過時間（選んだときに 0 から）"/>
       <source line="up = sin(2 * pi * (t1 - 1) / 4) &gt; 0"/>
       <source line="step = ratelimit(amp * up * m1, 0.6, 0.6)"/>
       <source line=""/>
       <source line="# 正弦掃引（線形チャープ）"/>
       <source line="T = 40; f0 = 0.5; f1 = 20"/>
-      <source line="t2 = select(m2, delay(t2) + dt, 0)"/>
+      <source line="t2 = timer(m2)"/>
       <source line="ts = min(t2, T)"/>
       <source line="fs = f0 + (f1 - f0) * ts / T"/>
       <source line="ph2 = 2 * pi * (f0 * ts + (f1 - f0) * ts * ts / (2 * T))"/>
@@ -76,9 +76,9 @@
       <source line="joint:pad.target = road"/>
       <source line=""/>
       <source line="# ---- 計測 ----------------------------------------------------------------------"/>
-      <source line="# 開始時の値を覚える（最初の評価だけ今の値、あとは前回の値を保つ）"/>
-      <source line="yc0 = select(time &gt; 0, delay(yc0), body:chassis.y)"/>
-      <source line="yw0 = select(time &gt; 0, delay(yw0), body:wheel.y)"/>
+      <source line="# 開始時の値を覚える（標準ライブラリの initial = 最初の評価の値を保つ）"/>
+      <source line="yc0 = initial(body:chassis.y)"/>
+      <source line="yw0 = initial(body:wheel.y)"/>
       <source line="heave = body:chassis.y - yc0"/>
       <source line="wheel = body:wheel.y - yw0"/>
       <source line="scope:road_mm = 1000 * road"/>
@@ -95,8 +95,8 @@
       <source line="z2 = cos(ry) * z1 - sin(ry) * 0.992278"/>
       <source line="x3 = cos(rz) * x2 - sin(rz) * y1"/>
       <source line="y3 = sin(rz) * x2 + cos(rz) * y1"/>
-      <source line="scope:camber_deg = atan2(-y3, x3) * 180 / pi   # + = 上が外へ倒れる"/>
-      <source line="scope:toe_deg = atan2(z2, x3) * 180 / pi       # + = トーイン"/>
+      <source line="scope:camber_deg = deg(atan2(-y3, x3))   # + = 上が外へ倒れる"/>
+      <source line="scope:toe_deg = deg(atan2(z2, x3))       # + = トーイン"/>
       <source line=""/>
       <source line="# 力: コイルは Chrono のばねの力（大きさ）、タイヤは符号付き（負 = 実車なら浮いている）"/>
       <source line="scope:spring_N = joint:coil.force"/>

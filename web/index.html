@@ -2225,6 +2225,13 @@
           <code>def g(x) -&gt; (a, b)</code> … <code>end</code> は <code>p, q = g(u)</code>
           で受ける（要らない値は <code>_</code>）。本体で読めるのは引数・本体の変数・
           名前付きの定数だけ（信号は引数で渡す）。lag や pid は呼び出しごとに別の状態。
+          <b>標準ライブラリ</b>（そのまま呼べる）: フィルタ <code>lowpass highpass bandpass
+          lowpass2 highpass2 bandpass2 notch smooth ddt washout</code>、論理と時間
+          <code>rising falling increased initial hold latch toggle hysteresis timer counter
+          pulse</code>、信号 <code>stepat rampat sine square sawtooth triangle chirp</code>、
+          機械・物理 <code>piston_disp piston_vel cyl_volume gear_speed planet_carrier
+          spring_damper drag friction polytropic air_density</code>、角度・単位 <code>wrap
+          wrapcycle deg rad rpm kmh</code> など。
           適用するとノードのグラフに起こされ、ノードエディタでも見えます（<b>テキストが正</b>
           で保存されるのもテキスト。ノードで直すとテキストは捨てられます）。</div>
       </div><!-- /.ndWin -->
