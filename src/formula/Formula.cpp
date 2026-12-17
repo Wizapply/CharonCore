@@ -554,31 +554,123 @@ std::string FormulaProgram::luaSource() const {
          "  end\n"
          "  return t[(n - 1) * 2 + 1]\n"
          "end\n";
-    // 折れ線の点列はチャンクの読み込み時に 1 回だけ作る。
-    for (const FormulaInstr& k : instrs_) {
-        if (k.op != FormulaOp::Curve) continue;
-        o << "local curve_" << k.nodeId << " = ffi.new(\"double[?]\", "
-          << std::max(k.paramCount, 1) << ", {";
-        for (int i = 0; i < k.paramCount; ++i) {
-            if (i) o << ", ";
-            o << fmtDouble(params_[std::size_t(k.paramBegin + i)]);
+    // 折れ線の点列はチャンクの読み込み時に 1 回だけ作る。同じ点列は 1 本にまとめる
+    // （関数の展開で同じ表が何度も出る）。関数が参照できる上位値（upvalue）は 60 個
+    // までなので、本数が多いときは 1 つの表 CV に入れて CV[n] で引く。
+    std::map<int, std::string> curveRef;  // ノード id → 点列を読む式
+    {
+        std::map<std::vector<double>, std::string> seen;
+        std::vector<std::pair<std::string, std::vector<double>>> arrays;
+        for (const FormulaInstr& k : instrs_) {
+            if (k.op != FormulaOp::Curve) continue;
+            std::vector<double> pts(params_.begin() + k.paramBegin,
+                                    params_.begin() + k.paramBegin + k.paramCount);
+            auto it = seen.find(pts);
+            if (it == seen.end()) {
+                it = seen.emplace(pts, std::to_string(arrays.size() + 1)).first;
+                arrays.emplace_back(it->second, pts);
+            }
+            curveRef[k.nodeId] = it->second;
         }
-        o << "})\n";
+        const bool table = arrays.size() > 24;
+        if (table) o << "local CV = {}\n";
+        for (const auto& a : arrays) {
+            o << (table ? "CV[" + a.first + "]" : "local curve_" + a.first)
+              << " = ffi.new(\"double[?]\", " << std::max<std::size_t>(a.second.size(), 1) << ", {";
+            for (std::size_t i = 0; i < a.second.size(); ++i) {
+                if (i) o << ", ";
+                o << fmtDouble(a.second[i]);
+            }
+            o << "})\n";
+        }
+        for (auto& kv : curveRef) kv.second = table ? "CV[" + kv.second + "]" : "curve_" + kv.second;
+    }
+    // ---- 値スロット → Lua の変数（レジスタの割り当て）----
+    // Lua の関数が持てる局所変数は 200 個まで（LuaJIT も同じ）。命令ごとに local を
+    // 作ると数百ノードの式（V6 の燃焼モデル・地震の式）で上限を超え、instantiate が
+    // 失敗してインタプリタへ落ちていた。そこで:
+    //   * 定数と入力は変数にせず、使う所へ直接書く（数・I[k]）
+    //   * 残りのスロットは生存区間（定義 → 最後に読む命令）で変数を使い回す
+    //   * それでも同時に生きる値が kMaxRegs を超えたぶんはチャンクの FFI 配列 X[k]
+    // 値は同じ（同じ式を同じ順で計算し、入れる場所が違うだけ）。
+    constexpr int kMaxRegs = 180;  // 引数 4 個と do ブロック内の局所変数の余裕を残す
+    const int nInstr = int(instrs_.size());
+    std::vector<std::string> expr(std::size_t(std::max(slots_, 1)));  // スロット → 読む式
+    std::vector<int> lastUse(std::size_t(std::max(slots_, 1)), -1);
+    for (int i = 0; i < nInstr; ++i) {
+        for (int s : instrs_[std::size_t(i)].in) {
+            if (s >= 0) lastUse[std::size_t(s)] = std::max(lastUse[std::size_t(s)], i);
+        }
+    }
+    int regCount = 0, spillCount = 0;
+    {
+        std::vector<int> freeRegs, freeSpills;     // 空いた変数 / 配列の席
+        std::vector<std::pair<int, int>> live;     // (最後に読む命令, 席: >= 0 変数, < 0 配列)
+        for (int i = 0; i < nInstr; ++i) {
+            const FormulaInstr& k = instrs_[std::size_t(i)];
+            // この命令より前で読み終わった値の席を返す（この命令が読む値は返さない =
+            // 出力を書いた後で入力を読む命令 = derivative などでも壊れない）。
+            for (std::size_t j = 0; j < live.size();) {
+                if (live[j].first < i) {
+                    (live[j].second >= 0 ? freeRegs : freeSpills).push_back(live[j].second);
+                    live[j] = live.back();
+                    live.pop_back();
+                } else {
+                    ++j;
+                }
+            }
+            for (int s : k.out) {
+                if (s < 0) continue;
+                if (k.op == FormulaOp::Const) {
+                    const double c = params_[std::size_t(k.paramBegin)];
+                    const std::string t = fmtDouble(c);
+                    expr[std::size_t(s)] = (c < 0.0 || t[0] == '-') ? "(" + t + ")" : t;
+                    continue;
+                }
+                if (k.op == FormulaOp::In) {
+                    expr[std::size_t(s)] = "I[" + std::to_string(k.index) + "]";
+                    continue;
+                }
+                int seat;
+                if (!freeRegs.empty()) {
+                    seat = freeRegs.back();
+                    freeRegs.pop_back();
+                } else if (regCount < kMaxRegs) {
+                    seat = regCount++;
+                } else if (!freeSpills.empty()) {
+                    seat = freeSpills.back();
+                    freeSpills.pop_back();
+                } else {
+                    seat = -1 - spillCount++;
+                }
+                expr[std::size_t(s)] = seat >= 0 ? "v" + std::to_string(seat)
+                                                 : "X[" + std::to_string(-1 - seat) + "]";
+                live.emplace_back(std::max(lastUse[std::size_t(s)], i), seat);
+            }
+        }
+    }
+    if (spillCount > 0) {
+        o << "local X = ffi.new(\"double[?]\", " << spillCount << ")\n";
     }
     o << "return function(I, O, S, dt)\n";
-    auto v = [&](int slot) { return slot >= 0 ? "v" + std::to_string(slot) : "0.0"; };
+    for (int i = 0; i < regCount; i += 16) {
+        o << "  local ";
+        for (int j = i; j < std::min(regCount, i + 16); ++j) o << (j > i ? ", " : "") << "v" << j;
+        o << "\n";
+    }
+    auto v = [&](int slot) { return slot >= 0 ? expr[std::size_t(slot)] : std::string("0.0"); };
     for (const FormulaInstr& k : instrs_) {
+        if (k.op == FormulaOp::Const || k.op == FormulaOp::In) continue;  // 使う所へ直接書く
         const std::string a = v(k.in[0]), b = v(k.in[1]), c = v(k.in[2]);
         // 係数 i（インライン化した定数）と状態 i の添字。
         auto P = [&](int i) { return fmtDouble(params_[std::size_t(k.paramBegin + i)]); };
         auto S = [&](int i) { return std::to_string(k.index + i); };
-        const std::string r = k.out[0] >= 0 ? "  local v" + std::to_string(k.out[0]) + " = " : "  ";
+        const std::string y0 = k.out[0] >= 0 ? v(k.out[0]) : std::string();
+        const std::string r = k.out[0] >= 0 ? "  " + y0 + " = " : "  ";
         switch (k.op) {
-            case FormulaOp::In: o << r << "I[" << k.index << "]\n"; break;
+            case FormulaOp::In: break;     // 使う所へ直接書く（上で飛ばしている）
+            case FormulaOp::Const: break;
             case FormulaOp::Out: o << "  O[" << k.index << "] = " << a << "\n"; break;
-            case FormulaOp::Const:
-                o << r << fmtDouble(params_[std::size_t(k.paramBegin)]) << "\n";
-                break;
             case FormulaOp::Dt: o << r << "dt\n"; break;
             case FormulaOp::Add: o << r << a << " + " << b << "\n"; break;
             case FormulaOp::Sub: o << r << a << " - " << b << "\n"; break;
@@ -609,7 +701,7 @@ std::string FormulaProgram::luaSource() const {
             case FormulaOp::Lerp: o << r << a << " + (" << b << " - " << a << ") * " << c << "\n"; break;
             case FormulaOp::Select: o << r << "(" << a << " > 0.5) and " << b << " or " << c << "\n"; break;
             case FormulaOp::Curve:
-                o << r << "curve(curve_" << k.nodeId << ", " << (k.paramCount / 2) << ", " << a << ")\n";
+                o << r << "curve(" << curveRef[k.nodeId] << ", " << (k.paramCount / 2) << ", " << a << ")\n";
                 break;
             case FormulaOp::Lag:
                 o << "  do local y = S[" << k.index << "]; local al = 1.0; if " << b
@@ -633,7 +725,7 @@ std::string FormulaProgram::luaSource() const {
             // ---- 制御ブロック（インタプリタと同じ式・同じ順序）----
             case FormulaOp::Time:
                 o << r << "S[" << k.index << "]\n"
-                  << "  S[" << k.index << "] = v" << k.out[0] << " + dt\n";
+                  << "  S[" << k.index << "] = " << y0 << " + dt\n";
                 break;
             case FormulaOp::Gain:
                 o << r << P(0) << " * " << a << "\n";
@@ -654,12 +746,12 @@ std::string FormulaProgram::luaSource() const {
                 break;
             case FormulaOp::Derivative:
                 o << r << "0.0\n"
-                  << "  if S[" << S(1) << "] > 0.5 and dt > 0.0 then v" << k.out[0] << " = ("
+                  << "  if S[" << S(1) << "] > 0.5 and dt > 0.0 then " << y0 << " = ("
                   << a << " - S[" << S(0) << "]) / dt end\n"
                   << "  S[" << S(0) << "] = " << a << "; S[" << S(1) << "] = 1.0\n";
                 break;
             case FormulaOp::RateLimit: {
-                const std::string y = "v" + std::to_string(k.out[0]);
+                const std::string& y = y0;
                 const double rise = params_[std::size_t(k.paramBegin)];
                 const double fall = params_[std::size_t(k.paramBegin) + 1];
                 o << r << a << "\n"
@@ -682,12 +774,11 @@ std::string FormulaProgram::luaSource() const {
                 break;
             }
             case FormulaOp::Pid: {
-                const std::string u = "v" + std::to_string(k.out[0]);
+                const std::string& u = y0;
                 const double tf = params_[std::size_t(k.paramBegin) + 5];
                 const double lo = params_[std::size_t(k.paramBegin) + 3];
                 const double hi = params_[std::size_t(k.paramBegin) + 4];
-                o << "  local " << u << "\n"
-                  << "  do\n"
+                o << "  do\n"
                   << "    local e = " << a << "\n"
                   << "    local draw = 0.0\n"
                   << "    if S[" << S(3) << "] > 0.5 and dt > 0.0 then draw = (e - S[" << S(1)

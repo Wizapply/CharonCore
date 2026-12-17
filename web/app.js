@@ -4301,6 +4301,8 @@
     document.getElementById('ndTextBtn').hidden = ndKind !== 'formula' || !ndFormula;
     document.getElementById('ndHintEvent').hidden = ndKind === 'formula';
     document.getElementById('ndHintFormula').hidden = ndKind !== 'formula';
+    const fx = ndKind === 'formula' ? currentFormula() : null;
+    document.getElementById('ndTextNote').hidden = !(fx && fx.fromText);
   }
   // アセットパネルの ⚡ タイル / Inspector の一覧から開く。
   function openEventAsset(name) {
@@ -4594,6 +4596,7 @@
   }
   function ndRemoveNode(id) {
     if (ndKind === 'formula') {
+      if (!fEditAllowed()) return;
       send('edit.fnode.remove', { asset: ndFormula, id: id });
       return;
     }
@@ -4656,11 +4659,31 @@
   const FPORT_Y0 = 40;   // 1 行目のポート中心（ノード上端から）
   const FPORT_DY = 18;   // ポート行の間隔（style.css の .ndPortRow の高さ）
   function fArgs(extra) { return Object.assign({ asset: ndFormula }, extra || {}); }
+  // 数式のテキストで書いた計算式（fromText）はテキストが正で、ノードは表示。ノードを
+  // 直すとテキスト（コメント・名前付きの定数・関数）が捨てられるので、最初に聞く。
+  // 断られたら false（変更を送らない）。位置だけの移動は聞かない（保存されない）。
+  const fNodeEditOk = new Set();   // ノードで直すと決めた計算式の名前
+  function fEditAllowed() {
+    const f = currentFormula();
+    if (!f || !f.fromText || fNodeEditOk.has(f.name)) return true;
+    if (!confirm('計算式「' + f.name + '」は数式のテキストで書かれています（テキストが正で、' +
+                 'ノードは表示です）。\nノードで直すと、数式のテキスト（コメント・名前付きの定数）は' +
+                 '捨てられ、ノードから起こし直したテキストになります。\n\nノードで直しますか？' +
+                 '（ふだんは見出しの「📝 数式で編集」で直してください）')) {
+      ndGraphKey = '';
+      return false;
+    }
+    fNodeEditOk.add(f.name);
+    return true;
+  }
   function fPatch(id, patch) {
+    const moveOnly = Object.keys(patch).every((k) => k === 'x' || k === 'y');
+    if (!moveOnly && !fEditAllowed()) return;
     send('edit.fnode.set', fArgs(Object.assign({ id: id }, patch)));
   }
   function fAddNodeAt(type, x, y, name) {
     if (!currentFormula()) { newFormulaAsset(); return; }
+    if (!fEditAllowed()) return;
     const extra = { type: type, x: Math.max(0, Math.round(x)), y: Math.max(0, Math.round(y)) };
     // 入出力ノードは最初の名前を入れておく（空のままだと 0 を出す）。
     if (type === 'in') extra.name = name || 'time';
@@ -4670,6 +4693,7 @@
     send('edit.fnode.add', fArgs(extra));
   }
   function fRemoveWire(from, fromPort, to, port) {
+    if (!fEditAllowed()) return;
     send('edit.fwire.remove', fArgs({ from: from, fromPort: fromPort, to: to, port: port }));
   }
   // 変数（var:<名前>）のノード。中身は in / out ノード（名前が var:…）で、制御器の
@@ -5416,7 +5440,7 @@
             }
           }
         }
-        if (to !== null && to !== ndWireDrag.from) {
+        if (to !== null && to !== ndWireDrag.from && fEditAllowed()) {
           send('edit.fwire.add', fArgs({ from: ndWireDrag.from, fromPort: ndWireDrag.fromPort,
                                          to: to, port: port }));
         }

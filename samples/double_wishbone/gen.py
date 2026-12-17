@@ -13,12 +13,12 @@ ChLinkLock* / ChLinkUniversal、ばねとダンパは ChLinkTSDA）。
      レバー比・ホイールレート・キャンバー変化・バンプステアを表にする
   3. 設計姿勢で釣り合うコイルの予圧（ばねの自然長）とタイヤばねの自然長を
      仮想仕事から求める（シミュレートを始めても車体が沈まない・跳ねない）
-  4. シーン文書の XML を書く。制御器の式（rig.txt の数式テキスト）は
-     ノードのグラフへの変換が要るので、エンジンの変換器（formulaFromText）を
-     通した <formula> 要素を --formula-xml で受け取って差し込む。
+  4. シーン文書の XML を書く。制御器の式（rig.txt の数式テキスト。値を埋めたもの）は
+     <formula> の <source line/> としてそのまま入れる（計算式はテキストが正で、
+     グラフへの変換は読み込むときにエンジンがする）。
 
   python3 gen.py --report                         # 表だけ
-  python3 gen.py --formula-xml rig_formula.xml    # XML を ../../assets/scenes へ
+  python3 gen.py --write                          # XML を ../../assets/scenes へ
 """
 import argparse
 import math
@@ -293,7 +293,12 @@ NOCOL = ' layer="1" nocollide="0 1"'
 MESH_DIR = "models/double_wishbone"
 
 
-def build_xml(d, formula_xml):
+def xml_attr(text):
+    return (text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                .replace('"', "&quot;"))
+
+
+def build_xml(d, formula_text):
     s0 = d["s0"]
     L = []
     a = L.append
@@ -355,8 +360,10 @@ def build_xml(d, formula_xml):
     a('    <postprocess ssao="true" bloom="0.02" vignette="0.15"/>')
     a('  </visual>')
     a('  <asset>')
-    for line in formula_xml.rstrip().splitlines():
-        a("    " + line)
+    a('    <formula name="rig">')
+    for line in formula_text.rstrip("\n").split("\n"):
+        a(f'      <source line="{xml_attr(line)}"/>')
+    a('    </formula>')
     for name in prefab:
         a(f'    <mesh name="dw_{name}" file="{MESH_DIR}/{name}.glb" scale="1"/>')
     for name, parts in prefab.items():
@@ -484,7 +491,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--report", action="store_true")
     ap.add_argument("--rig-text", help="制御器の数式テキスト（値を埋めたもの）を書き出す先")
-    ap.add_argument("--formula-xml", help="エンジンの変換器で作った <formula> 要素")
+    ap.add_argument("--write", action="store_true", help="シーン文書の XML を書く")
     ap.add_argument("--out", default=OUT)
     args = ap.parse_args()
     d = design()
@@ -493,11 +500,9 @@ def main():
     if args.rig_text:
         with open(args.rig_text, "w", encoding="utf-8") as f:
             f.write(rig_text(d))
-    if args.formula_xml:
-        with open(args.formula_xml, encoding="utf-8") as f:
-            fx = f.read()
-        with open(args.out, "w", encoding="utf-8") as f:
-            f.write(build_xml(d, fx))
+    if args.write:
+        with open(args.out, "w", encoding="utf-8", newline="\n") as f:
+            f.write(build_xml(d, rig_text(d)))
         print("wrote", os.path.relpath(args.out))
 
 

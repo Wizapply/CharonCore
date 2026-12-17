@@ -1,11 +1,37 @@
 #include "formula/FormulaXml.h"
 
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <set>
 
 #include "formula/FormulaText.h"
 
 namespace wizengine {
 namespace formula {
+
+namespace {
+
+// 係数の数を読み戻すと同じ double になる最短の書き方で。以前は xml::setNumbers の
+// 既定の 10 桁で書いていて、保存して読み直すたびに係数が丸まった（pi が
+// 3.141592654 になる、など）。
+std::string exactNumbers(const std::vector<double>& v) {
+    std::string out;
+    char buf[40];
+    for (std::size_t i = 0; i < v.size(); ++i) {
+        const double x = v[i];
+        for (int prec = 10; prec <= 17; ++prec) {
+            std::snprintf(buf, sizeof(buf), "%.*g", prec, x);
+            if (!std::isfinite(x) || std::strtod(buf, nullptr) == x) break;
+        }
+        if (i) out += ' ';
+        out += std::strcmp(buf, "-0") == 0 ? "0" : buf;
+    }
+    return out;
+}
+
+}  // namespace
 
 xml::Element formulaElement(const FormulaGraphDesc& g) {
     xml::Element f("formula");
@@ -15,7 +41,9 @@ xml::Element formulaElement(const FormulaGraphDesc& g) {
         f.set("file", g.file);
         return f;
     }
-    // 元のテキスト（式エディタで書いたもの）は 1 行ずつ <source line/> で。
+    // 数式のテキストで書いた式はテキストが正: 1 行ずつ <source line/> で書き、
+    // ノードとワイヤーは書かない（読み込みがテキストから起こし直す = 書いた式と
+    // 実行するグラフが食い違わない。LLM や人が <source> を直せばそのまま効く）。
     if (!g.source.empty()) {
         std::size_t b = 0;
         std::string text = g.source;
@@ -27,13 +55,14 @@ xml::Element formulaElement(const FormulaGraphDesc& g) {
             f.append(std::move(line));
             b = e + 1;
         }
+        return f;
     }
     for (const FormulaNodeDesc& n : g.nodes) {
         xml::Element e("node");
         e.setInt("id", n.id);
         e.set("type", n.kind);
         if (!n.name.empty()) e.set("name", n.name);
-        if (!n.params.empty()) e.setNumbers("params", n.params.data(), n.params.size());
+        if (!n.params.empty()) e.set("params", exactNumbers(n.params));
         const double pos[2] = {n.x, n.y};
         e.setNumbers("pos", pos, 2);
         f.append(std::move(e));
@@ -124,10 +153,13 @@ FormulaGraphDesc formulaFromXml(const xml::Element& e, xml::Warn& warn) {
             warn(label + ": unsupported <" + c.name() + "> - ignored");
         }
     }
-    // 数式のテキストだけを書いた式（<source> はあるが <node> が無い）は、ここで
-    // グラフに起こす = 手で書く文書・スクリプトが作る文書はテキストだけでよい
-    // （保存すると <node> / <wire> も書かれ、次からはそちらを読む）。
-    if (g.nodes.empty() && !g.source.empty()) {
+    // <source> があれば**テキストが正**: ここでグラフに起こす（<node> / <wire> は
+    // 派生物）。古い文書はテキストとノードを両方持っているが、ノードはテキストから
+    // 起こしたもの（ノードを直すとテキストは捨てる約束）なので、テキストから起こし
+    // 直したものと同じ計算になる（ノードの係数は 10 桁に丸めて保存されていたので、
+    // その丸めの差だけ違う）。テキストが起こせない古い文書だけノードを使う。
+    if (!g.source.empty()) {
+        const bool hadNodes = !g.nodes.empty();
         FormulaGraphDesc built;
         std::string error;
         std::vector<std::string> textWarnings;
@@ -136,6 +168,10 @@ FormulaGraphDesc formulaFromXml(const xml::Element& e, xml::Warn& warn) {
             built.source = g.source;
             g = std::move(built);
             for (const auto& w : textWarnings) warn(label + ": " + w);
+        } else if (hadNodes) {
+            warn(label + ": the <source> text does not compile (" + error +
+                 ") - using the stored <node> / <wire> instead");
+            g.source.clear();
         } else {
             warn(label + ": the <source> text does not compile (" + error +
                  ") - the formula is empty");

@@ -21,8 +21,12 @@
 //     <wire from="4" fromPort="0" to="5"/>
 //   </formula>
 //
-// 数式のテキストだけでも書ける（<node> を 1 つも書かず <source line="…"/> を並べる。
-// 読み込みが formulaFromText でグラフに起こす。書式は FormulaText.h）:
+// 数式のテキストで書いた式は <source line="…"/> だけを並べる（**テキストが正**。
+// 読み込みが formulaFromText でグラフに起こし、保存もテキストだけを書く。書式は
+// FormulaText.h）。<source> と <node> を両方持つ古い文書もテキストを使う（ノードは
+// テキストから起こした写しだったので同じ計算。テキストが起こせないときだけノード）。
+// ノードで組んだ式（<source> が無い）は従来どおり <node> / <wire> で、係数は読み戻すと
+// 同じ値になる桁数で書く（以前は 10 桁に丸めていた）:
 //
 //   <formula name="hover">
 //     <source line="e = 1.5 - body:box.y"/>

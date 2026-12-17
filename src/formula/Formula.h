@@ -77,10 +77,11 @@ struct FormulaGraphDesc {
     std::string name;
     std::vector<FormulaNodeDesc> nodes;
     std::vector<FormulaWireDesc> wires;
-    // 数式のテキストから起こしたときの元のテキスト（FormulaText.h）。コメントや
-    // 名前付きの定数を保つためだけに持つ（実行はノードとワイヤー）。ノード /
-    // ワイヤーを編集したら空にする（グラフとずれたテキストを見せないため。
-    // 位置だけの移動は保つ）。空なら式エディタは formulaToText で起こし直す。
+    // 数式のテキスト（FormulaText.h）。**空でなければテキストが正**で、nodes / wires は
+    // そこから起こした派生物（実行はグラフ）。文書にはテキストだけを書き、読み込みで
+    // 起こし直す（FormulaXml.h）。ノード / ワイヤーを直接編集したら空にする（グラフと
+    // ずれたテキストを残さないため。位置だけの移動は保つ）= その式はノードが正になる。
+    // 空なら式エディタは formulaToText で起こし直したテキストを見せる。
     std::string source;
     // グローバル（ライブラリ）の計算式なら assets/ 相対のファイル名
     // （"formulas/<名前>.xml"）。シーンの XML は <formula name file/> の参照だけを

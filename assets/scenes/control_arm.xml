@@ -32,43 +32,6 @@
       <source line="scope:ref = ref"/>
       <source line="scope:angle = y"/>
       <source line="scope:torque = u"/>
-      <node id="1" type="add" pos="1360 40"/>
-      <node id="2" type="const" params="0.35" pos="40 40"/>
-      <node id="3" type="mul" pos="1140 40"/>
-      <node id="4" type="const" params="0.55" pos="40 150"/>
-      <node id="5" type="sign" pos="920 40"/>
-      <node id="6" type="sin" pos="700 40"/>
-      <node id="7" type="div" pos="480 40"/>
-      <node id="8" type="mul" pos="260 40"/>
-      <node id="9" type="const" params="6.283185307" pos="40 260"/>
-      <node id="10" type="time" pos="40 370"/>
-      <node id="11" type="const" params="8" pos="40 480"/>
-      <node id="12" type="ratelimit" params="2 2" pos="1580 40"/>
-      <node id="13" type="in" name="joint:shoulder.angle" pos="40 590"/>
-      <node id="14" type="pid" params="54 90 11 -30 30 0.02" pos="2020 40"/>
-      <node id="15" type="sub" pos="1800 40"/>
-      <node id="16" type="out" name="joint:shoulder.target" pos="2460 40"/>
-      <node id="17" type="out" name="scope:ref" pos="2460 150"/>
-      <node id="18" type="out" name="scope:angle" pos="2460 260"/>
-      <node id="19" type="out" name="scope:torque" pos="2460 370"/>
-      <wire from="2" to="1"/>
-      <wire from="4" to="3"/>
-      <wire from="9" to="8"/>
-      <wire from="10" to="8" port="1"/>
-      <wire from="8" to="7"/>
-      <wire from="11" to="7" port="1"/>
-      <wire from="7" to="6"/>
-      <wire from="6" to="5"/>
-      <wire from="5" to="3" port="1"/>
-      <wire from="3" to="1" port="1"/>
-      <wire from="15" to="14"/>
-      <wire from="1" to="12"/>
-      <wire from="12" to="15"/>
-      <wire from="13" to="15" port="1"/>
-      <wire from="14" to="16"/>
-      <wire from="12" to="17"/>
-      <wire from="13" to="18"/>
-      <wire from="14" to="19"/>
     </formula>
     <formula name="hover">
       <source line="# 箱 hover を上向きの力で浮かせ、高さを目標に保つ（重力ぶんは m g で補償）。"/>
@@ -80,45 +43,6 @@
       <source line="body:hover.fy = pid(ref - y, kp, ki, kd, -40, 40, 0.02) + m * g"/>
       <source line="scope:ref = ref"/>
       <source line="scope:height = y"/>
-      <node id="1" type="add" pos="1360 40"/>
-      <node id="2" type="const" params="1.75" pos="40 40"/>
-      <node id="3" type="mul" pos="1140 40"/>
-      <node id="4" type="const" params="0.75" pos="40 150"/>
-      <node id="5" type="sign" pos="920 40"/>
-      <node id="6" type="sin" pos="700 40"/>
-      <node id="7" type="div" pos="480 40"/>
-      <node id="8" type="mul" pos="260 40"/>
-      <node id="9" type="const" params="6.283185307" pos="40 260"/>
-      <node id="10" type="time" pos="40 370"/>
-      <node id="11" type="const" params="10" pos="40 480"/>
-      <node id="12" type="ratelimit" params="1 1" pos="1580 40"/>
-      <node id="13" type="in" name="body:hover.y" pos="40 590"/>
-      <node id="14" type="add" pos="2240 40"/>
-      <node id="15" type="pid" params="96 128 24 -40 40 0.02" pos="2020 40"/>
-      <node id="16" type="sub" pos="1800 40"/>
-      <node id="17" type="const" params="19.62" pos="40 700"/>
-      <node id="18" type="out" name="body:hover.fy" pos="2680 40"/>
-      <node id="19" type="out" name="scope:ref" pos="2680 150"/>
-      <node id="20" type="out" name="scope:height" pos="2680 260"/>
-      <wire from="2" to="1"/>
-      <wire from="4" to="3"/>
-      <wire from="9" to="8"/>
-      <wire from="10" to="8" port="1"/>
-      <wire from="8" to="7"/>
-      <wire from="11" to="7" port="1"/>
-      <wire from="7" to="6"/>
-      <wire from="6" to="5"/>
-      <wire from="5" to="3" port="1"/>
-      <wire from="3" to="1" port="1"/>
-      <wire from="16" to="15"/>
-      <wire from="15" to="14"/>
-      <wire from="17" to="14" port="1"/>
-      <wire from="14" to="18"/>
-      <wire from="1" to="12"/>
-      <wire from="12" to="16"/>
-      <wire from="13" to="16" port="1"/>
-      <wire from="12" to="19"/>
-      <wire from="13" to="20"/>
     </formula>
     <prefab name="arm_tip">
       <part name="tip" type="sphere" pos="0.6 0 0" size="0.22" rgba="0.3 0.6 0.9 1"/>

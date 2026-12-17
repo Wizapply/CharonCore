@@ -906,6 +906,7 @@
     flex: 0 0 auto; font-size: 10.5px; color: #7b7f88; line-height: 1.5;
     padding: 4px 8px; border-top: 1px solid #262930;
   }
+  .ndHint.ndTextNote { color: #d8b36a; }
   /* キャンバス。スクロール領域の広さは #ndNodes / #ndWires の固定サイズが
      決める（作業机。足りなければ数字を増やすだけ）。 */
   #ndCanvas {

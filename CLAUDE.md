@@ -1361,10 +1361,16 @@ WheelController**。`<body>` に `<vehicle>` 節を書いたオブジェクト�
   逆にどんなグラフもテキストに起こせる（`formulaToText`。1 回だけ使う値は
   式へ埋め込み、何度も使う値と輪で後から参照される値は変数 v<id>、括弧は
   優先順位で必要なところだけ）。**読み戻すと同じ計算**（差 0 を確認）。
-  テキストで作った式は元のテキストを `source` に残し（コメント・名前付き定数を
-  保つため。XML では `<formula>` の中の `<source line="…"/>` を行ごと）、
-  ノード / ワイヤーを編集したら捨てる（位置だけの移動は保つ）。/scene の
-  formulas.assets[].text は source があればそれ、無ければ formulaToText。
+  **テキストで作った式はテキストが正**（`source`。XML では `<formula>` の中の
+  `<source line="…"/>` を行ごとに書き、`<node>` / `<wire>` は書かない = 読み込みで
+  起こし直す。LLM や人が `<source>` を直せばそのまま効く）。以前は保存にノードも
+  書き、読み込みはノードを使っていたので、`<source>` を直しても効かなかった。
+  ノード / ワイヤーを編集したらテキストを捨てて、その式はノードが正になる（位置だけの
+  移動は保つ）。ブラウザはテキストの式（/scene の `fromText`）をノードで直そうと
+  すると確かめる（ノードエディタの下に注意 `#ndTextNote`、app.js の `fEditAllowed`）。
+  /scene の formulas.assets[].text は source があればそれ、無ければ formulaToText。
+  ノードで組んだ式の係数は読み戻すと同じ値になる桁数で書く（以前は 10 桁に丸めて
+  いて、保存のたびに pi が 3.141592654 になった）。
   **起こしたグラフの配置は自動**（`FormulaText.cpp` の `layout`、Sugiyama 風の
   簡易版）: 列 = 依存の深さ（delay / integrate へ入る線は数えない）、入力・定数は
   使う先のいちばん左の列のすぐ左へ寄せ（全部を左端に積むと線がキャンバスを
@@ -1377,7 +1383,12 @@ WheelController**。`<body>` に `<vehicle>` 節を書いたオブジェクト�
 - **Lua の作法**（`LuaFormula.cpp`）: Lua ステートは使い手ごとに 1 つ（物理
   スレッド専用。ControlComponent が持つ）。1 グラフ = 1 関数
   `function(I, O, S, dt)` で、ノードは関数のローカル変数になる = トレース JIT が
-  境界を消す。入出力と状態は Lua 側で確保した FFI の double 配列で、C++ は
+  境界を消す。**Lua の関数は局所変数を 200 個までしか持てない**ので、定数と入力は
+  使う所へ直接書き、残りは生存区間で変数を使い回し（`luaSource` のレジスタの割り当て、
+  180 個まで）、それを超えたぶんはチャンクの FFI 配列 `X[k]`。同じ点列の curve は
+  1 本にまとめ、25 本以上は表 `CV` に入れる（上位値は 60 個まで）。以前は命令ごとに
+  local を作っていて、V6 の combustion・valvetrain と地震の quake は LuaJIT で作れず
+  インタプリタに落ちていた（"has more than 200 local variables"）。入出力と状態は Lua 側で確保した FFI の double 配列で、C++ は
   そのアドレス（intptr → double で運ぶ）に直接読み書きする。**ティック内で
   テーブルも文字列も作らない**（GC を起こさない）。呼び出しは `lua_rawgeti` ×
   4 + `lua_pcall`。LuaJIT は `third_parties/luajit`（v2.1、サブモジュール）。
@@ -1389,9 +1400,10 @@ WheelController**。`<body>` に `<vehicle>` 節を書いたオブジェクト�
   `<node id type name params pos>` と `<wire from fromPort to port>`）で、
   制御器（`<control><controller formula>`）が名前で参照する。本体は
   `EditorState::formulaAssets()`（`formulaVersion()` は式が変わるたびに進む）。
-  **`<node>` を 1 つも書かず `<source line="…"/>` だけを並べた `<formula>` は、読み込みで
-  数式のテキストからグラフに起こす**（`FormulaXml.cpp`。手書き・スクリプト生成のシーン向け。
-  起こせなければ行番号付きの警告を出して空の式。保存するとノードも書かれる）。
+  **`<source line="…"/>` のある `<formula>` は、読み込みで数式のテキストからグラフに
+  起こす**（`FormulaXml.cpp`。`<node>` も持つ古い文書もテキストを使う = ノードは
+  テキストの写しだった。テキストが起こせなければ警告して、ノードがあればノード、
+  無ければ空の式）。
 - **雛形**（`control/ControlTemplates.{h,cpp}`、車に限らない）: 空・PID で
   ジョイントの角度を目標へ・PD + 重力補償で物体の高さを保つ・一次遅れ系の
   応答・質量-ばね-ダンパ・PI 制御 + 一次遅れプラント・信号発生器。中身は

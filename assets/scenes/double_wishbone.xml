@@ -45,373 +45,64 @@
   </visual>
   <asset>
     <formula name="rig">
-      <node id="1" type="in" name="param:amp" pos="1190 409"/>
-      <node id="2" type="in" name="param:mode" pos="40 193"/>
-      <node id="3" type="lt" pos="730 137"/>
-      <node id="4" type="abs" pos="500 99"/>
-      <node id="5" type="sub" pos="270 99"/>
-      <node id="6" type="const" params="1" pos="40 311"/>
-      <node id="7" type="const" params="0.5" pos="500 281"/>
-      <node id="8" type="lt" pos="730 234"/>
-      <node id="9" type="abs" pos="500 399"/>
-      <node id="10" type="sub" pos="270 193"/>
-      <node id="11" type="const" params="2" pos="40 547"/>
-      <node id="12" type="lt" pos="730 328"/>
-      <node id="13" type="abs" pos="500 475"/>
-      <node id="14" type="sub" pos="270 287"/>
-      <node id="15" type="const" params="3" pos="40 429"/>
-      <node id="16" type="select" pos="960 471"/>
-      <node id="17" type="add" pos="270 571"/>
-      <node id="18" type="delay" pos="40 665"/>
-      <node id="19" type="dt" pos="40 783"/>
-      <node id="20" type="const" params="0" pos="40 1095"/>
-      <node id="21" type="gt" pos="2110 694"/>
-      <node id="22" type="sin" pos="1880 661"/>
-      <node id="23" type="div" pos="1650 746"/>
-      <node id="24" type="mul" pos="1420 727"/>
-      <node id="25" type="const" params="6.283185307" pos="40 977"/>
-      <node id="26" type="sub" pos="1190 315"/>
-      <node id="27" type="const" params="4" pos="1420 821"/>
-      <node id="28" type="ratelimit" params="0.6 0.6" pos="2800 252"/>
-      <node id="29" type="mul" pos="2570 252"/>
-      <node id="30" type="mul" pos="2340 367"/>
-      <node id="31" type="select" pos="960 585"/>
-      <node id="32" type="add" pos="270 816"/>
-      <node id="33" type="delay" pos="40 859"/>
-      <node id="34" type="min" pos="1190 527"/>
-      <node id="35" type="const" params="40" pos="960 697"/>
-      <node id="36" type="add" pos="1880 355"/>
-      <node id="37" type="div" pos="1650 534"/>
-      <node id="38" type="mul" pos="1420 539"/>
-      <node id="39" type="const" params="19.5" pos="1190 621"/>
-      <node id="40" type="mul" pos="2340 712"/>
-      <node id="41" type="add" pos="2110 600"/>
-      <node id="42" type="mul" pos="1420 351"/>
-      <node id="43" type="div" pos="1880 567"/>
-      <node id="44" type="mul" pos="1650 840"/>
-      <node id="45" type="mul" pos="1420 633"/>
-      <node id="46" type="const" params="80" pos="1650 628"/>
-      <node id="47" type="mul" pos="3260 381"/>
-      <node id="48" type="mul" pos="3030 528"/>
-      <node id="49" type="mul" pos="2800 434"/>
-      <node id="50" type="mul" pos="2570 157"/>
-      <node id="51" type="min" pos="2340 273"/>
-      <node id="52" type="div" pos="2110 388"/>
-      <node id="53" type="sin" pos="2570 712"/>
-      <node id="54" type="lt" pos="1190 739"/>
-      <node id="55" type="select" pos="960 815"/>
-      <node id="56" type="add" pos="730 722"/>
-      <node id="57" type="delay" pos="500 722"/>
-      <node id="58" type="mul" pos="500 840"/>
-      <node id="59" type="mul" pos="270 1170"/>
-      <node id="60" type="in" name="param:freq" pos="40 1213"/>
-      <node id="61" type="mul" pos="1650 440"/>
-      <node id="62" type="mul" pos="1420 445"/>
-      <node id="63" type="sin" pos="1190 833"/>
-      <node id="64" type="ratelimit" params="5 5" pos="3950 378"/>
-      <node id="65" type="add" pos="3720 378"/>
-      <node id="66" type="add" pos="3490 316"/>
-      <node id="67" type="out" name="joint:pad.target" pos="4410 412"/>
-      <node id="68" type="select" pos="500 934"/>
-      <node id="69" type="gt" pos="270 1264"/>
-      <node id="70" type="time" pos="40 1331"/>
-      <node id="71" type="delay" pos="270 934"/>
-      <node id="72" type="in" name="body:chassis.y" pos="270 1052"/>
-      <node id="73" type="select" pos="500 1352"/>
-      <node id="74" type="gt" pos="270 1358"/>
-      <node id="75" type="delay" pos="270 1452"/>
-      <node id="76" type="in" name="body:wheel.y" pos="40 1650"/>
-      <node id="77" type="sub" pos="730 955"/>
-      <node id="78" type="sub" pos="730 1303"/>
-      <node id="79" type="mul" pos="4180 491"/>
-      <node id="80" type="const" params="1000" pos="730 837"/>
-      <node id="81" type="out" name="scope:road_mm" pos="4410 530"/>
-      <node id="82" type="mul" pos="960 927"/>
-      <node id="83" type="out" name="scope:body_mm" pos="4410 809"/>
-      <node id="84" type="mul" pos="960 1021"/>
-      <node id="85" type="out" name="scope:wheel_mm" pos="4410 1281"/>
-      <node id="86" type="mul" pos="1190 909"/>
-      <node id="87" type="sub" pos="960 1115"/>
-      <node id="88" type="out" name="scope:travel_mm" pos="4410 927"/>
-      <node id="89" type="in" name="body:upright.rx" pos="40 1886"/>
-      <node id="90" type="in" name="body:upright.ry" pos="40 2106"/>
-      <node id="91" type="in" name="body:upright.rz" pos="40 2593"/>
-      <node id="92" type="sub" pos="730 1397"/>
-      <node id="93" type="mul" pos="500 1582"/>
-      <node id="94" type="cos" pos="270 1570"/>
-      <node id="95" type="const" params="-0.124035" pos="270 1722"/>
-      <node id="96" type="mul" pos="500 1164"/>
-      <node id="97" type="sin" pos="270 1646"/>
-      <node id="98" type="add" pos="730 1491"/>
-      <node id="99" type="mul" pos="500 1676"/>
-      <node id="100" type="sin" pos="270 1840"/>
-      <node id="101" type="mul" pos="500 1258"/>
-      <node id="102" type="cos" pos="270 1916"/>
-      <node id="103" type="add" pos="1190 1955"/>
-      <node id="104" type="mul" pos="500 2201"/>
-      <node id="105" type="cos" pos="270 1992"/>
-      <node id="106" type="const" params="0.992278" pos="270 2466"/>
-      <node id="107" type="mul" pos="960 1709"/>
-      <node id="108" type="sin" pos="270 2068"/>
-      <node id="109" type="sub" pos="1190 2059"/>
-      <node id="110" type="mul" pos="960 1803"/>
-      <node id="111" type="cos" pos="270 2144"/>
-      <node id="112" type="mul" pos="500 2315"/>
-      <node id="113" type="sin" pos="270 2220"/>
-      <node id="114" type="sub" pos="1650 1999"/>
-      <node id="115" type="mul" pos="1420 2101"/>
-      <node id="116" type="cos" pos="270 2390"/>
-      <node id="117" type="mul" pos="960 1897"/>
-      <node id="118" type="sin" pos="270 2584"/>
-      <node id="119" type="add" pos="1650 2093"/>
-      <node id="120" type="mul" pos="1420 2195"/>
-      <node id="121" type="sin" pos="270 2660"/>
-      <node id="122" type="mul" pos="960 1991"/>
-      <node id="123" type="cos" pos="270 2736"/>
-      <node id="124" type="div" pos="2570 868"/>
-      <node id="125" type="mul" pos="2340 1255"/>
-      <node id="126" type="atan2" pos="2110 2061"/>
-      <node id="127" type="neg" pos="1880 2123"/>
-      <node id="128" type="const" params="180" pos="1880 1247"/>
-      <node id="129" type="const" params="3.141592654" pos="2110 864"/>
-      <node id="130" type="out" name="scope:camber_deg" pos="4410 1163"/>
-      <node id="131" type="div" pos="2340 860"/>
-      <node id="132" type="mul" pos="2110 1239"/>
-      <node id="133" type="atan2" pos="1880 2029"/>
-      <node id="134" type="out" name="scope:toe_deg" pos="4410 1045"/>
-      <node id="135" type="in" name="joint:coil.force" pos="40 1768"/>
-      <node id="136" type="out" name="scope:spring_N" pos="4410 1726"/>
-      <node id="137" type="sub" pos="960 2397"/>
-      <node id="138" type="mul" pos="730 1981"/>
-      <node id="139" type="const" params="250000" pos="500 1981"/>
-      <node id="140" type="sub" pos="500 2497"/>
-      <node id="141" type="const" params="0.3973" pos="270 2812"/>
-      <node id="142" type="sub" pos="270 2296"/>
-      <node id="143" type="in" name="body:pad.y" pos="40 2296"/>
-      <node id="144" type="mul" pos="500 2814"/>
-      <node id="145" type="const" params="150" pos="270 3100"/>
-      <node id="146" type="sub" pos="270 2930"/>
-      <node id="147" type="in" name="body:wheel.vy" pos="40 2930"/>
-      <node id="148" type="in" name="body:pad.vy" pos="40 3048"/>
-      <node id="149" type="out" name="scope:tire_N" pos="4410 2397"/>
-      <node id="150" type="lag" pos="500 2920"/>
-      <node id="151" type="derivative" pos="270 3024"/>
-      <node id="152" type="in" name="body:chassis.vy" pos="40 3166"/>
-      <node id="153" type="const" params="0.01" pos="270 3218"/>
-      <node id="154" type="out" name="scope:body_acc" pos="4410 2920"/>
-      <node id="155" type="mul" pos="2110 294"/>
-      <node id="156" type="out" name="scope:sweep_Hz" pos="4410 294"/>
-      <wire from="6" to="5" port="1"/>
-      <wire from="5" to="4"/>
-      <wire from="4" to="3"/>
-      <wire from="7" to="3" port="1"/>
-      <wire from="11" to="10" port="1"/>
-      <wire from="10" to="9"/>
-      <wire from="9" to="8"/>
-      <wire from="7" to="8" port="1"/>
-      <wire from="15" to="14" port="1"/>
-      <wire from="14" to="13"/>
-      <wire from="13" to="12"/>
-      <wire from="7" to="12" port="1"/>
-      <wire from="18" to="17"/>
-      <wire from="19" to="17" port="1"/>
-      <wire from="17" to="16" port="1"/>
-      <wire from="20" to="16" port="2"/>
-      <wire from="25" to="24"/>
-      <wire from="6" to="26" port="1"/>
-      <wire from="26" to="24" port="1"/>
-      <wire from="24" to="23"/>
-      <wire from="27" to="23" port="1"/>
-      <wire from="23" to="22"/>
-      <wire from="22" to="21"/>
-      <wire from="20" to="21" port="1"/>
-      <wire from="30" to="29"/>
-      <wire from="29" to="28"/>
-      <wire from="33" to="32"/>
-      <wire from="19" to="32" port="1"/>
-      <wire from="32" to="31" port="1"/>
-      <wire from="20" to="31" port="2"/>
-      <wire from="35" to="34" port="1"/>
-      <wire from="7" to="36"/>
-      <wire from="39" to="38"/>
-      <wire from="38" to="37"/>
-      <wire from="35" to="37" port="1"/>
-      <wire from="37" to="36" port="1"/>
-      <wire from="25" to="40"/>
-      <wire from="7" to="42"/>
-      <wire from="42" to="41"/>
-      <wire from="39" to="45"/>
-      <wire from="45" to="44"/>
-      <wire from="44" to="43"/>
-      <wire from="46" to="43" port="1"/>
-      <wire from="43" to="41" port="1"/>
-      <wire from="41" to="40" port="1"/>
-      <wire from="6" to="51"/>
-      <wire from="11" to="52"/>
-      <wire from="52" to="51" port="1"/>
-      <wire from="51" to="50" port="1"/>
-      <wire from="50" to="49"/>
-      <wire from="53" to="49" port="1"/>
-      <wire from="49" to="48"/>
-      <wire from="35" to="54" port="1"/>
-      <wire from="54" to="48" port="1"/>
-      <wire from="48" to="47"/>
-      <wire from="57" to="56"/>
-      <wire from="25" to="59"/>
-      <wire from="60" to="59" port="1"/>
-      <wire from="59" to="58"/>
-      <wire from="19" to="58" port="1"/>
-      <wire from="58" to="56" port="1"/>
-      <wire from="56" to="55" port="1"/>
-      <wire from="20" to="55" port="2"/>
-      <wire from="63" to="62" port="1"/>
-      <wire from="62" to="61"/>
-      <wire from="66" to="65"/>
-      <wire from="65" to="64"/>
-      <wire from="70" to="69"/>
-      <wire from="20" to="69" port="1"/>
-      <wire from="69" to="68"/>
-      <wire from="71" to="68" port="1"/>
-      <wire from="72" to="68" port="2"/>
-      <wire from="70" to="74"/>
-      <wire from="20" to="74" port="1"/>
-      <wire from="74" to="73"/>
-      <wire from="75" to="73" port="1"/>
-      <wire from="76" to="73" port="2"/>
-      <wire from="72" to="77"/>
-      <wire from="76" to="78"/>
-      <wire from="80" to="79"/>
-      <wire from="79" to="81"/>
-      <wire from="80" to="82"/>
-      <wire from="82" to="83"/>
-      <wire from="80" to="84"/>
-      <wire from="84" to="85"/>
-      <wire from="80" to="86"/>
-      <wire from="87" to="86" port="1"/>
-      <wire from="86" to="88"/>
-      <wire from="94" to="93"/>
-      <wire from="95" to="93" port="1"/>
-      <wire from="93" to="92"/>
-      <wire from="97" to="96"/>
-      <wire from="20" to="96" port="1"/>
-      <wire from="96" to="92" port="1"/>
-      <wire from="100" to="99"/>
-      <wire from="95" to="99" port="1"/>
-      <wire from="99" to="98"/>
-      <wire from="102" to="101"/>
-      <wire from="20" to="101" port="1"/>
-      <wire from="101" to="98" port="1"/>
-      <wire from="105" to="104"/>
-      <wire from="106" to="104" port="1"/>
-      <wire from="104" to="103"/>
-      <wire from="108" to="107"/>
-      <wire from="107" to="103" port="1"/>
-      <wire from="111" to="110"/>
-      <wire from="110" to="109"/>
-      <wire from="113" to="112"/>
-      <wire from="106" to="112" port="1"/>
-      <wire from="112" to="109" port="1"/>
-      <wire from="116" to="115"/>
-      <wire from="115" to="114"/>
-      <wire from="118" to="117"/>
-      <wire from="117" to="114" port="1"/>
-      <wire from="121" to="120"/>
-      <wire from="120" to="119"/>
-      <wire from="123" to="122"/>
-      <wire from="122" to="119" port="1"/>
-      <wire from="127" to="126"/>
-      <wire from="126" to="125"/>
-      <wire from="128" to="125" port="1"/>
-      <wire from="125" to="124"/>
-      <wire from="129" to="124" port="1"/>
-      <wire from="124" to="130"/>
-      <wire from="133" to="132"/>
-      <wire from="128" to="132" port="1"/>
-      <wire from="132" to="131"/>
-      <wire from="129" to="131" port="1"/>
-      <wire from="131" to="134"/>
-      <wire from="135" to="136"/>
-      <wire from="139" to="138"/>
-      <wire from="141" to="140"/>
-      <wire from="76" to="142"/>
-      <wire from="143" to="142" port="1"/>
-      <wire from="142" to="140" port="1"/>
-      <wire from="140" to="138" port="1"/>
-      <wire from="138" to="137"/>
-      <wire from="145" to="144"/>
-      <wire from="147" to="146"/>
-      <wire from="148" to="146" port="1"/>
-      <wire from="146" to="144" port="1"/>
-      <wire from="144" to="137" port="1"/>
-      <wire from="137" to="149"/>
-      <wire from="152" to="151"/>
-      <wire from="151" to="150"/>
-      <wire from="153" to="150" port="1"/>
-      <wire from="150" to="154"/>
-      <wire from="155" to="156"/>
-      <wire from="2" to="5"/>
-      <wire from="2" to="10"/>
-      <wire from="2" to="14"/>
-      <wire from="3" to="16"/>
-      <wire from="16" to="18"/>
-      <wire from="16" to="26"/>
-      <wire from="1" to="30"/>
-      <wire from="21" to="30" port="1"/>
-      <wire from="3" to="29" port="1"/>
-      <wire from="8" to="31"/>
-      <wire from="31" to="33"/>
-      <wire from="31" to="34"/>
-      <wire from="34" to="38" port="1"/>
-      <wire from="34" to="42" port="1"/>
-      <wire from="34" to="45" port="1"/>
-      <wire from="34" to="44" port="1"/>
-      <wire from="1" to="50"/>
-      <wire from="36" to="52" port="1"/>
-      <wire from="40" to="53"/>
-      <wire from="31" to="54"/>
-      <wire from="8" to="47" port="1"/>
-      <wire from="12" to="55"/>
-      <wire from="55" to="57"/>
-      <wire from="1" to="62"/>
-      <wire from="55" to="63"/>
-      <wire from="12" to="61" port="1"/>
-      <wire from="28" to="66"/>
-      <wire from="47" to="66" port="1"/>
-      <wire from="61" to="65" port="1"/>
-      <wire from="64" to="67"/>
-      <wire from="68" to="71"/>
-      <wire from="73" to="75"/>
-      <wire from="68" to="77" port="1"/>
-      <wire from="73" to="78" port="1"/>
-      <wire from="64" to="79" port="1"/>
-      <wire from="77" to="82" port="1"/>
-      <wire from="78" to="84" port="1"/>
-      <wire from="78" to="87"/>
-      <wire from="77" to="87" port="1"/>
-      <wire from="89" to="94"/>
-      <wire from="89" to="97"/>
-      <wire from="89" to="100"/>
-      <wire from="89" to="102"/>
-      <wire from="90" to="105"/>
-      <wire from="90" to="108"/>
-      <wire from="98" to="107" port="1"/>
-      <wire from="90" to="111"/>
-      <wire from="98" to="110" port="1"/>
-      <wire from="90" to="113"/>
-      <wire from="91" to="116"/>
-      <wire from="103" to="115" port="1"/>
-      <wire from="91" to="118"/>
-      <wire from="92" to="117" port="1"/>
-      <wire from="91" to="121"/>
-      <wire from="103" to="120" port="1"/>
-      <wire from="91" to="123"/>
-      <wire from="92" to="122" port="1"/>
-      <wire from="119" to="127"/>
-      <wire from="114" to="126" port="1"/>
-      <wire from="109" to="133"/>
-      <wire from="114" to="133" port="1"/>
-      <wire from="36" to="155"/>
-      <wire from="8" to="155" port="1"/>
+      <source line="# 加振台（pad）の上下の動きを作り、サスペンションの計測値をスコープへ出す。"/>
+      <source line="# モード（param:mode）: 0 静置 / 1 段差（4 秒周期で振幅ぶん上がって下がる）/"/>
+      <source line="#   2 正弦掃引（0.5 → 20 Hz を 40 秒。2 Hz までは変位一定、その先は速度一定）/"/>
+      <source line="#   3 正弦（param:freq）。各モードは自分の時計を持ち、選んだときに 0 から始まる。"/>
+      <source line="amp = param:amp"/>
+      <source line="mode = param:mode"/>
+      <source line="m1 = abs(mode - 1) &lt; 0.5"/>
+      <source line="m2 = abs(mode - 2) &lt; 0.5"/>
+      <source line="m3 = abs(mode - 3) &lt; 0.5"/>
+      <source line=""/>
+      <source line="# 段差: 縁石を 0.6 m/s で上り下りする台形波"/>
+      <source line="t1 = select(m1, delay(t1) + dt, 0)"/>
+      <source line="up = sin(2 * pi * (t1 - 1) / 4) &gt; 0"/>
+      <source line="step = ratelimit(amp * up * m1, 0.6, 0.6)"/>
+      <source line=""/>
+      <source line="# 正弦掃引（線形チャープ）"/>
+      <source line="T = 40; f0 = 0.5; f1 = 20"/>
+      <source line="t2 = select(m2, delay(t2) + dt, 0)"/>
+      <source line="ts = min(t2, T)"/>
+      <source line="fs = f0 + (f1 - f0) * ts / T"/>
+      <source line="ph2 = 2 * pi * (f0 * ts + (f1 - f0) * ts * ts / (2 * T))"/>
+      <source line="sweep = amp * min(1, 2 / fs) * sin(ph2) * (t2 &lt; T) * m2"/>
+      <source line=""/>
+      <source line="# 正弦（周波数はスライダーで変えても位相が飛ばないように積分する）"/>
+      <source line="ph3 = select(m3, delay(ph3) + 2 * pi * param:freq * dt, 0)"/>
+      <source line="sine = amp * sin(ph3) * m3"/>
+      <source line=""/>
+      <source line="road = ratelimit(step + sweep + sine, 5, 5)"/>
+      <source line="joint:pad.target = road"/>
+      <source line=""/>
+      <source line="# ---- 計測 ----------------------------------------------------------------------"/>
+      <source line="# 開始時の値を覚える（最初の評価だけ今の値、あとは前回の値を保つ）"/>
+      <source line="yc0 = select(time &gt; 0, delay(yc0), body:chassis.y)"/>
+      <source line="yw0 = select(time &gt; 0, delay(yw0), body:wheel.y)"/>
+      <source line="heave = body:chassis.y - yc0"/>
+      <source line="wheel = body:wheel.y - yw0"/>
+      <source line="scope:road_mm = 1000 * road"/>
+      <source line="scope:body_mm = 1000 * heave"/>
+      <source line="scope:wheel_mm = 1000 * wheel"/>
+      <source line="scope:travel_mm = 1000 * (wheel - heave)"/>
+      <source line=""/>
+      <source line="# キャンバーとトー: アップライトの姿勢（R = Rz Ry Rx）でホイールの軸"/>
+      <source line="# （アップライトのローカルの (0.992278, -0.124035, 0.000000) = 設計姿勢のワールド +X）を回す。"/>
+      <source line="rx = body:upright.rx; ry = body:upright.ry; rz = body:upright.rz"/>
+      <source line="y1 = cos(rx) * -0.124035 - sin(rx) * 0.000000"/>
+      <source line="z1 = sin(rx) * -0.124035 + cos(rx) * 0.000000"/>
+      <source line="x2 = cos(ry) * 0.992278 + sin(ry) * z1"/>
+      <source line="z2 = cos(ry) * z1 - sin(ry) * 0.992278"/>
+      <source line="x3 = cos(rz) * x2 - sin(rz) * y1"/>
+      <source line="y3 = sin(rz) * x2 + cos(rz) * y1"/>
+      <source line="scope:camber_deg = atan2(-y3, x3) * 180 / pi   # + = 上が外へ倒れる"/>
+      <source line="scope:toe_deg = atan2(z2, x3) * 180 / pi       # + = トーイン"/>
+      <source line=""/>
+      <source line="# 力: コイルは Chrono のばねの力（大きさ）、タイヤは符号付き（負 = 実車なら浮いている）"/>
+      <source line="scope:spring_N = joint:coil.force"/>
+      <source line="scope:tire_N = 250000 * (0.39730 - (body:wheel.y - body:pad.y)) - 150 * (body:wheel.vy - body:pad.vy)"/>
+      <source line="scope:body_acc = lag(derivative(body:chassis.vy), 0.01)"/>
+      <source line="scope:sweep_Hz = fs * m2"/>
     </formula>
     <mesh name="dw_chassis" file="models/double_wishbone/chassis.glb" scale="1"/>
     <mesh name="dw_lower_arm" file="models/double_wishbone/lower_arm.glb" scale="1"/>

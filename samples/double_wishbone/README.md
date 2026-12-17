@@ -9,15 +9,14 @@ pip install manifold3d trimesh numpy scipy networkx
 cd samples/double_wishbone
 python3 meshes.py                        # 部品の .glb（V6 の ../v6_engine/meshlib.py を使う）
 python3 gen.py --report                  # レバー比・ばね・キャンバー変化などの表だけ
-python3 gen.py --rig-text rig_filled.txt # 制御器の数式（値を埋めたもの）
-# rig_filled.txt をエンジンの formulaFromText でノードの <formula> に起こして
-python3 gen.py --formula-xml rig_formula.xml   # ../../assets/scenes へ書く
+python3 gen.py --rig-text rig_filled.txt # 制御器の数式（値を埋めたもの）を見るだけ
+python3 gen.py --write                   # ../../assets/scenes へ書く
 ```
 
-数式 → ノードの変換はエンジンの変換器（`src/formula/FormulaText.cpp`）を通す
-（Python に写すと 2 か所の定義になるため）。文書層だけの小さなプログラム
-（`formulaFromText` → `formulaElement` → `xml::write`）で作る。手で直すだけなら、
-シーンを開いて 🧮 rig の「📝 数式で編集」で直してもよい（数式は `<source>` に残っている）。
+制御器の式（`rig.txt` に値を埋めたもの）は `<formula name="rig">` の `<source line/>` として
+そのまま入る。計算式はテキストが正で、ノードのグラフへの変換は読み込むときにエンジンが
+する（`src/formula/FormulaXml.cpp`）。手で直すだけなら、シーンを開いて 🧮 rig の
+「📝 数式で編集」で直してもよい。
 
 ## 何をしているか
 
