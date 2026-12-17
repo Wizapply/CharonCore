@@ -64,6 +64,23 @@ struct FormulaNodeDesc {
     std::string name;            // in / out の名前
     std::vector<double> params;  // const の値、curve の点列、integrate の範囲
     double x = 0.0, y = 0.0;     // ノードエディタ上の位置（実行には無関係）
+    // 数式の関数（def）を展開して作ったノードなら、その呼び出しの id
+    // （FormulaGroupDesc::id、入れ子は内側）。空 = 一番外。実行には無関係で、文書にも
+    // 書かない（テキストから起こすたびに付く）。ノードエディタが呼び出しを 1 つの箱に
+    // まとめるのに使う。
+    std::string group;
+};
+
+// 関数の呼び出し 1 回ぶん（数式のテキストの def を展開したもの）。テキストから起こした
+// グラフだけが持つ派生物（文書には書かない）。
+struct FormulaGroupDesc {
+    std::string id;       // "cylinder#3"（呼び出しごとに一意）
+    std::string func;     // 関数名
+    std::string parent;   // 外側の呼び出しの id（空 = 一番外から呼んだ）
+    int line = 0;         // 呼び出しを書いた行（数式のテキストの行）
+    bool library = false; // 標準ライブラリの関数
+    std::vector<std::string> params;
+    std::vector<std::string> outputs;
 };
 
 struct FormulaWireDesc {
@@ -77,6 +94,8 @@ struct FormulaGraphDesc {
     std::string name;
     std::vector<FormulaNodeDesc> nodes;
     std::vector<FormulaWireDesc> wires;
+    // 関数の呼び出し（テキストから起こしたときだけ。FormulaNodeDesc::group が指す）。
+    std::vector<FormulaGroupDesc> groups;
     // 数式のテキスト（FormulaText.h）。**空でなければテキストが正**で、nodes / wires は
     // そこから起こした派生物（実行はグラフ）。文書にはテキストだけを書き、読み込みで
     // 起こし直す（FormulaXml.h）。ノード / ワイヤーを直接編集したら空にする（グラフと

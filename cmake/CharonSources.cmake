@@ -157,6 +157,7 @@ set(WIZ_COMPONENT_SOURCES
     ${CHARON_ROOT}/src/components/VehicleComponent.cpp)
 set(WIZ_FORMULA_SOURCES
     ${CHARON_ROOT}/src/formula/Formula.cpp
+    ${CHARON_ROOT}/src/formula/FormulaLibrary.cpp
     ${CHARON_ROOT}/src/formula/FormulaText.cpp
     ${CHARON_ROOT}/src/formula/FormulaXml.cpp
     ${CHARON_ROOT}/src/formula/LuaFormula.cpp)

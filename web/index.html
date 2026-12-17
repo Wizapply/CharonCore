@@ -2219,9 +2219,14 @@
           <code>sin cos tan atan exp log sqrt abs sign min max pow atan2 clamp lerp
           if lag derivative integrate delay gain saturate deadzone ratelimit pid curve</code>。
           フィードバックは <code>integrate</code> か <code>delay</code> を輪に入れる
-          （例: <code>y = integrate((K*u - y) / T)</code>）。適用するとノードの
-          グラフに起こされ、ノードエディタでも見えます（テキストは保存されます。
-          ノードを編集したらグラフから起こし直したものに変わります）。</div>
+          （例: <code>y = integrate((K*u - y) / T)</code>）。
+          <b>関数</b>: <code>def sq(x) = x * x</code>（1 行）、
+          <code>def f(x, T) -&gt; y</code> … <code>end</code>（複数行）、
+          <code>def g(x) -&gt; (a, b)</code> … <code>end</code> は <code>p, q = g(u)</code>
+          で受ける（要らない値は <code>_</code>）。本体で読めるのは引数・本体の変数・
+          名前付きの定数だけ（信号は引数で渡す）。lag や pid は呼び出しごとに別の状態。
+          適用するとノードのグラフに起こされ、ノードエディタでも見えます（<b>テキストが正</b>
+          で保存されるのもテキスト。ノードで直すとテキストは捨てられます）。</div>
       </div><!-- /.ndWin -->
     </div>
     <svg id="cursor" viewBox="0 0 24 24" aria-hidden="true">

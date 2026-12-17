@@ -283,100 +283,57 @@
       <source line="vR = snd * sqrt(clamp(QR / 3300, 0, 1.5))"/>
       <source line="vL = snd * sqrt(clamp(QL / 3300, 0, 1.5))"/>
       <source line=""/>
-      <source line="# 右バンクのカム位相（クランク角, rad。正 = 遅角）と、そこから決まる IVC / EVO"/>
-      <source line="phRi = 2 * atan2(sin(joint:camRi.angle - th / 2), cos(joint:camRi.angle - th / 2))"/>
-      <source line="phRe = 2 * atan2(sin(joint:camRe.angle - th / 2), cos(joint:camRe.angle - th / 2))"/>
-      <source line="ivcR = ivc0 + phRi"/>
-      <source line="evoR = evo0 + phRe"/>
-      <source line="vivcR = Vc + A * (r * (1 - cos(ivcR)) + Lr - sqrt(Lr * Lr - (r * sin(ivcR))^2))   # IVC の容積"/>
-      <source line="ovlR = ovl0 - phRi + phRe"/>
-      <source line="resR = (1 - clamp((ovlR - ovl0) / 0.7, 0, 1) * clamp((pivc - pex) / (0.1 * pivc), 0, 1)) * pex * Vc   # 残留ガス（p V）。オーバーラップ中に吸気圧が背圧より高いと追い出せる（掃気）"/>
+      <source line="# ---- 関数（同じ形の式をバンク 2 つ・気筒 6 つで使い回す）"/>
+      <source line="# Wiebe 関数の熱放出の重みの積分 Gw(psi)（点火時期・燃焼期間だけで決まるので折れ線の表）"/>
+      <source line="def Gw(psi) = curve(psi, -0.2094395, 0, -0.1340163, 0.002432, -0.05859318, 0.019258, 0.01682997, 0.063356, 0.09225313, 0.14398, 0.1676763, 0.26374, 0.2430994, 0.41589, 0.3185226, 0.58408, 0.3939458, 0.74525, 0.4693689, 0.88142, 0.5447921, 0.9799, 0.6202152, 1.0407, 0.6956384, 1.0724, 0.7710616, 1.0862, 0.8464847, 1.0911, 0.9219079, 1.0926, 0.997331, 1.0929, 1.072754, 1.093, 1.148177, 1.093, 1.2236, 1.093, 1.299024, 1.093, 1.374447, 1.093, 1.44987, 1.093, 1.525293, 1.093, 1.600716, 1.093, 1.676139, 1.093, 1.751563, 1.093, 1.826986, 1.093, 1.902409, 1.093)"/>
+      <source line="# クランク角 x（点火上死点から, rad）での筒の容積（スライダクランク）"/>
+      <source line="def volume(x) = Vc + A * (r * (1 - cos(x)) + Lr - sqrt(Lr * Lr - (r * sin(x))^2))"/>
+      <source line="# カムの位相（クランク角, rad。正 = 遅角）: カムの計測角とクランクの半分の差を -360..360 度へ"/>
+      <source line="def camphase(cam, th) -&gt; ph"/>
+      <source line="  d = cam - th / 2"/>
+      <source line="  ph = 2 * atan2(sin(d), cos(d))"/>
+      <source line="end"/>
+      <source line="# 1 バンクの吸排気の時期: IVC / EVO の角・IVC の容積・オーバーラップ・残留ガス（p V）"/>
+      <source line="def bank(cami, came, th, pivc, pex) -&gt; (ivc, evo, vivc, ovl, res)"/>
+      <source line="  phi = camphase(cami, th)"/>
+      <source line="  phe = camphase(came, th)"/>
+      <source line="  ivc = ivc0 + phi"/>
+      <source line="  evo = evo0 + phe"/>
+      <source line="  vivc = volume(ivc)   # IVC の容積"/>
+      <source line="  ovl = ovl0 - phi + phe"/>
+      <source line="  # 残留ガス（p V）。オーバーラップ中に吸気圧が背圧より高いと追い出せる（掃気）"/>
+      <source line="  res = (1 - clamp((ovl - ovl0) / 0.7, 0, 1) * clamp((pivc - pex) / (0.1 * pivc), 0, 1)) * pex * Vc"/>
+      <source line="end"/>
+      <source line="# 1 気筒: 点火上死点のクランク角 ofs (rad)、バンクの向き (sx, sy) → 筒内圧・ピストンへの力・炎・点火音"/>
+      <source line="def cylinder(th, ofs, sx, sy, vivc, Q, ivc, evo, pivc, pex, nflame, snd) -&gt; (p, fx, fy, flame, fire)"/>
+      <source line="  h = (th - ofs) / 2"/>
+      <source line="  psi = 2 * atan2(sin(h), cos(h))     # 点火上死点からのクランク角（-360..360 度 = 1 サイクル）"/>
+      <source line="  V = volume(psi)"/>
+      <source line="  pc = pivc * (vivc / V)^n + (n - 1) * Q * Gw(psi) * (Vc / V)^(n - 1) / V"/>
+      <source line="  p = select(psi &gt; evo, pex, select(psi &gt; ivc, pc, pivc))"/>
+      <source line="  F = (p - patm) * A"/>
+      <source line="  fx = sx * F"/>
+      <source line="  fy = sy * F"/>
+      <source line="  flame = nflame * (psi &gt; ign) * (psi &lt; ign + burn)"/>
+      <source line="  fire = (psi &gt; ign) * (psi &lt; ign + burn) * (Q &gt; 1) * (snd &gt; 0)"/>
+      <source line="end"/>
       <source line=""/>
-      <source line="# 左バンクのカム位相（クランク角, rad。正 = 遅角）と、そこから決まる IVC / EVO"/>
-      <source line="phLi = 2 * atan2(sin(joint:camLi.angle - th / 2), cos(joint:camLi.angle - th / 2))"/>
-      <source line="phLe = 2 * atan2(sin(joint:camLe.angle - th / 2), cos(joint:camLe.angle - th / 2))"/>
-      <source line="ivcL = ivc0 + phLi"/>
-      <source line="evoL = evo0 + phLe"/>
-      <source line="vivcL = Vc + A * (r * (1 - cos(ivcL)) + Lr - sqrt(Lr * Lr - (r * sin(ivcL))^2))   # IVC の容積"/>
-      <source line="ovlL = ovl0 - phLi + phLe"/>
-      <source line="resL = (1 - clamp((ovlL - ovl0) / 0.7, 0, 1) * clamp((pivc - pex) / (0.1 * pivc), 0, 1)) * pex * Vc"/>
+      <source line="# 右バンク（1・3・5 番）と左バンク（2・4・6 番）の吸排気の時期"/>
+      <source line="ivcR, evoR, vivcR, ovlR, resR = bank(joint:camRi.angle, joint:camRe.angle, th, pivc, pex)"/>
+      <source line="ivcL, evoL, vivcL, _, resL = bank(joint:camLi.angle, joint:camLe.angle, th, pivc, pex)"/>
       <source line=""/>
-      <source line="# 1 番（右バンク、点火 0 度）"/>
-      <source line="h1 = (th - 0) / 2"/>
-      <source line="psi1 = 2 * atan2(sin(h1), cos(h1))     # 点火上死点からのクランク角（-360..360 度 = 1 サイクル）"/>
-      <source line="V1 = Vc + A * (r * (1 - cos(psi1)) + Lr - sqrt(Lr * Lr - (r * sin(psi1))^2))"/>
-      <source line="pc1 = pivc * (vivcR / V1)^n + (n - 1) * QR * curve(psi1, -0.2094395, 0, -0.1340163, 0.002432, -0.05859318, 0.019258, 0.01682997, 0.063356, 0.09225313, 0.14398, 0.1676763, 0.26374, 0.2430994, 0.41589, 0.3185226, 0.58408, 0.3939458, 0.74525, 0.4693689, 0.88142, 0.5447921, 0.9799, 0.6202152, 1.0407, 0.6956384, 1.0724, 0.7710616, 1.0862, 0.8464847, 1.0911, 0.9219079, 1.0926, 0.997331, 1.0929, 1.072754, 1.093, 1.148177, 1.093, 1.2236, 1.093, 1.299024, 1.093, 1.374447, 1.093, 1.44987, 1.093, 1.525293, 1.093, 1.600716, 1.093, 1.676139, 1.093, 1.751563, 1.093, 1.826986, 1.093, 1.902409, 1.093) * (Vc / V1)^(n - 1) / V1"/>
-      <source line="p1 = select(psi1 &gt; evoR, pex, select(psi1 &gt; ivcR, pc1, pivc))"/>
-      <source line="F1 = (p1 - patm) * A"/>
-      <source line="body:piston1.fx = -0.500000 * F1"/>
-      <source line="body:piston1.fy = -0.866025 * F1"/>
-      <source line="emitter:flame1.rate = nflame * (psi1 &gt; ign) * (psi1 &lt; ign + burn)"/>
-      <source line="audio:fire1.trigger = (psi1 &gt; ign) * (psi1 &lt; ign + burn) * (QR &gt; 1) * (snd &gt; 0)"/>
+      <source line="# 6 気筒（点火順 1-2-3-4-5-6、120 度ずつ）。右バンクは (-0.5, -0.866)、左バンクは (0.5, -0.866) の向きに押す"/>
+      <source line="p1, body:piston1.fx, body:piston1.fy, emitter:flame1.rate, audio:fire1.trigger = cylinder(th, 0, -0.500000, -0.866025, vivcR, QR, ivcR, evoR, pivc, pex, nflame, snd)"/>
+      <source line="_, body:piston2.fx, body:piston2.fy, emitter:flame2.rate, audio:fire2.trigger = cylinder(th, 2.0943951, 0.500000, -0.866025, vivcL, QL, ivcL, evoL, pivc, pex, nflame, snd)"/>
+      <source line="_, body:piston3.fx, body:piston3.fy, emitter:flame3.rate, audio:fire3.trigger = cylinder(th, 4.1887902, -0.500000, -0.866025, vivcR, QR, ivcR, evoR, pivc, pex, nflame, snd)"/>
+      <source line="p4, body:piston4.fx, body:piston4.fy, emitter:flame4.rate, audio:fire4.trigger = cylinder(th, 6.2831853, 0.500000, -0.866025, vivcL, QL, ivcL, evoL, pivc, pex, nflame, snd)"/>
+      <source line="_, body:piston5.fx, body:piston5.fy, emitter:flame5.rate, audio:fire5.trigger = cylinder(th, 8.3775804, -0.500000, -0.866025, vivcR, QR, ivcR, evoR, pivc, pex, nflame, snd)"/>
+      <source line="_, body:piston6.fx, body:piston6.fy, emitter:flame6.rate, audio:fire6.trigger = cylinder(th, 10.471975, 0.500000, -0.866025, vivcL, QL, ivcL, evoL, pivc, pex, nflame, snd)"/>
       <source line="audio:fire1.volume = vR"/>
-      <source line=""/>
-      <source line="# 2 番（左バンク、点火 120 度）"/>
-      <source line="h2 = (th - 2.0943951) / 2"/>
-      <source line="psi2 = 2 * atan2(sin(h2), cos(h2))     # 点火上死点からのクランク角（-360..360 度 = 1 サイクル）"/>
-      <source line="V2 = Vc + A * (r * (1 - cos(psi2)) + Lr - sqrt(Lr * Lr - (r * sin(psi2))^2))"/>
-      <source line="pc2 = pivc * (vivcL / V2)^n + (n - 1) * QL * curve(psi2, -0.2094395, 0, -0.1340163, 0.002432, -0.05859318, 0.019258, 0.01682997, 0.063356, 0.09225313, 0.14398, 0.1676763, 0.26374, 0.2430994, 0.41589, 0.3185226, 0.58408, 0.3939458, 0.74525, 0.4693689, 0.88142, 0.5447921, 0.9799, 0.6202152, 1.0407, 0.6956384, 1.0724, 0.7710616, 1.0862, 0.8464847, 1.0911, 0.9219079, 1.0926, 0.997331, 1.0929, 1.072754, 1.093, 1.148177, 1.093, 1.2236, 1.093, 1.299024, 1.093, 1.374447, 1.093, 1.44987, 1.093, 1.525293, 1.093, 1.600716, 1.093, 1.676139, 1.093, 1.751563, 1.093, 1.826986, 1.093, 1.902409, 1.093) * (Vc / V2)^(n - 1) / V2"/>
-      <source line="p2 = select(psi2 &gt; evoL, pex, select(psi2 &gt; ivcL, pc2, pivc))"/>
-      <source line="F2 = (p2 - patm) * A"/>
-      <source line="body:piston2.fx = 0.500000 * F2"/>
-      <source line="body:piston2.fy = -0.866025 * F2"/>
-      <source line="emitter:flame2.rate = nflame * (psi2 &gt; ign) * (psi2 &lt; ign + burn)"/>
-      <source line="audio:fire2.trigger = (psi2 &gt; ign) * (psi2 &lt; ign + burn) * (QL &gt; 1) * (snd &gt; 0)"/>
       <source line="audio:fire2.volume = vL"/>
-      <source line=""/>
-      <source line="# 3 番（右バンク、点火 240 度）"/>
-      <source line="h3 = (th - 4.1887902) / 2"/>
-      <source line="psi3 = 2 * atan2(sin(h3), cos(h3))     # 点火上死点からのクランク角（-360..360 度 = 1 サイクル）"/>
-      <source line="V3 = Vc + A * (r * (1 - cos(psi3)) + Lr - sqrt(Lr * Lr - (r * sin(psi3))^2))"/>
-      <source line="pc3 = pivc * (vivcR / V3)^n + (n - 1) * QR * curve(psi3, -0.2094395, 0, -0.1340163, 0.002432, -0.05859318, 0.019258, 0.01682997, 0.063356, 0.09225313, 0.14398, 0.1676763, 0.26374, 0.2430994, 0.41589, 0.3185226, 0.58408, 0.3939458, 0.74525, 0.4693689, 0.88142, 0.5447921, 0.9799, 0.6202152, 1.0407, 0.6956384, 1.0724, 0.7710616, 1.0862, 0.8464847, 1.0911, 0.9219079, 1.0926, 0.997331, 1.0929, 1.072754, 1.093, 1.148177, 1.093, 1.2236, 1.093, 1.299024, 1.093, 1.374447, 1.093, 1.44987, 1.093, 1.525293, 1.093, 1.600716, 1.093, 1.676139, 1.093, 1.751563, 1.093, 1.826986, 1.093, 1.902409, 1.093) * (Vc / V3)^(n - 1) / V3"/>
-      <source line="p3 = select(psi3 &gt; evoR, pex, select(psi3 &gt; ivcR, pc3, pivc))"/>
-      <source line="F3 = (p3 - patm) * A"/>
-      <source line="body:piston3.fx = -0.500000 * F3"/>
-      <source line="body:piston3.fy = -0.866025 * F3"/>
-      <source line="emitter:flame3.rate = nflame * (psi3 &gt; ign) * (psi3 &lt; ign + burn)"/>
-      <source line="audio:fire3.trigger = (psi3 &gt; ign) * (psi3 &lt; ign + burn) * (QR &gt; 1) * (snd &gt; 0)"/>
       <source line="audio:fire3.volume = vR"/>
-      <source line=""/>
-      <source line="# 4 番（左バンク、点火 360 度）"/>
-      <source line="h4 = (th - 6.2831853) / 2"/>
-      <source line="psi4 = 2 * atan2(sin(h4), cos(h4))     # 点火上死点からのクランク角（-360..360 度 = 1 サイクル）"/>
-      <source line="V4 = Vc + A * (r * (1 - cos(psi4)) + Lr - sqrt(Lr * Lr - (r * sin(psi4))^2))"/>
-      <source line="pc4 = pivc * (vivcL / V4)^n + (n - 1) * QL * curve(psi4, -0.2094395, 0, -0.1340163, 0.002432, -0.05859318, 0.019258, 0.01682997, 0.063356, 0.09225313, 0.14398, 0.1676763, 0.26374, 0.2430994, 0.41589, 0.3185226, 0.58408, 0.3939458, 0.74525, 0.4693689, 0.88142, 0.5447921, 0.9799, 0.6202152, 1.0407, 0.6956384, 1.0724, 0.7710616, 1.0862, 0.8464847, 1.0911, 0.9219079, 1.0926, 0.997331, 1.0929, 1.072754, 1.093, 1.148177, 1.093, 1.2236, 1.093, 1.299024, 1.093, 1.374447, 1.093, 1.44987, 1.093, 1.525293, 1.093, 1.600716, 1.093, 1.676139, 1.093, 1.751563, 1.093, 1.826986, 1.093, 1.902409, 1.093) * (Vc / V4)^(n - 1) / V4"/>
-      <source line="p4 = select(psi4 &gt; evoL, pex, select(psi4 &gt; ivcL, pc4, pivc))"/>
-      <source line="F4 = (p4 - patm) * A"/>
-      <source line="body:piston4.fx = 0.500000 * F4"/>
-      <source line="body:piston4.fy = -0.866025 * F4"/>
-      <source line="emitter:flame4.rate = nflame * (psi4 &gt; ign) * (psi4 &lt; ign + burn)"/>
-      <source line="audio:fire4.trigger = (psi4 &gt; ign) * (psi4 &lt; ign + burn) * (QL &gt; 1) * (snd &gt; 0)"/>
       <source line="audio:fire4.volume = vL"/>
-      <source line=""/>
-      <source line="# 5 番（右バンク、点火 480 度）"/>
-      <source line="h5 = (th - 8.3775804) / 2"/>
-      <source line="psi5 = 2 * atan2(sin(h5), cos(h5))     # 点火上死点からのクランク角（-360..360 度 = 1 サイクル）"/>
-      <source line="V5 = Vc + A * (r * (1 - cos(psi5)) + Lr - sqrt(Lr * Lr - (r * sin(psi5))^2))"/>
-      <source line="pc5 = pivc * (vivcR / V5)^n + (n - 1) * QR * curve(psi5, -0.2094395, 0, -0.1340163, 0.002432, -0.05859318, 0.019258, 0.01682997, 0.063356, 0.09225313, 0.14398, 0.1676763, 0.26374, 0.2430994, 0.41589, 0.3185226, 0.58408, 0.3939458, 0.74525, 0.4693689, 0.88142, 0.5447921, 0.9799, 0.6202152, 1.0407, 0.6956384, 1.0724, 0.7710616, 1.0862, 0.8464847, 1.0911, 0.9219079, 1.0926, 0.997331, 1.0929, 1.072754, 1.093, 1.148177, 1.093, 1.2236, 1.093, 1.299024, 1.093, 1.374447, 1.093, 1.44987, 1.093, 1.525293, 1.093, 1.600716, 1.093, 1.676139, 1.093, 1.751563, 1.093, 1.826986, 1.093, 1.902409, 1.093) * (Vc / V5)^(n - 1) / V5"/>
-      <source line="p5 = select(psi5 &gt; evoR, pex, select(psi5 &gt; ivcR, pc5, pivc))"/>
-      <source line="F5 = (p5 - patm) * A"/>
-      <source line="body:piston5.fx = -0.500000 * F5"/>
-      <source line="body:piston5.fy = -0.866025 * F5"/>
-      <source line="emitter:flame5.rate = nflame * (psi5 &gt; ign) * (psi5 &lt; ign + burn)"/>
-      <source line="audio:fire5.trigger = (psi5 &gt; ign) * (psi5 &lt; ign + burn) * (QR &gt; 1) * (snd &gt; 0)"/>
       <source line="audio:fire5.volume = vR"/>
-      <source line=""/>
-      <source line="# 6 番（左バンク、点火 600 度）"/>
-      <source line="h6 = (th - 10.471975) / 2"/>
-      <source line="psi6 = 2 * atan2(sin(h6), cos(h6))     # 点火上死点からのクランク角（-360..360 度 = 1 サイクル）"/>
-      <source line="V6 = Vc + A * (r * (1 - cos(psi6)) + Lr - sqrt(Lr * Lr - (r * sin(psi6))^2))"/>
-      <source line="pc6 = pivc * (vivcL / V6)^n + (n - 1) * QL * curve(psi6, -0.2094395, 0, -0.1340163, 0.002432, -0.05859318, 0.019258, 0.01682997, 0.063356, 0.09225313, 0.14398, 0.1676763, 0.26374, 0.2430994, 0.41589, 0.3185226, 0.58408, 0.3939458, 0.74525, 0.4693689, 0.88142, 0.5447921, 0.9799, 0.6202152, 1.0407, 0.6956384, 1.0724, 0.7710616, 1.0862, 0.8464847, 1.0911, 0.9219079, 1.0926, 0.997331, 1.0929, 1.072754, 1.093, 1.148177, 1.093, 1.2236, 1.093, 1.299024, 1.093, 1.374447, 1.093, 1.44987, 1.093, 1.525293, 1.093, 1.600716, 1.093, 1.676139, 1.093, 1.751563, 1.093, 1.826986, 1.093, 1.902409, 1.093) * (Vc / V6)^(n - 1) / V6"/>
-      <source line="p6 = select(psi6 &gt; evoL, pex, select(psi6 &gt; ivcL, pc6, pivc))"/>
-      <source line="F6 = (p6 - patm) * A"/>
-      <source line="body:piston6.fx = 0.500000 * F6"/>
-      <source line="body:piston6.fy = -0.866025 * F6"/>
-      <source line="emitter:flame6.rate = nflame * (psi6 &gt; ign) * (psi6 &lt; ign + burn)"/>
-      <source line="audio:fire6.trigger = (psi6 &gt; ign) * (psi6 &lt; ign + burn) * (QL &gt; 1) * (snd &gt; 0)"/>
       <source line="audio:fire6.volume = vL"/>
       <source line=""/>
       <source line="# 機械損失（摩擦）: FMEP をクランクへ（上の Tf）。アクセルを戻したときのポンプ損失は筒内圧の"/>

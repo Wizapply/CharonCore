@@ -37,6 +37,25 @@
 //       curve(x, x0, y0, x1, y1, ...)
 //     （clamp と saturate の違い: clamp の範囲は信号でよい、saturate は定数）
 //
+//   * 関数（def）。同じ形の式を何度も書かずに済む。使う所より後に書いてもよい:
+//       def wrap2(a) = 2 * atan2(sin(a / 2), cos(a / 2))      … 1 行（値 1 つ）
+//       def lowpass1(x, T) -> y                                … 複数行（end まで）
+//         y = integrate((x - y) / T)
+//       end
+//       def polar(x, y) -> (r, th)                             … 値 2 つ以上
+//         r = sqrt(x * x + y * y)
+//         th = atan2(y, x)
+//       end
+//       r1, th1 = polar(a, b)        … 複数の値は左辺に並べる（要らない値は _）
+//     本体で読めるのは引数・本体の変数・一番外の名前付きの定数・time / dt / pi だけ
+//     （信号や変わる値は引数で渡す）。本体から出力・信号へは書けない（値を返して外で
+//     書く）。再帰は不可。定数を渡した引数はブロックの係数（pid のゲインなど）にも使える。
+//     状態を持つブロック（lag / delay / integrate / pid …）は呼び出しごとに別。
+//     実装は**展開**（呼び出しごとに本体を名前を付け替えて平らに開く）なので、実行は
+//     今までどおりのグラフ = C++ と LuaJIT の結果が一致する。起こしたノードには呼び出しの
+//     id（FormulaNodeDesc::group）と呼び出しの一覧（FormulaGraphDesc::groups）が付く。
+//     標準ライブラリ（formulaLibraryText）の関数も同じ書式で、名前は再定義できない。
+//
 // 起こしたグラフは compile まで通して確かめる（循環や未知の関数はここで
 // エラー = 壊れた式をアセットに入れない）。位置は依存の深さで左から並べる。
 namespace wizengine {
@@ -47,6 +66,10 @@ namespace formula {
 bool formulaFromText(const std::string& text, const std::string& name,
                      FormulaGraphDesc& out, std::string& error,
                      std::vector<std::string>* warnings = nullptr);
+
+// 標準ライブラリ（どの式からも呼べる def の並び。FormulaLibrary.cpp）の数式テキスト。
+// 仕様の一覧（LLM 向け）もここから作る。
+const std::string& formulaLibraryText();
 
 // グラフ → テキスト。1 回しか使われない値は式の中へ埋め込み、何度も使う値・
 // フィードバックで後から参照される値は変数（v<id>）にする。formulaFromText で
