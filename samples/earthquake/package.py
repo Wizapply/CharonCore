@@ -55,8 +55,9 @@ GST_PLUGINS = [
     "gstwasapi", "gstwasapi2", "gstdirectsound",  # 音の出口
 ]
 
-# エンジンが文書と関係なく読むもの（assets/ からの相対）。
-ALWAYS_DIRS = ["web", "fonts"]
+# エンジンが文書と関係なく読むもの（assets/ からの相対）。formulas/lib = 計算式の標準ライブラリと
+# 関数ファイル（シーンの式が increased / timer などを呼ぶ。無いと式を起こせず地震が揺れない）。
+ALWAYS_DIRS = ["web", "fonts", "formulas/lib"]
 ALWAYS_FILES = ["textures/ground.png"]
 
 # 名前に GPL の部品が付く DLL は、依存として出てきても入れない（念のため）。

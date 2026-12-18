@@ -117,6 +117,9 @@
     <audiosource name="rumble" body="world" clip="audio/quake_rumble.wav" volume="0" loop="true"/>
     <!-- ガシャン（動く物ごとの 3D の音。イベント crash が鳴らす。重い物ほど低い = pitch）。 -->
 {{CRASH_SOURCES}}
+    <!-- 全体の音量（1 = そのまま）。body も camera も書かないので、耳は各ページ / 窓のカメラと
+         HMD の頭のまま。 -->
+    <audiolistener volume="1.2"/>
   </worldbody>
 
 
