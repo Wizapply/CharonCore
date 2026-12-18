@@ -54,10 +54,16 @@
     </label>
     <!-- 1 ステップ実行（一時停止して物理を 1 / 10 ステップ進める）と、指定時刻まで最速で回して
          一時停止（runto）。どちらも物理の刻みは同じ = 結果は普通に回したときと同じ。 -->
-    <div id="stepRow" class="sbRow stepRow">
-      <button onclick="stepPhysics(1)" title="一時停止して物理を 1 ステップ進める">⏭&#xFE0E; 1 ステップ</button>
-      <button onclick="stepPhysics(10)" title="一時停止して物理を 10 ステップ進める">×10</button>
-      <button id="runToBtn" onclick="runToTime()" title="今の走行の始めからの時刻まで最速で回して一時停止">⏩ 時刻まで</button>
+    <div id="stepRow" class="stepRow" role="group" aria-label="ステップ実行">
+      <button class="stepBtn" onclick="stepPhysics(1)" title="一時停止して物理を 1 ステップ進める">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 3.5v9l6-4.5z"/><rect x="11" y="3.5" width="1.8" height="9" rx=".5"/></svg>
+        <span>1 ステップ</span></button>
+      <button class="stepBtn" onclick="stepPhysics(10)" title="一時停止して物理を 10 ステップ進める">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5v9l5-4.5zM7.5 3.5v9l5-4.5z"/><rect x="13" y="3.5" width="1.6" height="9" rx=".5"/></svg>
+        <span>×10</span></button>
+      <button id="runToBtn" class="stepBtn" onclick="runToTime()" title="今の走行の始めからの時刻まで最速で回して一時停止">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8.5" r="5.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 5.4v3.3l2.2 1.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><rect x="6.4" y=".6" width="3.2" height="1.5" rx=".6"/></svg>
+        <span class="lbl">時刻まで</span></button>
     </div>
 
     <section class="sbSec" data-sec="cameras">

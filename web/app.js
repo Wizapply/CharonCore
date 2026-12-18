@@ -951,7 +951,11 @@
         if (rt) {
           const on = s.runUntil !== undefined && s.runUntil >= 0;
           rt.classList.toggle('on', on);
-          rt.textContent = on ? '⏩ t=' + (+s.runUntil).toFixed(1) + ' へ' : '⏩ 時刻まで';
+          const lbl = rt.querySelector('.lbl');
+          const u = +s.runUntil;
+          if (lbl) lbl.textContent = on ? (u < 100 ? u.toFixed(1) : u.toFixed(0)) + 's まで' : '時刻まで';
+          rt.title = on ? 't = ' + u.toFixed(2) + ' s まで最速で回しています（一時停止で取り消し）'
+                        : '今の走行の始めからの時刻まで最速で回して一時停止';
         }
       }
       if (s.versions && !versionsShown) {
