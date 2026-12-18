@@ -6,7 +6,8 @@ if(NOT CHARON_ROOT)
 endif()
 
 set(WIZ_APP_SOURCES
-    ${CHARON_ROOT}/src/app/AppConfig.cpp)
+    ${CHARON_ROOT}/src/app/AppConfig.cpp
+    ${CHARON_ROOT}/src/app/BatchRun.cpp)
 # 物理のループと、エンジンの係（SceneComponent）の登録。配信も config.json も知らないので、
 # 本体の main と Android の入口（xrviewer/）が同じものを使う。
 set(WIZ_ENGINE_LOOP_SOURCES

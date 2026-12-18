@@ -2048,8 +2048,25 @@ Simulink の置き換えを目指す仕組みの第 1 段。**ノード式（�
   * HHT（`integrator="hht"`）は使えない: 力を速度の力積として入れる作りと合わず
     "Reached minimum allowable step size" で止まる。`projected` は安定するが
     数値の散逸が大きい（6800 rpm で −300 Nm 相当）。
-- **次の段（未）**: 描画も配信もしない頭の無いバッチ実行（パラメータの掃引。いまは
-  最速 / runto / 1 ステップ実行まで = 上の「時間の速さ」の項）、ブロックごとの複数周期を
+- **頭の無いバッチ実行**（2026-12-18。`src/app/BatchRun.{h,cpp}`、冒頭が正）: `CharonCore batch <シーン>
+  [--until 秒] [--out フォルダ] [--set 名前=値]... [--sweep 名前=始め:終わり:個数 | 名前=v1,v2,...]...
+  [--formula 名前]... [--every N]`。描画・配信・ブラウザを使わず（Renderer は Scene が要るので 64 × 64 で
+  作るだけ）、物理のスレッドと同じ回し方（シーンのレート × サブステップの `stepPhysics` + `endPhysicsPass`）を
+  実時間を見ずに main のスレッドで回す = 結果は web / window モードと同じ（同じ走行を 2 回すると CSV が
+  バイト単位で一致）。走行ごとに `--set` / `--sweep` の値を制御盤のパラメータへ入れて `Scene::reset`
+  （掃引を複数書けば全部の組み合わせ、1 万回まで。知らない名前はエラーでパラメータの一覧を出す）。止まるのは
+  `--until`（既定 10 秒）・制御器の `scene:pause` / `scene:stop` / `assert:`（posted の pause / mode で
+  気づく）・`scene:reset`・例外。書くのは `<out>/run_NNNN/<計算式>.csv`（time + 入力 + 出力、
+  `ControlComponent::rowsSince` で 2000 ステップごとに取り出す = 記録の上限 5 万行で前が落ちない）と
+  `<out>/summary.csv`（走行・実際に使ったパラメータの値（丸めた後）・t_end・steps・wall_s・status
+  （ok / assert / paused / stopped / scene:reset / exception）・assert_failures・各制御器の scope: の最後の
+  値）。`--out` の既定は `batch/<シーン名>`（カレント = build/ の下）。main は `batch` を server.mode に
+  許し、materialPath を決めた直後に `runBatch` へ渡す（web の index.html の検査より前）。`batch --help` は
+  バッチの使い方を出す。確認（Windows 実機）: control_arm 5 秒が 0.11 秒（45 倍）・2 回で CSV が一致、
+  double_wishbone の `--set mode=1 --sweep amp=0.01:0.05:3 --sweep freq=1,4 --every 10` で 6 走行（走行ごとに
+  最初から・段差の高さが 10 / 30 / 50 mm）、assert で t = 1.01 s に止まり status = assert、earthquake を
+  `--set start=1` で 20 秒（1.4 倍 = 物理が律速）、知らないパラメータのエラー。
+- **次の段（未）**: ブロックごとの複数周期を
   1 つの式の中で、パラメータの式（他のパラメータから計算する値）、ベクトルの
   演算（いまは列の要素と集計・for まで）、FMI / FMU の取り込み、制御器の C コード生成。
   （サブシステム = def、離散伝達関数 / 状態空間 = tf / dtf / ss、状態機械 = machine は済。

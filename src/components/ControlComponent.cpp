@@ -1673,6 +1673,31 @@ std::string ControlComponent::samplesJson(std::uint64_t since, std::size_t maxRo
     return wizengine::jsonDumpLenient(j);
 }
 
+std::vector<ControlComponent::RowChunk> ControlComponent::rowsSince(std::uint64_t& since) const {
+    std::lock_guard<std::mutex> lk(mutex_);
+    std::vector<RowChunk> out;
+    std::uint64_t last = since;
+    for (const Series& s : series_) {
+        RowChunk c;
+        c.formula = s.formula;
+        c.names = s.names;
+        for (const auto& row : s.rows) {
+            if (row.first <= since) continue;
+            c.rows.push_back(row.second);
+            if (row.first > last) last = row.first;
+        }
+        out.push_back(std::move(c));
+    }
+    since = last;
+    return out;
+}
+
+long ControlComponent::assertFailures() const {
+    long n = 0;
+    for (const auto& kv : asserts_) n += kv.second.fails;
+    return n;
+}
+
 std::string ControlComponent::samplesCsv(const std::string& formula) const {
     std::lock_guard<std::mutex> lk(mutex_);
     const Series* s = nullptr;

@@ -61,6 +61,7 @@
 #include "components/ScatterComponent.h"
 #include "components/AutoGenComponent.h"
 #include "app/AppConfig.h"
+#include "app/BatchRun.h"
 #include "app/EngineComponents.h"
 #include "app/PhysicsLoop.h"
 #include "app/XrControllerModels.h"
@@ -210,6 +211,8 @@ static void printUsage() {
         "Its scene is the given name in assets/scenes (default: default); the\n"
         "control panel is served at http://127.0.0.1:<httpPort>/ for a browser.\n"
         "--scene NAME picks the startup scene in any mode.\n"
+        "batch <scene> runs the scene headless as fast as possible and writes CSV\n"
+        "(CharonCore batch --help for --until / --out / --set / --sweep).\n"
         "--fullscreen / --windowed set how the windows start (config: window.fullscreen);\n"
         "F11 or Alt+Enter toggles it. Each active camera gets its own window\n"
         "(config: window.allCameras), on the monitor given by window.monitors.\n\n"
@@ -228,8 +231,13 @@ int run(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--help" || arg == "-h" || arg == "/?") {
-            printUsage();
-            return 0;
+            // batch の使い方は runBatch が出す（下で batch として読む）。
+            bool batch = false;
+            for (int k = 1; k < argc; ++k) batch = batch || std::string(argv[k]) == "batch";
+            if (!batch) {
+                printUsage();
+                return 0;
+            }
         }
         if (arg == "--config" && i + 1 < argc) {
             configPath = argv[++i];
@@ -349,7 +357,7 @@ int run(int argc, char** argv) {
             sceneArg = positional[1];
             sceneArgGiven = true;
         } else if (cfg.server.mode != "web" && cfg.server.mode != "window" &&
-                   cfg.server.mode != "xr") {
+                   cfg.server.mode != "xr" && cfg.server.mode != "batch") {
             LOGW("app", "unknown mode '%s' - using web", cfg.server.mode.c_str());
             cfg.server.mode = "web";
         }
@@ -404,6 +412,10 @@ int run(int argc, char** argv) {
     else if (cfg.server.mode == "stream") outputMode = OutputMode::Stream;
     else if (cfg.server.mode == "rtsp") outputMode = OutputMode::Rtsp;
     const std::string materialPath = "shaded.filamat";
+
+    // 頭の無いバッチ実行（CharonCore batch <シーン> ...。app/BatchRun.h）: 描画も配信も
+    // ブラウザも使わずにシーンを最速で回して CSV を書く。引数は自分で読み直す。
+    if (cfg.server.mode == "batch") return runBatch(argc, argv, cfg, materialPath);
 
     // Everything below is loaded from the working directory, so running the
     // .exe from somewhere else (double-clicking it, or a shortcut with the

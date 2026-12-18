@@ -103,6 +103,17 @@ public:
     // 「この式の値を見たい」を 3 秒延ばす（その間だけ制御器をインタプリタで回す = LuaJIT の
     // 局所変数は読めないため。状態を写すので計算は続き、結果は同じ）。どのスレッドからでも。
     std::string probeJson(const std::string& formula);
+    // 記録の行の書き出し（頭の無いバッチ実行が、記録の上限 = 制御器ごと 5 万行で前が落ちる前に
+    // 少しずつ取り出してファイルへ書く）。通し番号 since より後の行を制御器ごとに返し、since を
+    // 最後の番号へ進める。行は [時刻, 入力..., 出力...]。
+    struct RowChunk {
+        std::string formula;
+        std::vector<std::string> names;
+        std::vector<std::vector<double>> rows;
+    };
+    std::vector<RowChunk> rowsSince(std::uint64_t& since) const;
+    // 検証（assert: / check:）が偽になった回数の合計と、assert で止まったか（バッチ実行の結果）。
+    long assertFailures() const;
 
 private:
     struct Binding {
