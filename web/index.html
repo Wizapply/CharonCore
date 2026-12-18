@@ -52,6 +52,13 @@
       <span>⏱&#xFE0E; 時間の速さ</span>
       <select id="speedSel" onchange="setTimeScale(this.value)"></select>
     </label>
+    <!-- 1 ステップ実行（一時停止して物理を 1 / 10 ステップ進める）と、指定時刻まで最速で回して
+         一時停止（runto）。どちらも物理の刻みは同じ = 結果は普通に回したときと同じ。 -->
+    <div id="stepRow" class="sbRow stepRow">
+      <button onclick="stepPhysics(1)" title="一時停止して物理を 1 ステップ進める">⏭&#xFE0E; 1 ステップ</button>
+      <button onclick="stepPhysics(10)" title="一時停止して物理を 10 ステップ進める">×10</button>
+      <button id="runToBtn" onclick="runToTime()" title="今の走行の始めからの時刻まで最速で回して一時停止">⏩ 時刻まで</button>
+    </div>
 
     <section class="sbSec" data-sec="cameras">
       <!-- カメラの一覧。エディタモード中はクリック = 選択（ギズモで移動 /

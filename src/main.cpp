@@ -696,6 +696,8 @@ int run(int argc, char** argv) {
         j["simTime"] = stats.simTime.load();
         j["paused"] = tuning.paused.load();
         j["timeScale"] = tuning.timeScale.load();
+        j["turbo"] = tuning.turbo.load();
+        j["runUntil"] = tuning.runUntil.load();
         if (const auto v = vehicleComp->snapshot(); v.present) {
             j["vehicle"] = {{"speed", v.speed}, {"rpm", v.rpm}, {"gear", v.gear},
                             {"count", v.count}};
@@ -772,6 +774,8 @@ int run(int argc, char** argv) {
                 j["simTime"] = stats.simTime.load();
                 j["paused"] = tuning.paused.load();
                 j["timeScale"] = tuning.timeScale.load();
+                j["turbo"] = tuning.turbo.load();
+                j["runUntil"] = tuning.runUntil.load();
                 // 車両の計測値（車両があるときだけ）。オーバーレイの
                 // 「car」欄がこれを出す。
                 if (const auto v = vehicleComp->snapshot(); v.present) {
@@ -845,6 +849,9 @@ int run(int argc, char** argv) {
                 [controlComp](std::uint64_t since) { return controlComp->samplesJson(since); },
                 [controlComp](const std::string& formula) {
                     return controlComp->samplesCsv(formula);
+                },
+                [controlComp](const std::string& formula) {
+                    return controlComp->probeJson(formula);
                 });
             ep->http->setFormulaTools([&scene, camIndex](const std::string& op,
                                                          const std::string& name,
@@ -1030,6 +1037,8 @@ int run(int argc, char** argv) {
             j["simTime"] = stats.simTime.load();
             j["paused"] = tuning.paused.load();
             j["timeScale"] = tuning.timeScale.load();
+            j["turbo"] = tuning.turbo.load();
+            j["runUntil"] = tuning.runUntil.load();
             if (const auto v = vehicleComp->snapshot(); v.present) {
                 j["vehicle"] = {{"rpm", v.rpm},     {"gear", v.gear},   {"speed", v.speed},
                                 {"clutch", v.clutch}, {"count", v.count}};
@@ -1059,6 +1068,9 @@ int run(int argc, char** argv) {
             [controlComp](std::uint64_t since) { return controlComp->samplesJson(since); },
             [controlComp](const std::string& formula) {
                 return controlComp->samplesCsv(formula);
+            },
+            [controlComp](const std::string& formula) {
+                return controlComp->probeJson(formula);
             });
         controlHttp->setFormulaTools([](const std::string& op, const std::string& name,
                                         const std::string& body) {

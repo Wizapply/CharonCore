@@ -1,7 +1,11 @@
 // 物理のスレッドの本体（PhysicsLoop.h の冒頭が全体）。
 #include "app/PhysicsLoop.h"
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
 #include <exception>
 #include <string>
 #include <thread>
@@ -51,6 +55,7 @@ void runPhysicsLoop(const PhysicsLoopContext& ctx) {
     double accumulator = 0.0;
 
     auto window = prev;
+    double lastRate = 1.0;  // 速送りで前のパスに測った「シミュレーション秒 / 実時間の秒」
     int updates = 0;
     double busyMs = 0.0;
     double solverMs = 0.0;
@@ -63,6 +68,9 @@ void runPhysicsLoop(const PhysicsLoopContext& ctx) {
     double scaledWall = 0.0;
     double dropped = 0.0;
     double simTotal = 0.0;     // simulated seconds since start (see PerfStats)
+    // 今の走行（runGeneration = シミュレートの開始・Reset で進む）が変わったら simTotal を 0 から
+    // 数え直す = 表示の t と制御器の time と runto の時刻が同じ物差しになる。
+    std::uint64_t runGen = ~std::uint64_t(0);
 
     // Chrono が投げた例外（未実装の口・壊れた拘束など）はこのスレッドで
     // 捕まえないとプロセスごと落ちて、原因がコンソールにも残らない。
@@ -116,6 +124,7 @@ void runPhysicsLoop(const PhysicsLoopContext& ctx) {
         if (!guarded("edit / mode switch", [&] { scene.applyPendingEdits(); })) continue;
 
         if (scene.mode() == wizengine::editor::AppMode::Editor) {
+            tuning.stepRequests.store(0);  // 1 ステップ実行はシミュレート中だけ
             // エディタモード: 物理は進めない。掴んだ物の置き直しと姿勢の
             // 更新だけを、描画と同じくらいの間隔で回す。
             accumulator = 0.0;
@@ -137,12 +146,23 @@ void runPhysicsLoop(const PhysicsLoopContext& ctx) {
         // 時間の速さ（スローモーション）: 実時間にこれを掛けて積む。
         double timeScale = tuning.timeScale.load();
         if (!(timeScale >= 0.01)) timeScale = 0.01;  // NaN も弾く
-        if (timeScale > 1.0) timeScale = 1.0;
-        scene.setTimeScale(timeScale);
+        if (timeScale > 64.0) timeScale = 64.0;
         // 一時停止は 1 回だけ読む（UI のクリックの扱いと積分の判定を同じ値で揃える）。
         const bool paused = tuning.paused.load();
-        scene.setPaused(paused);
-        if (!paused) {
+        // 最速（turbo）と「指定時刻まで」は実時間を見ずに回せるだけ回す（1 パス 30 ms まで）。
+        // 一時停止中の 1 ステップ実行も同じ道（ステップの数だけ）。
+        const double runUntil = tuning.runUntil.load();
+        const bool fast = !paused && (tuning.turbo.load() || runUntil >= 0.0);
+        int stepBudget = paused ? tuning.stepRequests.exchange(0) : 0;
+        if (scene.runGeneration() != runGen) {
+            runGen = scene.runGeneration();
+            simTotal = 0.0;
+        }
+        // 描画の補間は「1 パスのシミュレーション時間 ÷ 速さ」の実時間で描く。速送りでは
+        // 前のパスで測った速さ（下の lastRate）を渡す。
+        scene.setTimeScale(fast ? (std::max)(timeScale, lastRate) : timeScale);
+        scene.setPaused(paused && stepBudget == 0);
+        if (!paused && !fast) {
             accumulator += elapsed * timeScale;
             scaledWall += elapsed * timeScale;
         }
@@ -196,7 +216,44 @@ void runPhysicsLoop(const PhysicsLoopContext& ctx) {
         const auto t0 = std::chrono::steady_clock::now();
         int stepped = 0;
         bool stepOk = true;
-        while (stepOk && accumulator >= stepDt && stepped < kMaxCatchUp) {
+        // 実時間より速い速さは、追いつく上限もその倍だけ広げる（間に合わなければ捨てる）。
+        const int maxCatchUp = (std::max)(kMaxCatchUp, int(std::ceil(kMaxCatchUp * timeScale)));
+        if (fast || stepBudget > 0) {
+            // 最速 / 指定時刻まで / 1 ステップ実行: 実時間を見ずに回す。
+            bool reached = false;
+            while (stepOk) {
+                if (stepBudget <= 0 && !fast) break;
+                if (runUntil >= 0.0 && simTotal + stepDt * 0.5 > runUntil) {
+                    reached = true;
+                    break;
+                }
+                stepOk = guarded("physics step", [&] {
+                    for (int i = 0; i < substeps; ++i) {
+                        scene.stepPhysics(subDt);
+                        const StepTimers t = physics.timers();
+                        solverMs += t.solver * 1000.0;
+                        collisionMs += t.collision * 1000.0;
+                    }
+                });
+                if (!stepOk) break;
+                simTotal += stepDt;
+                scaledWall += stepDt;
+                ++stepped;
+                if (stepBudget > 0) --stepBudget;
+                if (std::chrono::steady_clock::now() - t0 > std::chrono::milliseconds(30)) break;
+            }
+            if (stepBudget > 0) tuning.stepRequests.fetch_add(stepBudget);  // 残りは次のパスで
+            if (reached) {
+                tuning.runUntil.store(-1.0);
+                tuning.paused.store(true);
+                char buf[64];
+                std::snprintf(buf, sizeof(buf), "t = %.3f s まで進めて一時停止しました", simTotal);
+                scene.editor().setStatus(buf);
+                LOGI("physics", "ran to t = %.3f s - paused", simTotal);
+            }
+            accumulator = 0.0;
+        }
+        while (!fast && stepOk && accumulator >= stepDt && stepped < maxCatchUp) {
             stepOk = guarded("physics step", [&] {
                 for (int i = 0; i < substeps; ++i) {
                     scene.stepPhysics(subDt);
@@ -217,6 +274,11 @@ void runPhysicsLoop(const PhysicsLoopContext& ctx) {
         if (accumulator >= stepDt) {
             dropped += accumulator;
             accumulator = 0.0;  // behind and out of catch-up budget
+        }
+        {
+            // このパスの実時間あたりの進み（速送りの描画の補間に使う）。
+            const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            if (fast && stepped > 0) lastRate = (std::min)(1e4, stepped * stepDt / (std::max)(wall, 1e-3));
         }
         // このパスの終わりの姿勢を描画の補間用に公開する（描画は前回と
         // 今回のパスの間を補間する = 物理 30 Hz でも 60 fps で滑らか）。
@@ -256,8 +318,11 @@ void runPhysicsLoop(const PhysicsLoopContext& ctx) {
         }
 
         // Nothing to do until the next step is due; keep the thread from
-        // spinning while still waking up promptly.
-        if (accumulator < stepDt) {
+        // spinning while still waking up promptly. 最速で回している間は眠らない（他のスレッドに
+        // 譲るだけ）。
+        if (fast) {
+            std::this_thread::yield();
+        } else if (accumulator < stepDt) {
             // 次のステップまでの実時間 = 足りないシミュレーション時間 ÷ 速さ。
             // スローモーションでも編集・Pause・速さの変更に素早く応じる
             // よう、1 回の眠りは 20 ms まで。

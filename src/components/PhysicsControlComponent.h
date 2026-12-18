@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 
 #include <nlohmann/json.hpp>
@@ -43,17 +44,58 @@ public:
         if (cmd == "reset") {
             tuning_.reset.store(true);
         } else if (cmd == "pause") {
-            tuning_.paused.store(!tuning_.paused.load());
+            // paused（真偽）があればその状態に、無ければ切り替え（ブラウザの ⏸）。
+            const auto it = msg.find("paused");
+            if (it != msg.end() && it->is_boolean()) {
+                tuning_.paused.store(it->get<bool>());
+            } else {
+                tuning_.paused.store(!tuning_.paused.load());
+            }
+            // 指定時刻まで回している途中の一時停止は、その頼みを取り消す。
+            if (tuning_.paused.load()) tuning_.runUntil.store(-1.0);
+        } else if (cmd == "step") {
+            // 一時停止中に物理を count ステップだけ進める（シミュレート中でなければ何もしない）。
+            const auto it = msg.find("count");
+            int n = 1;
+            if (it != msg.end() && it->is_number()) {
+                const double v = it->get<double>();
+                n = std::isfinite(v) ? int(std::min(100000.0, std::max(1.0, std::floor(v)))) : 1;
+            }
+            tuning_.runUntil.store(-1.0);
+            tuning_.paused.store(true);
+            tuning_.stepRequests.fetch_add(n);
+        } else if (cmd == "runto") {
+            // 今の走行の始めからの時刻 time (s) まで最速で回して一時停止する。エディタなら
+            // シミュレートを始める（エディタの無い起動はそのまま）。
+            const auto it = msg.find("time");
+            if (it != msg.end() && it->is_number()) {
+                const double t = it->get<double>();
+                if (std::isfinite(t) && t >= 0.0 && t <= 1e7) {
+                    tuning_.runUntil.store(t);
+                    tuning_.paused.store(false);
+                    if (scene.mode() == wizengine::editor::AppMode::Editor && scene.editorEnabled()) {
+                        scene.editor().requestMode(wizengine::editor::AppMode::Simulate);
+                    }
+                    LOGI("physics", "run to t = %.3f s", t);
+                }
+            }
         } else if (cmd == "timescale") {
             // 時間の速さ。どのカメラのページからでも可（Pause と同じ = シーンの
             // 書き換えではない）。/input は誰でも叩けるので型を信じない。
+            // 0.01〜64（1 より大きい = 実時間より速く）。{max: true} = 最速（turbo）。
+            const auto mx = msg.find("max");
+            if (mx != msg.end() && mx->is_boolean() && mx->get<bool>()) {
+                tuning_.turbo.store(true);
+                LOGI("physics", "time scale -> max (as fast as possible)");
+            }
             const auto it = msg.find("scale");
             if (it != msg.end() && it->is_number()) {
                 double v = it->get<double>();
                 if (std::isfinite(v)) {
                     if (v < 0.01) v = 0.01;
-                    if (v > 1.0) v = 1.0;
+                    if (v > 64.0) v = 64.0;
                     tuning_.timeScale.store(v);
+                    tuning_.turbo.store(false);
                     LOGI("physics", "time scale -> %.3fx", v);
                 }
             }

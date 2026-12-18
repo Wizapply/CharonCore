@@ -73,6 +73,8 @@ public:
         return true;
     }
 
+    double* stateData() override { return state_; }
+
     void reset() override {
         for (int i = 0; i < program_->stateCount(); ++i) state_[i] = 0.0;
     }

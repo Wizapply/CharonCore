@@ -79,20 +79,26 @@
     b.textContent = paused ? '\u25b6\ufe0e Play' : '\u23f8\ufe0e Pause';
   }
   // ---- 時間の速さ（スローモーション）-------------------------------------
-  // サーバーは 0.01〜1 の任意の値を受ける（timescale {scale}）が、選択肢は
+  // サーバーは 0.01〜64 の任意の値を受ける（timescale {scale}。1 より大きい = 速送り。
+  // 間に合わなければ間に合うぶんだけ）と最速（timescale {max: true}）。選択肢は
   // この刻みだけ。物理の刻み（dt）は変えないので、結果は速さによらず同じ。
-  const TIME_SCALES = [1, 0.5, 0.25, 0.1, 0.05, 0.02, 0.01];
-  function timeScaleLabel(v) { return (v >= 0.1 ? +v.toFixed(2) : +v.toFixed(3)) + 'x'; }
+  const TIME_SCALES = ['max', 16, 4, 2, 1, 0.5, 0.25, 0.1, 0.05, 0.02, 0.01];
+  function timeScaleLabel(v) {
+    if (v === 'max') return '最速';
+    return (v >= 0.1 ? +v.toFixed(2) : +v.toFixed(3)) + 'x';
+  }
   (function buildTimeScaleSelect() {
     const sel = document.getElementById('speedSel');
     sel.innerHTML = TIME_SCALES.map((v) =>
       '<option value="' + v + '">' + timeScaleLabel(v) + '</option>').join('');
     sel.value = '1';
   })();
-  function showTimeScale(v) {
+  function showTimeScale(v, turbo) {
     const sel = document.getElementById('speedSel');
-    document.getElementById('speedRow').classList.toggle('slow', v < 0.999);
+    document.getElementById('speedRow').classList.toggle('slow', !turbo && v < 0.999);
+    document.getElementById('speedRow').classList.toggle('fast', !!turbo || v > 1.001);
     if (document.activeElement === sel) return;  // 選んでいる最中は触らない
+    if (turbo) { sel.value = 'max'; return; }
     let opt = Array.from(sel.options).find((o) => Math.abs(+o.value - v) < 1e-6);
     if (!opt) {  // 選択肢に無い値（手で /input を叩いた等）もそのまま見せる
       sel.querySelectorAll('option.custom').forEach((o) => o.remove());
@@ -105,9 +111,25 @@
     sel.value = opt.value;
   }
   function setTimeScale(v) {
-    const scale = Math.min(1, Math.max(0.01, +v || 1));
+    if (v === 'max') {
+      send('timescale', { max: true });
+      showTimeScale(1, true);
+      return;
+    }
+    const scale = Math.min(64, Math.max(0.01, +v || 1));
     send('timescale', { scale: scale });
     showTimeScale(scale);
+  }
+  // 一時停止して物理を n ステップだけ進める / 今の走行の始めから t 秒まで最速で回して止める。
+  function stepPhysics(n) { send('step', { count: n || 1 }); }
+  function runToTime() {
+    const cur = document.getElementById('simTime').textContent.replace(/[^0-9.]/g, '');
+    const t = prompt('何秒まで進めて一時停止しますか？（今の走行の始めからの時刻）',
+                     String(Math.ceil((+cur || 0) + 10)));
+    if (t === null) return;
+    const v = +t;
+    if (!(v >= 0)) { alert('0 以上の数を入れてください'); return; }
+    send('runto', { time: v });
   }
   function togglePause() {
     send('pause');
@@ -923,7 +945,15 @@
       }
       curIter = s.iterations;
       if (s.paused !== undefined) setPlayLabel(s.paused);
-      if (s.timeScale !== undefined) showTimeScale(s.timeScale);
+      if (s.timeScale !== undefined) showTimeScale(s.timeScale, s.turbo);
+      {
+        const rt = document.getElementById('runToBtn');
+        if (rt) {
+          const on = s.runUntil !== undefined && s.runUntil >= 0;
+          rt.classList.toggle('on', on);
+          rt.textContent = on ? '⏩ t=' + (+s.runUntil).toFixed(1) + ' へ' : '⏩ 時刻まで';
+        }
+      }
       if (s.versions && !versionsShown) {
         versionsShown = true;
         const v = s.versions;
@@ -983,7 +1013,8 @@
       const editing = s.mode === 'editor';
       // 遅れの判定は時間の速さに対して（0.1x で回しているのは遅れではない）。
       const scale = s.timeScale !== undefined ? s.timeScale : 1;
-      const slowPhysics = !editing && s.realtime < 0.95 * scale;
+      const fastRun = s.turbo || (s.runUntil !== undefined && s.runUntil >= 0);
+      const slowPhysics = !editing && !fastRun && s.realtime < 0.95 * scale;
       const slowRender = s.renderFps < s.targetFps * 0.9;
       document.getElementById('perf').innerHTML =
         '<span>mode <b>' + (editing ? '✎ editor' : '▶ simulate') + '</b></span>' +
@@ -993,7 +1024,7 @@
           s.substeps + ' substeps)</span>' +
         '<span class="' + (slowPhysics ? 'warn' : '') + '">speed <b>' +
           fmt(s.realtime, s.realtime < 0.095 ? 3 : 2) + 'x</b>' +
-          (scale < 0.999 ? ' / ' + timeScaleLabel(scale) : '') + '</span>' +
+          (fastRun ? ' / 最速' : Math.abs(scale - 1) > 0.001 ? ' / ' + timeScaleLabel(scale) : '') + '</span>' +
         '<span class="' + (slowRender ? 'warn' : '') + '">render <b>' +
           fmt(s.renderFps) + ' fps</b> (' + fmt(s.renderMs, 2) + ' ms)</span>' +
         '<span>solver <b>' + fmt(s.solverMs, 2) + ' ms</b></span>' +
@@ -3088,6 +3119,7 @@
     document.querySelector('.playRow').style.display = editing ? 'none' : '';
     document.getElementById('simTime').style.display = editing ? 'none' : '';
     document.getElementById('speedRow').hidden = editing;
+    document.getElementById('stepRow').hidden = editing;
     document.getElementById('btnPlay').disabled = editing || !owner;
 
     // ギズモ。モード切替は映像左上のツールバー（Unity のシーンビューと同じ
@@ -4555,6 +4587,58 @@
   }
 
   function openNodeEditor() { nodeEdOpen = true; renderNodeEditor(true); }
+
+  // ---- 計算式のノードの値（シミュレート中、ノードエディタで開いている式だけ）--------
+  // サーバーの /control/values が返す {ノード id: 値} を各ノードの見出しの札に出す。頼んでいる
+  // 間だけ制御器はその式をインタプリタで回す（LuaJIT の局所変数は読めないため。結果は同じ）。
+  // 札は DOM を組み直さずに書き換えるだけ（ドラッグ・入力中の邪魔をしない）。
+  let fValuesBusy = false;
+  function fFormatValue(v) {
+    if (v === null || v === undefined) return 'NaN';
+    const a = Math.abs(v);
+    if (a !== 0 && (a >= 1e5 || a < 1e-3)) return v.toExponential(3);
+    return (+v.toPrecision(5)).toString();
+  }
+  function fClearValues() {
+    document.querySelectorAll('#ndNodes .fVal').forEach((e) => e.remove());
+  }
+  async function fUpdateValues() {
+    if (fValuesBusy) return;
+    const live = nodeEdOpen && ndKind === 'formula' && ndFormula && sceneData &&
+                 sceneData.mode === 'simulate';
+    if (!live) { fClearValues(); return; }
+    const running = ((sceneData.control || {}).controllers || []).some((c) => c.formula === ndFormula);
+    if (!running) { fClearValues(); return; }
+    fValuesBusy = true;
+    try {
+      const r = await fetch('control/values?formula=' + encodeURIComponent(ndFormula));
+      if (!r.ok) return;
+      const j = await r.json();
+      if (j.formula !== ndFormula) return;
+      const vals = j.values || {};
+      document.querySelectorAll('#ndNodes .ndNode.fml[data-id]').forEach((el) => {
+        const num = +el.dataset.id;
+        const ids = (typeof fvActive === 'function' && fvActive()) ? fvValueIds(num) : [num];
+        const parts = ids.filter((id) => (String(id) in vals)).map((id) => fFormatValue(vals[id]));
+        let badge = el.querySelector(':scope > .ndTitleRow > .fVal');
+        if (!parts.length) { if (badge) badge.remove(); return; }
+        if (!badge) {
+          badge = document.createElement('span');
+          badge.className = 'fVal';
+          const row = el.querySelector(':scope > .ndTitleRow');
+          if (!row) return;
+          const del = row.querySelector('.ndDel');
+          row.insertBefore(badge, del || null);
+        }
+        const text = parts.join(' / ');
+        if (badge.textContent !== text) badge.textContent = text;
+        badge.title = '今の値（t = ' + fFormatValue(j.time || 0) + ' s）';
+      });
+    } catch (e) { /* 次のティックで */ } finally {
+      fValuesBusy = false;
+    }
+  }
+  setInterval(fUpdateValues, 250);
   function closeNodeEditor() { nodeEdOpen = false; renderNodeEditor(); renderEditor(); }
   function toggleNodeEditor() {
     nodeEdOpen = !nodeEdOpen;
@@ -4662,8 +4746,37 @@
                   param: 'list', plabel: '回数 n', ph: '8' },
     rand:       { label: '乱数 0..1', ins: [],    outs: ['値'],  group: '状態',
                   param: 'list', plabel: '種', ph: '1' },
+    asin:       { label: 'asin',      ins: ['x'], outs: ['値'],  group: '関数' },
+    acos:       { label: 'acos',      ins: ['x'], outs: ['値'],  group: '関数' },
+    sinh:       { label: 'sinh',      ins: ['x'], outs: ['値'],  group: '関数' },
+    cosh:       { label: 'cosh',      ins: ['x'], outs: ['値'],  group: '関数' },
+    tanh:       { label: 'tanh',      ins: ['x'], outs: ['値'],  group: '関数' },
+    log10:      { label: 'log10',     ins: ['x'], outs: ['値'],  group: '関数' },
+    ge:         { label: 'a ≥ b',     ins: ['a', 'b'], outs: ['1/0'], group: '論理' },
+    le:         { label: 'a ≤ b',     ins: ['a', 'b'], outs: ['1/0'], group: '論理' },
+    eq:         { label: 'a = b',     ins: ['a', 'b'], outs: ['1/0'], group: '論理' },
+    ne:         { label: 'a ≠ b',     ins: ['a', 'b'], outs: ['1/0'], group: '論理' },
+    and:        { label: 'a かつ b',  ins: ['a', 'b'], outs: ['1/0'], group: '論理' },
+    or:         { label: 'a または b', ins: ['a', 'b'], outs: ['1/0'], group: '論理' },
+    xor:        { label: '排他的論理和', ins: ['a', 'b'], outs: ['1/0'], group: '論理' },
+    not:        { label: '否定',      ins: ['x'], outs: ['1/0'], group: '論理' },
+    randn:      { label: '正規乱数',  ins: [],    outs: ['値'],  group: '状態',
+                  param: 'list', plabel: '種', ph: '1' },
+    tdelay:     { label: '時間遅れ',  ins: ['x', 'T 秒'], outs: ['y'], group: '状態',
+                  param: 'list', plabel: '初期値 記録数', ph: '0 1024' },
+    // 列の係数を持つブロック（params = 列の長さ + 列の中身 + 数。数式で書く方が読みやすい）
+    poly:       { label: '多項式',    ins: ['x'], outs: ['y'],  group: '表と線形系',
+                  param: 'list', plabel: 'n c0 … c(n-1)', ph: '3 1 0 0' },
+    lookup2:    { label: '2 次元の表', ins: ['x', 'y'], outs: ['z'], group: '表と線形系',
+                  param: 'list', plabel: 'nx ny nz xs… ys… z…', ph: '2 2 4 0 1 0 1 0 1 1 2' },
+    tf:         { label: '伝達関数 (s)', ins: ['u'], outs: ['y'], group: '表と線形系',
+                  param: 'list', plabel: 'nb na b… a…（s の高次から）', ph: '1 2 1 1 1' },
+    dtf:        { label: '離散伝達関数 (z⁻¹)', ins: ['u'], outs: ['y'], group: '表と線形系',
+                  param: 'list', plabel: 'nb na b… a…（z⁻¹ の昇順）', ph: '2 1 0 1 1' },
+    ss:         { label: '状態空間',  ins: ['u'], outs: ['y'], group: '表と線形系',
+                  param: 'list', plabel: 'nA nB nC A… B… C… D', ph: '1 1 1 -1 1 1 0' },
   };
-  const FNODE_GROUPS = ['入出力', '算術', '関数', '制御', '状態', '制御ブロック'];
+  const FNODE_GROUPS = ['入出力', '算術', '論理', '関数', '制御', '状態', '制御ブロック', '表と線形系'];
   const FPORT_Y0 = 40;   // 1 行目のポート中心（ノード上端から）
   const FPORT_DY = 18;   // ポート行の間隔（style.css の .ndPortRow の高さ）
   function fArgs(extra) { return Object.assign({ asset: ndFormula }, extra || {}); }

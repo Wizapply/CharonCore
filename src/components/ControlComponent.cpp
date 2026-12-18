@@ -187,6 +187,7 @@ void ControlComponent::onEditorStep(Scene& scene, double dt) {
     trans_.clear();
     transVersion_ = ~std::uint64_t(0);
     vars_.clear();
+    asserts_.clear();
     keys_.clear();
     rays_.clear();
     time_ = 0.0;
@@ -209,6 +210,7 @@ void ControlComponent::onPhysicsStep(Scene& scene, double dt) {
         trans_.clear();
         transVersion_ = ~std::uint64_t(0);
         vars_.clear();
+        asserts_.clear();
         keys_.clear();
         rays_.clear();
         time_ = 0.0;
@@ -316,10 +318,39 @@ void ControlComponent::onPhysicsStep(Scene& scene, double dt) {
         t.written = false;
     }
 
+    // ノードの値を見たい計算式（ブラウザのノードエディタが /control/values で頼んでいるもの）。
+    std::set<std::string> wanted;
+    {
+        std::lock_guard<std::mutex> lk(mutex_);
+        const auto now = std::chrono::steady_clock::now();
+        for (auto it = probeWanted_.begin(); it != probeWanted_.end();) {
+            if (now - it->second > std::chrono::seconds(3)) {
+                probeValues_.erase(it->first);
+                it = probeWanted_.erase(it);
+            } else {
+                wanted.insert(it->first);
+                ++it;
+            }
+        }
+    }
+
     bool executed = false;
     for (std::size_t r = 0; r < runtimes_.size(); ++r) {
         Runtime& rt = runtimes_[r];
         if (!rt.desc.enabled || !rt.instance) continue;
+        // 値を見せる間はインタプリタで回す（LuaJIT の局所変数は読めない）。状態を写すので計算は
+        // そのまま続き、結果も同じ（両方の実行系はビット単位で一致する）。見るのをやめたら戻す。
+        const bool want = !wanted.empty() && wanted.count(rt.desc.formula) > 0;
+        if (want && !rt.instance->slotData()) {
+            swapInstance(rt, rt.program->interpret());
+            rt.probing = true;
+        } else if (!want && rt.probing) {
+            std::unique_ptr<fml::FormulaInstance> back;
+            std::string err;
+            if (lua_) back = lua_->instantiate(rt.program, err);
+            if (back) swapInstance(rt, std::move(back));
+            rt.probing = false;
+        }
         rt.sinceRun += dt;
         const double period = rt.desc.period;
         const bool due = !rt.ran || period <= 0.0 || rt.sinceRun >= period - 1e-9;
@@ -345,6 +376,7 @@ void ControlComponent::onPhysicsStep(Scene& scene, double dt) {
             rt.ran = true;
             ++rt.execs;
             executed = true;
+            if (want) publishProbe(rt);
             // 記録（時刻 = このステップの始まり = センサを読んだ時刻）。
             std::vector<double> row;
             row.reserve(1 + rt.inVals.size() + rt.outVals.size());
@@ -387,8 +419,10 @@ void ControlComponent::onPhysicsStep(Scene& scene, double dt) {
     // よらない。以前の「64 ステップに 1 回」は 30 Hz のシーンで 2 秒おきだった）。
     if (executed || !trans_.empty()) {
         const auto now = std::chrono::steady_clock::now();
-        if (now - lastStatus_ >= std::chrono::milliseconds(200)) {
+        // 検証が偽になったステップはすぐ（assert の一時停止で次の公開が来ないため）。
+        if (assertFailed_ || now - lastStatus_ >= std::chrono::milliseconds(200)) {
             lastStatus_ = now;
+            assertFailed_ = false;
             publishStatus();
         }
     }
@@ -1177,12 +1211,40 @@ void ControlComponent::applyOutputs(Scene& scene, Runtime& rt, double dt) {
                     b.lastApplied = v;
                     break;
                 }
+                const std::string& what = b.ref.target;
+                if (what.compare(0, 7, "assert:") == 0 || what.compare(0, 6, "check:") == 0) {
+                    // 検証: 偽になった瞬間（最初の評価で偽なら最初）に知らせる。assert は一時停止も。
+                    const bool wasTrue = b.applied ? b.lastApplied > 0.5 : true;
+                    if (wasTrue && !(v > 0.5)) {
+                        const bool stops = what[0] == 'a';
+                        AssertRecord& rec = asserts_[what];
+                        rec.stops = stops;
+                        rec.fails += 1;
+                        rec.lastTime = scene.physicsSimTime();
+                        LOGW("control", "%s failed at t = %.3f s (controller '%s')%s", what.c_str(),
+                             rec.lastTime, rt.desc.formula.c_str(), stops ? " - pausing" : "");
+                        char t[32];
+                        std::snprintf(t, sizeof(t), "%.3f", rec.lastTime);
+                        scene.editor().setStatus("検証 " + what + " が t = " + t + " s で偽になりました" +
+                                                 (stops ? "（一時停止）" : ""));
+                        if (stops) scene.postCommand(0, {{"cmd", "pause"}, {"paused", true}});
+                        assertFailed_ = true;
+                    }
+                    b.applied = true;
+                    b.lastApplied = v;
+                    break;
+                }
                 // scene:reset: 立ち上がりで 1 回頼む（物理のループが次のパスの始めに Reset）。
                 // xr:recenter: 立ち上がりで HMD の位置合わせを 1 回頼む（次に描くフレーム）。
+                // scene:pause / scene:stop: 立ち上がりで一時停止 / エディタへ（無い起動は一時停止）。
                 const double prev = b.applied ? b.lastApplied : 0.0;
                 if (prev <= 0.5 && v > 0.5) {
-                    if (b.ref.target == "xr.recenter") {
+                    if (what == "xr.recenter") {
                         scene.requestHmdRecenter();
+                    } else if (what == "pause" || (what == "stop" && !scene.editorEnabled())) {
+                        scene.postCommand(0, {{"cmd", "pause"}, {"paused", true}});
+                    } else if (what == "stop") {
+                        scene.postCommand(0, {{"cmd", "mode"}, {"mode", "editor"}});
                     } else {
                         scene.requestReset();
                     }
@@ -1496,6 +1558,64 @@ void ControlComponent::publishStatus() {
     status_["shm"] = std::move(shmChannels);
     status_["transmissions"] = std::move(trans);
     status_["tables"] = std::move(tables);
+    nlohmann::json asserts = nlohmann::json::array();
+    for (const auto& kv : asserts_) {
+        asserts.push_back({{"name", kv.first}, {"stops", kv.second.stops}, {"fails", kv.second.fails},
+                           {"time", kv.second.lastTime}});
+    }
+    status_["asserts"] = std::move(asserts);
+}
+
+void ControlComponent::swapInstance(Runtime& rt, std::unique_ptr<fml::FormulaInstance> next) {
+    if (!next) return;
+    const int n = rt.program ? rt.program->stateCount() : 0;
+    double* src = rt.instance ? rt.instance->stateData() : nullptr;
+    double* dst = next->stateData();
+    if (src && dst) {
+        for (int i = 0; i < n; ++i) dst[i] = src[i];
+    }
+    rt.instance = std::move(next);
+}
+
+void ControlComponent::publishProbe(Runtime& rt) {
+    const double* slots = rt.instance ? rt.instance->slotData() : nullptr;
+    if (!slots || !rt.program) return;
+    nlohmann::json values = nlohmann::json::object();
+    for (const fml::FormulaInstr& k : rt.program->instructions()) {
+        double v = 0.0;
+        if (k.op == fml::FormulaOp::Out) {
+            v = k.in[0] >= 0 ? slots[k.in[0]] : 0.0;
+        } else if (k.out[0] >= 0) {
+            v = slots[k.out[0]];
+        } else {
+            continue;  // 状態の取り込み（命令列の最後）は値を持たない
+        }
+        const std::string key = std::to_string(k.nodeId);
+        if (std::isfinite(v)) {
+            values[key] = v;
+        } else {
+            values[key] = nullptr;
+        }
+    }
+    nlohmann::json j;
+    j["formula"] = rt.desc.formula;
+    j["time"] = time_;
+    j["execs"] = rt.execs;
+    j["values"] = std::move(values);
+    std::string text = wizengine::jsonDumpLenient(j);
+    std::lock_guard<std::mutex> lk(mutex_);
+    probeValues_[rt.desc.formula] = std::move(text);
+}
+
+std::string ControlComponent::probeJson(const std::string& formula) {
+    std::lock_guard<std::mutex> lk(mutex_);
+    probeWanted_[formula] = std::chrono::steady_clock::now();
+    const auto it = probeValues_.find(formula);
+    if (it != probeValues_.end()) return it->second;
+    nlohmann::json j;
+    j["formula"] = formula;
+    j["values"] = nlohmann::json::object();
+    return wizengine::jsonDumpLenient(j);
 }
 
 nlohmann::json ControlComponent::statusJson() const {

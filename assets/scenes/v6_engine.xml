@@ -122,19 +122,16 @@
       <source line="joint:camLi.target = camlock_vtc(w, th, cLi, vtc)"/>
       <source line="joint:camLe.target = camlock(w, th, cLe)"/>
       <source line=""/>
-      <source line="# 気筒ごとの吸気 / 排気のバルブ（ローブの中心 = 点火順 1-2-3-4-5-6 の位相）"/>
-      <source line="joint:in1.target = lift(cRi, 2.1816616, Li)"/>
-      <source line="joint:ex1.target = lift(cRe, -2.1816616, Le)"/>
-      <source line="joint:in2.target = lift(cLi, 1.1344640, Li)"/>
-      <source line="joint:ex2.target = lift(cLe, 3.0543262, Le)"/>
-      <source line="joint:in3.target = lift(cRi, 0.0872665, Li)"/>
-      <source line="joint:ex3.target = lift(cRe, 2.0071286, Le)"/>
-      <source line="joint:in4.target = lift(cLi, -0.9599311, Li)"/>
-      <source line="joint:ex4.target = lift(cLe, 0.9599311, Le)"/>
-      <source line="joint:in5.target = lift(cRi, -2.0071286, Li)"/>
-      <source line="joint:ex5.target = lift(cRe, -0.0872665, Le)"/>
-      <source line="joint:in6.target = lift(cLi, -3.0543262, Li)"/>
-      <source line="joint:ex6.target = lift(cLe, -1.1344640, Le)"/>
+      <source line="# 気筒ごとの吸気 / 排気のバルブ（ローブの中心 = 点火順 1-2-3-4-5-6 の位相）。奇数の気筒は右バンク、"/>
+      <source line="# 偶数は左バンクのカム。"/>
+      <source line="ci = [2.1816616, 1.1344640, 0.0872665, -0.9599311, -2.0071286, -3.0543262]"/>
+      <source line="ce = [-2.1816616, 3.0543262, 2.0071286, 0.9599311, -0.0872665, -1.1344640]"/>
+      <source line="camIn = [cRi, cLi]"/>
+      <source line="camEx = [cRe, cLe]"/>
+      <source line="for i = 1, 6"/>
+      <source line="  joint:in{i}.target = lift(camIn[2 - mod(i, 2)], ci[i], Li)"/>
+      <source line="  joint:ex{i}.target = lift(camEx[2 - mod(i, 2)], ce[i], Le)"/>
+      <source line="end"/>
       <source line=""/>
       <source line="scope:vtc_deg = vtc * 180 / pi"/>
       <source line="scope:lift_in1_mm = joint:in1.pos * 1000"/>

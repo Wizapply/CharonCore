@@ -75,6 +75,38 @@ const std::vector<BuiltinDoc>& builtinDocs() {
         {"movavg", "movavg(x, n)", "直近 n 回の評価の平均（n は定数の整数 1..4096。埋まるまでは来た分の平均）。状態あり"},
         {"rand", "rand([seed])", "0..1 の一様乱数（評価ごとに次の値。seed は定数の整数、既定 1）。状態あり"},
         {"dt", "dt", "前回の評価からの時間 (s)"},
+        {"asin", "asin(x)", "逆正弦（-pi/2..pi/2）"},
+        {"acos", "acos(x)", "逆余弦（0..pi）"},
+        {"sinh", "sinh(x)", "双曲線正弦"},
+        {"cosh", "cosh(x)", "双曲線余弦"},
+        {"tanh", "tanh(x)", "双曲線正接"},
+        {"log10", "log10(x)", "常用対数"},
+        {"ge", "ge(a, b)", "a >= b なら 1（a >= b と書く）"},
+        {"le", "le(a, b)", "a <= b なら 1（a <= b と書く）"},
+        {"eq", "eq(a, b)", "a == b なら 1（a == b と書く。実数の一致なので計算した値どうしは避ける）"},
+        {"ne", "ne(a, b)", "a != b なら 1（a != b と書く）"},
+        {"and", "and(a, b)", "両方が真（0.5 より大きい）なら 1（a and b と書く）"},
+        {"or", "or(a, b)", "どちらかが真なら 1（a or b と書く）"},
+        {"xor", "xor(a, b)", "片方だけが真なら 1"},
+        {"not", "not(x)", "真なら 0、偽なら 1（not x と書く）"},
+        {"randn", "randn([seed])",
+         "標準正規分布の乱数（平均 0、標準偏差 1。評価ごとに次の値、seed は定数の整数）。状態あり"},
+        {"tdelay", "tdelay(x, T[, init, n])",
+         "時間遅れ: T 秒前の x（T は信号でよい、記録の間は直線で補間）。記録を始める前は定数 init、"
+         "n = 記録する評価の数（定数、既定 1024 = T / 評価の周期より大きく）。直達する。状態あり"},
+        {"poly", "poly(x, [c0, c1, ...])", "多項式 c0 x^(n-1) + … + c(n-1)（係数は定数の列、高次から）"},
+        {"lookup2", "lookup2(x, y, [xs], [ys], [z])",
+         "2 次元の表（xs・ys は昇順の区切り、z は x の行ごとに y の並び = nx * ny 個）。双線形補間、外は端の値"},
+        {"tf", "tf(u, [b...], [a...])",
+         "連続の伝達関数 b(s) / a(s)（係数は s の高次から、例 tf(u, [1], [0.5, 1]) = 1 / (0.5 s + 1)）。"
+         "評価の dt で厳密に離散化（零次ホールド）。分子が分母と同じ次数なら tf(…) + D * u に分けて起こす。"
+         "直達項を除いた部分は直達しない = 輪を切れる。次数 16 まで。状態あり"},
+        {"dtf", "dtf(u, [b...], [a...])",
+         "離散の伝達関数（z^-1 の昇順 = MATLAB の filter(b, a)。1 評価 = 1 サンプル。例 dtf(u, [0.5, 0.5], [1]) = "
+         "2 点の平均）。直達項 b0 / a0 は dtf(…) + D * u に分ける。状態あり"},
+        {"ss", "ss(u, [A], [B], [C], D)",
+         "連続の状態空間 x' = A x + B u、y = C x + D u（A は行ごと n x n、B と C は n 個、D は定数）。"
+         "評価の dt で厳密に離散化。D は ss(…) + D * u に分ける。状態あり"},
     };
     return t;
 }
@@ -93,7 +125,11 @@ const char* kSyntax = R"MD(# 計算式（Charon Core の制御器）の書き方
   `time` `dt` `pi` は予約語
 - 変数は後で代入するものも参照できる（フィードバック）。ただし輪の中に `delay` か `integrate` が
   無いとエラー（代数ループ）
-- 演算子: `+ - * / ^`（べき・右結合）、単項 `-`、比較 `> <`（1 / 0）、括弧
+- 演算子: `+ - * / ^`（べき・右結合）、単項 `-`、比較 `> < >= <= == !=`（1 / 0、連ねられない）、
+  論理 `and or not`（0.5 より大きい = 真、結果は 1 / 0）、括弧。優先順位は低い順に
+  `or` < `and` < `not` < 比較 < `+ -` < `* /` < 単項 `-` < `^`
+- 列 `[1, 2, 3]` … poly / lookup2 / tf / dtf / ss の係数にだけ書ける（要素は定数）。名前付きの定数にも
+  できる（`num = [1, 2]` → `tf(u, num, den)`）
 
 ## 関数（def）
 ```
@@ -112,6 +148,38 @@ r1, _ = polar(a, b)               # 複数の値は左辺に並べる（要ら�
 - 状態を持つブロック（lag / delay / integrate / pid …）は呼び出しごとに別の状態
 - 定数を渡した引数はブロックの係数（pid のゲインなど）にも使える
 - 標準ライブラリ（下）と同じ名前を def で書く・変数に代入すると、その式では自分の方が勝つ
+
+## 繰り返し・列・有効ブロック・状態機械
+```
+N = 6
+for i = 1, N                      # 範囲は定数（数・前に書いた名前付きの定数）。刻みは for i = 6, 1, -1
+  p[i] = cylinder(th, i)          # 添字つきの名前 p[1] … p[6]（添字は定数の整数に畳める式）
+  body:piston{i}.fy = p[i]        # 信号名に番号を差し込む {式}
+end
+v = [a, b, c]                     # 列: 要素は v[1] v[2] v[3]
+out s = sum(v) + mean(p2)         # 集計: sum prod mean minof maxof len dot(a, b) norm
+when key:space > 0                # 有効ブロック: 条件が真の間だけ進む（偽の間は値を保つ）
+  x = integrate(u)
+end
+on increased(key:s)               # on c = when rising(c)（立ち上がりの評価だけ）
+  n = delay(n) + 1
+end
+machine mode = idle               # 状態機械（最初の状態 idle）
+  idle -> run when key:space > 0
+  run -> stop after 5             # 今の状態に入ってから 5 秒
+  stop -> idle when mode:time > 1 and u < 0.5
+end
+out m = mode                      # 状態の番号（書いた順、最初の状態が 0）
+out r = mode:run                  # 今その状態なら 1、mode:time = 今の状態に入ってからの時間
+```
+- for は読み込みの時点で開く（中の関数の呼び出しは繰り返しごとに別の状態）。中の for の範囲に外の変数を使える。
+  関数の本体の中の for の範囲は数か一番外の名前付きの定数だけ。for の中で同じ名前に 2 回代入はできない
+  （添字つきの名前にする）
+- 添字・範囲・`{}` の中で畳める計算: `+ - * / ^`、`mod floor ceil round abs min max`
+- when の中で状態を止められるのは integrate lag delay ratelimit derivative pid と dt。rand randn movavg tdelay
+  tf dtf ss は when の中に書けない（外で計算する）。time は全体の時刻のまま
+- 遷移は書いた順に見て、最初に条件が真の 1 本だけ（1 評価に 1 回）。遷移の条件の中の mode:状態 / mode:time は
+  前の評価の値
 
 ## 関数ファイル（use）
 - `use "lib/kinematics"` … `assets/formulas/lib/kinematics.fml` の def を読む（一番外にだけ書ける。

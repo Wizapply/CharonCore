@@ -1428,6 +1428,76 @@ WheelController**。`<body>` に `<vehicle>` 節を書いたオブジェクト�
   順に足す = 両方で同じ丸め。状態の数が params で決まる唯一のブロック = compile が数える）、
   `rand([seed])` = 0..1 の一様乱数（Park-Miller 16807 / 2^31 - 1 を double で厳密に。reset で種から）。
   時間の窓の移動平均は評価の周期 × n（`<controller period>` で決まる）。
+- **Simulink の基本ブロックに当たる組み込み**（2026-12-18。`Formula.h` の冒頭が正。どれもインタプリタと
+  `luaSource` に同じ式・同じ順で書き、LuaJIT とビット一致を確かめた）:
+  * 数学 `asin acos sinh cosh tanh log10`、比較 `ge le eq ne`（テキストは `>= <= == !=`）、論理
+    `and or xor not`（0.5 より大きい = 真、結果は 1 / 0。テキストは `a and b` `a or b` `not a`。優先順位は
+    低い順に or < and < not < 比較 < + - < * / < 単項 - < ^。比較は連ねられない）。字句は `>= <= == !=` を
+    2 文字の演算子として読む（`->` は今までどおり `-` と `>`）。`and or not` は予約語。
+  * `randn([seed])` = 標準正規の乱数（Park-Miller を 1 評価に 2 歩 + Box-Muller）。
+  * `tdelay(x, T[, init, n])` = 時間遅れ（T は信号、記録の間は直線補間、記録の前は init、記録 n 回 =
+    2..65536・既定 1024 が足りなければ一番古い値。状態 3 + 2n）。直達する。
+  * **列 `[a, b, …]`**（`Expr::List`）: 係数に列を持つブロックだけに書ける（要素は定数、名前付きの定数
+    `num = [1, 2]` にもでき、def の引数でも渡せる）。ノードの params は「列の長さ（列の数だけ）+ 列の
+    中身 + 数」で、形はノードの種類の `FormulaKindInfo::shape`（'L' = 列、'N' = 数）、分けるのは
+    `formulaShapeSplit` / `formulaShapeJoin`。テキストへ起こすと列の形で書く。
+  * `poly(x, [c])`（Horner）・`lookup2(x, y, [xs], [ys], [z])`（2 次元の表。z は x の行ごと、双線形補間、
+    外は端の値）・`tf(u, [b], [a])`（連続の伝達関数、s の高次から）・`dtf(u, [b], [a])`（z^-1 の昇順 =
+    MATLAB の filter）・`ss(u, [A], [B], [C], D)`。tf / dtf / ss は可制御正準形の状態空間にして
+    （`formulaLinearSystem`、次数 16 まで）、**連続は評価の dt で厳密に離散化**（零次ホールド =
+    [[A, B], [0, 0]] dt の指数関数をスケーリングと 2 乗 + 18 項のテイラーで。dt が変わったときだけ
+    計算し直して状態に持つ）= 硬い系・粗い刻みでも安定。どれも**直達しない**（出力 = C x、更新は
+    命令列の最後の TfStore）= integrate と同じく輪を切れる（`formulaBreaksFeedback`、formulaview.js も）。
+    直達項 D はノードに持てないので、数式のテキストは `tf(u, …) + D * u` に分けて起こす
+    （`formulaSplitDirect`。分子の先頭はちょうど 0）。ノードエディタで直達のある係数を書くと compile の
+    エラー。作業領域（離散化の行列）は実体ごとに 1 つ（`FormulaProgram::workSize`）。
+  * std.fml に足した関数: `integrator(x, x0, lo, hi, reset)`（範囲とリセットのある積分、直達しない）・
+    `trapz`・`difference`・`quantize`・`backlash`・`coulomb`・`wrapto`・`whitenoise(psd, seed)`・`relay`・
+    `zoh(x, T)`・`dcmotor(V, w, R, L, ke, kt) -> (torque, i)`（電流は厳密な一次の解 = L / R が刻みより短くても安定）。
+  * 確認: スクラッチの検査で全部の新しいブロックを 1 つの式に入れて C++ / LuaJIT / テキストの往復が
+    一致、値（tf の 1 次のステップが 1 - e^-1 に 1e-12、時定数 1 ms を 0.1 s 刻みで回しても 1、
+    無減衰の振動の ss が (1 - cos wt) / w^2 に 1e-11、(s + 1)/(s + 2) のステップ、dtf の FIR と IIR、
+    tdelay の正弦・初期値・補間、lookup2 の角・双線形・範囲外、poly、randn の平均と標準偏差、論理の
+    優先順位、integrator の頭打ちとリセット、backlash、dcmotor の拘束電流）、エラーの文（列を信号に使う・
+    分子の次数が高い・表の数の不足・定数でない列・比較の連ね）。同梱の全シーンが従来どおり一致。
+    実機（web モード）で /formula/check・/formula/run と、シーンの制御器で tf・tdelay・lookup2・論理が
+    理論値どおり。
+- **繰り返し・列・有効ブロック・状態機械**（2026-12-18。`FormulaText.cpp`。書き方は FormulaSpec.cpp の
+  「繰り返し・列・有効ブロック・状態機械」）。どれもテキストの段階で普通の文に開くだけ = グラフと実行系は
+  無変更（C++ と LuaJIT の一致・テキストの往復もそのまま）:
+  * **`for i = a, b[, step] … end`**: **読み込みの時点で開く**（`Parser::unroll`。中の文を変数 = 数にして
+    並べる）。関数の展開より前なので、中の関数の呼び出しは繰り返しごとに別の状態になる。中の for は外の
+    for を開くときに開く（中の範囲に外の変数を使える）。範囲は数か、それより前に書いた一番外の名前付きの
+    定数（`Parser::knownConsts`）。関数の本体の中も書ける（範囲は同じ規則 = 引数は使えない）。10000 回まで。
+  * **添字つきの名前 `p[i]`**（`Expr::Index`、左辺は `Statement::targetIndex`）: 展開で添字を定数の整数に
+    畳んで `"p[3]"` という名前の変数にする（`Expander::indexName`、定数は一番外の名前付きの定数を数に畳んだ
+    表 `topConsts`）。関数の本体の局所の名前は元の名前で見る（`baseName`）。
+  * **信号名への差し込み `body:piston{i}.fy`**（字句は信号名の中の `{…}` を読む。`"…{N}…"` も）: for を
+    開くとき（と一番外の文の読み込みの直後）に `{}` の中を式として畳んで整数を入れる（`Parser::interpolate`）。
+    畳めない `{}` は展開でエラー。
+  * 添字・範囲・`{}` で畳める計算に `mod floor ceil round abs min max` を足した（`constValue`。実行時の
+    ブロックと同じ式）。
+  * **列 `v = [a, b, c]`**: 要素の文 `v[1]` … を出す（`Expander::push`。列の長さは `listLens`）。集計
+    `sum prod mean minof maxof len dot norm` は展開で足し算などに開く（`listCall`。引数は列の名前か `[..]`。
+    同じ名前の def・use の関数があればそちらが勝つ）。
+  * **有効ブロック `when 条件 … end` / `on 条件 … end`**（on = `when rising(条件)`）: 中の文（中で呼んだ
+    関数の文も）に条件の変数（`when#N`、入れ子は外 and 中）の印を付け、展開の後で `gateStatements` が
+    「無効な間は前の値を保つ」形に直す: `x = select(g, 式, delay(x))`、中の integrate / pid は入力を 0、
+    lag は時定数を 1e300、delay / ratelimit は入力を自分の前の値、derivative は入力を保持、dt は 0。
+    rand randn movavg tdelay tf dtf ss は止められないのでエラー。time は全体の時刻。キーワード
+    （for when on machine）は文の頭で続きが代入でないときだけ = 変数の名前としても使える（std.fml の
+    `timer(on)` のように）。
+  * **状態機械 `machine M = 最初の状態` / `元 -> 先 when 条件` / `元 -> 先 after 秒` / `end`**（一番外だけ）:
+    `desugarMachines` が `M#prev = delay(M, 0)`・`M#tp`（前の状態に入ってからの時間）・`M`（前の状態ごとに
+    遷移を書いた順に見て最初に真の行き先）・`M#tin` の文に開く。式の中の `M:状態` は `(M == 番号)`、
+    `M:time` は今の状態に入ってからの時間（遷移の条件の中では前の評価の値 = 輪にならない）。状態の番号は
+    書いた順（最初の状態が 0）。
+  * **見本**: V6 の valvetrain のバルブ 12 行を `for i = 1, 6` と列（`ci` `ce` `camIn` `camEx`）・
+    `joint:in{i}.target` で書き直した（元の式とビット一致）。
+  * 確認: スクラッチの検査（展開と手で開いた式の一致・LuaJIT と一致・往復: for と添字・入れ子の for と
+    繰り返しごとの状態・集計・列の要素・def に列を渡す・when で積分 / delay / 出力 / lag が止まる・入れ子の
+    when・on で立ち上がりを数える・状態機械の遷移の順・信号名の差し込み、エラーの文）、同梱の全シーンと
+    書き直した式が従来どおり一致。
 - **数式テキストの往復の不具合を直した**: `formulaToText` が `a + (b - c)` / `a * (b / c)` の
   右の括弧を外していて（数学では同じだが浮動小数点の丸めの順が違う）、読み戻すと末尾の桁が
   ずれた。右が同じ優先順位なら + と * でも括弧を残す。
@@ -1557,8 +1627,19 @@ WheelController**。`<body>` に `<vehicle>` 節を書いたオブジェクト�
   コマンドは edit.formula.add / remove / text、edit.fnode.add / set / remove、
   edit.fwire.add / remove で、すべて EditorComponent → Op → 物理スレッド
   （イベントと同じ配管）。
-- **未**: vec3 / 行列の信号、サブシステム（式の入れ子）、ノードの値の
-  ライブ表示（デバッグバッジ）。
+- **ノードの値のライブ表示**（2026-12-18）: シミュレート中にノードエディタで計算式を開いていると、
+  各ノードの見出しに今の値の札（`.fVal`）が出る（app.js の `fUpdateValues`、0.25 秒ごとに
+  `GET <prefix>/control/values?formula=名前` → `{formula, time, execs, values:{ノード id: 値}}`。札は DOM を
+  組み直さずに書き換える）。階層の見え方（formulaview.js）では関数の箱に出力の値、中の引数 / 出力の
+  ピンにその値（`fvValueIds`）。**値は LuaJIT からは読めない**（Lua の局所変数）ので、頼まれている間だけ
+  ControlComponent がその式を **インタプリタへ差し替えて**回す（`swapInstance` が状態の配列を写す =
+  `FormulaInstance::stateData`。両方の実行系は同じ状態の並び・ビット一致なので計算はそのまま続く）。
+  3 秒頼まれなければ LuaJIT へ戻す（同じく状態を写す）。値はインタプリタの値スロット
+  （`slotData`）から命令ごとに出す（`publishProbe`）。確認: 差し替えを挟んだ実行と LuaJIT だけの実行が
+  ビット一致（V6 の combustion / dyno・地震の quake・rig と、tf / 時間遅れ / 乱数 / movavg / when /
+  状態機械を入れた式。スクラッチの `--swap`）、実機で control_arm（19 ノード全部・見ている式だけ
+  interpreter に替わり、閉じると luajit に戻る）と V6 の combustion（312 項目・箱と中のピン）。
+- **未**: vec3 / 行列の信号、サブシステム（式の入れ子）。
 
 ## 制御器（ブロック線図。`src/control/` + `components/ControlComponent`）
 
@@ -1609,6 +1690,14 @@ Simulink の置き換えを目指す仕組みの第 1 段。**ノード式（�
   解き残しで細かく震え続ける（地震の部屋で 99 体中 34 体が 0.05〜0.14 m/s、位置は 1 mm 未満。反復
   80 回で止まるが物理が実時間の 0.48 倍に落ちる。眠らせても動き続ける部屋に載っているので眠れない）
   ので、待機画面のように止めて見せたい間はこれで止める。
+  **`scene:pause` / `scene:stop`**（アクチュエータ）= 立ち上がりで一時停止 / シミュレートを止めてエディタへ
+  （エディタの無い起動 = Window / XR モードでは一時停止）。`Scene::postCommand` で `pause {paused: true}`
+  （`pause` コマンドは `paused` の真偽があればその状態に、無ければ従来どおり切り替え）/ `mode {editor}` を頼む。
+  **検証 `assert:<ラベル>` / `check:<ラベル>`**（アクチュエータ、Simulink の Assertion）= 真（0.5 より大きい）で
+  あるべき条件。偽になった瞬間（最初の評価で偽なら最初）に LOGW とステータス（「検証 … が t = … s で偽に
+  なりました」）へ知らせ、assert は一時停止もする。真に戻るまで次は知らせない。回数と最後の時刻は `/scene` の
+  `control.asserts`（失敗したステップはすぐ公開する）。確認（実機・web モード）: check が理論値の時刻
+  （0.139 s → 0.14 s の評価）、assert で一時停止、scene:stop でエディタへ戻る。
   **UI**: アクチュエータ `ui:<Canvas>:<要素>.<性質>` = Canvas の要素の性質（数 1 つか真偽 = visible alpha
   enabled fontSize outline wrap。真偽は 0.5 より大きいと true）を書き換える。イベントの setUiProp と同じ
   実行時の上書き（`UiState::setNodeProp`）で、Reset・停止で設計値へ戻る。値が変わったときだけ書く。
@@ -1959,12 +2048,12 @@ Simulink の置き換えを目指す仕組みの第 1 段。**ノード式（�
   * HHT（`integrator="hht"`）は使えない: 力を速度の力積として入れる作りと合わず
     "Reached minimum allowable step size" で止まる。`projected` は安定するが
     数値の散逸が大きい（6800 rpm で −300 Nm 相当）。
-- **次の段（未）**: 実時間より速いバッチ実行と 1 ステップ実行（物理スレッドは
-  壁時計駆動なので、決定論的な再現にはここが要る）、ブロックごとの複数周期を
-  1 つの式の中で、パラメータの式（他のパラメータから計算する値）、
-  サブシステム（式を部品として入れ子にしてコンパイル時に平坦化）、ベクトル
-  信号（コンパイル時にスカラーへ展開）、離散伝達関数 / 状態空間ブロック、
-  状態機械（イベントグラフの拡張）、FMI / FMU の取り込み、制御器の C コード生成。
+- **次の段（未）**: 描画も配信もしない頭の無いバッチ実行（パラメータの掃引。いまは
+  最速 / runto / 1 ステップ実行まで = 上の「時間の速さ」の項）、ブロックごとの複数周期を
+  1 つの式の中で、パラメータの式（他のパラメータから計算する値）、ベクトルの
+  演算（いまは列の要素と集計・for まで）、FMI / FMU の取り込み、制御器の C コード生成。
+  （サブシステム = def、離散伝達関数 / 状態空間 = tf / dtf / ss、状態機械 = machine は済。
+  上の「計算式」の章）
 
 ## 遊星歯車式 AT（Chrono の 1D シャフト。`physics/ShaftNetworks` + `components/AtDriveline` + `src/transmission/`）
 
@@ -4731,6 +4820,20 @@ third_parties/   サブモジュール（Chrono, Eigen, Blaze, Thrust, LuaJIT, j
   「速さを掛けた実時間 − 追いつけずに捨てた時間」÷ 窓の実時間（進んだ
   ステップを数えると 0.01x では 0 と 0.02 の間でばたつくため）、`timeScale`
   が設定値で、警告は realtime < 0.95 × timeScale のとき。
+  **速送り・1 ステップ実行・指定時刻まで（2026-12-18）**: `timescale {scale}` は 64 まで（1 より大きい =
+  実時間より速く。追いつく上限 `kMaxCatchUp` も倍率ぶん広げ、間に合わなければ間に合うぶんだけ）、
+  `timescale {max: true}` = **最速**（`PhysicsTuning::turbo`。実時間を見ずに 1 パス 30 ms ずつ回せるだけ
+  回し、眠らずに yield。control_arm で約 120 倍・14000 Hz）。`step {count}` = 一時停止して物理を count
+  ステップだけ進める（`stepRequests`。1 パス 30 ms を超えるぶんは次のパスへ）、`runto {time}` = 今の走行の
+  始めからの時刻まで最速で回して一時停止（`runUntil`、届いたらステータスへ。エディタなら
+  シミュレートを始める、一時停止で取り消し）。どれも物理の刻み（dt）は同じ = 結果は普通に回したときと
+  同じ。**`simTotal`（/stats の simTime = 画面の t）は走行（`runGeneration`）が替わると 0 から数え直す**
+  = 表示の t・制御器の time・runto の時刻が同じ物差し。速送り中の描画の補間は前のパスで測った
+  「シミュレーション秒 / 実時間の秒」を `setTimeScale` に渡す（カメラの注文の保持は 1 倍より短くしない）。
+  `/stats` に `turbo` / `runUntil`。ブラウザは Scene タブの「⏱ 時間の速さ」に 最速・16x・4x・2x を足し、その下に
+  「⏭ 1 ステップ / ×10 / ⏩ 時刻まで」（`#stepRow`、シミュレート中だけ）。制御盤の窓の速さも同じ選択肢。
+  確認（実機・web モード）: 4x で 4.03 倍、最速で約 120 倍、1 / 10 ステップがちょうど dt / 10 dt、
+  runto がその時刻で一時停止。
 - **描画は物理の 2 フレームの間を補間する**（`Scene::buildRenderFrame`）。物理
   （既定 30 Hz）と描画（60 fps）は別の時計なので、最新の姿勢をそのまま描くと
   1 フレームに 0 / 1 / 2 ステップ進むフレームが不規則に混ざり、動く物と

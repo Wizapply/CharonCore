@@ -99,6 +99,10 @@ public:
     std::string samplesJson(std::uint64_t since, std::size_t maxRows = 4000) const;
     // 1 つの制御器の記録を CSV で（time, 入力..., 出力...）。空 = 先頭の制御器。
     std::string samplesCsv(const std::string& formula) const;
+    // 計算式のノードごとの今の値（{formula, time, backend, values:{ノード id: 値}}）。呼ぶたびに
+    // 「この式の値を見たい」を 3 秒延ばす（その間だけ制御器をインタプリタで回す = LuaJIT の
+    // 局所変数は読めないため。状態を写すので計算は続き、結果は同じ）。どのスレッドからでも。
+    std::string probeJson(const std::string& formula);
 
 private:
     struct Binding {
@@ -136,7 +140,12 @@ private:
         bool ran = false;
         std::uint64_t execs = 0;
         int failures = 0;
+        bool probing = false;  // ノードの値を見せるためにインタプリタへ差し替えている
     };
+    // 実体を差し替える（状態を写す = 同じ続きになる）。
+    static void swapInstance(Runtime& rt, std::unique_ptr<wizengine::formula::FormulaInstance> next);
+    // ノードの値（ブラウザのノードエディタが見ている計算式だけ。/control/values）。
+    void publishProbe(Runtime& rt);
 
     void rebuild(Scene& scene);
     void compile(Scene& scene, Runtime& rt,
@@ -210,6 +219,18 @@ private:
     std::map<std::string, double> params_;
     std::map<std::string, double> paramWrites_;  // このステップに式が書いた param:
     std::map<std::string, double> vars_;         // 変数（var:<名前>）の表
+    // 検証（assert:<ラベル> / check:<ラベル>）の記録。開始・Reset で空。
+    struct AssertRecord {
+        bool stops = false;       // assert（一時停止する）
+        long fails = 0;           // 偽になった回数
+        double lastTime = 0.0;    // 最後に偽になった時刻 (s)
+    };
+    std::map<std::string, AssertRecord> asserts_;
+    // ノードの値を見たい計算式（最後に頼まれた時刻。3 秒来なければやめる）と、その値の JSON
+    // （どちらも mutex_ の下）。
+    std::map<std::string, std::chrono::steady_clock::time_point> probeWanted_;
+    std::map<std::string, std::string> probeValues_;
+    bool assertFailed_ = false;  // このステップで検証が偽になった（状態をすぐ公開する）
     // キーを押した回数（key:<名前>）。開始・Reset で空 = 0 から数え直す。
     std::map<std::string, double> keys_;
     // 線分（ray:<名前>）: 書いた始点・向き・長さと、このステップに当てた結果の写し

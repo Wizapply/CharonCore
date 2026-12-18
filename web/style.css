@@ -413,6 +413,12 @@
                      margin: 0; background: #24262c; color: #c8ccd4;
                      border: 1px solid #3a3d45; border-radius: 5px; }
   .speedRow.slow { color: #f0c060; }
+  .speedRow.fast { color: #7fd0ff; }
+  .speedRow.fast select { border-color: #2a6a9a; color: #bfe6ff; background: #1c2c3a; }
+  .stepRow { display: flex; gap: 6px; }
+  .stepRow[hidden] { display: none; }
+  .stepRow button { flex: 1 1 auto; font-size: 12px; padding: 4px 6px; white-space: nowrap; }
+  .stepRow button.on { border-color: #2a6a9a; background: #1c2c3a; color: #bfe6ff; }
   .speedRow.slow select { border-color: #a07a2a; color: #f6dc9c; background: #3a3020; }
   #evtClear { cursor: pointer; }
   #evtClear:hover { color: #b8bcc4; }
@@ -929,6 +935,11 @@
   .ndNode.fvBox.mod { border-color: #a08a4f; background: #2a2618; }
   .ndNode.fvBox .ndTitleRow { cursor: grab; }
   .fvLine { margin-left: auto; font-size: 10px; color: #8a90a0; padding-left: 6px; }
+  /* 計算式のノードの今の値（シミュレート中。app.js の fUpdateValues） */
+  .fVal { flex: 0 0 auto; margin-left: auto; padding: 0 5px; border-radius: 6px; background: #17323a; color: #9fe6d4;
+          font: 11px ui-monospace, Consolas, monospace; white-space: nowrap; max-width: 110px;
+          overflow: hidden; text-overflow: ellipsis; }
+  .fVal + .fvLine, .fVal + .ndDel { margin-left: 4px; }
   .ndBody.fvOpen { cursor: pointer; color: #8fc1ff; font-size: 11px; }
   .ndBody.fvOpen:hover { text-decoration: underline; }
   .ndNode.fvPin { border-color: #8a6fbf; background: #241f2e; }

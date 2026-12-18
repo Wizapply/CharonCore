@@ -56,7 +56,9 @@ std::string controlSignalSpecText() {
          "| `scope:<ラベル>` | スコープとグラフに出すだけ（書く） |\n"
          "| `audiogroup:<グループ>.volume` | 音源のグループの音量の倍率（書く） |\n"
          "| `ui:<Canvas>:<要素>.<性質>` | UI の要素の性質（visible alpha enabled …、書く） |\n"
-         "| `scene:reset` `scene:freeze` `xr:recenter` | 立ち上がりで Reset / 0.5 より大きい間止める / HMD の視点合わせ（書く） |\n";
+         "| `scene:reset` `scene:freeze` `xr:recenter` | 立ち上がりで Reset / 0.5 より大きい間止める / HMD の視点合わせ（書く） |\n"
+         "| `scene:pause` `scene:stop` | 立ち上がりで一時停止 / シミュレートを止めてエディタへ（エディタの無い起動では一時停止）（書く） |\n"
+         "| `assert:<ラベル>` `check:<ラベル>` | 真であるべき条件（書く）。偽になった瞬間にログとステータスへ知らせ、assert は一時停止もする |\n";
     return o.str();
 }
 

@@ -57,8 +57,11 @@ public:
     void setSceneXmlProvider(std::function<std::string()> provider);
     // Served at "<prefix>/control?since=N": 制御器の記録（スコープ）の差分 JSON。
     // "<prefix>/control.csv?formula=名前": 1 つの制御器の記録を CSV で。
+    // "<prefix>/control/values?formula=名前": その計算式のノードごとの今の値（JSON。ノード
+    // エディタが見ている間だけ頼む = 頼まれた式は制御器がインタプリタで回す）。
     void setControlProviders(std::function<std::string(std::uint64_t)> samples,
-                             std::function<std::string(const std::string&)> csv);
+                             std::function<std::string(const std::string&)> csv,
+                             std::function<std::string(const std::string&)> values = {});
 
     // 計算式の道具（保存しない・シーンを書き換えない = どのページからでも）:
     //   GET  "<prefix>/formula/spec"  … 書き方の仕様（Markdown）
@@ -120,6 +123,7 @@ private:
     std::function<std::string()> sceneXmlProvider_;
     std::function<std::string(std::uint64_t)> controlProvider_;
     std::function<std::string(const std::string&)> controlCsvProvider_;
+    std::function<std::string(const std::string&)> controlValuesProvider_;
     FormulaToolsHandler formulaTools_;
     std::string clipRoot_;
     std::function<bool(const std::string&)> clipAllowed_;

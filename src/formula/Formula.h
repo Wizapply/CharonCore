@@ -62,6 +62,36 @@
 //                                         埋まるまでは来た分の平均）。状態 2 + n
 //   rand params="seed"                 … 0..1 の一様乱数（Park-Miller。種は 1..2^31-2 の整数、
 //                                         既定 1。評価ごとに次の値、reset で種から）。状態 1
+//
+// ---- 数学・比較・論理（真 = 0.5 より大きい、結果は 1 / 0）---------------------
+//   asin acos sinh cosh tanh log10      … 1 入力
+//   ge le eq ne                         … a >= b、a <= b、a == b、a != b
+//   and or xor                          … 2 入力の論理
+//   not                                 … 1 入力の論理
+//
+// ---- 雑音・時間遅れ・表・多項式 ------------------------------------------------
+//   randn params="seed"                … 標準正規分布の乱数（rand と同じ Park-Miller を 1 評価に
+//                                         2 回進めて Box-Muller）。状態 1
+//   tdelay(x, T) params="init n"       … 時間遅れ: T 秒前の x（記録した点の間は直線で補間）。
+//                                         T <= 0 は x そのまま、記録を始める前（t - T < 0）は init、
+//                                         記録が足りない（T が n 回の評価より長い）ときは一番古い
+//                                         値。n = 記録する評価の数（2..65536、既定 1024）。
+//                                         状態 3 + 2n。直達する（輪は delay で切る）
+//
+// ---- 列の係数を持つブロック（shape。params = 列の長さ（列の数だけ）+ 列の中身 + 数）----
+//   poly(x) shape="L"                  … 多項式 c0 x^(n-1) + … + c(n-1)（Horner。列 = 係数、高次から）
+//   lookup2(x, y) shape="LLL"          … 2 次元の表（列 = x の区切り・y の区切り・値 z。z は
+//                                         x の行ごとに y の並び = z[i * ny + j]）。双線形補間、範囲の
+//                                         外は端の値
+//   tf(u) shape="LL"                   … 連続の伝達関数（分子・分母の係数、s の高次から）
+//   dtf(u) shape="LL"                  … 離散の伝達関数（分子・分母の係数、z^-1 の昇順 = MATLAB の
+//                                         filter(b, a)）。1 評価 = 1 サンプル
+//   ss(u) shape="LLLN"                 … 連続の状態空間（A は行ごと n x n、B、C、D）
+//   どれも直達しない（出力 = いまの状態から C x、状態の更新は命令列の最後）= integrate と
+//   同じくフィードバックの輪を切れる。**直達項 D（分子と分母が同じ次数・ss の D）はノードに
+//   持てない**: 数式のテキストは tf(u, …) + D * u に分けて起こす（formulaSplitDirect）。
+//   連続の系は評価の dt で厳密に離散化する（零次ホールド = 行列の指数関数。dt が変わったときだけ
+//   計算し直す）= 硬い系でも刻みが粗くても安定。次数は 16 まで。状態 n（連続は + 2 + n^2 + n）
 namespace wizengine {
 namespace formula {
 
@@ -126,11 +156,30 @@ struct FormulaKindInfo {
     int inputs;
     int outputs;
     int states;
+    // 係数に列を持つブロック（poly / lookup2 / tf / dtf / ss）の引数の形: 'L' = 列、'N' = 数。
+    // nullptr = 係数は数の並び（params をそのまま）。列を持つ種類の params は
+    // 「列の長さ（列の数だけ）+ 列の中身を順に + 数」（formulaShapeSplit が分ける）。
+    const char* shape = nullptr;
 };
 const FormulaKindInfo* formulaKind(const std::string& kind);
 // 入力が出力へ直達しないノード（delay / integrate）。ワイヤーの循環検査と整列は、
 // このノードへ入る線を「同じティックの依存」として数えない。
 bool formulaBreaksFeedback(const std::string& kind);
+// 列を持つ種類の params を列と数に分ける（形が合わなければ false と理由）。
+bool formulaShapeSplit(const char* shape, const std::vector<double>& params,
+                       std::vector<std::vector<double>>& lists, std::vector<double>& numbers,
+                       std::string& error);
+// 列と数から params を作る（formulaShapeSplit の逆）。
+std::vector<double> formulaShapeJoin(const std::vector<std::vector<double>>& lists,
+                                     const std::vector<double>& numbers);
+// tf / dtf / ss の係数を状態空間 x' = A x + B u（dtf は x[k+1] = …）、y = C x + D u に直す
+// （可制御正準形。A は行ごと）。n = 0 は直達だけの系。
+bool formulaLinearSystem(const std::string& kind, const std::vector<double>& params, int& n,
+                         std::vector<double>& A, std::vector<double>& B, std::vector<double>& C,
+                         double& D, std::string& error);
+// 直達項 D を除いた係数（tf / dtf は分子 - D 分母、先頭はちょうど 0。ss は D = 0）。
+std::vector<double> formulaSplitDirect(const std::string& kind, const std::vector<double>& params,
+                                       double D);
 // 語彙の一覧（UI の追加メニュー用）。
 const std::vector<FormulaKindInfo>& formulaKinds();
 
@@ -144,8 +193,12 @@ enum class FormulaOp {
     Time, Gain, Saturate, Deadzone, Delay, Derivative, RateLimit, Pid,
     // 丸め・剰余・移動平均・乱数
     Floor, Ceil, Round, Mod, MovAvg, Rand,
-    // delay / integrate の取り込み（命令列の最後。in[0] = 入力、index = 状態の先頭）
-    DelayStore, IntegrateStore,
+    // 数学・比較・論理
+    Asin, Acos, Sinh, Cosh, Tanh, Log10, Ge, Le, Eq, Ne, And, Or, Xor, Not,
+    // 雑音・時間遅れ・表・多項式・線形系
+    Randn, TDelay, Lookup2, Poly, Tf,
+    // delay / integrate / tf の取り込み（命令列の最後。in[0] = 入力、index = 状態の先頭）
+    DelayStore, IntegrateStore, TfStore,
 };
 
 struct FormulaInstr {
@@ -165,6 +218,12 @@ public:
     virtual bool eval(const double* in, double* out, double dt) = 0;
     virtual void reset() = 0;
     virtual const char* backend() const = 0;
+    // 状態の配列（stateCount 個。インタプリタと LuaJIT で並びが同じ = 写せば同じ続きになる。
+    // 制御器がノードの値を見せる間だけインタプリタへ差し替えるのに使う）。
+    virtual double* stateData() = 0;
+    // 最後の評価の値スロット（slotCount 個 = ノードの値）。インタプリタだけ、LuaJIT は nullptr
+    // （値は Lua の局所変数にあって読めない）。
+    virtual const double* slotData() const { return nullptr; }
 };
 
 // 実体（インタプリタ / LuaJIT）はプログラムを shared_ptr で持つ。必ず
@@ -186,6 +245,7 @@ public:
     int outputCount() const { return outputs_; }
     int slotCount() const { return slots_; }
     int stateCount() const { return states_; }
+    int workSize() const { return work_; }
 
     // C++ の参照インタプリタで実体を作る。
     std::unique_ptr<FormulaInstance> interpret() const;
@@ -200,6 +260,7 @@ private:
     int outputs_ = 0;
     int slots_ = 0;
     int states_ = 0;
+    int work_ = 0;  // tf / dtf / ss の作業領域（実体ごと 1 つ、ブロックの間で使い回す）
 };
 
 // 実行に効く中身（ノードの種類・名前・係数とワイヤー）の要約。ノードの

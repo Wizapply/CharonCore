@@ -41,8 +41,8 @@
   };
 
   // 時間の速さの選択肢（app.js の TIME_SCALES と同じ。単独のページには app.js が無い）。
-  const PANEL_SPEEDS = [1, 0.5, 0.25, 0.1, 0.05, 0.02, 0.01];
-  const panelSpeedLabel = (v) => (v >= 0.1 ? +v.toFixed(2) : +v.toFixed(3)) + 'x';
+  const PANEL_SPEEDS = ['max', 16, 4, 2, 1, 0.5, 0.25, 0.1, 0.05, 0.02, 0.01];
+  const panelSpeedLabel = (v) => v === 'max' ? '最速' : (v >= 0.1 ? +v.toFixed(2) : +v.toFixed(3)) + 'x';
 
   const PANEL_HTML = `<!doctype html>
 <html lang="ja"><head><meta charset="utf-8"><title>制御盤 - Charon</title>
@@ -219,9 +219,14 @@
     spd.innerHTML = PANEL_SPEEDS.map((v) =>
       '<option value="' + v + '">' + panelSpeedLabel(v) + '</option>').join('');
     spd.addEventListener('change', () => {
-      const v = Math.min(1, Math.max(0.01, +spd.value || 1));
+      if (spd.value === 'max') {
+        send('timescale', { max: true });
+        if (panel.stats) panel.stats.turbo = true;
+        return;
+      }
+      const v = Math.min(64, Math.max(0.01, +spd.value || 1));
       send('timescale', { scale: v });
-      if (panel.stats) panel.stats.timeScale = v;
+      if (panel.stats) { panel.stats.timeScale = v; panel.stats.turbo = false; }
     });
     $('bAddChart').addEventListener('click', panelAddChart);
     $('bEdit').addEventListener('click', () => {
@@ -388,13 +393,14 @@
     const sim = panelSim();
     const paused = sim && panelPaused();
     const scale = (panel.stats && panel.stats.timeScale) || 1;
+    const turbo = !!(panel.stats && (panel.stats.turbo || panel.stats.runUntil >= 0));
     // エディタの無い起動（Window モード）は ■ 停止（エディタへ戻る）を出さない。
     const hasEditor = !sceneData || sceneData.editorEnabled !== false;
     d.getElementById('scn').textContent = (sceneData && sceneData.sceneFile) || '(無題のシーン)';
     const st = d.getElementById('state');
     st.textContent = !sim ? '■ エディタ（停止中）'
       : paused ? '⏸ 一時停止中'
-      : '● シミュレート中' + (scale < 0.999 ? '（' + panelSpeedLabel(scale) + '）' : '');
+      : '● シミュレート中' + (turbo ? '（最速）' : Math.abs(scale - 1) > 0.001 ? '（' + panelSpeedLabel(scale) + '）' : '');
     st.classList.toggle('run', sim && !paused);
     st.classList.toggle('pause', paused);
     d.getElementById('bPlay').disabled = sim && !paused;
@@ -403,8 +409,10 @@
     d.getElementById('bStop').disabled = !sim;
     d.getElementById('bReset').disabled = !sim;
     const spd = d.getElementById('speed');
-    if (d.activeElement !== spd) {
-      let opt = Array.from(spd.options).find((o) => Math.abs(+o.value - scale) < 1e-6);
+    if (d.activeElement !== spd && panel.stats && panel.stats.turbo) {
+      spd.value = 'max';
+    } else if (d.activeElement !== spd) {
+      let opt = Array.from(spd.options).find((o) => o.value !== 'max' && Math.abs(+o.value - scale) < 1e-6);
       if (!opt) {  // 選択肢に無い値（AI や /input で入れた値）もそのまま見せる
         spd.querySelectorAll('option.custom').forEach((o) => o.remove());
         opt = d.createElement('option');

@@ -110,6 +110,41 @@ def pulse(trig, width) -> y
   age = select(rising(trig), 0, delay(age, 1e300) + dt)
   y = age < width
 end
+# リレー: x が on を超えたら yon、off を下回ったら yoff、間は前の値（最初は yoff）
+def relay(x, on, off, yon, yoff) = select(hysteresis(x, off, on), yon, yoff)
+# 零次ホールド: T 秒ごとに x を取り込んで次まで保つ（最初の評価で取り込む）
+def zoh(x, T) -> y
+  k = floor(time / T + 1e-9)
+  y = select(k > delay(k, -1), x, delay(y))
+end
+
+# ---- 積分と不連続（Simulink の基本ブロックに当たるもの）
+# 範囲とリセットのある積分（前進オイラー）。最初の評価と reset が真の間は x0、lo..hi に収める
+# （範囲の外へ積まない = アンチワインドアップ）。出力は x に直達しないので輪を切れる
+def integrator(x, x0, lo, hi, reset) -> y
+  yp = select(time > 0, delay(yn), x0)
+  y = clamp(select(reset, x0, yp), lo, hi)
+  yn = clamp(y + x * dt, lo, hi)
+end
+# 台形則の積分（最初の評価で x0）。前進オイラーより正確だが x に直達する（輪は delay で切る）
+def trapz(x, x0) -> y
+  y = select(time > 0, delay(y) + (x + delay(x)) * 0.5 * dt, x0)
+end
+# 前の評価との差（最初の評価は 0）
+def difference(x) = x - select(time > 0, delay(x), x)
+# 刻み q に丸める（量子化）
+def quantize(x, q) = q * round(x / q)
+# バックラッシュ（ガタ）: 出力は幅 width の遊びの中では動かず、端に当たると x に付いていく
+def backlash(x, width) -> y
+  yp = select(time > 0, delay(y), x)
+  y = clamp(yp, x - width / 2, x + width / 2)
+end
+# クーロン摩擦 + 粘性（速度 v、クーロンの力 fc、粘性の係数 kv）
+def coulomb(v, fc, kv) = fc * sign(v) + kv * v
+# x を lo..hi に折り返す（周期 hi - lo）
+def wrapto(x, lo, hi) = lo + mod(x - lo, hi - lo)
+# 帯域制限ホワイトノイズ（パワースペクトル密度 psd、評価の周期で標本化。seed は定数）
+def whitenoise(psd, seed) = sqrt(psd / max(dt, 1e-12)) * randn(seed)
 
 # ---- 信号の発生（time = 制御器の実行開始からの時間）
 # 時刻 t0 で 0 から amp へ上がるステップ
@@ -248,3 +283,11 @@ def air_density(p, T) = p / (287.05 * T)
 def kinetic(m, v) = 0.5 * m * v * v
 # 仕事率 W（トルク × 角速度、力 × 速度）
 def power(f, v) = f * v
+# 直流モーター（電圧 V、回転の角速度 w、巻線の抵抗 R・インダクタンス L、逆起電力定数 ke、トルク定数 kt）:
+# トルクと電流。電流は評価ごとに厳密に解く（L / R が刻みより短くても安定）。最初の評価は電流 0
+def dcmotor(V, w, R, L, ke, kt) -> (torque, i)
+  i = select(time > 0, delay(inext), 0)
+  iss = (V - ke * w) / R
+  inext = iss + (i - iss) * exp(-R * dt / L)
+  torque = kt * i
+end

@@ -194,11 +194,22 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
     }
     if (!sensor && kind == "scene") {
         const std::string what = name.substr(name.find(':') + 1);
-        if (what != "reset" && what != "freeze") {
-            error = "\"" + name + "\": unknown scene actuator (scene:reset, scene:freeze)";
+        if (what != "reset" && what != "freeze" && what != "pause" && what != "stop") {
+            error = "\"" + name + "\": unknown scene actuator (scene:reset, scene:freeze, scene:pause, scene:stop)";
             return false;
         }
         out = SignalRef{Source::Scene, what, Quantity::None, ""};
+        return true;
+    }
+    if (!sensor && (kind == "assert" || kind == "check")) {
+        // 検証: 真（0.5 より大きい）であるべき条件。偽になった瞬間に知らせる（assert は一時停止も）。
+        // scene: と同じく Source::Scene で運ぶ（target = "assert:名前"）。
+        const std::string what = name.substr(name.find(':') + 1);
+        if (what.empty()) {
+            error = "\"" + name + "\": needs a label (" + kind + ":<label>)";
+            return false;
+        }
+        out = SignalRef{Source::Scene, kind + ":" + what, Quantity::None, ""};
         return true;
     }
     if (!sensor && kind == "xr") {
@@ -334,7 +345,7 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
         error = "\"" + name + "\": unknown signal kind \"" + kind + "\" (" +
                 (sensor ? "time, body:, joint:, vehicle:, trans:, table:, air:, gravity:, ray:, param:, var:, shm:, key:"
                         : "body:, joint:, vehicle:, trans:, table:, air:, gravity:, ray:, emitter:, audio:, audiogroup:, "
-                          "contact:, ui:, param:, var:, shm:, scene:, xr:, scope:") +
+                          "contact:, ui:, param:, var:, shm:, scene:, xr:, assert:, check:, scope:") +
                 ")";
         return false;
     }

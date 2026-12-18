@@ -28,7 +28,14 @@
 //     time / dt / pi は予約語（時刻・刻み・円周率）。
 //   * 変数は後で代入するものも参照できる（フィードバック）。ただし輪の中に
 //     delay か integrate が無いとエラー（代数ループ）。
-//   * 演算子: + - * / ^（べき）、単項 -、比較 > <（1 / 0）、括弧。
+//   * 演算子: + - * / ^（べき）、単項 -、比較 > < >= <= == !=（1 / 0）、論理 and or not
+//     （0.5 より大きい = 真）、括弧。優先順位は低い順に or < and < not < 比較 < + - < * / <
+//     単項 - < ^。
+//   * 列 [1, 2, 3] は poly / lookup2 / tf / dtf / ss の係数と名前付きの列（v = [a, b] → v[1] v[2]）。
+//     集計 sum prod mean minof maxof len dot norm（展開で足し算などに開く。同じ名前の def が勝つ）。
+//   * for i = 1, N … end（読み込みで開く）、添字つきの名前 p[i]、信号名への差し込み body:piston{i}.fy、
+//     when 条件 … end / on 条件 … end（有効ブロック = gateStatements）、machine 名前 = 最初の状態 … end
+//     （状態機械 = desugarMachines）。書き方は FormulaSpec.cpp の「繰り返し・列・有効ブロック・状態機械」。
 //     定数どうしの計算はその場で畳む（-40 は定数 1 個）。
 //   * 関数（右の数字の引数は**定数**でなければならない = ノードの係数）:
 //       sin cos tan atan exp log sqrt abs sign(x)   min max pow atan2(a, b)
@@ -38,6 +45,9 @@
 //       ratelimit(x, rise, fall)  pid(e, kp[, ki, kd, lo, hi, tf])
 //       curve(x, x0, y0, x1, y1, ...)
 //       floor(x)  ceil(x)  round(x)  mod(a, b)  movavg(x, n)  rand([seed])
+//       asin acos sinh cosh tanh log10(x)  xor(a, b)  randn([seed])  tdelay(x, T[, init, n])
+//       poly(x, [c])  lookup2(x, y, [xs], [ys], [z])  tf(u, [b], [a])  dtf(u, [b], [a])
+//       ss(u, [A], [B], [C], D)（tf / dtf / ss の直達項は kind(…) + D * u に分けて起こす）
 //     （clamp と saturate の違い: clamp の範囲は信号でよい、saturate は定数）
 //
 //   * 関数（def）。同じ形の式を何度も書かずに済む。使う所より後に書いてもよい:

@@ -1970,7 +1970,8 @@ void Scene::updateCameraRigs(const std::vector<BodyTransform>& poses,
     };
     // 注文の保持時間は実時間で数えるので、スローモーションでは速さで割って
     // 伸ばす（0.01 倍の 30 Hz では注文が 3.3 秒に 1 回しか来ない）。
-    const double hold = ed::kCameraHoldSeconds / std::max(0.01, timeScale());
+    // 速送り（1 より速い）では実時間の保持を縮めない（描画のフレームの間に注文が切れて揺れるため）。
+    const double hold = ed::kCameraHoldSeconds / std::max(0.01, std::min(1.0, timeScale()));
     auto fresh = [now, hold](double stamp) {
         return stamp >= 0.0 && now - stamp <= hold;
     };

@@ -200,7 +200,7 @@ function fvLayout(view) {
     const a = idx[w.from], b = idx[w.to];
     if (a === undefined || b === undefined || a === b) continue;
     const tb = items[b];
-    if ((tb.type === 'node') && (tb.n.type === 'delay' || tb.n.type === 'integrate')) continue;
+    if ((tb.type === 'node') && ['delay', 'integrate', 'tf', 'dtf', 'ss'].includes(tb.n.type)) continue;
     preds[b].push(a);
     succs[a].push(b);
   }
@@ -293,6 +293,22 @@ function fvMoved(num, x, y) {
   fvPosOf[g.name][level][it.key] = { x: x, y: y };
 }
 function fvItemFromNum(num) { return fvView ? fvView.byNum[num] || null : null; }
+
+// 値の札に出すノード id（ノードはそのもの、箱は出力、引数のピン / 出力のピンはその値を出す
+// ノード。app.js の fUpdateValues が使う）。
+function fvValueIds(num) {
+  const it = fvItemFromNum(num);
+  if (!it) return [num];
+  if (it.type === 'node' || it.type === 'shared') return [it.n.id];
+  if (it.type === 'box') return (it.group.outputNodes || []).filter((x) => x >= 0);
+  const f = currentFormula();
+  const lg = f && fvView && fvView.level ? (f.groups || []).find((g) => g.id === fvView.level) : null;
+  if (!lg) return [];
+  const i = +String(it.key).slice(1);
+  const ids = it.type === 'pin' ? lg.paramNodes : lg.outputNodes;
+  const id = ids ? ids[i] : -1;
+  return id !== undefined && id >= 0 ? [id] : [];
+}
 
 function fvSrcLabel(n) {
   if (!n) return '（呼び手の値）';

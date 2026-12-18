@@ -32,6 +32,16 @@ const std::vector<FormulaKindInfo>& kindTable() {
         // 丸め・剰余・移動平均・乱数（states は movavg だけ params の窓で決まる = compile）
         {"floor", 1, 1, 0},    {"ceil", 1, 1, 0},     {"round", 1, 1, 0},
         {"mod", 2, 1, 0},      {"movavg", 1, 1, 0},   {"rand", 0, 1, 1},
+        // 数学・比較・論理
+        {"asin", 1, 1, 0},     {"acos", 1, 1, 0},     {"sinh", 1, 1, 0},
+        {"cosh", 1, 1, 0},     {"tanh", 1, 1, 0},     {"log10", 1, 1, 0},
+        {"ge", 2, 1, 0},       {"le", 2, 1, 0},       {"eq", 2, 1, 0},
+        {"ne", 2, 1, 0},       {"and", 2, 1, 0},      {"or", 2, 1, 0},
+        {"xor", 2, 1, 0},      {"not", 1, 1, 0},
+        // 雑音・時間遅れ・表・多項式・線形系（tdelay と tf の状態は params で決まる = compile）
+        {"randn", 0, 1, 1},    {"tdelay", 2, 1, 0},
+        {"poly", 1, 1, 0, "L"},  {"lookup2", 2, 1, 0, "LLL"},
+        {"tf", 1, 1, 0, "LL"},   {"dtf", 1, 1, 0, "LL"},  {"ss", 1, 1, 0, "LLLN"},
     };
     return table;
 }
@@ -60,6 +70,17 @@ FormulaOp opFor(const std::string& kind) {
         {"floor", FormulaOp::Floor},   {"ceil", FormulaOp::Ceil},
         {"round", FormulaOp::Round},   {"mod", FormulaOp::Mod},
         {"movavg", FormulaOp::MovAvg}, {"rand", FormulaOp::Rand},
+        {"asin", FormulaOp::Asin},     {"acos", FormulaOp::Acos},
+        {"sinh", FormulaOp::Sinh},     {"cosh", FormulaOp::Cosh},
+        {"tanh", FormulaOp::Tanh},     {"log10", FormulaOp::Log10},
+        {"ge", FormulaOp::Ge},         {"le", FormulaOp::Le},
+        {"eq", FormulaOp::Eq},         {"ne", FormulaOp::Ne},
+        {"and", FormulaOp::And},       {"or", FormulaOp::Or},
+        {"xor", FormulaOp::Xor},       {"not", FormulaOp::Not},
+        {"randn", FormulaOp::Randn},   {"tdelay", FormulaOp::TDelay},
+        {"poly", FormulaOp::Poly},     {"lookup2", FormulaOp::Lookup2},
+        {"tf", FormulaOp::Tf},         {"dtf", FormulaOp::Tf},
+        {"ss", FormulaOp::Tf},
     };
     return ops.at(kind);
 }
@@ -75,6 +96,7 @@ const std::vector<double>* paramDefaults(FormulaOp op) {
     static const std::vector<double> pid = {1.0, 0.0, 0.0, 0.0, 0.0, 0.0};
     static const std::vector<double> movavg = {8.0};  // 窓（評価の回数）
     static const std::vector<double> rand = {1.0};    // 種
+    static const std::vector<double> tdelay = {0.0, 1024.0};  // 初期値・記録する評価の数
     switch (op) {
         case FormulaOp::Gain: return &gain;
         case FormulaOp::Saturate: return &saturate;
@@ -84,8 +106,208 @@ const std::vector<double>* paramDefaults(FormulaOp op) {
         case FormulaOp::Pid: return &pid;
         case FormulaOp::MovAvg: return &movavg;
         case FormulaOp::Rand: return &rand;
+        case FormulaOp::Randn: return &rand;
+        case FormulaOp::TDelay: return &tdelay;
         default: return nullptr;
     }
+}
+
+// ---- 列を持つブロックの計算（luaSource の Lua の関数と 1 対 1。演算の順序も同じ）----
+// K = 命令の係数の先頭。poly: [n, c...]、lookup2: [nx, ny, xs, ys, z]、
+// tf: [disc, n, A(n*n), B(n), C(n)]。
+double polyEval(const double* K, double x) {
+    const double n = K[0];
+    if (n <= 0.0) return 0.0;
+    double y = K[1];
+    for (int i = 2; double(i) <= n; ++i) y = y * x + K[i];
+    return y;
+}
+
+// 区切り K[o..o+n) の中で v の区間と割合（範囲の外は端 = 割合 0）。
+void lookupSeg(const double* K, int o, int n, double v, int& seg, double& f) {
+    seg = 0;
+    f = 0.0;
+    if (n <= 1 || v <= K[o]) return;
+    if (v >= K[o + n - 1]) {
+        seg = n - 1;
+        return;
+    }
+    for (int i = 0; i <= n - 2; ++i) {
+        const double x1 = K[o + i + 1];
+        if (v <= x1) {
+            const double x0 = K[o + i];
+            const double span = x1 - x0;
+            if (span > 1e-12) f = (v - x0) / span;
+            seg = i;
+            return;
+        }
+    }
+    seg = n - 1;
+}
+
+double lookup2Eval(const double* K, double x, double y) {
+    const int nx = int(K[0]), ny = int(K[1]);
+    int i = 0, j = 0;
+    double fx = 0.0, fy = 0.0;
+    lookupSeg(K, 2, nx, x, i, fx);
+    lookupSeg(K, 2 + nx, ny, y, j, fy);
+    const int i1 = std::min(i + 1, nx - 1), j1 = std::min(j + 1, ny - 1);
+    const double* z = K + 2 + nx + ny;
+    const double z00 = z[i * ny + j], z01 = z[i * ny + j1];
+    const double z10 = z[i1 * ny + j], z11 = z[i1 * ny + j1];
+    const double za = z00 + (z01 - z00) * fy;
+    const double zb = z10 + (z11 - z10) * fy;
+    return za + (zb - za) * fx;
+}
+
+// 零次ホールドの離散化: [[A, B], [0, 0]] h の指数関数（スケーリングと 2 乗 + 18 項のテイラー）。
+// Phi = 左上 n x n、Gam = 右の列。W は 4 (n + 1)^2。
+void tfZoh(const double* K, int n, double h, double* Phi, double* Gam, double* W) {
+    const int m = n + 1, mm = m * m;
+    double* M = W;
+    double* T = W + mm;
+    double* E = W + 2 * mm;
+    double* N = W + 3 * mm;
+    const double* A = K + 2;
+    const double* B = K + 2 + n * n;
+    for (int i = 0; i < m; ++i) {
+        for (int j = 0; j < m; ++j) {
+            double v = 0.0;
+            if (i < n) v = j < n ? A[i * n + j] * h : B[i] * h;
+            M[i * m + j] = v;
+        }
+    }
+    double norm = 0.0;
+    for (int i = 0; i < m; ++i) {
+        double r = 0.0;
+        for (int j = 0; j < m; ++j) r = r + std::fabs(M[i * m + j]);
+        if (r > norm) norm = r;
+    }
+    int s = 0;
+    double scale = 1.0;
+    while (norm > 0.5 && s < 64) {
+        norm = norm * 0.5;
+        scale = scale * 0.5;
+        ++s;
+    }
+    for (int q = 0; q < mm; ++q) M[q] = M[q] * scale;
+    for (int i = 0; i < m; ++i) {
+        for (int j = 0; j < m; ++j) {
+            const double e = i == j ? 1.0 : 0.0;
+            T[i * m + j] = e;
+            E[i * m + j] = e;
+        }
+    }
+    for (int k = 1; k <= 18; ++k) {
+        for (int i = 0; i < m; ++i) {
+            for (int j = 0; j < m; ++j) {
+                double acc = 0.0;
+                for (int l = 0; l < m; ++l) acc = acc + T[i * m + l] * M[l * m + j];
+                N[i * m + j] = acc / double(k);
+            }
+        }
+        for (int q = 0; q < mm; ++q) {
+            T[q] = N[q];
+            E[q] = E[q] + T[q];
+        }
+    }
+    for (int r = 1; r <= s; ++r) {
+        for (int i = 0; i < m; ++i) {
+            for (int j = 0; j < m; ++j) {
+                double acc = 0.0;
+                for (int l = 0; l < m; ++l) acc = acc + E[i * m + l] * E[l * m + j];
+                N[i * m + j] = acc;
+            }
+        }
+        for (int q = 0; q < mm; ++q) E[q] = N[q];
+    }
+    for (int i = 0; i < n; ++i) {
+        for (int j = 0; j < n; ++j) Phi[i * n + j] = E[i * m + j];
+        Gam[i] = E[i * m + n];
+    }
+}
+
+double tfOut(const double* K, const double* S) {
+    const int n = int(K[1]);
+    const double* C = K + 2 + n * n + n;
+    double y = 0.0;
+    for (int i = 0; i < n; ++i) y = y + C[i] * S[i];
+    return y;
+}
+
+// 状態 S = [x(n), (連続なら) 計算済みの印, dt, Phi(n*n), Gam(n)]。
+void tfStep(const double* K, double* S, double u, double dt, double* W) {
+    const int n = int(K[1]);
+    if (n <= 0) return;
+    const double* P = K + 2;
+    const double* G = K + 2 + n * n;
+    if (!(K[0] > 0.5)) {
+        if (!(S[n] > 0.5 && S[n + 1] == dt)) {
+            tfZoh(K, n, dt, S + n + 2, S + n + 2 + n * n, W);
+            S[n] = 1.0;
+            S[n + 1] = dt;
+        }
+        P = S + n + 2;
+        G = S + n + 2 + n * n;
+    }
+    for (int i = 0; i < n; ++i) {
+        double acc = 0.0;
+        for (int j = 0; j < n; ++j) acc = acc + P[i * n + j] * S[j];
+        acc = acc + G[i] * u;
+        W[i] = acc;
+    }
+    for (int i = 0; i < n; ++i) S[i] = W[i];
+}
+
+// 時間遅れ。S = [t, 次に書く席, 埋まった数, 時刻(n), 値(n)]。
+double tdelayEval(double* S, double n, double x, double T, double init, double dt) {
+    const double t = S[0];
+    double w = S[1];
+    S[std::size_t(3.0 + w)] = t;
+    S[std::size_t(3.0 + n + w)] = x;
+    w = w + 1.0;
+    if (w >= n) w = 0.0;
+    S[1] = w;
+    double c = S[2];
+    if (c < n) {
+        c = c + 1.0;
+        S[2] = c;
+    }
+    S[0] = t + dt;
+    if (!(T > 0.0)) return x;
+    const double target = t - T;
+    double idx = w - 1.0;
+    if (idx < 0.0) idx = idx + n;
+    for (double k = 0.0; k <= c - 1.0; k = k + 1.0) {
+        double j = idx - k;
+        if (j < 0.0) j = j + n;
+        const double tj = S[std::size_t(3.0 + j)];
+        if (tj <= target) {
+            if (k == 0.0) return S[std::size_t(3.0 + n + j)];
+            double jn = j + 1.0;
+            if (jn >= n) jn = 0.0;
+            const double t1 = S[std::size_t(3.0 + jn)];
+            const double v0 = S[std::size_t(3.0 + n + j)];
+            const double span = t1 - tj;
+            double f = 0.0;
+            if (span > 0.0) f = (target - tj) / span;
+            return v0 + (S[std::size_t(3.0 + n + jn)] - v0) * f;
+        }
+    }
+    if (target < 0.0) return init;
+    double o = idx - (c - 1.0);
+    if (o < 0.0) o = o + n;
+    return S[std::size_t(3.0 + n + o)];
+}
+
+// Park-Miller の 1 歩（rand / randn。double で厳密）。
+double parkMiller(double x) {
+    const double m = 2147483647.0;
+    x = x * 16807.0;
+    x = x - m * std::floor(x / m);
+    if (x < 0.0) x = x + m;
+    if (x >= m) x = x - m;
+    return x;
 }
 
 // ---- 参照インタプリタ --------------------------------------------------------
@@ -97,9 +319,12 @@ public:
         : owner_(std::move(p)), program_(*owner_) {
         slots_.assign(std::size_t(std::max(program_.slotCount(), 1)), 0.0);
         state_.assign(std::size_t(std::max(program_.stateCount(), 1)), 0.0);
+        work_.assign(std::size_t(std::max(program_.workSize(), 1)), 0.0);
     }
     void reset() override { std::fill(state_.begin(), state_.end(), 0.0); }
     const char* backend() const override { return "interpreter"; }
+    double* stateData() override { return state_.data(); }
+    const double* slotData() const override { return slots_.data(); }
 
     bool eval(const double* in, double* out, double dt) override {
         const auto& params = program_.params();
@@ -222,6 +447,47 @@ public:
                     r = x / m;
                     break;
                 }
+                // ---- 数学・比較・論理（luaSource と同じ式）----
+                case FormulaOp::Asin: r = std::asin(a); break;
+                case FormulaOp::Acos: r = std::acos(a); break;
+                case FormulaOp::Sinh: r = std::sinh(a); break;
+                case FormulaOp::Cosh: r = std::cosh(a); break;
+                case FormulaOp::Tanh: r = std::tanh(a); break;
+                case FormulaOp::Log10: r = std::log10(a); break;
+                case FormulaOp::Ge: r = a >= b ? 1.0 : 0.0; break;
+                case FormulaOp::Le: r = a <= b ? 1.0 : 0.0; break;
+                case FormulaOp::Eq: r = a == b ? 1.0 : 0.0; break;
+                case FormulaOp::Ne: r = a != b ? 1.0 : 0.0; break;
+                case FormulaOp::And: r = (a > 0.5 && b > 0.5) ? 1.0 : 0.0; break;
+                case FormulaOp::Or: r = (a > 0.5 || b > 0.5) ? 1.0 : 0.0; break;
+                case FormulaOp::Xor: r = ((a > 0.5) != (b > 0.5)) ? 1.0 : 0.0; break;
+                case FormulaOp::Not: r = a > 0.5 ? 0.0 : 1.0; break;
+                // ---- 雑音・時間遅れ・表・多項式・線形系 ----
+                case FormulaOp::Randn: {
+                    double& st = state_[std::size_t(k.index)];
+                    const double m = 2147483647.0;
+                    double x = st > 0.5 ? st : params[std::size_t(k.paramBegin)];
+                    x = parkMiller(x);
+                    const double u1 = x / m;
+                    x = parkMiller(x);
+                    st = x;
+                    const double u2 = x / m;
+                    r = std::sqrt(-2.0 * std::log(u1)) * std::cos(6.283185307179586 * u2);
+                    break;
+                }
+                case FormulaOp::TDelay:
+                    r = tdelayEval(&state_[std::size_t(k.index)], params[std::size_t(k.paramBegin) + 1],
+                                   a, b, params[std::size_t(k.paramBegin)], dt);
+                    break;
+                case FormulaOp::Poly: r = polyEval(params.data() + k.paramBegin, a); break;
+                case FormulaOp::Lookup2: r = lookup2Eval(params.data() + k.paramBegin, a, b); break;
+                case FormulaOp::Tf:
+                    r = tfOut(params.data() + k.paramBegin, &state_[std::size_t(k.index)]);
+                    break;
+                case FormulaOp::TfStore:
+                    tfStep(params.data() + k.paramBegin, &state_[std::size_t(k.index)], a, dt,
+                           work_.data());
+                    continue;
                 case FormulaOp::Derivative: {
                     double* s = &state_[std::size_t(k.index)];
                     r = 0.0;
@@ -285,6 +551,7 @@ private:
     const FormulaProgram& program_;
     std::vector<double> slots_;
     std::vector<double> state_;
+    std::vector<double> work_;  // tf の離散化の作業領域
 };
 
 std::string fmtDouble(double v) {
@@ -311,7 +578,172 @@ const FormulaKindInfo* formulaKind(const std::string& kind) {
 const std::vector<FormulaKindInfo>& formulaKinds() { return kindTable(); }
 
 bool formulaBreaksFeedback(const std::string& kind) {
-    return kind == "delay" || kind == "integrate";
+    return kind == "delay" || kind == "integrate" || kind == "tf" || kind == "dtf" || kind == "ss";
+}
+
+bool formulaShapeSplit(const char* shape, const std::vector<double>& params,
+                       std::vector<std::vector<double>>& lists, std::vector<double>& numbers,
+                       std::string& error) {
+    lists.clear();
+    numbers.clear();
+    const std::string sh = shape ? shape : "";
+    std::size_t nl = 0, nn = 0;
+    for (char c : sh) (c == 'L' ? nl : nn) += 1;
+    if (params.size() < nl) {
+        error = "the parameters do not start with the lengths of the " + std::to_string(nl) + " lists";
+        return false;
+    }
+    std::size_t total = nl + nn;
+    std::vector<std::size_t> lens;
+    for (std::size_t i = 0; i < nl; ++i) {
+        const double v = params[i];
+        if (!(v >= 0.0) || v > 1e6 || v != std::floor(v)) {
+            error = "list length " + std::to_string(i + 1) + " is not a whole number";
+            return false;
+        }
+        lens.push_back(std::size_t(v));
+        total += std::size_t(v);
+    }
+    if (params.size() != total) {
+        error = "expected " + std::to_string(total) + " parameter values (lengths + lists + numbers), got " +
+                std::to_string(params.size());
+        return false;
+    }
+    std::size_t at = nl;
+    for (std::size_t i = 0; i < nl; ++i) {
+        lists.emplace_back(params.begin() + std::ptrdiff_t(at), params.begin() + std::ptrdiff_t(at + lens[i]));
+        at += lens[i];
+    }
+    numbers.assign(params.begin() + std::ptrdiff_t(at), params.end());
+    return true;
+}
+
+std::vector<double> formulaShapeJoin(const std::vector<std::vector<double>>& lists,
+                                     const std::vector<double>& numbers) {
+    std::vector<double> p;
+    for (const auto& l : lists) p.push_back(double(l.size()));
+    for (const auto& l : lists) p.insert(p.end(), l.begin(), l.end());
+    p.insert(p.end(), numbers.begin(), numbers.end());
+    return p;
+}
+
+namespace {
+constexpr int kMaxSystemOrder = 16;
+
+// tf / dtf の分子・分母を同じ長さ n + 1 にそろえる（tf は高次から = 前を 0 で、dtf は
+// z^-1 の昇順 = 後ろを 0 で埋める）。
+bool alignTf(bool discrete, std::vector<double> b, std::vector<double> a, std::vector<double>& bo,
+             std::vector<double>& ao, std::string& error) {
+    for (double v : b) {
+        if (!std::isfinite(v)) { error = "the numerator has a value that is not a finite number"; return false; }
+    }
+    for (double v : a) {
+        if (!std::isfinite(v)) { error = "the denominator has a value that is not a finite number"; return false; }
+    }
+    if (!discrete) {
+        while (!a.empty() && a.front() == 0.0) a.erase(a.begin());
+        if (a.empty()) { error = "the denominator is zero"; return false; }
+        while (b.size() > a.size() && b.front() == 0.0) b.erase(b.begin());
+        if (b.size() > a.size()) {
+            error = "the numerator has a higher order than the denominator (the system is not proper)";
+            return false;
+        }
+        while (b.size() < a.size()) b.insert(b.begin(), 0.0);
+    } else {
+        if (a.empty() || a.front() == 0.0) {
+            error = "the first denominator coefficient (a0) must not be 0";
+            return false;
+        }
+        const std::size_t len = std::max(a.size(), b.size());
+        a.resize(len, 0.0);
+        b.resize(len, 0.0);
+    }
+    if (int(a.size()) - 1 > kMaxSystemOrder) {
+        error = "the order " + std::to_string(a.size() - 1) + " is higher than " +
+                std::to_string(kMaxSystemOrder);
+        return false;
+    }
+    bo = std::move(b);
+    ao = std::move(a);
+    return true;
+}
+}  // namespace
+
+bool formulaLinearSystem(const std::string& kind, const std::vector<double>& params, int& n,
+                         std::vector<double>& A, std::vector<double>& B, std::vector<double>& C,
+                         double& D, std::string& error) {
+    const FormulaKindInfo* info = formulaKind(kind);
+    std::vector<std::vector<double>> L;
+    std::vector<double> N;
+    if (!info || !info->shape || !formulaShapeSplit(info->shape, params, L, N, error)) {
+        if (error.empty()) error = "\"" + kind + "\" is not a linear system block";
+        return false;
+    }
+    A.clear();
+    B.clear();
+    C.clear();
+    D = 0.0;
+    if (kind == "ss") {
+        n = int(L[1].size());
+        if (n < 1 || n > kMaxSystemOrder) {
+            error = "B must have 1 to " + std::to_string(kMaxSystemOrder) + " values (the number of states)";
+            return false;
+        }
+        if (L[0].size() != std::size_t(n) * std::size_t(n)) {
+            error = "A must have n x n = " + std::to_string(n * n) + " values (row by row), got " +
+                    std::to_string(L[0].size());
+            return false;
+        }
+        if (L[2].size() != std::size_t(n)) {
+            error = "C must have " + std::to_string(n) + " values (the same as B), got " +
+                    std::to_string(L[2].size());
+            return false;
+        }
+        A = L[0];
+        B = L[1];
+        C = L[2];
+        D = N.empty() ? 0.0 : N[0];
+        for (const auto* v : {&A, &B, &C}) {
+            for (double x : *v) {
+                if (!std::isfinite(x)) { error = "the matrices have a value that is not a finite number"; return false; }
+            }
+        }
+        if (!std::isfinite(D)) { error = "D is not a finite number"; return false; }
+        return true;
+    }
+    std::vector<double> b, a;
+    if (!alignTf(kind == "dtf", L[0], L[1], b, a, error)) return false;
+    n = int(a.size()) - 1;
+    const double a0 = a[0];
+    D = b[0] / a0;
+    A.assign(std::size_t(n) * std::size_t(n), 0.0);
+    B.assign(std::size_t(n), 0.0);
+    C.assign(std::size_t(n), 0.0);
+    for (int i = 1; i <= n; ++i) {
+        A[std::size_t(i - 1)] = -(a[std::size_t(i)] / a0);
+        C[std::size_t(i - 1)] = b[std::size_t(i)] / a0 - D * (a[std::size_t(i)] / a0);
+    }
+    for (int r = 1; r < n; ++r) A[std::size_t(r) * std::size_t(n) + std::size_t(r - 1)] = 1.0;
+    if (n > 0) B[0] = 1.0;
+    return true;
+}
+
+std::vector<double> formulaSplitDirect(const std::string& kind, const std::vector<double>& params,
+                                       double D) {
+    const FormulaKindInfo* info = formulaKind(kind);
+    std::vector<std::vector<double>> L;
+    std::vector<double> N;
+    std::string error;
+    if (!info || !info->shape || !formulaShapeSplit(info->shape, params, L, N, error)) return params;
+    if (kind == "ss") {
+        if (!N.empty()) N[0] = 0.0;
+        return formulaShapeJoin(L, N);
+    }
+    std::vector<double> b, a;
+    if (!alignTf(kind == "dtf", L[0], L[1], b, a, error)) return params;
+    b[0] = 0.0;
+    for (std::size_t i = 1; i < b.size(); ++i) b[i] = b[i] - D * a[i];
+    return formulaShapeJoin({b, a}, N);
 }
 
 std::string formulaSignature(const FormulaGraphDesc& graph) {
@@ -508,6 +940,66 @@ std::shared_ptr<FormulaProgram> FormulaProgram::compile(
             k.paramCount = count * 2;
             prog->params_.insert(prog->params_.end(), n.params.begin(),
                                  n.params.begin() + count * 2);
+        } else if (k.op == FormulaOp::Poly || k.op == FormulaOp::Lookup2 || k.op == FormulaOp::Tf) {
+            std::vector<std::vector<double>> L;
+            std::vector<double> N;
+            std::string why;
+            const std::string what = label + ": " + n.kind + " node " + std::to_string(id);
+            if (!formulaShapeSplit(info->shape, n.params, L, N, why)) {
+                errors.push_back(what + ": " + why);
+                return nullptr;
+            }
+            std::vector<double> P;
+            if (k.op == FormulaOp::Poly) {
+                if (L[0].empty()) warnings.push_back(what + " has no coefficients - outputs 0");
+                P.push_back(double(L[0].size()));
+                P.insert(P.end(), L[0].begin(), L[0].end());
+            } else if (k.op == FormulaOp::Lookup2) {
+                const std::size_t nx = L[0].size(), ny = L[1].size();
+                if (nx < 1 || ny < 1 || L[2].size() != nx * ny) {
+                    errors.push_back(what + ": the table needs at least 1 x and 1 y breakpoint and nx * ny = " +
+                                     std::to_string(nx * ny) + " values, got " + std::to_string(L[2].size()));
+                    return nullptr;
+                }
+                for (int d = 0; d < 2; ++d) {
+                    for (std::size_t i = 1; i < L[std::size_t(d)].size(); ++i) {
+                        if (L[std::size_t(d)][i] < L[std::size_t(d)][i - 1]) {
+                            warnings.push_back(what + std::string(d ? ": y" : ": x") +
+                                               " breakpoints are not sorted - results are undefined");
+                            break;
+                        }
+                    }
+                }
+                P = {double(nx), double(ny)};
+                for (const auto& l : L) P.insert(P.end(), l.begin(), l.end());
+            } else {
+                int order = 0;
+                std::vector<double> A, B, C;
+                double D = 0.0;
+                if (!formulaLinearSystem(n.kind, n.params, order, A, B, C, D, why)) {
+                    errors.push_back(what + ": " + why);
+                    return nullptr;
+                }
+                if (D != 0.0) {
+                    errors.push_back(what + " has a direct term D = " + std::to_string(D) +
+                                     " - a " + n.kind + " node must not pass the input straight through "
+                                     "(write it in the formula text, which splits it into " + n.kind +
+                                     "(...) + D * u, or lower the numerator order)");
+                    return nullptr;
+                }
+                const bool discrete = n.kind == "dtf";
+                P = {discrete ? 1.0 : 0.0, double(order)};
+                P.insert(P.end(), A.begin(), A.end());
+                P.insert(P.end(), B.begin(), B.end());
+                P.insert(P.end(), C.begin(), C.end());
+                k.index = states;
+                states += order + (discrete ? 0 : 2 + order * order + order);
+                const int m = order + 1;
+                prog->work_ = std::max(prog->work_, std::max(4 * m * m, order));
+            }
+            k.paramBegin = int(prog->params_.size());
+            k.paramCount = int(P.size());
+            prog->params_.insert(prog->params_.end(), P.begin(), P.end());
         } else if (k.op == FormulaOp::Integrate) {
             k.index = states;
             states += info->states;
@@ -541,8 +1033,13 @@ std::shared_ptr<FormulaProgram> FormulaProgram::compile(
                 v[0] = std::min(4096.0, std::max(1.0, std::floor(v[0] + 0.5)));
                 k.index = states;
                 states += 2 + int(v[0]);
-            } else if (k.op == FormulaOp::Rand) {
+            } else if (k.op == FormulaOp::Rand || k.op == FormulaOp::Randn) {
                 v[0] = std::min(2147483646.0, std::max(1.0, std::floor(std::fabs(v[0]) + 0.5)));
+            } else if (k.op == FormulaOp::TDelay) {
+                // 記録する評価の数（整数、2..65536）。状態 = 時刻 + 書く席 + 埋まった数 + 時刻と値の輪。
+                v[1] = std::min(65536.0, std::max(2.0, std::floor(v[1] + 0.5)));
+                k.index = states;
+                states += 3 + 2 * int(v[1]);
             }
             k.paramBegin = int(prog->params_.size());
             k.paramCount = int(v.size());
@@ -554,7 +1051,9 @@ std::shared_ptr<FormulaProgram> FormulaProgram::compile(
     // delay / integrate の取り込みは全部の値が出そろった最後に。
     for (const FormulaInstr& d : delays) {
         FormulaInstr st = d;
-        st.op = d.op == FormulaOp::Delay ? FormulaOp::DelayStore : FormulaOp::IntegrateStore;
+        st.op = d.op == FormulaOp::Delay       ? FormulaOp::DelayStore
+                : d.op == FormulaOp::Tf        ? FormulaOp::TfStore
+                                               : FormulaOp::IntegrateStore;
         st.out[0] = -1;
         const auto c = conn.find(std::make_pair(d.nodeId, 0));
         if (c == conn.end()) {
@@ -588,6 +1087,8 @@ std::string FormulaProgram::luaSource() const {
          "  math.exp, math.log, math.abs, math.min, math.max, math.pow or function(a, b) "
          "return a ^ b end\n"
          "local floor, ceil = math.floor, math.ceil\n"
+         "local asin, acos, sinh, cosh, tanh, log10 = math.asin, math.acos, math.sinh, math.cosh,\n"
+         "  math.tanh, math.log10\n"
          "local function curve(t, n, x)\n"
          "  if n <= 0 then return 0.0 end\n"
          "  if x <= t[0] then return t[1] end\n"
@@ -607,12 +1108,174 @@ std::string FormulaProgram::luaSource() const {
     // 折れ線の点列はチャンクの読み込み時に 1 回だけ作る。同じ点列は 1 本にまとめる
     // （関数の展開で同じ表が何度も出る）。関数が参照できる上位値（upvalue）は 60 個
     // までなので、本数が多いときは 1 つの表 CV に入れて CV[n] で引く。
-    std::map<int, std::string> curveRef;  // ノード id → 点列を読む式
+    // 列の係数を持つブロック（poly / lookup2 / tf）の係数も同じ扱い。
+    std::map<int, std::string> curveRef;  // ノード id → 点列（係数の列）を読む式
+    bool usesPoly = false, usesLookup2 = false, usesTf = false, usesTDelay = false;
+    for (const FormulaInstr& k : instrs_) {
+        usesPoly = usesPoly || k.op == FormulaOp::Poly;
+        usesLookup2 = usesLookup2 || k.op == FormulaOp::Lookup2;
+        usesTf = usesTf || k.op == FormulaOp::Tf;
+        usesTDelay = usesTDelay || k.op == FormulaOp::TDelay;
+    }
+    if (usesPoly) {
+        o << "local function poly(K, x)\n"
+             "  local n = K[0]\n"
+             "  if n <= 0 then return 0.0 end\n"
+             "  local y = K[1]\n"
+             "  for i = 2, n do y = y * x + K[i] end\n"
+             "  return y\n"
+             "end\n";
+    }
+    if (usesLookup2) {
+        o << "local function seg(K, o, n, v)\n"
+             "  if n <= 1 or v <= K[o] then return 0, 0.0 end\n"
+             "  if v >= K[o + n - 1] then return n - 1, 0.0 end\n"
+             "  for i = 0, n - 2 do\n"
+             "    local x1 = K[o + i + 1]\n"
+             "    if v <= x1 then\n"
+             "      local x0 = K[o + i]\n"
+             "      local span = x1 - x0\n"
+             "      local f = 0.0\n"
+             "      if span > 1e-12 then f = (v - x0) / span end\n"
+             "      return i, f\n"
+             "    end\n"
+             "  end\n"
+             "  return n - 1, 0.0\n"
+             "end\n"
+             "local function lookup2(K, x, y)\n"
+             "  local nx, ny = K[0], K[1]\n"
+             "  local i, fx = seg(K, 2, nx, x)\n"
+             "  local j, fy = seg(K, 2 + nx, ny, y)\n"
+             "  local i1, j1 = min(i + 1, nx - 1), min(j + 1, ny - 1)\n"
+             "  local zo = 2 + nx + ny\n"
+             "  local z00, z01 = K[zo + i * ny + j], K[zo + i * ny + j1]\n"
+             "  local z10, z11 = K[zo + i1 * ny + j], K[zo + i1 * ny + j1]\n"
+             "  local za = z00 + (z01 - z00) * fy\n"
+             "  local zb = z10 + (z11 - z10) * fy\n"
+             "  return za + (zb - za) * fx\n"
+             "end\n";
+    }
+    if (usesTDelay) {
+        o << "local function tdelay(S, b, n, x, T, init, dt)\n"
+             "  local t = S[b]\n"
+             "  local w = S[b + 1]\n"
+             "  S[b + 3 + w] = t; S[b + 3 + n + w] = x\n"
+             "  w = w + 1.0; if w >= n then w = 0.0 end; S[b + 1] = w\n"
+             "  local c = S[b + 2]; if c < n then c = c + 1.0; S[b + 2] = c end\n"
+             "  S[b] = t + dt\n"
+             "  if not (T > 0.0) then return x end\n"
+             "  local target = t - T\n"
+             "  local idx = w - 1.0; if idx < 0.0 then idx = idx + n end\n"
+             "  local k = 0.0\n"
+             "  while k <= c - 1.0 do\n"
+             "    local j = idx - k; if j < 0.0 then j = j + n end\n"
+             "    local tj = S[b + 3 + j]\n"
+             "    if tj <= target then\n"
+             "      if k == 0.0 then return S[b + 3 + n + j] end\n"
+             "      local jn = j + 1.0; if jn >= n then jn = 0.0 end\n"
+             "      local t1 = S[b + 3 + jn]\n"
+             "      local v0 = S[b + 3 + n + j]\n"
+             "      local span = t1 - tj\n"
+             "      local f = 0.0\n"
+             "      if span > 0.0 then f = (target - tj) / span end\n"
+             "      return v0 + (S[b + 3 + n + jn] - v0) * f\n"
+             "    end\n"
+             "    k = k + 1.0\n"
+             "  end\n"
+             "  if target < 0.0 then return init end\n"
+             "  local q = idx - (c - 1.0); if q < 0.0 then q = q + n end\n"
+             "  return S[b + 3 + n + q]\n"
+             "end\n";
+    }
+    if (usesTf) {
+        o << "local W = ffi.new(\"double[?]\", " << std::max(work_, 1) << ")\n"
+             "local function tf_out(K, S, b)\n"
+             "  local n = K[1]\n"
+             "  local co = 2 + n * n + n\n"
+             "  local y = 0.0\n"
+             "  for i = 0, n - 1 do y = y + K[co + i] * S[b + i] end\n"
+             "  return y\n"
+             "end\n"
+             "local function tf_zoh(K, n, h, S, po)\n"
+             "  local m = n + 1\n"
+             "  local mm = m * m\n"
+             "  local Mo, To, Eo, No = 0, mm, 2 * mm, 3 * mm\n"
+             "  local Ao, Bo = 2, 2 + n * n\n"
+             "  for i = 0, m - 1 do\n"
+             "    for j = 0, m - 1 do\n"
+             "      local v = 0.0\n"
+             "      if i < n then if j < n then v = K[Ao + i * n + j] * h else v = K[Bo + i] * h end end\n"
+             "      W[Mo + i * m + j] = v\n"
+             "    end\n"
+             "  end\n"
+             "  local norm = 0.0\n"
+             "  for i = 0, m - 1 do\n"
+             "    local r = 0.0\n"
+             "    for j = 0, m - 1 do r = r + abs(W[Mo + i * m + j]) end\n"
+             "    if r > norm then norm = r end\n"
+             "  end\n"
+             "  local s, scale = 0, 1.0\n"
+             "  while norm > 0.5 and s < 64 do norm = norm * 0.5; scale = scale * 0.5; s = s + 1 end\n"
+             "  for q = 0, mm - 1 do W[Mo + q] = W[Mo + q] * scale end\n"
+             "  for i = 0, m - 1 do\n"
+             "    for j = 0, m - 1 do\n"
+             "      local e = 0.0; if i == j then e = 1.0 end\n"
+             "      W[To + i * m + j] = e; W[Eo + i * m + j] = e\n"
+             "    end\n"
+             "  end\n"
+             "  for k = 1, 18 do\n"
+             "    for i = 0, m - 1 do\n"
+             "      for j = 0, m - 1 do\n"
+             "        local acc = 0.0\n"
+             "        for l = 0, m - 1 do acc = acc + W[To + i * m + l] * W[Mo + l * m + j] end\n"
+             "        W[No + i * m + j] = acc / k\n"
+             "      end\n"
+             "    end\n"
+             "    for q = 0, mm - 1 do W[To + q] = W[No + q]; W[Eo + q] = W[Eo + q] + W[To + q] end\n"
+             "  end\n"
+             "  for r = 1, s do\n"
+             "    for i = 0, m - 1 do\n"
+             "      for j = 0, m - 1 do\n"
+             "        local acc = 0.0\n"
+             "        for l = 0, m - 1 do acc = acc + W[Eo + i * m + l] * W[Eo + l * m + j] end\n"
+             "        W[No + i * m + j] = acc\n"
+             "      end\n"
+             "    end\n"
+             "    for q = 0, mm - 1 do W[Eo + q] = W[No + q] end\n"
+             "  end\n"
+             "  for i = 0, n - 1 do\n"
+             "    for j = 0, n - 1 do S[po + i * n + j] = W[Eo + i * m + j] end\n"
+             "    S[po + n * n + i] = W[Eo + i * m + n]\n"
+             "  end\n"
+             "end\n"
+             "local function tf_step(K, S, b, u, dt)\n"
+             "  local n = K[1]\n"
+             "  if n <= 0 then return end\n"
+             "  local P, Po, G, Go = K, 2, K, 2 + n * n\n"
+             "  if not (K[0] > 0.5) then\n"
+             "    if not (S[b + n] > 0.5 and S[b + n + 1] == dt) then\n"
+             "      tf_zoh(K, n, dt, S, b + n + 2)\n"
+             "      S[b + n] = 1.0; S[b + n + 1] = dt\n"
+             "    end\n"
+             "    P, Po, G, Go = S, b + n + 2, S, b + n + 2 + n * n\n"
+             "  end\n"
+             "  for i = 0, n - 1 do\n"
+             "    local acc = 0.0\n"
+             "    for j = 0, n - 1 do acc = acc + P[Po + i * n + j] * S[b + j] end\n"
+             "    acc = acc + G[Go + i] * u\n"
+             "    W[i] = acc\n"
+             "  end\n"
+             "  for i = 0, n - 1 do S[b + i] = W[i] end\n"
+             "end\n";
+    }
     {
         std::map<std::vector<double>, std::string> seen;
         std::vector<std::pair<std::string, std::vector<double>>> arrays;
         for (const FormulaInstr& k : instrs_) {
-            if (k.op != FormulaOp::Curve) continue;
+            if (k.op != FormulaOp::Curve && k.op != FormulaOp::Poly && k.op != FormulaOp::Lookup2 &&
+                k.op != FormulaOp::Tf) {
+                continue;
+            }
             std::vector<double> pts(params_.begin() + k.paramBegin,
                                     params_.begin() + k.paramBegin + k.paramCount);
             auto it = seen.find(pts);
@@ -817,6 +1480,52 @@ std::string FormulaProgram::luaSource() const {
                   << "    if x < 0.0 then x = x + 2147483647.0 end; if x >= 2147483647.0 then x = x - "
                      "2147483647.0 end\n"
                   << "    S[" << S(0) << "] = x; " << y0 << " = x / 2147483647.0 end\n";
+                break;
+            case FormulaOp::Asin: o << r << "asin(" << a << ")\n"; break;
+            case FormulaOp::Acos: o << r << "acos(" << a << ")\n"; break;
+            case FormulaOp::Sinh: o << r << "sinh(" << a << ")\n"; break;
+            case FormulaOp::Cosh: o << r << "cosh(" << a << ")\n"; break;
+            case FormulaOp::Tanh: o << r << "tanh(" << a << ")\n"; break;
+            case FormulaOp::Log10: o << r << "log10(" << a << ")\n"; break;
+            case FormulaOp::Ge: o << r << "(" << a << " >= " << b << ") and 1.0 or 0.0\n"; break;
+            case FormulaOp::Le: o << r << "(" << a << " <= " << b << ") and 1.0 or 0.0\n"; break;
+            case FormulaOp::Eq: o << r << "(" << a << " == " << b << ") and 1.0 or 0.0\n"; break;
+            case FormulaOp::Ne: o << r << "(" << a << " ~= " << b << ") and 1.0 or 0.0\n"; break;
+            case FormulaOp::And:
+                o << r << "(" << a << " > 0.5 and " << b << " > 0.5) and 1.0 or 0.0\n";
+                break;
+            case FormulaOp::Or:
+                o << r << "(" << a << " > 0.5 or " << b << " > 0.5) and 1.0 or 0.0\n";
+                break;
+            case FormulaOp::Xor:
+                o << r << "((" << a << " > 0.5) ~= (" << b << " > 0.5)) and 1.0 or 0.0\n";
+                break;
+            case FormulaOp::Not: o << r << "(" << a << " > 0.5) and 0.0 or 1.0\n"; break;
+            case FormulaOp::Randn:
+                o << "  do local x = S[" << S(0) << "]; if not (x > 0.5) then x = " << P(0) << " end\n"
+                  << "    x = x * 16807.0; x = x - 2147483647.0 * floor(x / 2147483647.0)\n"
+                  << "    if x < 0.0 then x = x + 2147483647.0 end; if x >= 2147483647.0 then x = x - "
+                     "2147483647.0 end\n"
+                  << "    local u1 = x / 2147483647.0\n"
+                  << "    x = x * 16807.0; x = x - 2147483647.0 * floor(x / 2147483647.0)\n"
+                  << "    if x < 0.0 then x = x + 2147483647.0 end; if x >= 2147483647.0 then x = x - "
+                     "2147483647.0 end\n"
+                  << "    S[" << S(0) << "] = x; local u2 = x / 2147483647.0\n"
+                  << "  " << y0 << " = sqrt(-2.0 * log(u1)) * cos(6.283185307179586 * u2) end\n";
+                break;
+            case FormulaOp::TDelay:
+                o << r << "tdelay(S, " << k.index << ", " << P(1) << ", " << a << ", " << b << ", "
+                  << P(0) << ", dt)\n";
+                break;
+            case FormulaOp::Poly: o << r << "poly(" << curveRef[k.nodeId] << ", " << a << ")\n"; break;
+            case FormulaOp::Lookup2:
+                o << r << "lookup2(" << curveRef[k.nodeId] << ", " << a << ", " << b << ")\n";
+                break;
+            case FormulaOp::Tf:
+                o << r << "tf_out(" << curveRef[k.nodeId] << ", S, " << k.index << ")\n";
+                break;
+            case FormulaOp::TfStore:
+                o << "  tf_step(" << curveRef[k.nodeId] << ", S, " << k.index << ", " << a << ", dt)\n";
                 break;
             case FormulaOp::Derivative:
                 o << r << "0.0\n"

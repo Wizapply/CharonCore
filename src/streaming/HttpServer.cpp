@@ -275,6 +275,22 @@ void HttpServer::registerRoutes(httplib::Server& srv,
         res.set_header("Cache-Control", "no-store");
         res.set_content(provider(since), "application/json");
     });
+    srv.Get(prefix + "/control/values", [this](const httplib::Request& req,
+                                               httplib::Response& res) {
+        std::function<std::string(const std::string&)> provider;
+        {
+            std::lock_guard<std::mutex> lock(offerMutex_);
+            provider = controlValuesProvider_;
+        }
+        const std::string formula =
+            req.has_param("formula") ? req.get_param_value("formula") : std::string();
+        if (!provider || formula.empty() || formula.size() > 128) {
+            res.status = provider ? 400 : 503;
+            return;
+        }
+        res.set_header("Cache-Control", "no-store");
+        res.set_content(provider(formula), "application/json");
+    });
     srv.Get(prefix + "/control.csv", [this](const httplib::Request& req,
                                             httplib::Response& res) {
         std::function<std::string(const std::string&)> provider;
@@ -479,10 +495,12 @@ void HttpServer::setSceneXmlProvider(std::function<std::string()> provider) {
 
 void HttpServer::setControlProviders(
     std::function<std::string(std::uint64_t)> samples,
-    std::function<std::string(const std::string&)> csv) {
+    std::function<std::string(const std::string&)> csv,
+    std::function<std::string(const std::string&)> values) {
     std::lock_guard<std::mutex> lock(offerMutex_);
     controlProvider_ = std::move(samples);
     controlCsvProvider_ = std::move(csv);
+    controlValuesProvider_ = std::move(values);
 }
 
 void HttpServer::setFormulaTools(FormulaToolsHandler handler) {
