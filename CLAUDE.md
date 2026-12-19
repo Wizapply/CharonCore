@@ -163,7 +163,12 @@ PhysicsWorld.step(dt)
   （位置 = 視点ごと平行移動、回転 = pitch/yaw ⇄ elevation/azimuth。
   `Scene::cameraEditPose` が唯一の定義で、UI の数字・ギズモ・camera.set が
   揃う。ロールは無い）。**寄れるのは注視点から 10 cm まで**（`CameraObject::Config::
-  minRadius`、以前の 2 m ではエンジンの部品に寄れなかった）。near クリップは
+  minRadius`、以前の 2 m ではエンジンの部品に寄れなかった）。**エディタのホイールは
+  前進（`CameraObject::dolly`）**: 距離 1 m（`dollyStepRadius`）までは従来の倍率
+  （1 刻み = 距離 × e^0.12）、それより近くても 1 m のときと同じ歩幅（約 11 cm）で進み、
+  10 cm を切るぶんは注視点ごと視線の向きへ押す = 寄るほど鈍くならず、止まらずに
+  前へ進む。パンの速さも同じ 1 m を下限に見る。シミュレートのイベントの CameraZoom は
+  従来の倍率のまま（`zoom`）。near クリップは
   `Renderer::setCamera` が注視点までの距離の 1/10（0.5 cm〜10 cm）に縮める =
   寄っても手前が切れない（深度は逆 Z の float なので near を小さくしても精度は
   落ちない）。**選択は EditorState の editorSel（atomic）**で、

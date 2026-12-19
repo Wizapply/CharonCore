@@ -42,7 +42,9 @@ void CameraObject::pan(double dxPixels, double dyPixels) {
     // motion under the cursor feels the same at any zoom.
     const double azim = azim_.load();
     const double elev = elev_.load();
-    const double k = radius_.load() * cfg_.panMetresPerPx;
+    // 距離は dollyStepRadius を下限に見る（ホイールで前進して注視点が近いままでも
+    // 平行移動が鈍くならない）。
+    const double k = std::max(radius_.load(), cfg_.dollyStepRadius) * cfg_.panMetresPerPx;
 
     // Camera right/up in world space for the current orbit angles.
     const double rx = std::cos(azim), rz = -std::sin(azim);
@@ -63,6 +65,31 @@ void CameraObject::zoom(double wheelDelta) {
     if (r < cfg_.minRadius) r = cfg_.minRadius;
     if (r > cfg_.maxRadius) r = cfg_.maxRadius;
     radius_.store(r);
+}
+
+void CameraObject::dolly(double wheelDelta) {
+    if (!std::isfinite(wheelDelta) || wheelDelta == 0.0) return;
+    // 距離が dollyStepRadius 以上なら zoom と同じ（r × e^d）。それより近いときは
+    // その距離にいるときと同じ歩幅で進む（倍率で縮めると寄るほど鈍くなるため）。
+    const double r = radius_.load();
+    const double base = std::max(r, cfg_.dollyStepRadius);
+    double rNew = r + base * (std::exp(wheelDelta) - 1.0);
+    if (rNew < cfg_.minRadius) {
+        // 注視点に届いたぶんは注視点ごと視線の向きへ押す = カメラが前進し続ける。
+        const double push = cfg_.minRadius - rNew;
+        rNew = cfg_.minRadius;
+        const double azim = azim_.load();
+        const double elev = elev_.load();
+        // 視線の向き = 目 → 注視点 = eye() のオフセットの逆。
+        const double fx = -std::cos(elev) * std::sin(azim);
+        const double fy = -std::sin(elev);
+        const double fz = -std::cos(elev) * std::cos(azim);
+        tx_.store(tx_.load() + fx * push);
+        ty_.store(ty_.load() + fy * push);
+        tz_.store(tz_.load() + fz * push);
+    }
+    if (rNew > cfg_.maxRadius) rNew = cfg_.maxRadius;
+    radius_.store(rNew);
 }
 
 void CameraObject::setPose(double azimuthRad, double elevationRad,

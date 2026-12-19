@@ -119,7 +119,8 @@ public:
     static void applyBuiltin(CameraObject& c, const Scene::InputEvent& ev) {
         namespace ed = wizengine::editor;
         if (ev.wheel) {
-            c.zoom(ev.dy / Scene::kWheelPxPerNotch * ed::kInputZoomPerNotch);
+            // 寄るほど鈍くならないよう、倍率のズームではなく前進（dolly）にする。
+            c.dolly(ev.dy / Scene::kWheelPxPerNotch * ed::kInputZoomPerNotch);
         } else if (ev.button == 0) {
             c.orbit(-ev.dx * ed::kInputRotateRadPerPx, ev.dy * ed::kInputRotateRadPerPx);
         } else if (ev.button == 1 || ev.button == 2) {

@@ -37,6 +37,9 @@ public:
         // Renderer::setCamera が距離に合わせて縮める（寄っても手前が切れない）。
         double minRadius = 0.1;
         double maxRadius = 60.0;
+        // エディタのホイール（dolly）の歩幅の下限を決める距離 (m)。注視点がこれより
+        // 近くても 1 刻みはこの距離のときと同じだけ進む（寄るほど鈍くならない）。
+        double dollyStepRadius = 1.0;
 
         double keyStep = 0.08;         // radians per arrow-key press
         double panMetresPerPx = 0.0016;  // at radius 1 (scaled by distance)
@@ -49,6 +52,10 @@ public:
     void orbit(double dxRadians, double dyRadians);      // mouse drag
     void pan(double dxPixels, double dyPixels);          // mouse drag (target)
     void zoom(double wheelDelta);                        // exponential
+    // エディタのホイール: 視線の向きへ進む / 下がる。歩幅は距離 × (e^wheelDelta − 1)
+    // だが、距離は dollyStepRadius を下限に見る = 近づいても一定の歩幅で進み続ける。
+    // 注視点まで minRadius を切るぶんは注視点ごと前へ押す（止まらずに前進する）。
+    void dolly(double wheelDelta);
 
     // ANY thread（エディタのカメラ編集用）------------------------------------
     // オービット状態の読み書き。各フィールドは独立した atomic なので、途中で
