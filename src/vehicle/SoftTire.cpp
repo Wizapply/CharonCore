@@ -18,9 +18,98 @@ constexpr double kMeshMass = 8.0;         // メッシュ全体の質量 (kg)。
 constexpr double kMaxDeviation = 0.4;     // 静止位置からのずれの上限（半径比。安全弁）
 constexpr double kAirDamping = 2.0;       // トレッドの速度減衰 (1/s)。ばね減衰とは別の弱い空気抵抗
 
+// タイヤらしい形の定数。
+constexpr double kProfileMass = 10.0;        // メッシュ全体の質量 (kg) = 乗用車のタイヤ程度
+constexpr double kBulgeHeight = 0.45;        // サイドウォールがいちばん張り出す高さ（断面高さ比）
+constexpr double kShoulderExponent = 5.0;    // 肩の丸み（超楕円の指数。大きいほど角張る）
+constexpr double kDefaultBeadRatio = 0.9;    // rimWidth = 0 のときのビードの間の幅（タイヤ幅比）
+constexpr double kSectionSpring = 6.0;       // 断面方向のばね（kBase 比）。カーカスのコードは伸びにくい
+constexpr double kSectionBend = 0.05;        // 断面方向の曲げ（kBase 比）。小さいほどサイドウォールが曲がって膨らむ
+constexpr double kSidewallPressure = 0.05;   // サイドウォール（静止の法線が横向き）の空気圧ばねの倍率。
+                                             // 空気圧ばねは「静止形状へ戻す」近似なので、そのままだと
+                                             // 潰したサイドウォールが外へ膨らめない
+constexpr double kCrossSpring = 4.0;
+constexpr double kShiftTau = 0.0;            // 接地した粒子を「静止位置 + ずれ」へ引く時定数 (s)。0 = その刻みで合わせる
+                                             // ほぼ横なので、トレッドを横へずらす力（横の剛性）を足す
+                                             // = 実物のサイドウォールの張力が持つ横の硬さの代わり
+
 double particleRadiusFor(const TireDesc& t) {
+    if (t.rimRadius > 0.0) return 0.0;  // タイヤらしい形は表面 = 粒子
     const int rows = std::max(t.rows, 1);
     return std::min(0.5 * t.width / rows, 0.15 * t.radius) * 0.9;
+}
+
+// タイヤらしい形の断面（x = 車軸方向、rho = 車軸からの距離）を、左ビード → 左サイド
+// ウォール → トレッド → 右サイドウォール → 右ビードの順に弧長で等間隔に count 点。
+// 下側のサイドウォールはビードから外へ張り出して最大幅（±width/2）まで、上は超楕円の肩と
+// 平らなトレッド。
+void profileSection(const TireDesc& t, int count, std::vector<double>& xs,
+                    std::vector<double>& rhos) {
+    const double R = t.radius, Rr = std::min(t.rimRadius, 0.95 * t.radius);
+    const double H = R - Rr;
+    const double a = 0.5 * t.width;
+    const double bw = std::min(0.5 * (t.rimWidth > 0.0 ? t.rimWidth : kDefaultBeadRatio * t.width),
+                               0.98 * a);
+    const double rho0 = Rr + kBulgeHeight * H;
+    const double b = R - rho0;
+    // 左半分を細かく取る（ビード → 最大幅 → 肩 → 中央の頂上）。
+    std::vector<double> hx, hr;
+    constexpr int kFine = 240;
+    for (int k = 0; k <= kFine; ++k) {
+        const double ph = 0.5 * kPi * double(k) / kFine;
+        hx.push_back(-(bw + (a - bw) * std::sin(ph)));
+        hr.push_back(Rr + (rho0 - Rr) * (1.0 - std::cos(ph)));
+    }
+    for (int k = 1; k <= kFine; ++k) {
+        const double th = kPi - 0.5 * kPi * double(k) / kFine;   // π → π/2
+        const double c = std::fabs(std::cos(th)), sn = std::fabs(std::sin(th));
+        hx.push_back(-a * std::pow(c, 2.0 / kShoulderExponent));
+        hr.push_back(rho0 + b * std::pow(sn, 2.0 / kShoulderExponent));
+    }
+    // 右半分は鏡像（中央の点は 1 回）。
+    std::vector<double> fx = hx, fr = hr;
+    for (int k = int(hx.size()) - 2; k >= 0; --k) {
+        fx.push_back(-hx[std::size_t(k)]);
+        fr.push_back(hr[std::size_t(k)]);
+    }
+    std::vector<double> len(fx.size(), 0.0);
+    for (std::size_t k = 1; k < fx.size(); ++k) {
+        len[k] = len[k - 1] + std::hypot(fx[k] - fx[k - 1], fr[k] - fr[k - 1]);
+    }
+    xs.assign(std::size_t(count), 0.0);
+    rhos.assign(std::size_t(count), 0.0);
+    std::size_t seg = 1;
+    for (int i = 0; i < count; ++i) {
+        const double s = len.back() * double(i) / double(count - 1);
+        while (seg + 1 < len.size() && len[seg] < s) ++seg;
+        const double l0 = len[seg - 1], l1 = len[seg];
+        const double u = l1 > l0 ? clampd((s - l0) / (l1 - l0), 0.0, 1.0) : 0.0;
+        xs[std::size_t(i)] = fx[seg - 1] + (fx[seg] - fx[seg - 1]) * u;
+        rhos[std::size_t(i)] = fr[seg - 1] + (fr[seg] - fr[seg - 1]) * u;
+    }
+}
+
+// タイヤらしい形の行の数（ビード 2 + 断面の M）。
+int profileRowCount(const TireDesc& t) {
+    return 2 * std::max(t.sidewallRows, 1) + std::max(t.rows, 2) + 2;
+}
+
+void buildProfileRest(const TireDesc& t, std::vector<Vec3>& rest, std::vector<char>& kinematic) {
+    const int n = std::max(t.segments, 3);
+    const int rowsTotal = profileRowCount(t);
+    std::vector<double> xs, rhos;
+    profileSection(t, rowsTotal, xs, rhos);
+    rest.clear();
+    kinematic.clear();
+    for (int r = 0; r < rowsTotal; ++r) {
+        const bool kin = r == 0 || r == rowsTotal - 1;
+        for (int i = 0; i < n; ++i) {
+            const double th = 2.0 * kPi * double(i) / double(n);
+            rest.push_back(Vec3{xs[std::size_t(r)], rhos[std::size_t(r)] * std::cos(th),
+                                rhos[std::size_t(r)] * std::sin(th)});
+            kinematic.push_back(kin ? 1 : 0);
+        }
+    }
 }
 
 // 静止形状（車輪ローカル、X = 車軸）。行 0 = 左ハブ、1 = 左リム（フランジ）、
@@ -30,6 +119,11 @@ double particleRadiusFor(const TireDesc& t) {
 // 消えて透けて見える。
 void buildRest(const TireDesc& t, std::vector<Vec3>& rest, std::vector<char>& kinematic,
                double& rp) {
+    if (t.rimRadius > 0.0) {
+        rp = 0.0;
+        buildProfileRest(t, rest, kinematic);
+        return;
+    }
     const int n = std::max(t.segments, 3);
     const int rows = std::max(t.rows, 1);
     rp = particleRadiusFor(t);
@@ -86,6 +180,25 @@ SoftTireTopology SoftTire::topology(const TireDesc& tire) {
     t.segments = std::max(tire.segments, 3);
     t.rows = std::max(tire.rows, 1);
     const int n = t.segments;
+    if (tire.rimRadius > 0.0) {
+        // タイヤらしい形: 断面の行を四角で結び、最後の行（右ビード）から最初の行（左
+        // ビード）へリムの胴で戻して閉じる（トーラス）。断面は外側を左 → 右へ回るので、
+        // 旧来の形と同じ巻き (p00, p01, p11) が外向き。
+        const int rowsTotal = profileRowCount(tire);
+        t.vertexCount = std::size_t(rowsTotal) * std::size_t(n);
+        for (int r = 0; r < rowsTotal; ++r) {
+            const int r1 = (r + 1) % rowsTotal;
+            for (int i = 0; i < n; ++i) {
+                const int i1 = (i + 1) % n;
+                const std::uint32_t p00 = std::uint32_t(r * n + i);
+                const std::uint32_t p01 = std::uint32_t(r * n + i1);
+                const std::uint32_t p10 = std::uint32_t(r1 * n + i);
+                const std::uint32_t p11 = std::uint32_t(r1 * n + i1);
+                t.indices.insert(t.indices.end(), {p00, p01, p11, p00, p11, p10});
+            }
+        }
+        return t;
+    }
     const int stripRows = t.rows + 4;  // ハブ・リム・トレッド…・リム・ハブ
     t.vertexCount = std::size_t(stripRows) * std::size_t(n) + 2;
     // 隣り合う行を四角で結ぶ（閉じた帯）。(r, i) → r * n + i。行は +X 向き、
@@ -130,10 +243,14 @@ void SoftTire::restParticles(const TireDesc& tire, const Vec3& center, const Qua
 }
 
 SoftTire::SoftTire(const TireDesc& tire) : tire_(tire) {
+    profile_ = tire.rimRadius > 0.0;
     n_ = std::max(tire.segments, 3);
     rows_ = std::max(tire.rows, 1);
     buildRest(tire_, rest_, kinematic_, rp_);
-    mass_ = kMeshMass / double(rest_.size());
+    std::size_t freeCount = 0;
+    for (char k : kinematic_) freeCount += k ? 0 : 1;
+    mass_ = profile_ ? kProfileMass / double(std::max<std::size_t>(freeCount, 1))
+                     : kMeshMass / double(rest_.size());
     pos_ = rest_;
     vel_.assign(rest_.size(), Vec3{});
     world_ = rest_;
@@ -144,6 +261,15 @@ SoftTire::SoftTire(const TireDesc& tire) : tire_(tire) {
     totalArea_ = 0.0;
     for (std::size_t k = 0; k < rest_.size(); ++k) {
         if (!kinematic_[k]) totalArea_ += areaVec_[k].length();
+    }
+
+    // 空気圧ばねの粒子ごとの倍率（タイヤらしい形のサイドウォールだけ弱める）。
+    pressureWeight_.assign(rest_.size(), 1.0);
+    if (profile_) {
+        for (std::size_t k = 0; k < rest_.size(); ++k) {
+            const double a = areaVec_[k].length();
+            if (a > 1e-12 && std::fabs(areaVec_[k].x) / a > 0.5) pressureWeight_[k] = kSidewallPressure;
+        }
     }
 
     // ---- ばね ---------------------------------------------------------------
@@ -164,6 +290,37 @@ SoftTire::SoftTire(const TireDesc& tire) : tire_(tire) {
         s.c = 2.0 * clampd(tire_.damping, 0.0, 5.0) * std::sqrt(k * meff);
         springs_.push_back(s);
     };
+    if (profile_) {
+        // タイヤらしい形: 断面の行どうし（行 0 と最後がビード = 運動学的）を、周方向・
+        // 周方向の曲げ・断面方向・断面方向の曲げ・対角線（せん断 = 転がりを伝える）で
+        // 結ぶ。径方向の支えは空気圧（法線の向きのばね、computePressure）とサイドウォールの
+        // 鎖。ビードどうし（リムの胴）は両端とも運動学的なのでばねは要らない。
+        const int rowsTotal = profileRowCount(tire_);
+        for (int r = 0; r < rowsTotal; ++r) {
+            const bool freeRow = r > 0 && r < rowsTotal - 1;
+            for (int i = 0; i < n_; ++i) {
+                if (freeRow) {
+                    add(id(r, i), id(r, i + 1), 2.0 * kBase);       // 周方向
+                    add(id(r, i), id(r, i + 2), 0.5 * kBase);       // 周方向の曲げ
+                }
+                if (r + 1 < rowsTotal) {
+                    add(id(r, i), id(r + 1, i), kSectionSpring * kBase);   // 断面方向
+                    add(id(r, i), id(r + 1, i + 1), kBase);                // 対角線
+                    add(id(r, i + 1), id(r + 1, i), kBase);
+                }
+                if (r + 2 < rowsTotal) add(id(r, i), id(r + 2, i), kSectionBend * kBase);  // 断面の曲げ
+            }
+        }
+        // 交差するばね: 左ビード → 右の肩、右ビード → 左の肩（肩 = サイドウォールの列の
+        // すぐ外 = トレッドの端の列）。
+        const int sw = std::max(tire_.sidewallRows, 1);
+        const int shoulderL = sw + 1, shoulderR = rowsTotal - 2 - sw;
+        for (int i = 0; i < n_; ++i) {
+            add(id(0, i), id(shoulderR, i), kCrossSpring * kBase);
+            add(id(rowsTotal - 1, i), id(shoulderL, i), kCrossSpring * kBase);
+        }
+        return;
+    }
     // 行 0 / rows+3 はハブ、1 / rows+2 はリム（フランジ）、2..rows+1 がトレッド。
     // ばねが要るのはトレッドと、トレッドから中へ向かう空気圧だけ（ハブと
     // キャップは運動学的な蓋）。
@@ -198,6 +355,7 @@ SoftTire::SoftTire(const TireDesc& tire) : tire_(tire) {
 
 void SoftTire::reset() {
     placed_ = false;
+    havePrev_ = false;
 }
 
 namespace {
@@ -322,7 +480,21 @@ void SoftTire::step(const Vec3& center, const Quat& rotIn, bool grounded,
                 // 空気圧 = 径方向の陰解法ばね（computePressure 参照）。方向は
                 // 車輪ローカルの径方向 (0, y, z)、相手は車軸（動かない）。
                 const double zeta = clampd(tire_.damping, 0.0, 5.0);
-                for (std::size_t k = 0; k < count; ++k) {
+                for (std::size_t k = 0; k < count && profile_; ++k) {
+                    // タイヤらしい形: 面の法線の向き（サイドウォールは横へ膨らむ）。
+                    if (kinematic_[k]) continue;
+                    const double area = areaVec_[k].length();
+                    if (area < 1e-12) continue;
+                    const Vec3 nrm = areaVec_[k] / area;
+                    const double kp = pressureK_ * area * pressureWeight_[k];
+                    const double x = (pos_[k] - rest_[k]).dot(nrm) - pressureOffset_;
+                    const double vr = vel_[k].dot(nrm);
+                    const double c = 2.0 * zeta * std::sqrt(kp * mass_);
+                    const double denom = 1.0 + dt * (c + dt * kp) / mass_;
+                    const double vNew = (vr - dt * kp * x / mass_) / denom;
+                    vel_[k] += nrm * (vNew - vr);
+                }
+                for (std::size_t k = 0; k < count && !profile_; ++k) {
                     if (kinematic_[k]) continue;
                     const double rho = std::sqrt(pos_[k].y * pos_[k].y + pos_[k].z * pos_[k].z);
                     if (rho < 1e-9) continue;
@@ -352,10 +524,61 @@ void SoftTire::step(const Vec3& center, const Quat& rotIn, bool grounded,
         // 中心はフランジの半径より内側へ入らない（入ると空気圧ばねが逆向きに
         // 釣り合って戻らなくなる）。地面の押し戻しはこの後に掛ける = 両方が
         // 食い違うときは接地面が勝つ（物理の潰れ上限 25% なら食い違わない）。
-        const double rFloor = tire_.radius * kRimRadiusRatio;
+        const double rFloor = profile_ ? tire_.rimRadius : tire_.radius * kRimRadiusRatio;
+        // 新しい接地（タイヤらしい形か grip > 0）: 速度の段階で、この刻みで面より下へ
+        // 進む分を止め（垂直の力）、食いつきの力を足す。旧来は位置を押し戻すだけ（滑る）。
+        const bool velocityContact = profile_ || tire_.grip > 0.0;
+        const double grip = std::max(tire_.grip, 0.0);
+        Vec3 normalSumL, frictionSumL;
+        int contacts = 0;
+        // 1 回目: 垂直の速度変化（接地していなければ 0）。
+        contactDvn_.assign(count, 0.0);
         for (std::size_t k = 0; k < count; ++k) {
             if (kinematic_[k]) continue;
             vel_[k] *= damp;
+            if (velocityContact && grounded) {
+                const double h = (pos_[k] + vel_[k] * dt - gpL).dot(nL) - rp_;
+                if (h < 0.0) {
+                    contactDvn_[k] = -h / dt;
+                }
+            }
+        }
+        // 与えた接地面のずれ（車輪のローカル、法線の向きを除く）。
+        Vec3 shiftL;
+        const bool useShift = shiftSet_;
+        if (useShift) {
+            shiftL = rot.rotateBack(shift_);
+            shiftL -= nL * shiftL.dot(nL);
+        }
+        for (std::size_t k = 0; k < count; ++k) {
+            if (kinematic_[k]) continue;
+            if (velocityContact && grounded) {
+                if (contactDvn_[k] > 0.0) {
+                    const double dvn = contactDvn_[k];
+                    vel_[k] += nL * dvn;
+                    normalSumL += nL * (dvn * mass_ / dt);
+                    ++contacts;
+                    if (useShift) {
+                        // 「リムに付いた静止位置 + ずれ」へ引く（接線だけ、時定数 kShiftTau）。
+                        Vec3 dvt = (rest_[k] + shiftL - pos_[k]) * (1.0 / std::max(kShiftTau, dt)) - vel_[k];
+                        dvt -= nL * dvt.dot(nL);
+                        vel_[k] += dvt;
+                        frictionSumL += dvt * (mass_ / dt);
+                    } else if (grip > 0.0 && havePrev_) {
+                        // 食いつき: 前の姿勢でこの粒子がいたワールドの点（路面に固定）に、
+                        // 今の姿勢でも留まるための接線の速度。上限 = grip × 垂直の速度変化。
+                        const Vec3 anchor = prevCenter_ + prevRot_.rotate(pos_[k]);
+                        const Vec3 q = rot.rotateBack(anchor - center);
+                        Vec3 dvt = (q - pos_[k]) / dt - vel_[k];
+                        dvt -= nL * dvt.dot(nL);
+                        const double lim = grip * dvn;
+                        const double mag = dvt.length();
+                        if (mag > lim && mag > 1e-12) dvt *= lim / mag;
+                        vel_[k] += dvt;
+                        frictionSumL += dvt * (mass_ / dt);
+                    }
+                }
+            }
             pos_[k] += vel_[k] * dt;
             // リムの境界（車輪ローカルの径方向 = y, z）。
             {
@@ -371,7 +594,7 @@ void SoftTire::step(const Vec3& center, const Quat& rotIn, bool grounded,
                     }
                 }
             }
-            if (grounded) {
+            if (grounded && !velocityContact) {
                 // 接地面の平面より粒子の球がめり込まないように押し戻す。接線
                 // 方向はそのまま（摩擦なし = トレッドは地面の上を滑る。見た目
                 // には潰れだけが要る）。
@@ -390,7 +613,14 @@ void SoftTire::step(const Vec3& center, const Quat& rotIn, bool grounded,
                 vel_[k] = Vec3{};
             }
         }
+        contactForce_ = rot.rotate(normalSumL);
+        contactFriction_ = rot.rotate(frictionSumL);
+        contactCount_ = contacts;
     }
+    // ---- 前の姿勢（次の step の食いつきの基準）----------------------------------
+    prevCenter_ = center;
+    prevRot_ = rot;
+    havePrev_ = true;
     // ---- ワールドへ（描画スナップショット用）----------------------------------
     world_.resize(count);
     for (std::size_t k = 0; k < count; ++k) world_[k] = center + rot.rotate(pos_[k]);

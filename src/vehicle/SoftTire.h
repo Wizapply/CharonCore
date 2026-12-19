@@ -26,7 +26,15 @@
 // 荷重 / stiffness）だけで、このメッシュ自体は車体に力を返さない
 // （見た目）。Chrono も Filament も知らないので vehicle_test で回せる。
 //
-// 粒子の並び（= 描画の頂点の並び）: 行 r = 0 が左ハブ、1 が左リム（フランジ）、
+// **タイヤらしい形**（TireDesc::rimRadius > 0）: 行 r = 0 が左ビード（運動学的 = リム）、
+// 1..M がサイドウォール → トレッド → サイドウォールの断面（M = 2 × sidewallRows + rows、
+// 弧長で等間隔）、M + 1 が右ビード。最後の行と最初の行をリムの胴で結んだ閉じた輪
+// （トーラス、キャップは無い = ホイールは別のモデルで描く）。粒子の当たり半径は 0
+// （表面 = 粒子）、空気圧は面の法線の向き。TireDesc::grip > 0 なら接地した粒子は
+// 路面の点に食いつく（ブラシモデル: 前の姿勢で粒子がいたワールドの点に、この姿勢でも
+// 留まろうとする。力の上限 = 垂直の力 × grip）= 横滑り・駆動・制動で接地面がずれる。
+//
+// 旧来の形の粒子の並び（= 描画の頂点の並び）: 行 r = 0 が左ハブ、1 が左リム（フランジ）、
 // 2..rows+1 がトレッド、rows+2 が右リム、rows+3 が右ハブ。行の中は周方向
 // i = 0..segments-1 で、粒子 (r, i) の番号は r * segments + i。最後に中心の
 // キャップ 2 個（左・右）。表面は隣り合う行を四角で結んだ帯 + 両側の扇で、
@@ -69,6 +77,28 @@ public:
     double volumeRatio() const { return ratio_; }   // V / V0（直近の step）
     double pressure() const { return pressure_; }   // 直近の step の増分 Pa
 
+    // ---- 接地（直近の step）--------------------------------------------------
+    // 路面がタイヤに掛けた力の合計（ワールド、N）: 垂直（法線の向き）と、食いつき
+    // （grip > 0 のときの接線の向き）。接地している粒子の数。
+    const Vec3& contactForce() const { return contactForce_; }
+    const Vec3& contactFriction() const { return contactFriction_; }
+    int contactCount() const { return contactCount_; }
+    // 接地面のずれ（ワールド、m）を外から与える（車輪の力を計算している式があるとき。
+    // 呼び手が 路面の力 ÷ 実物のタイヤの横・前後の剛性 で出す）。与えている間は食いつき
+    // （grip）の代わりに、接地した粒子を「リムに付いた静止位置 + ずれ」へ引く = 接地面が
+    // リムに対してその量だけずれ、周りはばねで付いてくる。法線の向きの成分は捨てる。
+    // メッシュのばねで力を受けると、横へ大きくずらしたとき柔らかくなりすぎた（実物は
+    // グリップの限界までほぼ線形）ので、ずれの量は呼び手が決める。clear で食いつきへ戻す。
+    void setPatchShift(const Vec3& worldShift) {
+        shiftSet_ = true;
+        shift_ = worldShift;
+    }
+    void clearPatchShift() { shiftSet_ = false; }
+    // タイヤらしい形か（TireDesc::rimRadius > 0）。
+    static bool profileShape(const TireDesc& tire) { return tire.rimRadius > 0.0; }
+
+    // 静止形状の粒子位置（車輪ローカル、X = 車軸）。
+    const std::vector<Vec3>& restPositions() const { return rest_; }
     // 粒子のワールド位置（直近の step の姿勢で置いたもの）。
     const std::vector<Vec3>& particles() const { return world_; }
     std::size_t particleCount() const { return world_.size(); }
@@ -82,6 +112,7 @@ private:
         double rest = 0.0, k = 0.0, c = 0.0;
     };
     TireDesc tire_;
+    bool profile_ = false;           // タイヤらしい形（rimRadius > 0）
     int n_ = 0, rows_ = 0;
     double rp_ = 0.0;
     double mass_ = 0.0;              // 粒子 1 個の質量
@@ -91,11 +122,21 @@ private:
     std::vector<Vec3> pos_, vel_;    // 車輪ローカル（リムと一緒に回る座標系）
     std::vector<Vec3> world_;        // 直近の step でワールドへ置いた粒子位置
     bool placed_ = false;
+    // 前の step の姿勢（食いつきの基準 = 粒子がいたワールドの点）。
+    bool havePrev_ = false;
+    Vec3 prevCenter_;
+    Quat prevRot_;
+    Vec3 contactForce_, contactFriction_;
+    int contactCount_ = 0;
+    bool shiftSet_ = false;
+    Vec3 shift_;
+    std::vector<double> contactDvn_;   // 作業用（粒子ごとの垂直の速度変化、接地していなければ 0）
 
     // 空気圧。indices_ は閉じた面（topology と同じ）、areaVec_ は頂点の面積
     // ベクトル（隣接三角形の面積 × 外向き法線 / 3 の和 = 圧力を掛ける面）。
     std::vector<std::uint32_t> indices_;
     std::vector<Vec3> areaVec_;
+    std::vector<double> pressureWeight_;   // 空気圧ばねの粒子ごとの倍率
     double restVolume_ = 0.0;
     double totalArea_ = 0.0;   // トレッドの面積の合計（陰解法の係数に使う）
     double ratio_ = 1.0;

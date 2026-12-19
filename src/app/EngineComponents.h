@@ -15,6 +15,7 @@ class Scene;
 class VehicleComponent;
 class ControlComponent;
 class ClothComponent;
+class SoftTireComponent;
 class SoftCarComponent;
 class SharedMemoryComponent;
 
@@ -23,6 +24,7 @@ struct EngineComponents {
     VehicleComponent* vehicle = nullptr;
     ControlComponent* control = nullptr;
     ClothComponent* cloth = nullptr;
+    SoftTireComponent* softTire = nullptr;
     SoftCarComponent* softCar = nullptr;
     SharedMemoryComponent* shm = nullptr;  // 共有メモリ（無効なら null）
 };

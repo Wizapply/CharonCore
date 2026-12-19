@@ -58,6 +58,7 @@
 #include "components/SoftCarComponent.h"
 #include "components/VehicleComponent.h"
 #include "components/PrefabComponent.h"
+#include "components/SoftTireComponent.h"
 #include "components/ScatterComponent.h"
 #include "components/AutoGenComponent.h"
 #include "app/AppConfig.h"
@@ -797,6 +798,10 @@ int run(int argc, char** argv) {
                 }
                 // 布（枚数・1 回の時間・飛ばした回数）。
                 if (const auto c = clothComp->statsJson(); c.value("count", 0) > 0) j["cloth"] = c;
+                // 車輪のソフトタイヤ（タイヤごとの接地の力と接地面のずれ）。
+                if (engine.softTire) {
+                    if (auto t = engine.softTire->statsJson(); !t.empty()) j["softtire"] = std::move(t);
+                }
                 // 共有メモリ（設定で有効にしたときだけ）。
                 if (engine.shm) j["shm"] = engine.shm->statsJson();
                 // ソフトボディ車（最初の 1 台）。剛体の車両が無ければ「car」欄にも出す。

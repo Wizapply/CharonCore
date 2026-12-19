@@ -90,6 +90,14 @@ public:
 
     void onPhysicsStep(Scene& scene, double dt) override;
     void onEditorStep(Scene& scene, double dt) override;
+    // PHYSICS スレッド専用: 変数（var:<名前>）の今の値（名前は var: を付けない）。まだ誰も
+    // 書いていなければ false（車輪のソフトタイヤが路面の力を読む）。
+    bool varValue(const std::string& name, double& out) const {
+        const auto it = vars_.find(name);
+        if (it == vars_.end()) return false;
+        out = it->second;
+        return true;
+    }
 
     // ---- HTTP スレッド --------------------------------------------------------
     // 制御器ごとの状態（コンパイルの成否・警告・入出力の名前・評価回数）。

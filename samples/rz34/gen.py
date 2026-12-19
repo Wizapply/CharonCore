@@ -21,6 +21,8 @@
                  ダブルウィッシュボーンで近似）。スタビライザは制御器が下のアームへトルクで掛ける。
   * タイヤ     … 計算式の関数ファイル assets/formulas/lib/tire.fml（Pacejka の簡易 Magic Formula +
                  摩擦円 + 緩和長 + 荷重感度、路面は y = 0 の平面）。車輪の剛体に力とトルクを掛ける。
+                 見た目は車輪の剛体のソフトタイヤ（<softtire>）: サイドウォールと肩のある断面の
+                 質点ばねが接地で潰れて膨らみ、式の力（var:tire_<輪>.x/y/z）で接地面がずれる。
   * ブレーキ   … 制御器が車輪とナックルの間にトルク（車輪に掛けた反トルクはナックルへ）。
 
 寸法・質量・ばねはこのスクリプトが唯一の定義（数値は公表値か、無いものは仮定 = 下の注記）。
@@ -55,6 +57,10 @@ ZF, ZR = -WB / 2, WB / 2
 TRACK = dict(f=1.55, r=1.59)
 TIRE = dict(f=dict(R=0.3433, W=0.255), r=dict(R=0.3376, W=0.275))   # 無負荷の半径・幅
 RIM_R = 0.2413                       # 19 インチ
+RIM_W = dict(f=0.2413, r=0.254)      # リム幅（前 9.5J・後 10J）
+# タイヤの見た目 = 車輪の剛体のソフトタイヤ（<softtire>、components/SoftTireComponent）。
+# 形は無負荷の半径・幅・リム、接地面のずれは chassis の式が出す路面の力（var:tire_<輪>.x/y/z）。
+SOFT_TIRE = dict(segments=64, rows=8, sidewall=4, pressure=341325)   # 空気圧 240 kPa（ゲージ）
 M_TOTAL = 1690.0
 FRONT_SHARE = 0.54
 CHASSIS_Y = 0.50                     # 車体（ばね上の残り）の重心の高さ
@@ -87,13 +93,18 @@ CDA = round(CD * FRONTAL_AREA, 4)
 RHO = 1.2
 
 # エンジン（v6_engine.xml の座標 → 車の座標: 平行移動だけ。クランク軸は Z = 車の前後）。
-# クランクの中心を前車軸の 0.30 m 後ろ・高さ 0.375 m へ（フロントミッドシップ）。
+# クランクの中心を前車軸の真上の前後位置・高さ 0.375 m へ（実車のエンジンルームの写真で、前輪の
+# ストラットタワーを結ぶバーがエンジンカバーの真ん中あたりを横切る = エンジンのほぼ半分が前車軸より前）。
+# ブロックの前の面（タイミングカバー）は前車軸の約 21 cm 前、後ろの面はダッシュパネル（z = -0.92）の
+# 約 18 cm 前。0.30 m 後ろではエンジンの後ろ 13 cm がダッシュパネルを抜けて室内へ出ていて、0.17 m
+# 後ろでも左バンクの排気管がダッシュパネルと床を抜けていた。AT はエンジンと一体で動き、プロペラ
+# シャフトが伸びる。重量配分は車体の重心で 54 : 46 に合わせ直す（design_car）。
 V6_CRANK = np.array([0.0, 0.55, 0.0])
-CRANK = np.array([0.0, 0.375, ZF + 0.30])
+CRANK = np.array([0.0, 0.375, ZF])
 ENGINE_OFFSET = CRANK - V6_CRANK
 BLOCK_MASS = 250.0   # エンジン（動く部品を除く）+ AT
 PROP_Y = CRANK[1]    # プロペラシャフトの高さ（AT の出力軸 = クランクと同軸）
-AT_END_Z = 0.12      # AT の後端（出力のフランジ）
+AT_END_Z = CRANK[2] + 1.095   # AT の後端（出力のフランジ）。クランクの中心から 1.095 m 後ろ
 DIFF_Z = ZR
 DIFF_HALF = 0.14     # デフの出力（ドライブシャフトの内側の継手）までの横の距離
 
@@ -537,6 +548,9 @@ fx_{n}, fy_{n}, fz_{n}, tx_{n}, ty_{n}, tz_{n}, Fz_{n}, kap_{n}, alpha_{n} = tir
 {w}.fx = fx_{n}
 {w}.fy = fy_{n}
 {w}.fz = fz_{n}
+var:tire_{n}.x = fx_{n}
+var:tire_{n}.y = fy_{n}
+var:tire_{n}.z = fz_{n}
 {w}.tx = tx_{n} + Tb_{n} * ax_{n}
 {w}.ty = ty_{n} + Tb_{n} * ay_{n}
 {w}.tz = tz_{n} + Tb_{n} * az_{n}
@@ -593,6 +607,9 @@ HEADER = """フェアレディ Z（RZ34、9AT）相当の車: エンジン → A
                   Formula・摩擦円・緩和長・荷重感度、路面は y = 0 の平面）を chassis の式が 4 本
                   呼んで、車輪の剛体へ力とトルクを掛ける。車輪には当たり判定が無い（路面との
                   接触はこの式だけ）。車体の床下には見えない当たり判定の箱がある（腹を擦る）。
+                  見た目は車輪の剛体のソフトタイヤ（<softtire>。255/40R19・275/35R19 の断面、
+                  空気圧 240 kPa）: 接地で潰れてサイドウォールが膨らみ、chassis の式が出す路面の
+                  力（var:tire_<輪>.x/y/z）で接地面がリムに対して横・前後へずれる（物理には力を返さない）。
      ブレーキ   … chassis の式が車輪とナックルの間にトルク（容量は前 3500・後 2500 N m = グリップより
                   大きく、限界は ABS が決める。ハンドブレーキは後輪）。
      運転支援（制御盤のスイッチ。どれも既定で入り）:
@@ -764,8 +781,15 @@ def build_xml(car):
         masses.pop("hs_out", None)
         for k, (pos, R) in c.frames().items():
             m = M_HALFSHAFT if k in ("hs_in", "hs_out") else masses[k]
-            body(f"{k}_{n}", pos, R, mass=m, prefab=f"{k}_{n}",
-                 inertia=WHEEL_INERTIA if k == "wheel" else None)
+            b = body(f"{k}_{n}", pos, R, mass=m, prefab=f"{k}_{n}",
+                     inertia=WHEEL_INERTIA if k == "wheel" else None)
+            if k == "wheel":
+                # タイヤはホイールのモデルに入れず、変形するソフトタイヤで描く。
+                t = TIRE[c.axle]
+                sub(b, "softtire", radius=f"{t['R']:.4f}", width=f"{t['W']:.3f}",
+                    rimradius=f"{RIM_R:.4f}", rimwidth=f"{RIM_W[c.axle]:.4f}",
+                    force=f"tire_{n}", segments=str(SOFT_TIRE["segments"]),
+                    rows=str(SOFT_TIRE["rows"]), sidewall=str(SOFT_TIRE["sidewall"]))
 
     # ---- ジョイント
     eq = sub(root, "equality")

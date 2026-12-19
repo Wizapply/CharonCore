@@ -1,5 +1,8 @@
 #include "vehicle/VehicleTypes.h"
 
+#include <algorithm>
+#include <cmath>
+
 #include "vehicle/VehicleMath.h"
 
 namespace wizengine {
@@ -60,6 +63,31 @@ VehicleDesc defaultVehicleDesc() {
     return d;
 }
 
+void clampSoftTire(TireDesc& t) {
+    auto cl = [](double& v, double lo, double hi) {
+        if (!std::isfinite(v)) v = lo;
+        if (v < lo) v = lo;
+        if (v > hi) v = hi;
+    };
+    // 分割は見た目と描画コストの範囲で（タイヤらしい形は細かく割れる）。
+    const bool profile = std::isfinite(t.rimRadius) && t.rimRadius > 0.0;
+    cl(t.stiffness, 1000.0, 1.0e8);
+    cl(t.damping, 0.0, 5.0);
+    t.segments = std::max(8, std::min(t.segments, profile ? 128 : 64));
+    t.rows = std::max(profile ? 2 : 1, std::min(t.rows, profile ? 16 : 8));
+    t.iterations = std::max(1, std::min(t.iterations, 10));
+    cl(t.pressure, 0.0, 1.0e6);
+    if (!profile) {
+        t.rimRadius = 0.0;
+    } else {
+        cl(t.rimRadius, 0.05 * t.radius, 0.9 * t.radius);
+    }
+    if (!std::isfinite(t.rimWidth) || t.rimWidth < 0.0) t.rimWidth = 0.0;
+    if (t.rimWidth > t.width) t.rimWidth = t.width;
+    t.sidewallRows = std::max(1, std::min(t.sidewallRows, 8));
+    cl(t.grip, 0.0, 3.0);
+}
+
 VehicleDesc clampVehicle(VehicleDesc d) {
     auto cl = [](double& v, double lo, double hi) { v = clampd(v, lo, hi); };
     cl(d.engine.maxTorque, 1.0, 100000.0);
@@ -101,16 +129,7 @@ VehicleDesc clampVehicle(VehicleDesc d) {
         cl(t.rollingResistance, 0.0, 1.0);
         if (t.rays < 1) t.rays = 1;
         if (t.rays > 15) t.rays = 15;
-        // ソフトタイヤ。分割は見た目と描画コストの範囲で。
-        cl(t.stiffness, 1000.0, 1.0e8);
-        cl(t.damping, 0.0, 5.0);
-        if (t.segments < 8) t.segments = 8;
-        if (t.segments > 64) t.segments = 64;
-        if (t.rows < 1) t.rows = 1;
-        if (t.rows > 8) t.rows = 8;
-        if (t.iterations < 1) t.iterations = 1;
-        if (t.iterations > 10) t.iterations = 10;
-        cl(t.pressure, 0.0, 1.0e6);
+        clampSoftTire(t);
     };
     auto clampSus = [&](SuspensionDesc& s) {
         cl(s.restLength, 0.01, 5.0);

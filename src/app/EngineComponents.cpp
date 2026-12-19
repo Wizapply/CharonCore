@@ -10,6 +10,7 @@
 #include "components/FluidComponent.h"
 #include "components/PhysicsControlComponent.h"
 #include "components/PrefabComponent.h"
+#include "components/SoftTireComponent.h"
 #include "components/ScatterComponent.h"
 #include "components/SharedMemoryComponent.h"
 #include "components/SoftCarComponent.h"
@@ -61,6 +62,10 @@ EngineComponents addEngineComponents(Scene& scene, PhysicsTuning& tuning,
     auto clothOwner = std::make_unique<ClothComponent>();
     out.cloth = clothOwner.get();
     scene.addComponent(std::move(clothOwner));
+    // 車輪の剛体のソフトタイヤ（<softtire>。見た目だけ）。路面の力は制御器の変数から読む。
+    auto softTireOwner = std::make_unique<SoftTireComponent>(out.control);
+    out.softTire = softTireOwner.get();
+    scene.addComponent(std::move(softTireOwner));
     // ソフトボディ車（<softcar> を持つオブジェクト = BeamNG 風のノード＆ビームの車）。
     // "drive" は消費しないので VehicleComponent より前でも後でもよいが、空気の上書き
     // （制御器）を読むので制御器より後に置く。/stats へ計測値を出すため生ポインタも持つ。

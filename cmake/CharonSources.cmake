@@ -143,6 +143,7 @@ set(WIZ_COMPONENT_SOURCES
     ${CHARON_ROOT}/src/components/EditorComponent.cpp
     ${CHARON_ROOT}/src/components/EffectsComponent.cpp
     ${CHARON_ROOT}/src/components/ClothComponent.cpp
+    ${CHARON_ROOT}/src/components/SoftTireComponent.cpp
     ${CHARON_ROOT}/src/components/SharedMemoryComponent.cpp
     ${CHARON_ROOT}/src/components/FluidComponent.cpp
     ${CHARON_ROOT}/src/components/GizmoComponent.cpp

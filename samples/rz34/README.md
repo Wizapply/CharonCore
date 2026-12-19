@@ -12,6 +12,10 @@
 | `chassis.txt` / `chassis_tail.txt` | 制御器 chassis の数式（タイヤ・ブレーキ・ABS・VDC・ブレーキ LSD・スタビライザ・空気抵抗・計測）。4 輪ぶんのタイヤとブレーキは gen.py が間に差し込む |
 | `../../assets/formulas/lib/tire.fml` | タイヤとブレーキの関数ファイル（`use "lib/tire"`） |
 
+タイヤの見た目は車輪の剛体のソフトタイヤ（`<softtire>`、`src/components/SoftTireComponent`）。
+ホイールのモデル（meshes.py）にはタイヤを入れない。式の力を `var:tire_<輪>.x/y/z` に書き、ソフトタイヤが
+それで接地面をずらす。
+
 ## 作り直し
 
 ```

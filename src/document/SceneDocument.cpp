@@ -625,6 +625,47 @@ void appendBodyChildren(xml::Element& body, const BodyDesc& b) {
         setColor(sc, "rgba", b.color);
         body.append(std::move(sc));
     }
+    // 車輪の剛体のソフトタイヤ（WizEngine の拡張。EditorTypes.h の SoftTireDesc）。形の 3 つ
+    // （radius width rimradius）はいつも、他は既定値と違うときだけ書く。
+    if (b.hasSoftTire) {
+        const SoftTireDesc d;
+        const auto& t = b.softTire.tire;
+        const auto& dt = d.tire;
+        xml::Element st("softtire");
+        st.setNumber("radius", t.radius);
+        st.setNumber("width", t.width);
+        st.setNumber("rimradius", t.rimRadius);
+        if (t.rimWidth != dt.rimWidth) st.setNumber("rimwidth", t.rimWidth);
+        if (!isZero(b.softTire.position)) setVec3(st, "pos", b.softTire.position);
+        const Vec3d& ax = b.softTire.axis;
+        if (ax.x != 1.0 || ax.y != 0.0 || ax.z != 0.0) setVec3(st, "axis", ax);
+        if (!b.softTire.force.empty()) st.set("force", b.softTire.force);
+        if (b.softTire.lateral != d.lateral) st.setNumber("lateral", b.softTire.lateral);
+        if (b.softTire.longitudinal != d.longitudinal) {
+            st.setNumber("longitudinal", b.softTire.longitudinal);
+        }
+        if (t.segments != dt.segments) st.setInt("segments", t.segments);
+        if (t.rows != dt.rows) st.setInt("rows", t.rows);
+        if (t.sidewallRows != dt.sidewallRows) st.setInt("sidewall", t.sidewallRows);
+        if (t.stiffness != dt.stiffness) st.setNumber("stiffness", t.stiffness);
+        if (t.damping != dt.damping) st.setNumber("damping", t.damping);
+        if (t.pressure != dt.pressure) st.setNumber("pressure", t.pressure);
+        if (t.grip != dt.grip) st.setNumber("grip", t.grip);
+        if (t.iterations != dt.iterations) st.setInt("iterations", t.iterations);
+        const Color3& c = b.softTire.color;
+        if (c.r != d.color.r || c.g != d.color.g || c.b != d.color.b) setColor(st, "rgba", c);
+        const MaterialDesc& m = b.softTire.material;
+        const MaterialDesc& dm = d.material;
+        if (m.roughness != dm.roughness) st.setNumber("roughness", m.roughness, 4);
+        if (m.metallic != dm.metallic) st.setNumber("metallic", m.metallic, 4);
+        if (m.reflectance != dm.reflectance) st.setNumber("reflectance", m.reflectance, 4);
+        if (m.clearCoat != dm.clearCoat) st.setNumber("clearcoat", m.clearCoat, 4);
+        if (m.clearCoatRoughness != dm.clearCoatRoughness) {
+            st.setNumber("clearcoatRoughness", m.clearCoatRoughness, 4);
+        }
+        if (m.emissive != dm.emissive) st.setNumber("emissive", m.emissive, 4);
+        body.append(std::move(st));
+    }
     // ソフトボディ（WizEngine の拡張。書式は EditorTypes.h の SoftDesc）。
     if (b.hasSoft) {
         xml::Element soft("soft");
@@ -751,6 +792,43 @@ BodyDesc bodyFromXml(const xml::Element& e,
                 b.softcar = softcar::softCarFromXml(c, sw);
                 b.color = getColor(c, "rgba", b.color);
                 b.hasSoftCar = true;
+            }
+        } else if (c.name() == "softtire") {
+            // 車輪の剛体のソフトタイヤ。属性は全部既定値付き。
+            if (b.hasSoftTire) {
+                warn("<body name=\"" + label + "\">: extra <softtire> elements are ignored");
+            } else {
+                b.hasSoftTire = true;
+                SoftTireDesc& st = b.softTire;
+                auto& t = st.tire;
+                t.radius = c.number("radius", t.radius);
+                t.width = c.number("width", t.width);
+                t.rimRadius = c.number("rimradius", t.rimRadius);
+                t.rimWidth = c.number("rimwidth", t.rimWidth);
+                t.segments = c.integer("segments", t.segments);
+                t.rows = c.integer("rows", t.rows);
+                t.sidewallRows = c.integer("sidewall", t.sidewallRows);
+                t.stiffness = c.number("stiffness", t.stiffness);
+                t.damping = c.number("damping", t.damping);
+                t.pressure = c.number("pressure", t.pressure);
+                t.grip = c.number("grip", t.grip);
+                t.iterations = c.integer("iterations", t.iterations);
+                st.position = getVec3(c, "pos", st.position);
+                st.axis = getVec3(c, "axis", st.axis);
+                st.force = c.attr("force");
+                st.lateral = c.number("lateral", st.lateral);
+                st.longitudinal = c.number("longitudinal", st.longitudinal);
+                if (sanitizePortName(st.force) != st.force) {
+                    warn("<body name=\"" + label + "\">: <softtire force=\"" + st.force +
+                         "\"> has characters other than letters, digits and _ : . - - removed");
+                }
+                st.color = getColor(c, "rgba", st.color);
+                st.material = getMaterial(c, st.material);
+                if (!(t.rimRadius > 0.0 && t.rimRadius < t.radius)) {
+                    warn("<body name=\"" + label + "\">: <softtire rimradius> must be between 0 "
+                         "and radius - 65 % of radius is used");
+                    t.rimRadius = 0.0;
+                }
             }
         } else if (c.name() == "soft") {
             // ソフトボディ。属性は全部既定値付き（<soft/> だけでも有効になる）。

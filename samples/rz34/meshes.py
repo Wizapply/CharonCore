@@ -140,8 +140,9 @@ def build_wheel(c):
              for a in np.linspace(0, math.pi / 2, 8)]
     poly += [(R - 0.06, rw + 0.004), (rim_r, rw - 0.012)]
     wc = c.WC
-    tire = ml.revolve_z(poly, 96).rotate([0, 90, 0]).translate(list(wc))
-    m.add(tire, "tire")
+    # タイヤはここでは作らない（シーンの <softtire> = 変形するソフトタイヤで描く）。poly は
+    # リムの胴の幅を決めるのにだけ使う。
+    del poly
     barrel = ml.revolve_z([(rim_r - 0.012, -rw + 0.01), (rim_r + 0.006, -rw + 0.01),
                            (rim_r + 0.006, rw - 0.01), (rim_r - 0.012, rw - 0.01)], 96)
     m.add(barrel.rotate([0, 90, 0]).translate(list(wc)), "rim")

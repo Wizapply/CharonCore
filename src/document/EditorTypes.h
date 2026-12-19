@@ -571,6 +571,66 @@ inline bool surfaceIsCustom(const SurfaceDesc& s) {
 // 飾りなどに。Bullet は片側が拒めば当たらないので、片方に書けば足りる。
 constexpr int kCollisionLayers = 8;
 
+// 車輪の剛体に付けるソフトタイヤ（<body> の中の <softtire>。components/SoftTireComponent）。
+// 車両のソフトタイヤ（vehicle/SoftTire）を、レイキャスト式の車両ではない「車輪の剛体」
+// （ジョイントで組んだ車の wheel_fl など）に付ける。見た目だけの物（物理へ力を返さない）で、
+// ボディの姿勢（車輪の中心と車軸）と路面からタイヤの変形メッシュを解いて描く。
+//   tire     … 形と硬さ（TireDesc の radius width rimRadius rimWidth segments rows
+//              sidewallRows stiffness damping pressure grip iterations）
+//   position … 車輪の中心（ボディのローカル）、axis … 車軸（ボディのローカル）
+//   force    … 路面がタイヤに掛けている力（ワールド、N）を読む制御器の変数の頭
+//              （var:<force>.x / .y / .z）。接地面がリムに対して 横の力 ÷ lateral、前後の力 ÷
+//              longitudinal だけずれる（実物のタイヤの横・前後の剛性 N/m）。空 = 食いつき
+//              （grip）で接地面のずれを自分で出す
+struct SoftTireDesc {
+    wizengine::vehicle::TireDesc tire = defaultTire();
+    Vec3d position{0.0, 0.0, 0.0};
+    Vec3d axis{1.0, 0.0, 0.0};
+    std::string force;
+    double lateral = 160000.0;        // N/m
+    double longitudinal = 320000.0;   // N/m
+    Color3 color{0.02f, 0.02f, 0.022f};
+    MaterialDesc material = defaultMaterial();
+
+    static wizengine::vehicle::TireDesc defaultTire() {
+        wizengine::vehicle::TireDesc t;
+        t.soft = true;
+        t.radius = 0.33;
+        t.width = 0.225;
+        t.rimRadius = 0.2159;   // 17 インチ
+        t.rimWidth = 0.0;
+        t.segments = 56;
+        t.rows = 7;
+        t.sidewallRows = 4;
+        t.stiffness = 150000.0;
+        t.damping = 0.3;
+        t.pressure = 341325.0;  // 240 kPa（ゲージ）
+        t.grip = 1.2;
+        t.iterations = 4;
+        return t;
+    }
+    static MaterialDesc defaultMaterial() {
+        MaterialDesc m;
+        m.roughness = 0.85;
+        m.reflectance = 0.4;
+        return m;
+    }
+};
+
+// 解く側（SoftTire）の作り直しが要る違いか（色・材質だけなら作り直さない）。
+inline bool sameSoftTirePhysics(const SoftTireDesc& a, const SoftTireDesc& b) {
+    const auto& x = a.tire;
+    const auto& y = b.tire;
+    return x.radius == y.radius && x.width == y.width && x.rimRadius == y.rimRadius &&
+           x.rimWidth == y.rimWidth && x.segments == y.segments && x.rows == y.rows &&
+           x.sidewallRows == y.sidewallRows && x.stiffness == y.stiffness &&
+           x.damping == y.damping && x.pressure == y.pressure && x.grip == y.grip &&
+           x.iterations == y.iterations && a.position.x == b.position.x &&
+           a.position.y == b.position.y && a.position.z == b.position.z &&
+           a.axis.x == b.axis.x && a.axis.y == b.axis.y && a.axis.z == b.axis.z &&
+           a.force == b.force && a.lateral == b.lateral && a.longitudinal == b.longitudinal;
+}
+
 struct BodyDesc {
     std::string name;
     ShapeKind shape = ShapeKind::Box;
@@ -631,6 +691,9 @@ struct BodyDesc {
     // 車体の塗装の色は color。
     bool hasSoftCar = false;
     wizengine::softcar::SoftCarDesc softcar;
+    // 車輪の剛体のソフトタイヤ（<body> の中の <softtire>、上の SoftTireDesc）。見た目だけ。
+    bool hasSoftTire = false;
+    SoftTireDesc softTire;
     // 接触の物性（摩擦・反発・転がり・粘着）。既定はシーン設定に従う。
     SurfaceDesc surface;
     // 衝突レイヤ（0〜7）と、当たらないレイヤの一覧（文書では nocollide="1 3"）。
@@ -3420,6 +3483,27 @@ inline BodyDesc clampBody(BodyDesc b) {
         b.hasSoft = false;
         b.mesh.clear();
         b.softcar = wizengine::softcar::clampSoftCar(b.softcar);
+    }
+    // 車輪の剛体のソフトタイヤ: 形の範囲・車軸の向き・変数の名前。
+    if (b.hasSoftTire) {
+        wizengine::vehicle::TireDesc& t = b.softTire.tire;
+        t.soft = true;
+        t.radius = std::isfinite(t.radius) ? std::max(0.05, std::min(t.radius, 3.0)) : 0.33;
+        t.width = std::isfinite(t.width) ? std::max(0.02, std::min(t.width, 2.0)) : 0.225;
+        if (!(t.rimRadius > 0.0)) t.rimRadius = 0.65 * t.radius;   // 形は必ずタイヤらしい形
+        wizengine::vehicle::clampSoftTire(t);
+        Vec3d& a = b.softTire.axis;
+        const double len = std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z);
+        if (!std::isfinite(len) || len < 1e-9) a = Vec3d{1.0, 0.0, 0.0};
+        else a = Vec3d{a.x / len, a.y / len, a.z / len};
+        Vec3d& p = b.softTire.position;
+        if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) p = Vec3d{};
+        b.softTire.force = sanitizePortName(b.softTire.force);
+        auto clk = [](double& v, double def) {
+            v = std::isfinite(v) ? std::max(1.0e4, std::min(v, 1.0e7)) : def;
+        };
+        clk(b.softTire.lateral, 160000.0);
+        clk(b.softTire.longitudinal, 320000.0);
     }
     if (b.shape == ShapeKind::None) b.collision = ShapeKind::None;
     // 当たり判定なし（collision="none"）は**メッシュの見た目にだけ**許す = 見た目だけの物

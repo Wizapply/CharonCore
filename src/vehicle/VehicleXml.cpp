@@ -35,6 +35,13 @@ xml::Element tireElement(const TireDesc& t) {
         e.setInt("rows", t.rows);
         e.setInt("iterations", t.iterations);
         e.setNumber("pressure", t.pressure);
+        // タイヤらしい形と路面への食いつき（既定 = 旧来の形・滑る なら書かない）。
+        if (t.rimRadius > 0.0) {
+            e.setNumber("rimradius", t.rimRadius);
+            if (t.rimWidth > 0.0) e.setNumber("rimwidth", t.rimWidth);
+            e.setInt("sidewall", t.sidewallRows);
+        }
+        if (t.grip > 0.0) e.setNumber("grip", t.grip);
     }
     return e;
 }
@@ -60,6 +67,10 @@ TireDesc tireFromXml(const xml::Element& e, const TireDesc& base) {
     t.rows = e.integer("rows", t.rows);
     t.iterations = e.integer("iterations", t.iterations);
     t.pressure = e.number("pressure", t.pressure);
+    t.rimRadius = e.number("rimradius", t.rimRadius);
+    t.rimWidth = e.number("rimwidth", t.rimWidth);
+    t.sidewallRows = e.integer("sidewall", t.sidewallRows);
+    t.grip = e.number("grip", t.grip);
     return t;
 }
 

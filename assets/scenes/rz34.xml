@@ -21,6 +21,9 @@
                   Formula・摩擦円・緩和長・荷重感度、路面は y = 0 の平面）を chassis の式が 4 本
                   呼んで、車輪の剛体へ力とトルクを掛ける。車輪には当たり判定が無い（路面との
                   接触はこの式だけ）。車体の床下には見えない当たり判定の箱がある（腹を擦る）。
+                  見た目は車輪の剛体のソフトタイヤ（<softtire>。255/40R19・275/35R19 の断面、
+                  空気圧 240 kPa）: 接地で潰れてサイドウォールが膨らみ、chassis の式が出す路面の
+                  力（var:tire_<輪>.x/y/z）で接地面がリムに対して横・前後へずれる（物理には力を返さない）。
      ブレーキ   … chassis の式が車輪とナックルの間にトルク（容量は前 3500・後 2500 N m = グリップより
                   大きく、限界は ABS が決める。ハンドブレーキは後輪）。
      運転支援（制御盤のスイッチ。どれも既定で入り）:
@@ -500,6 +503,9 @@
       <source line="body:wheel_fl.fx = fx_fl" />
       <source line="body:wheel_fl.fy = fy_fl" />
       <source line="body:wheel_fl.fz = fz_fl" />
+      <source line="var:tire_fl.x = fx_fl" />
+      <source line="var:tire_fl.y = fy_fl" />
+      <source line="var:tire_fl.z = fz_fl" />
       <source line="body:wheel_fl.tx = tx_fl + Tb_fl * ax_fl" />
       <source line="body:wheel_fl.ty = ty_fl + Tb_fl * ay_fl" />
       <source line="body:wheel_fl.tz = tz_fl + Tb_fl * az_fl" />
@@ -517,6 +523,9 @@
       <source line="body:wheel_fr.fx = fx_fr" />
       <source line="body:wheel_fr.fy = fy_fr" />
       <source line="body:wheel_fr.fz = fz_fr" />
+      <source line="var:tire_fr.x = fx_fr" />
+      <source line="var:tire_fr.y = fy_fr" />
+      <source line="var:tire_fr.z = fz_fr" />
       <source line="body:wheel_fr.tx = tx_fr + Tb_fr * ax_fr" />
       <source line="body:wheel_fr.ty = ty_fr + Tb_fr * ay_fr" />
       <source line="body:wheel_fr.tz = tz_fr + Tb_fr * az_fr" />
@@ -534,6 +543,9 @@
       <source line="body:wheel_rl.fx = fx_rl" />
       <source line="body:wheel_rl.fy = fy_rl" />
       <source line="body:wheel_rl.fz = fz_rl" />
+      <source line="var:tire_rl.x = fx_rl" />
+      <source line="var:tire_rl.y = fy_rl" />
+      <source line="var:tire_rl.z = fz_rl" />
       <source line="body:wheel_rl.tx = tx_rl + Tb_rl * ax_rl" />
       <source line="body:wheel_rl.ty = ty_rl + Tb_rl * ay_rl" />
       <source line="body:wheel_rl.tz = tz_rl + Tb_rl * az_rl" />
@@ -551,6 +563,9 @@
       <source line="body:wheel_rr.fx = fx_rr" />
       <source line="body:wheel_rr.fy = fy_rr" />
       <source line="body:wheel_rr.fz = fz_rr" />
+      <source line="var:tire_rr.x = fx_rr" />
+      <source line="var:tire_rr.y = fy_rr" />
+      <source line="var:tire_rr.z = fz_rr" />
       <source line="body:wheel_rr.tx = tx_rr + Tb_rr * ax_rr" />
       <source line="body:wheel_rr.ty = ty_rr + Tb_rr * ay_rr" />
       <source line="body:wheel_rr.tz = tz_rr + Tb_rr * az_rr" />
@@ -697,7 +712,7 @@
     <prefab name="chassis">
       <part name="mesh" type="mesh" mesh="rz_chassis" size="1 1 1" />
       <part name="body" type="mesh" mesh="rz_body" size="1 1 1" />
-      <part name="floor_hit" type="box" pos="0 -0.33 -0.05704" size="1.3 0.08 3.6" collide="true" visible="false" rgba="0.2 0.2 0.2 1" />
+      <part name="floor_hit" type="box" pos="0 -0.33 -0.12462" size="1.3 0.08 3.6" collide="true" visible="false" rgba="0.2 0.2 0.2 1" />
     </prefab>
     <prefab name="propshaft">
       <part name="mesh" type="mesh" mesh="rz_propshaft" size="1 1 1" />
@@ -926,7 +941,7 @@
     <camera name="cam1" target="0 0.8 0" azimuth="0" elevation="14" radius="9" />
     <camera name="cam2" target="0 0.4 0" azimuth="215" elevation="12" radius="5.5" />
     <!-- 車体（ばね上の残り）。重心 = 原点 -->
-    <body name="chassis" pos="0 0.5 0.05704" mass="1192.16" inertia="1600 1800 420">
+    <body name="chassis" pos="0 0.5 0.12462" mass="1192.16" inertia="1600 1800 420">
       <prefab name="chassis" />
       <event name="follow_car" />
       <event name="orbit_car" />
@@ -935,105 +950,105 @@
     <body name="track" pos="0 0 0" fixed="true" mass="1">
       <prefab name="track_marks" />
     </body>
-    <body name="block" pos="0 0.375 -0.975" mass="250">
+    <body name="block" pos="0 0.375 -1.275" mass="250">
       <prefab name="engine_block" />
     </body>
-    <body name="crank" pos="0 0.375 -0.975" mass="2.9">
+    <body name="crank" pos="0 0.375 -1.275" mass="2.9">
       <prefab name="crankshaft" />
     </body>
-    <body name="camRi" pos="0.1331 0.7064 -0.9875" mass="1">
+    <body name="camRi" pos="0.1331 0.7064 -1.2875" mass="1">
       <prefab name="camRi" />
     </body>
-    <body name="camRe" pos="0.2205 0.6559 -0.9875" mass="1">
+    <body name="camRe" pos="0.2205 0.6559 -1.2875" mass="1">
       <prefab name="camRe" />
     </body>
-    <body name="camLi" pos="-0.1331 0.7064 -0.9625" mass="1">
+    <body name="camLi" pos="-0.1331 0.7064 -1.2625" mass="1">
       <prefab name="camLi" />
     </body>
-    <body name="camLe" pos="-0.2205 0.6559 -0.9625" mass="1">
+    <body name="camLe" pos="-0.2205 0.6559 -1.2625" mass="1">
       <prefab name="camLe" />
     </body>
-    <body name="valve_in1" pos="0.105 0.5939 -1.0955" euler="0 0 -14" mass="0.12">
+    <body name="valve_in1" pos="0.105 0.5939 -1.3955" euler="0 0 -14" mass="0.12">
       <prefab name="valve_in" />
     </body>
-    <body name="valve_ex1" pos="0.137 0.5754 -1.0955" euler="0 0 -46" mass="0.12">
+    <body name="valve_ex1" pos="0.137 0.5754 -1.3955" euler="0 0 -46" mass="0.12">
       <prefab name="valve_ex" />
     </body>
-    <body name="valve_in2" pos="-0.105 0.5939 -1.0705" euler="0 0 14" mass="0.12">
+    <body name="valve_in2" pos="-0.105 0.5939 -1.3705" euler="0 0 14" mass="0.12">
       <prefab name="valve_in" />
     </body>
-    <body name="valve_ex2" pos="-0.137 0.5754 -1.0705" euler="0 0 46" mass="0.12">
+    <body name="valve_ex2" pos="-0.137 0.5754 -1.3705" euler="0 0 46" mass="0.12">
       <prefab name="valve_ex" />
     </body>
-    <body name="valve_in3" pos="0.105 0.5939 -0.9875" euler="0 0 -14" mass="0.12">
+    <body name="valve_in3" pos="0.105 0.5939 -1.2875" euler="0 0 -14" mass="0.12">
       <prefab name="valve_in" />
     </body>
-    <body name="valve_ex3" pos="0.137 0.5754 -0.9875" euler="0 0 -46" mass="0.12">
+    <body name="valve_ex3" pos="0.137 0.5754 -1.2875" euler="0 0 -46" mass="0.12">
       <prefab name="valve_ex" />
     </body>
-    <body name="valve_in4" pos="-0.105 0.5939 -0.9625" euler="0 0 14" mass="0.12">
+    <body name="valve_in4" pos="-0.105 0.5939 -1.2625" euler="0 0 14" mass="0.12">
       <prefab name="valve_in" />
     </body>
-    <body name="valve_ex4" pos="-0.137 0.5754 -0.9625" euler="0 0 46" mass="0.12">
+    <body name="valve_ex4" pos="-0.137 0.5754 -1.2625" euler="0 0 46" mass="0.12">
       <prefab name="valve_ex" />
     </body>
-    <body name="valve_in5" pos="0.105 0.5939 -0.8795" euler="0 0 -14" mass="0.12">
+    <body name="valve_in5" pos="0.105 0.5939 -1.1795" euler="0 0 -14" mass="0.12">
       <prefab name="valve_in" />
     </body>
-    <body name="valve_ex5" pos="0.137 0.5754 -0.8795" euler="0 0 -46" mass="0.12">
+    <body name="valve_ex5" pos="0.137 0.5754 -1.1795" euler="0 0 -46" mass="0.12">
       <prefab name="valve_ex" />
     </body>
-    <body name="valve_in6" pos="-0.105 0.5939 -0.8545" euler="0 0 14" mass="0.12">
+    <body name="valve_in6" pos="-0.105 0.5939 -1.1545" euler="0 0 14" mass="0.12">
       <prefab name="valve_in" />
     </body>
-    <body name="valve_ex6" pos="-0.137 0.5754 -0.8545" euler="0 0 46" mass="0.12">
+    <body name="valve_ex6" pos="-0.137 0.5754 -1.1545" euler="0 0 46" mass="0.12">
       <prefab name="valve_ex" />
     </body>
-    <body name="rod1" pos="0.0575 0.4746 -1.0955" euler="0 0 -30">
+    <body name="rod1" pos="0.0575 0.4746 -1.3955" euler="0 0 -30">
       <geom type="box" size="0.004 0.072 0.003" mass="0.55" rgba="0.5 0.52 0.56 1" layer="1" nocollide="1" />
       <prefab name="conrod" />
     </body>
-    <body name="piston1" pos="0.0935 0.5369 -1.0955" euler="0 0 -30">
+    <body name="piston1" pos="0.0935 0.5369 -1.3955" euler="0 0 -30">
       <geom type="sphere" size="0.008" mass="0.4" rgba="0.85 0.45 0.2 1" layer="1" nocollide="1" />
       <prefab name="piston_R" />
     </body>
-    <body name="rod2" pos="-0.0079 0.4259 -1.0705" euler="0 0 44.9873">
+    <body name="rod2" pos="-0.0079 0.4259 -1.3705" euler="0 0 44.9873">
       <geom type="box" size="0.004 0.072 0.003" mass="0.55" rgba="0.5 0.52 0.56 1" layer="1" nocollide="1" />
       <prefab name="conrod" />
     </body>
-    <body name="piston2" pos="-0.0588 0.4768 -1.0705" euler="0 0 30">
+    <body name="piston2" pos="-0.0588 0.4768 -1.3705" euler="0 0 30">
       <geom type="sphere" size="0.008" mass="0.4" rgba="0.25 0.55 0.85 1" layer="1" nocollide="1" />
       <prefab name="piston_L" />
     </body>
-    <body name="rod3" pos="0.0079 0.4259 -0.9875" euler="0 0 -44.9873">
+    <body name="rod3" pos="0.0079 0.4259 -1.2875" euler="0 0 -44.9873">
       <geom type="box" size="0.004 0.072 0.003" mass="0.55" rgba="0.5 0.52 0.56 1" layer="1" nocollide="1" />
       <prefab name="conrod" />
     </body>
-    <body name="piston3" pos="0.0588 0.4768 -0.9875" euler="0 0 -30">
+    <body name="piston3" pos="0.0588 0.4768 -1.2875" euler="0 0 -30">
       <geom type="sphere" size="0.008" mass="0.4" rgba="0.85 0.45 0.2 1" layer="1" nocollide="1" />
       <prefab name="piston_R" />
     </body>
-    <body name="rod4" pos="-0.0575 0.4746 -0.9625" euler="0 0 30">
+    <body name="rod4" pos="-0.0575 0.4746 -1.2625" euler="0 0 30">
       <geom type="box" size="0.004 0.072 0.003" mass="0.55" rgba="0.5 0.52 0.56 1" layer="1" nocollide="1" />
       <prefab name="conrod" />
     </body>
-    <body name="piston4" pos="-0.0935 0.5369 -0.9625" euler="0 0 30">
+    <body name="piston4" pos="-0.0935 0.5369 -1.2625" euler="0 0 30">
       <geom type="sphere" size="0.008" mass="0.4" rgba="0.25 0.55 0.85 1" layer="1" nocollide="1" />
       <prefab name="piston_L" />
     </body>
-    <body name="rod5" pos="0.0402 0.4073 -0.8795" euler="0 0 -15.0127">
+    <body name="rod5" pos="0.0402 0.4073 -1.1795" euler="0 0 -15.0127">
       <geom type="box" size="0.004 0.072 0.003" mass="0.55" rgba="0.5 0.52 0.56 1" layer="1" nocollide="1" />
       <prefab name="conrod" />
     </body>
-    <body name="piston5" pos="0.0588 0.4768 -0.8795" euler="0 0 -30">
+    <body name="piston5" pos="0.0588 0.4768 -1.1795" euler="0 0 -30">
       <geom type="sphere" size="0.008" mass="0.4" rgba="0.85 0.45 0.2 1" layer="1" nocollide="1" />
       <prefab name="piston_R" />
     </body>
-    <body name="rod6" pos="-0.0402 0.4073 -0.8545" euler="0 0 15.0127">
+    <body name="rod6" pos="-0.0402 0.4073 -1.1545" euler="0 0 15.0127">
       <geom type="box" size="0.004 0.072 0.003" mass="0.55" rgba="0.5 0.52 0.56 1" layer="1" nocollide="1" />
       <prefab name="conrod" />
     </body>
-    <body name="piston6" pos="-0.0588 0.4768 -0.8545" euler="0 0 30">
+    <body name="piston6" pos="-0.0588 0.4768 -1.1545" euler="0 0 30">
       <geom type="sphere" size="0.008" mass="0.4" rgba="0.25 0.55 0.85 1" layer="1" nocollide="1" />
       <prefab name="piston_L" />
     </body>
@@ -1054,7 +1069,7 @@
       <prefab name="rack" />
     </body>
     <!-- プロペラシャフト（見た目: AT の出力軸の回転で回す速度モータ） -->
-    <body name="propshaft" pos="0 0.375 0.6075" mass="9">
+    <body name="propshaft" pos="0 0.375 0.4575" mass="9">
       <prefab name="propshaft" />
     </body>
     <body name="lower_arm_fl" pos="-0.485 0.16608 -1.275" euler="0 0 -177.27369" mass="4.5">
@@ -1068,6 +1083,7 @@
     </body>
     <body name="wheel_fl" pos="-0.775 0.32608 -1.275" mass="30" inertia="1.6 1 1">
       <prefab name="wheel_fl" />
+      <softtire radius="0.3433" width="0.255" rimradius="0.2413" rimwidth="0.2413" force="tire_fl" segments="64" rows="8" sidewall="4" />
     </body>
     <body name="tie_rod_fl" pos="-0.4775 0.25808 -1.135" euler="0 0 -179.33573" mass="1">
       <prefab name="tie_rod_fl" />
@@ -1089,6 +1105,7 @@
     </body>
     <body name="wheel_fr" pos="0.775 0.32608 -1.275" mass="30" inertia="1.6 1 1">
       <prefab name="wheel_fr" />
+      <softtire radius="0.3433" width="0.255" rimradius="0.2413" rimwidth="0.2413" force="tire_fr" segments="64" rows="8" sidewall="4" />
     </body>
     <body name="tie_rod_fr" pos="0.4775 0.25808 -1.135" euler="0 0 -0.66427" mass="1">
       <prefab name="tie_rod_fr" />
@@ -1110,6 +1127,7 @@
     </body>
     <body name="wheel_rl" pos="-0.795 0.32293 1.275" mass="31" inertia="1.6 1 1">
       <prefab name="wheel_rl" />
+      <softtire radius="0.3376" width="0.275" rimradius="0.2413" rimwidth="0.2540" force="tire_rl" segments="64" rows="8" sidewall="4" />
     </body>
     <body name="tie_rod_rl" pos="-0.51 0.25593 1.135" euler="0 0 -179.07096" mass="1">
       <prefab name="tie_rod_rl" />
@@ -1137,6 +1155,7 @@
     </body>
     <body name="wheel_rr" pos="0.795 0.32293 1.275" mass="31" inertia="1.6 1 1">
       <prefab name="wheel_rr" />
+      <softtire radius="0.3376" width="0.275" rimradius="0.2413" rimwidth="0.2540" force="tire_rr" segments="64" rows="8" sidewall="4" />
     </body>
     <body name="tie_rod_rr" pos="0.51 0.25593 1.135" euler="0 0 -0.92904" mass="1">
       <prefab name="tie_rod_rr" />
@@ -1155,44 +1174,44 @@
     </body>
   </worldbody>
   <equality>
-    <joint name="crank" type="hinge" body1="crank" body2="block" anchor="0 0.375 -0.975" axis="0 0 1" motor="force" target="0" />
-    <joint name="rod1" type="hinge" body1="rod1" body2="crank" anchor="0.0215 0.4122 -1.0955" axis="0 0 1" />
-    <joint name="wrist1" type="pointline" body1="rod1" body2="piston1" anchor="0.0935 0.5369 -1.0955" axis="0 0 1" />
-    <joint name="bore1" type="slide" body1="piston1" body2="block" anchor="0.0935 0.5369 -1.0955" axis="0.5 0.866 0" />
-    <joint name="rod2" type="hinge" body1="rod2" body2="crank" anchor="0.043 0.375 -1.0705" axis="0 0 1" />
-    <joint name="wrist2" type="pointline" body1="rod2" body2="piston2" anchor="-0.0588 0.4768 -1.0705" axis="0 0 1" />
-    <joint name="bore2" type="slide" body1="piston2" body2="block" anchor="-0.0588 0.4768 -1.0705" axis="-0.5 0.866 0" />
-    <joint name="rod3" type="hinge" body1="rod3" body2="crank" anchor="-0.043 0.375 -0.9875" axis="0 0 1" />
-    <joint name="wrist3" type="pointline" body1="rod3" body2="piston3" anchor="0.0588 0.4768 -0.9875" axis="0 0 1" />
-    <joint name="bore3" type="slide" body1="piston3" body2="block" anchor="0.0588 0.4768 -0.9875" axis="0.5 0.866 0" />
-    <joint name="rod4" type="hinge" body1="rod4" body2="crank" anchor="-0.0215 0.4122 -0.9625" axis="0 0 1" />
-    <joint name="wrist4" type="pointline" body1="rod4" body2="piston4" anchor="-0.0935 0.5369 -0.9625" axis="0 0 1" />
-    <joint name="bore4" type="slide" body1="piston4" body2="block" anchor="-0.0935 0.5369 -0.9625" axis="-0.5 0.866 0" />
-    <joint name="rod5" type="hinge" body1="rod5" body2="crank" anchor="0.0215 0.3378 -0.8795" axis="0 0 1" />
-    <joint name="wrist5" type="pointline" body1="rod5" body2="piston5" anchor="0.0588 0.4768 -0.8795" axis="0 0 1" />
-    <joint name="bore5" type="slide" body1="piston5" body2="block" anchor="0.0588 0.4768 -0.8795" axis="0.5 0.866 0" />
-    <joint name="rod6" type="hinge" body1="rod6" body2="crank" anchor="-0.0215 0.3378 -0.8545" axis="0 0 1" />
-    <joint name="wrist6" type="pointline" body1="rod6" body2="piston6" anchor="-0.0588 0.4768 -0.8545" axis="0 0 1" />
-    <joint name="bore6" type="slide" body1="piston6" body2="block" anchor="-0.0588 0.4768 -0.8545" axis="-0.5 0.866 0" />
-    <joint name="camRi" type="hinge" body1="camRi" body2="block" anchor="0.1331 0.7064 -0.9875" axis="0 0 1" motor="speed" target="0" />
-    <joint name="camRe" type="hinge" body1="camRe" body2="block" anchor="0.2205 0.6559 -0.9875" axis="0 0 1" motor="speed" target="0" />
-    <joint name="camLi" type="hinge" body1="camLi" body2="block" anchor="-0.1331 0.7064 -0.9625" axis="0 0 1" motor="speed" target="0" />
-    <joint name="camLe" type="hinge" body1="camLe" body2="block" anchor="-0.2205 0.6559 -0.9625" axis="0 0 1" motor="speed" target="0" />
-    <joint name="in1" type="slide" body1="valve_in1" body2="block" anchor="0.105 0.5939 -1.0955" axis="-0.2419 -0.9703 0" motor="position" target="0" />
-    <joint name="ex1" type="slide" body1="valve_ex1" body2="block" anchor="0.137 0.5754 -1.0955" axis="-0.7193 -0.6947 0" motor="position" target="0" />
-    <joint name="in2" type="slide" body1="valve_in2" body2="block" anchor="-0.105 0.5939 -1.0705" axis="0.2419 -0.9703 0" motor="position" target="0" />
-    <joint name="ex2" type="slide" body1="valve_ex2" body2="block" anchor="-0.137 0.5754 -1.0705" axis="0.7193 -0.6947 0" motor="position" target="0" />
-    <joint name="in3" type="slide" body1="valve_in3" body2="block" anchor="0.105 0.5939 -0.9875" axis="-0.2419 -0.9703 0" motor="position" target="0" />
-    <joint name="ex3" type="slide" body1="valve_ex3" body2="block" anchor="0.137 0.5754 -0.9875" axis="-0.7193 -0.6947 0" motor="position" target="0" />
-    <joint name="in4" type="slide" body1="valve_in4" body2="block" anchor="-0.105 0.5939 -0.9625" axis="0.2419 -0.9703 0" motor="position" target="0" />
-    <joint name="ex4" type="slide" body1="valve_ex4" body2="block" anchor="-0.137 0.5754 -0.9625" axis="0.7193 -0.6947 0" motor="position" target="0" />
-    <joint name="in5" type="slide" body1="valve_in5" body2="block" anchor="0.105 0.5939 -0.8795" axis="-0.2419 -0.9703 0" motor="position" target="0" />
-    <joint name="ex5" type="slide" body1="valve_ex5" body2="block" anchor="0.137 0.5754 -0.8795" axis="-0.7193 -0.6947 0" motor="position" target="0" />
-    <joint name="in6" type="slide" body1="valve_in6" body2="block" anchor="-0.105 0.5939 -0.8545" axis="0.2419 -0.9703 0" motor="position" target="0" />
-    <joint name="ex6" type="slide" body1="valve_ex6" body2="block" anchor="-0.137 0.5754 -0.8545" axis="0.7193 -0.6947 0" motor="position" target="0" />
-    <joint name="engine_mount" type="weld" body1="block" body2="chassis" anchor="0 0.375 -0.975" />
+    <joint name="crank" type="hinge" body1="crank" body2="block" anchor="0 0.375 -1.275" axis="0 0 1" motor="force" target="0" />
+    <joint name="rod1" type="hinge" body1="rod1" body2="crank" anchor="0.0215 0.4122 -1.3955" axis="0 0 1" />
+    <joint name="wrist1" type="pointline" body1="rod1" body2="piston1" anchor="0.0935 0.5369 -1.3955" axis="0 0 1" />
+    <joint name="bore1" type="slide" body1="piston1" body2="block" anchor="0.0935 0.5369 -1.3955" axis="0.5 0.866 0" />
+    <joint name="rod2" type="hinge" body1="rod2" body2="crank" anchor="0.043 0.375 -1.3705" axis="0 0 1" />
+    <joint name="wrist2" type="pointline" body1="rod2" body2="piston2" anchor="-0.0588 0.4768 -1.3705" axis="0 0 1" />
+    <joint name="bore2" type="slide" body1="piston2" body2="block" anchor="-0.0588 0.4768 -1.3705" axis="-0.5 0.866 0" />
+    <joint name="rod3" type="hinge" body1="rod3" body2="crank" anchor="-0.043 0.375 -1.2875" axis="0 0 1" />
+    <joint name="wrist3" type="pointline" body1="rod3" body2="piston3" anchor="0.0588 0.4768 -1.2875" axis="0 0 1" />
+    <joint name="bore3" type="slide" body1="piston3" body2="block" anchor="0.0588 0.4768 -1.2875" axis="0.5 0.866 0" />
+    <joint name="rod4" type="hinge" body1="rod4" body2="crank" anchor="-0.0215 0.4122 -1.2625" axis="0 0 1" />
+    <joint name="wrist4" type="pointline" body1="rod4" body2="piston4" anchor="-0.0935 0.5369 -1.2625" axis="0 0 1" />
+    <joint name="bore4" type="slide" body1="piston4" body2="block" anchor="-0.0935 0.5369 -1.2625" axis="-0.5 0.866 0" />
+    <joint name="rod5" type="hinge" body1="rod5" body2="crank" anchor="0.0215 0.3378 -1.1795" axis="0 0 1" />
+    <joint name="wrist5" type="pointline" body1="rod5" body2="piston5" anchor="0.0588 0.4768 -1.1795" axis="0 0 1" />
+    <joint name="bore5" type="slide" body1="piston5" body2="block" anchor="0.0588 0.4768 -1.1795" axis="0.5 0.866 0" />
+    <joint name="rod6" type="hinge" body1="rod6" body2="crank" anchor="-0.0215 0.3378 -1.1545" axis="0 0 1" />
+    <joint name="wrist6" type="pointline" body1="rod6" body2="piston6" anchor="-0.0588 0.4768 -1.1545" axis="0 0 1" />
+    <joint name="bore6" type="slide" body1="piston6" body2="block" anchor="-0.0588 0.4768 -1.1545" axis="-0.5 0.866 0" />
+    <joint name="camRi" type="hinge" body1="camRi" body2="block" anchor="0.1331 0.7064 -1.2875" axis="0 0 1" motor="speed" target="0" />
+    <joint name="camRe" type="hinge" body1="camRe" body2="block" anchor="0.2205 0.6559 -1.2875" axis="0 0 1" motor="speed" target="0" />
+    <joint name="camLi" type="hinge" body1="camLi" body2="block" anchor="-0.1331 0.7064 -1.2625" axis="0 0 1" motor="speed" target="0" />
+    <joint name="camLe" type="hinge" body1="camLe" body2="block" anchor="-0.2205 0.6559 -1.2625" axis="0 0 1" motor="speed" target="0" />
+    <joint name="in1" type="slide" body1="valve_in1" body2="block" anchor="0.105 0.5939 -1.3955" axis="-0.2419 -0.9703 0" motor="position" target="0" />
+    <joint name="ex1" type="slide" body1="valve_ex1" body2="block" anchor="0.137 0.5754 -1.3955" axis="-0.7193 -0.6947 0" motor="position" target="0" />
+    <joint name="in2" type="slide" body1="valve_in2" body2="block" anchor="-0.105 0.5939 -1.3705" axis="0.2419 -0.9703 0" motor="position" target="0" />
+    <joint name="ex2" type="slide" body1="valve_ex2" body2="block" anchor="-0.137 0.5754 -1.3705" axis="0.7193 -0.6947 0" motor="position" target="0" />
+    <joint name="in3" type="slide" body1="valve_in3" body2="block" anchor="0.105 0.5939 -1.2875" axis="-0.2419 -0.9703 0" motor="position" target="0" />
+    <joint name="ex3" type="slide" body1="valve_ex3" body2="block" anchor="0.137 0.5754 -1.2875" axis="-0.7193 -0.6947 0" motor="position" target="0" />
+    <joint name="in4" type="slide" body1="valve_in4" body2="block" anchor="-0.105 0.5939 -1.2625" axis="0.2419 -0.9703 0" motor="position" target="0" />
+    <joint name="ex4" type="slide" body1="valve_ex4" body2="block" anchor="-0.137 0.5754 -1.2625" axis="0.7193 -0.6947 0" motor="position" target="0" />
+    <joint name="in5" type="slide" body1="valve_in5" body2="block" anchor="0.105 0.5939 -1.1795" axis="-0.2419 -0.9703 0" motor="position" target="0" />
+    <joint name="ex5" type="slide" body1="valve_ex5" body2="block" anchor="0.137 0.5754 -1.1795" axis="-0.7193 -0.6947 0" motor="position" target="0" />
+    <joint name="in6" type="slide" body1="valve_in6" body2="block" anchor="-0.105 0.5939 -1.1545" axis="0.2419 -0.9703 0" motor="position" target="0" />
+    <joint name="ex6" type="slide" body1="valve_ex6" body2="block" anchor="-0.137 0.5754 -1.1545" axis="0.7193 -0.6947 0" motor="position" target="0" />
+    <joint name="engine_mount" type="weld" body1="block" body2="chassis" anchor="0 0.375 -1.275" />
     <joint name="rack" type="slide" body1="rack" body2="chassis" anchor="0 0.26008 -1.135" axis="1 0 0" motor="position" target="0" />
-    <joint name="propshaft" type="hinge" body1="propshaft" body2="chassis" anchor="0 0.375 0.6075" axis="0 0 1" motor="speed" target="0" />
+    <joint name="propshaft" type="hinge" body1="propshaft" body2="chassis" anchor="0 0.375 0.4575" axis="0 0 1" motor="speed" target="0" />
     <joint name="lower_pivot_fl" type="hinge" body1="lower_arm_fl" body2="chassis" anchor="-0.275 0.17608 -1.275" axis="0 0 1" />
     <joint name="upper_pivot_fl" type="hinge" body1="upper_arm_fl" body2="chassis" anchor="-0.425 0.52608 -1.275" axis="0 0 1" />
     <joint name="lower_ball_fl" type="ball" body1="upright_fl" body2="lower_arm_fl" anchor="-0.695 0.15608 -1.275" axis="0.12403 0.99228 0" />
