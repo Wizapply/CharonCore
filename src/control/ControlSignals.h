@@ -17,7 +17,11 @@
 //       vx vy vz               … 速度 (m/s、ワールド)
 //       wx wy wz               … 角速度 (rad/s、ワールド)
 //       rx ry rz               … 姿勢のオイラー角 (rad、R = Rz*Ry*Rx。エディタの
-//                                回転欄と同じ並び)
+//                                回転欄と同じ並び。向きが Y 軸まわりに ±90° のあたり（例: 車が
+//                                ±X を向く）は特異点で値が乱れる = 姿勢から向きのベクトルを組み直すなら
+//                                下の四元数を使う)
+//       qw qx qy qz            … 姿勢の四元数（ワールド、|q| = 1。特異点が無い。ローカルの
+//                                ベクトル v は q v q* で回す）
 //       speed                  … 速さ |v| (m/s)
 //       vfwd vlat              … 自分の向きで見た速度: 前（-Z）/ 右（+X）(m/s)
 //   joint:<名前>.<量>          … ジョイント（body1 を body2 から見た相対運動、
@@ -46,6 +50,10 @@
 //                                = core/KeyName.h）。押した瞬間は「増えたか」で見る:
 //                                go = key:space > delay(key:space)
 //                                （delay の最初の値は 0。開始・Reset で回数も 0 に戻るので揃う）
+//   drive:<量>                 … 運転の入力（ブラウザの W / S / A / D・Space・ゲームパッド、Window の
+//                                窓のキー = drive コマンドの最後の値）。throttle brake handbrake は
+//                                0..1、steer は -1..1（+ = 左）。<vehicle> の無い車（ジョイントと
+//                                制御器で組んだ車）を運転するための口
 //   table:<名前>.<列名>        … 時系列の表（文書の <control><table>。CSV の列。
 //                                control/TableData）の、再生時刻での値（線形補間。
 //                                列名は大文字小文字を区別しない）
@@ -203,13 +211,13 @@ namespace control {
 
 enum class Source {
     Time, Body, Joint, Vehicle, Scope, Param, Emitter, Var, Transmission, Air, Audio, Table,
-    Gravity, Ray, Contact, Shm, Key, Scene, Ui
+    Gravity, Ray, Contact, Shm, Key, Scene, Ui, Drive
 };
 
 enum class Quantity {
     None,
     // body（センサ）
-    X, Y, Z, Vx, Vy, Vz, Wx, Wy, Wz, Rx, Ry, Rz, Speed, VFwd, VLat,
+    X, Y, Z, Vx, Vy, Vz, Wx, Wy, Wz, Rx, Ry, Rz, Qw, Qx, Qy, Qz, Speed, VFwd, VLat,
     // joint（センサ）
     Angle, Rate, Pos, Vel, Force, Torque,
     // vehicle（センサ）

@@ -19,6 +19,9 @@ struct AtReadout {
     double inputTorque = 0;    // 歯車列の入力軸へ入ったトルク（流体 + ダンパ）
     double outputTorque = 0;   // 出力軸のトルク（終減速の前）
     double axleTorque = 0;     // 車輪のトルク（終減速の後、左右合計）
+    double wheelLRpm = 0, wheelRRpm = 0;      // 左右の車輪（load = axle。他は wheelRpm と同じ）
+    double axleLTorque = 0, axleRTorque = 0;  // 左右のドライブシャフトのトルク
+    double lsdTorque = 0;      // LSD が左のサイドギヤに掛けたトルク（axle、LSD があるとき）
     int gear = 0;              // 1..9、-1 = R、0 = N / P / 変速の準備
     int targetGear = 0;
     bool shifting = false;

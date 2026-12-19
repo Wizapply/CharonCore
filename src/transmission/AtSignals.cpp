@@ -15,7 +15,7 @@ enum SensorId {
     sTurbineTorque, sInputTorque, sOutputTorque, sAxleTorque, sGear, sTargetGear,
     sShifting, sPhase, sRatio, sSpeedRatio, sTorqueRatio, sTcSlip, sLockup, sLockupSlip,
     sSpeed, sSpeedKmh, sAccel, sEfficiency, sTorqueRequest, sLinePressure, sPowerIn,
-    sPowerOut, sCount
+    sPowerOut, sWheelLRpm, sWheelRRpm, sAxleLTorque, sAxleRTorque, sLsdTorque, sCount
 };
 // 要素・軸の量は id を 1000 番台から（種類 * 1000 + 番号）。
 constexpr int kElemTorque = 1000, kElemPressure = 2000, kElemSlip = 3000, kShaftRpm = 4000,
@@ -36,7 +36,8 @@ const std::vector<std::string>& atCommonSensorNames() {
         "turbine_torque", "input_torque", "output_torque", "axle_torque", "gear", "target_gear",
         "shifting", "phase", "ratio", "tc_speed_ratio", "tc_torque_ratio", "tc_slip", "lockup",
         "lockup_slip", "speed", "speed_kmh", "accel", "efficiency", "torque_request",
-        "line_pressure", "power_in", "power_out"};
+        "line_pressure", "power_in", "power_out", "wheel_l_rpm", "wheel_r_rpm", "axle_l_torque",
+        "axle_r_torque", "lsd_torque"};
     return v;
 }
 
@@ -115,6 +116,11 @@ double atSensor(const AtReadout& t, int id) {
         case sLinePressure: return t.linePressure;
         case sPowerIn: return t.powerIn;
         case sPowerOut: return t.powerOut;
+        case sWheelLRpm: return t.wheelLRpm;
+        case sWheelRRpm: return t.wheelRRpm;
+        case sAxleLTorque: return t.axleLTorque;
+        case sAxleRTorque: return t.axleRTorque;
+        case sLsdTorque: return t.lsdTorque;
         default: return 0.0;
     }
 }

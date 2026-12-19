@@ -45,7 +45,12 @@ enum class InputMode { Torque, Speed, Body };
 // 出力側。
 //   Vehicle … 終減速 + 車輪 + 車両（転がり・空気・勾配・ブレーキ）。
 //   Dyno    … 出力軸の回転数を与える（シャシダイナモ / 台上試験）。
-enum class LoadMode { Vehicle, Dyno };
+//   Axle    … 終減速（傘歯車 = ChShaftsGearboxAngled、反トルクはケースの剛体へ）→
+//             デフ（オープン = 遊星 k = 1、LSD = 左右の間の摩擦クラッチ）→ 左右の
+//             ドライブシャフト（ねじりばね）→ シーンの 3D の車輪の剛体（ChShaftBodyRotation）。
+//             車両の質量・抵抗・ブレーキはシーンの側（剛体・タイヤ・制御器）が持つ。
+//             <output case left right axle> が要る（下の OutputDesc）。
+enum class LoadMode { Vehicle, Dyno, Axle };
 enum class ElementKind { Clutch, Brake };
 
 struct ShaftDesc {
@@ -161,6 +166,19 @@ struct OutputDesc {
     double rho = 1.2;               // kg/m³
     double brake = 25000.0;         // N·m（ブレーキ全開の車輪トルク、4 輪合計）
     double dynoRpm = 0.0;           // load = Dyno: 出力軸の回転数の既定値
+    // ケース（AT・トルコン・終減速のハウジング）を載せる剛体の名前。空 = 固定のケース
+    // （台上）。書けばケースをその剛体の回転（エンジン軸 = <engine axis> の向き）に結ぶ =
+    // 走る車の車体に載せた変速機（ブレーキ・ステータ・終減速の反トルクが車体へ返る）。
+    std::string caseBody;
+    // load = Axle: 駆動輪の剛体の名前と、車軸の向き（ワールド、シミュレート開始時。
+    // この向きに右ねじで回るのが前進）。stiffness / damping は左右合わせた値で、片側は半分
+    // （0 = ドライブシャフトを剛にしてサイドギヤを車輪へ直結）。
+    std::string leftWheel, rightWheel;
+    double axle[3] = {-1.0, 0.0, 0.0};
+    double diffInertia = 0.04;      // kg m²（デフケース + リングギヤ）
+    double sideInertia = 0.01;      // kg m²（片側のサイドギヤ + ドライブシャフトの内側）
+    double lsdPreload = 0.0;        // N·m: LSD のイニシャルトルク（0 と lsdLock 0 = オープンデフ）
+    double lsdLock = 0.0;           // LSD のロック率（デフへ入るトルク × これ = 差動を止める容量）
 };
 
 struct AtDesc {

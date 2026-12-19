@@ -5,8 +5,10 @@
 
 // 1 次元のシャフト網（Chrono の ChShaft と、それをつなぐ拘束・力）の設計と計測値。
 // Chrono を含まない値型（PhysicsWorld の口で受け渡す）。AT の駆動系はこの語彙で組む
-// （components/AtDriveline）。番号はすべて shafts の並び、-1 はケース（固定の軸。
-// 網ごとに 1 本、内部で作る）。
+// （components/AtDriveline）。番号はすべて shafts の並び、-1 はケース（網ごとに 1 本、
+// 内部で作る）。ケースはふつう固定の軸だが、housingBody を与えるとその剛体の回転
+// （housingDir まわり）に ChShaftBodyRotation で結ぶ = 走る車の車体に載せた変速機:
+// ブレーキ・ステータ・速度モータの反トルクが車体へ返り、車体が回ればケースも回る。
 namespace wizengine {
 namespace physics {
 
@@ -51,6 +53,16 @@ struct ShaftNetworkSpec {
         std::size_t body = static_cast<std::size_t>(-1);
         double dir[3] = {0.0, 0.0, 1.0};
     };
+    // 向きの違う 2 軸の歯車（ChShaftsGearboxAngled = 傘歯車・ハイポイドの終減速）。
+    // body（ケース = 3D の剛体）から見た相対回転で ωb_rel = ratio ωa_rel、dirA / dirB は
+    // その剛体のローカルでの軸の向き。向きが変わるぶんの反トルクは剛体へ返る。
+    struct AngledGear {
+        int a = -1, b = -1;
+        std::size_t body = static_cast<std::size_t>(-1);
+        double dirA[3] = {0.0, 0.0, 1.0};
+        double dirB[3] = {1.0, 0.0, 0.0};
+        double ratio = 1.0;
+    };
 
     std::vector<Shaft> shafts;
     std::vector<Planetary> planetaries;
@@ -60,6 +72,10 @@ struct ShaftNetworkSpec {
     std::vector<Converter> converters;
     std::vector<SpeedMotor> motors;
     std::vector<BodyLink> bodyLinks;
+    std::vector<AngledGear> angledGears;
+    // ケースを剛体に結ぶ（kNone = 固定のケース）。housingDir は剛体のローカルの軸。
+    std::size_t housingBody = static_cast<std::size_t>(-1);
+    double housingDir[3] = {0.0, 0.0, 1.0};
 };
 
 // 直前のステップの結果。トルクは「その軸に掛かる」向き（N·m）。
@@ -71,6 +87,7 @@ struct ShaftNetworkState {
     std::vector<double> gearTorque;    // 歯車が軸 b に掛けたトルク
     std::vector<double> motorTorque;   // モータが軸に掛けたトルク
     std::vector<double> bodyTorque;    // 剛体との結合が軸に掛けたトルク
+    std::vector<double> angledTorque;  // 傘歯車が軸 b に掛けたトルク
     struct ConverterState {
         double pumpTorque = 0.0, turbineTorque = 0.0;  // 羽根車 / タービンに掛かるトルク
         double speedRatio = 0.0;

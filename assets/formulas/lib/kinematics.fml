@@ -12,6 +12,16 @@ def rotate_euler(rx, ry, rz, ax, ay, az) -> (x, y, z)
   x = cos(rz) * x2 - sin(rz) * y1
   y = sin(rz) * x2 + cos(rz) * y1
 end
+# ローカルのベクトル (ax, ay, az) を姿勢の四元数（body:<名前>.qw qx qy qz）で回す。オイラー角
+# （rotate_euler）と違って特異点が無い = 物が Y 軸まわりに ±90° 向いても乱れない
+def rotate_quat(qw, qx, qy, qz, ax, ay, az) -> (x, y, z)
+  tx = 2 * (qy * az - qz * ay)
+  ty = 2 * (qz * ax - qx * az)
+  tz = 2 * (qx * ay - qy * ax)
+  x = ax + qw * tx + qy * tz - qz * ty
+  y = ay + qw * ty + qz * tx - qx * tz
+  z = az + qw * tz + qx * ty - qy * tx
+end
 # 車輪の軸（ワールドの向き、設計姿勢で +X = 車の外向き）からキャンバー角とトー角（度）。
 # キャンバーは上が外へ倒れると +、トーはトーインが +
 def camber_toe(x, y, z) -> (camber, toe)

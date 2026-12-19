@@ -1,0 +1,41 @@
+
+# ---- スタビライザ（アンチロールバー）: 左右のロアアームの角度の差をねじるばね。下のアームへ
+# 車体の前後の軸（アームの hinge の軸 = ローカルの Z）まわりのトルク、反トルクは車体へ。
+# 右のバンプ = 右のアームの角度 +、左のバンプ = 左のアームの角度 −（左右で鏡写し）。
+roll_f = joint:lower_pivot_fr.angle + joint:lower_pivot_fl.angle
+roll_r = joint:lower_pivot_rr.angle + joint:lower_pivot_rl.angle
+Tarb_f = -{KARB_F} * roll_f
+Tarb_r = -{KARB_R} * roll_r
+body:lower_arm_fr.ltz = Tarb_f
+body:lower_arm_fl.ltz = Tarb_f
+body:lower_arm_rr.ltz = Tarb_r
+body:lower_arm_rl.ltz = Tarb_r
+body:chassis.ltz = -2 * (Tarb_f + Tarb_r)
+
+# ---- 空気抵抗（Cd {CD} × 前面投影面積 {AREA} m^2 = {CDA} m^2、車体の重心へ。揚力は無し）
+vx = body:chassis.vx
+vz = body:chassis.vz
+vh = sqrt(vx * vx + vz * vz)
+body:chassis.fx = -0.5 * {RHO} * {CDA} * vh * vx
+body:chassis.fz = -0.5 * {RHO} * {CDA} * vh * vz
+
+# ---- プロペラシャフト（見た目）: AT の出力軸の回転で回す
+joint:propshaft.target = trans:jr913e.output_rpm * pi / 30
+
+# ---- 後輪のスリップ比（driver の TCS が次のステップで読む）: 後輪の周速と車速の差 ÷ 車速（3 m/s 以下は
+# 3 m/s で割る）。タイヤの式の過渡スリップ（緩和長の状態）は止まっている間にも溜まる（ブレーキで
+# 止めたまま駆動すると 1 を超えた）ので使わない
+var:rear_slip = (max(vwl, vwr) - VX) / max(abs(VX), 3)
+
+# ---- 計測。ロール / ピッチは車体の右（ローカル +X）と前（ローカル -Z）の向きの上下の成分から
+# （姿勢は四元数で。オイラー角は車が ±X を向くと特異点で乱れる）
+v = body:chassis.vfwd
+scope:speed_kmh = v * 3.6
+scope:ax_g = lag(derivative(v), 0.05) / 9.81
+scope:ay_g = lag(body:chassis.wy * v, 0.05) / 9.81
+_, rgt_y, _ = rotate_quat(body:chassis.qw, body:chassis.qx, body:chassis.qy, body:chassis.qz, 1, 0, 0)
+_, fwd_y, _ = rotate_quat(body:chassis.qw, body:chassis.qx, body:chassis.qy, body:chassis.qz, 0, 0, -1)
+scope:roll_deg = asin(clamp(rgt_y, -1, 1)) * 180 / pi
+scope:pitch_deg = asin(clamp(fwd_y, -1, 1)) * 180 / pi
+scope:yaw_rate_dps = body:chassis.wy * 180 / pi
+scope:ride_f_mm = 1000 * (body:chassis.y - initial(body:chassis.y))

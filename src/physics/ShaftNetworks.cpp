@@ -12,6 +12,7 @@
 #include <chrono/physics/ChShaftBodyConstraint.h>
 #include <chrono/physics/ChShaftsClutch.h>
 #include <chrono/physics/ChShaftsGear.h>
+#include <chrono/physics/ChShaftsGearboxAngled.h>
 #include <chrono/physics/ChShaftsMotorSpeed.h>
 #include <chrono/physics/ChShaftsPlanetary.h>
 #include <chrono/physics/ChShaftsTorqueConverter.h>
@@ -74,14 +75,29 @@ std::size_t ShaftNetworks::add(const ShaftNetworkSpec& spec) {
             return kInvalidId;
         }
     }
+    auto okBody = [&](std::size_t body) {
+        return body < bodies_.count() && bodies_.active(body) && !bodies_.isGroupMember(body);
+    };
     for (const auto& b : spec.bodyLinks) {
-        if (!okShaft(b.shaft, false) || b.body >= bodies_.count() || !bodies_.active(b.body) ||
-            bodies_.isGroupMember(b.body)) {
+        if (!okShaft(b.shaft, false) || !okBody(b.body)) {
             LOGW("physics", "shaft network: body link refers to a missing or soft body (%zu) - "
                             "skipped",
                  b.body);
             return kInvalidId;
         }
+    }
+    for (const auto& g : spec.angledGears) {
+        if (!okShaft(g.a, false) || !okShaft(g.b, false) || !okBody(g.body)) {
+            LOGW("physics", "shaft network: angled gear refers to a missing shaft or body - "
+                            "skipped");
+            return kInvalidId;
+        }
+    }
+    const bool movingHousing = spec.housingBody != kInvalidId;
+    if (movingHousing && !okBody(spec.housingBody)) {
+        LOGW("physics", "shaft network: the housing body (%zu) is missing or soft - skipped",
+             spec.housingBody);
+        return kInvalidId;
     }
 
     ChSystem& sys = *system_.sys();
@@ -100,7 +116,8 @@ std::size_t ShaftNetworks::add(const ShaftNetworkSpec& spec) {
         addItem(s);
         return s;
     };
-    net.housing = makeShaft(1.0, 0.0, true);
+    // ケース: 固定の軸か、剛体の回転に結んだ軸（慣性は拘束で剛体に従うので小さくてよい）。
+    net.housing = makeShaft(movingHousing ? 0.01 : 1.0, 0.0, !movingHousing);
     for (const auto& s : spec.shafts) net.shafts.push_back(makeShaft(s.inertia, s.w0, false));
     auto shaft = [&](int i) { return i < 0 ? net.housing : net.shafts[std::size_t(i)]; };
 
@@ -165,6 +182,26 @@ std::size_t ShaftNetworks::add(const ShaftNetworkSpec& spec) {
         addItem(link);
         net.bodyLinks.push_back(link);
     }
+    if (movingHousing) {
+        auto link = chrono_types::make_shared<ChShaftBodyRotation>();
+        link->Initialize(net.housing, bodies_.body(spec.housingBody),
+                         ChVector3d(spec.housingDir[0], spec.housingDir[1], spec.housingDir[2]));
+        addItem(link);
+    }
+    for (const auto& g : spec.angledGears) {
+        // Chrono 9.0.0 の ChShaftsGearboxAngled は剛体の項の符号が逆: 拘束が
+        // t0 ω1 − ω2 + (t0 d1 − d2)·ω_body = 0 で、ケースごと全体が剛体回転する動き
+        // （ω1 = ω2 = d·Ω）を満たさず、剛体へ返す反トルクも軸と同じ向きになる（全体の角運動量が
+        // 保たれない。同軸の ChShaftsGearbox は (1 − t0) で正しい）。軸の向きを反転して渡すと
+        // t0 (ω1 − d1·ω) = ω2 − d2·ω（ケースから見た相対回転）と、打ち消し合う反トルクになる。
+        ChVector3d da(-g.dirA[0], -g.dirA[1], -g.dirA[2]);
+        ChVector3d db(-g.dirB[0], -g.dirB[1], -g.dirB[2]);
+        auto ge = chrono_types::make_shared<ChShaftsGearboxAngled>();
+        ge->Initialize(shaft(g.a), shaft(g.b), bodies_.body(g.body), da, db);
+        ge->SetTransmissionRatio(g.ratio);
+        addItem(ge);
+        net.angledGears.push_back(ge);
+    }
     system_.setup();
     nets_.push_back(std::move(net));
     return nets_.size() - 1;
@@ -224,6 +261,10 @@ void ShaftNetworks::read(std::size_t id, ShaftNetworkState& out) const {
     out.bodyTorque.resize(n.bodyLinks.size());
     for (std::size_t i = 0; i < n.bodyLinks.size(); ++i) {
         out.bodyTorque[i] = n.bodyLinks[i]->GetTorqueReactionOnShaft();
+    }
+    out.angledTorque.resize(n.angledGears.size());
+    for (std::size_t i = 0; i < n.angledGears.size(); ++i) {
+        out.angledTorque[i] = n.angledGears[i]->GetReaction2();
     }
     out.converters.resize(n.converters.size());
     for (std::size_t i = 0; i < n.converters.size(); ++i) {

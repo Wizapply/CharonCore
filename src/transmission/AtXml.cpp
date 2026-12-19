@@ -129,6 +129,16 @@ xml::Element transmissionElement(const AtDesc& d) {
         e.setNumber("rho", o.rho);
         e.setNumber("brake", o.brake);
         if (o.dynoRpm != 0.0) e.setNumber("dynoRpm", o.dynoRpm);
+        if (!o.caseBody.empty()) e.set("case", o.caseBody);
+        if (d.load == LoadMode::Axle || !o.leftWheel.empty() || !o.rightWheel.empty()) {
+            e.set("left", o.leftWheel);
+            e.set("right", o.rightWheel);
+            e.setNumbers("axle", o.axle, 3, 6);
+            e.setNumber("diffInertia", o.diffInertia);
+            e.setNumber("sideInertia", o.sideInertia);
+            e.setNumber("lsdPreload", o.lsdPreload);
+            e.setNumber("lsdLock", o.lsdLock);
+        }
         root.append(std::move(e));
     }
     for (const auto& s : d.shafts) {
@@ -199,7 +209,7 @@ AtDesc transmissionFromXml(const xml::Element& root, xml::Warn& parent) {
     d.input = inputModeFromName(im, InputMode::Torque);
     const std::string lm = root.attr("load", loadModeName(d.load));
     if (xml::unknownName(loadModeFromName, lm, LoadMode::Vehicle, LoadMode::Dyno)) {
-        warn("load=\"" + lm + "\" is unknown (vehicle, dyno) - using vehicle");
+        warn("load=\"" + lm + "\" is unknown (vehicle, dyno, axle) - using vehicle");
     }
     d.load = loadModeFromName(lm, LoadMode::Vehicle);
     d.rating = root.number("rating", d.rating);
@@ -271,6 +281,14 @@ AtDesc transmissionFromXml(const xml::Element& root, xml::Warn& parent) {
         o.rho = e->number("rho", o.rho);
         o.brake = e->number("brake", o.brake);
         o.dynoRpm = e->number("dynoRpm", o.dynoRpm);
+        o.caseBody = e->attr("case", o.caseBody.c_str());
+        o.leftWheel = e->attr("left", o.leftWheel.c_str());
+        o.rightWheel = e->attr("right", o.rightWheel.c_str());
+        e->numbers("axle", o.axle, 3);
+        o.diffInertia = e->number("diffInertia", o.diffInertia);
+        o.sideInertia = e->number("sideInertia", o.sideInertia);
+        o.lsdPreload = e->number("lsdPreload", o.lsdPreload);
+        o.lsdLock = e->number("lsdLock", o.lsdLock);
     }
     // 歯車列: 1 つでも書いてあれば、プリセットの歯車列を丸ごと置き換える。
     const bool train = root.first("shaft") || root.first("gearset") || root.first("element") ||

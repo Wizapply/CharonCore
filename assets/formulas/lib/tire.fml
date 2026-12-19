@@ -1,0 +1,99 @@
+# 計算式の関数ファイル（use "lib/tire" で読む）: 剛体の車輪に掛けるタイヤの力。
+# 車輪は当たり判定を持たない剛体（ジョイントでナックルにつないだもの）で、路面との接触は
+# この式だけが持つ。路面は y = 0 の平らな面（法線 +Y）。座標はワールド、単位は SI（角度は rad）。
+#   縦の力: 車輪の面の中で路面に沿う向き（前 = 車輪が前へ転がる向き）
+#   横の力: 路面の法線 × 前 = 車輪の左
+#   接地荷重: 縦ばね + 減衰（たわみ = 半径 − 中心から路面までの車輪の面の中の距離）
+#   滑り: 過渡スリップ（緩和長）= 停止〜低速でも発散しない（止まった車がばねのように踏ん張る）。
+#         縦は σx dκ/dt + |Vx| κ = −Vsx、横は σy dα/dt + |Vx| α = Vsy（α は tan 滑り角）
+#   力: Pacejka の簡易 Magic Formula を摩擦円（相似の方法）で組み合わせる。山の位置は
+#       スリップ比 kpk・tan 滑り角 apk、高さは mu × Fz × 荷重感度（荷重が fz0 の 2 倍で 1 割減）。
+#       低速（3 m/s 以下）では滑り速度に比例する減衰を足して、緩和のばねの揺れを止める。
+# 本体が読めるのは引数・本体の変数・このファイルの定数・time / dt / pi と、このファイルと
+# 標準ライブラリの関数（書式は src/formula/FormulaText.h、仕様は /camN/formula/spec）。
+
+# Magic Formula の形（C = 1.45、B = tan(pi / 2C) で山がちょうど s = 1 に来る。滑りきった所で山の約 8 割）
+MF_C = 1.45
+MF_B = 1.9326
+
+# ---- 姿勢
+# 車輪の回転軸（ワールドの単位ベクトル）= 車輪のローカルの +X を姿勢の四元数（body:<車輪>.qw qx qy qz）で
+# 回したもの。オイラー角（rx ry rz）は車が ±X を向くと特異点で乱れるので使わない
+def wheel_axis(qw, qx, qy, qz) -> (ax, ay, az)
+  ax = 1 - 2 * (qy * qy + qz * qz)
+  ay = 2 * (qx * qy + qw * qz)
+  az = 2 * (qx * qz - qw * qy)
+end
+
+# ---- タイヤ
+# タイヤ 1 本。p = 車輪の中心 (m)、v = 中心の速度 (m/s)、w = 車輪の角速度 (rad/s)、a = 回転軸（wheel_axis）、
+# R = 無負荷の半径 (m)、kz / cz = 縦ばね (N/m) / 減衰 (N s/m)、mu = 摩擦係数、fz0 = 荷重感度の基準 (N)、
+# kpk / apk = 縦 / 横の力が山になるスリップ比 / tan 滑り角、sx / sa = 縦 / 横の緩和長 (m)、crr = 転がり抵抗係数
+# → 車輪の重心へ掛ける力 (fx, fy, fz) とトルク (tx, ty, tz)、接地荷重 Fz (N)、スリップ比 kap（+ = 駆動）、
+#   滑り角 alpha (rad、+ = 車輪が左へ滑る)
+def tire(px, py, pz, vx, vy, vz, wx, wy, wz, ax, ay, az, R, kz, cz, mu, fz0, kpk, apk, sx, sa, crr) -> (fx, fy, fz, tx, ty, tz, Fz, kap, alpha)
+  # 中心から接地点まで: 車輪の面の中の真下（d）へ、路面に届く長さ L
+  c = sqrt(max(1 - ay * ay, 0.000001))
+  L = max(py, 0) / c
+  dx = ay * ax / c
+  dy = -c
+  dz = ay * az / c
+  rx = L * dx
+  ry = L * dy
+  rz = L * dz
+  defl = R - L
+  Fz = max(kz * defl - cz * vy, 0) * (defl > 0)
+  # 前（車輪の面の中で路面に沿う。回転軸が +X なら -Z = 前）と左
+  fn = sqrt(max(ax * ax + az * az, 0.000001))
+  fwx = az / fn
+  fwz = -ax / fn
+  lx = fwz
+  lz = -fwx
+  # 中心の速度と、接地点の車輪の材料の速度（v + w × r）
+  Vf = vx * fwx + vz * fwz
+  cvx = vx + wy * rz - wz * ry
+  cvz = vz + wx * ry - wy * rx
+  vsx = cvx * fwx + cvz * fwz
+  vsy = cvx * lx + cvz * lz
+  # 過渡スリップ（緩和長）。浮いている間は 0 へ戻す
+  u = abs(Vf)
+  on = Fz > 0
+  kap = integrate(select(on, (-vsx - u * kap) / sx, -50 * kap), -1.5, 1.5)
+  ta = integrate(select(on, (vsy - u * ta) / sa, -50 * ta), -1.5, 1.5)
+  # Magic Formula（摩擦円 = 相似の方法）
+  sxn = kap / kpk
+  syn = ta / apk
+  s = sqrt(sxn * sxn + syn * syn + 0.000000000001)
+  D = mu * Fz * max(1 - 0.1 * (Fz / fz0 - 1), 0.5)
+  F = D * sin(MF_C * atan(MF_B * s))
+  # 低速の減衰（3 m/s で消える）と転がり抵抗
+  low = clamp(1 - u / 3, 0, 1)
+  Fx0 = F * sxn / s - 1.2 * D * vsx * low
+  Fy0 = -F * syn / s - 2 * D * vsy * low
+  # 縦と横の合力を摩擦円（大きさ D）で切る（別々に切ると斜めに滑ったとき √2 倍まで出てしまう）
+  kc = min(1, D / max(sqrt(Fx0 * Fx0 + Fy0 * Fy0), 0.001))
+  Fx = Fx0 * kc - crr * Fz * tanh(Vf / 0.5)
+  Fy = Fy0 * kc
+  # ワールドの力（路面の法線 +Y に Fz）と、接地点に掛かる力の中心まわりのトルク（r × F）
+  fx = Fx * fwx + Fy * lx
+  fy = Fz
+  fz = Fx * fwz + Fy * lz
+  tx = ry * fz - rz * fy
+  ty = rz * fx - rx * fz
+  tz = rx * fy - ry * fx
+  alpha = atan(ta)
+end
+
+# 車輪のブレーキ: rate = 車輪のナックルに対する角速度（joint:<ハブ>.rate）、Tmax = 今のブレーキの
+# 最大トルク (N m)。滑っている間は回転と逆向きに Tmax、止まりかけたら止まった角からのずれを戻す
+# ばね（静止摩擦の代わり = 坂でも転がり続けない）。戻り値は車輪の回転軸まわりのトルク
+# （同じ大きさの反トルクはナックルへ）。cb = 減衰 (N m s/rad)、kb = 静止のばね (N m/rad)
+def wheel_brake(rate, Tmax, cb, kb) -> T
+  hold = (Tmax > 1) * (abs(rate) < 3)
+  lim = max(Tmax, 1) / kb
+  # 止まった角からのずれ。ばねが Tmax を超えるぶんは溜めない（超えたら滑る）が、ずれが減る向きの
+  # 回転はいつでも足す（ばねが戻れる）。lim が小さくなったぶんは捨てる
+  grow = ((abs(th) < lim) + (rate * th < 0)) > 0.5
+  th = integrate(select(hold, select(grow, rate, -50 * (th - clamp(th, -lim, lim))), -50 * th))
+  T = clamp(-cb * rate - kb * th, -Tmax, Tmax)
+end

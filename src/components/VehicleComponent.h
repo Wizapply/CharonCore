@@ -76,6 +76,14 @@ public:
                          const wizengine::vehicle::VehicleInput& input);
     // 直前のステップの計測値（無ければ false）。
     bool telemetry(std::size_t objectIndex, wizengine::vehicle::VehicleTelemetry& out) const;
+    // ブラウザ・ゲームパッド・窓のキーの運転の入力（drive コマンドの最後の値）。
+    // 制御器のセンサ drive:<量> が読む（どのスレッドからでも）。
+    struct DriveInput {
+        double throttle = 0.0, brake = 0.0, steer = 0.0, handbrake = 0.0;
+    };
+    DriveInput driveInput() const {
+        return DriveInput{throttle_.load(), brake_.load(), steer_.load(), handbrake_.load()};
+    }
 
 private:
     struct ControlDrive {

@@ -1,0 +1,56 @@
+# 車台: 4 本のタイヤ（関数ファイル lib/tire）・ブレーキ・スタビライザ・空気抵抗と、車の計測。
+# 車輪は当たり判定を持たない剛体なので、路面との接触はここが掛けるタイヤの力だけ（路面 = y = 0）。
+use "lib/tire"
+use "lib/kinematics"
+KZ = {KZ}; CZ = {CZ}           # タイヤの縦ばね (N/m)・減衰 (N s/m)
+MU_F = {MU_F}; MU_R = {MU_R}   # 摩擦係数（前 / 後）
+FZ0 = {FZ0}                    # 荷重感度の基準 (N)
+KPK = {KPK}; APK = {APK}       # 力の山: スリップ比 / tan 滑り角（7 度）
+SX = {SX}; SA = {SA}           # 緩和長 (m): 縦 / 横
+CRR = {CRR}                    # 転がり抵抗係数
+MU_LEFT = clamp(param:mu_left, 0.05, 1)   # 左の車輪の路面の摩擦の倍率（μ スプリット = 片側だけ凍った路面）
+CB = 3000; KB = 20000          # ブレーキ: 滑っている間の減衰 (N m s/rad)・止まったときのばね (N m/rad)
+# ABS（制御盤の abs）: 車速 2 m/s 以上で、その輪のスリップ比が -0.12 を超えて滑ったらブレーキを緩める
+# （緩めるのは速く、戻すのはゆっくり）。止まる直前と止まった後は効かない（止まった車を抑えたまま）
+ABS_ON = (param:abs > 0.5) * (abs(body:chassis.vfwd) > 2)
+
+# ---- VDC（横滑り防止、制御盤の vdc）: 舵角と車速から目標のヨーレートを出し（2 輪モデルの定常円 +
+# 弱アンダー、路面の摩擦で頭打ち）、実際のヨーレートとの差と横滑り角が大きすぎる分を打ち消す
+# ヨーモーメントを、4 輪の個別のブレーキで作る（左を制動 = 左へ回るモーメント）。オーバーステア
+# （実際の方が多く回っている / 横滑り）は外側の前輪、アンダーステアは内側の後輪を使う。エンジンへの
+# アクセルも絞る（var:vdc_cut を driver が次のステップで読む）。3 m/s 以上でだけ効く。
+VX = body:chassis.vfwd
+VL = body:chassis.vlat               # 右が +
+YAW = body:chassis.wy                # 左回りが +
+VA = abs(VX)
+VDC_ON = (param:vdc > 0.5) * (VA > 3)
+r_lin = VX * var:steer / ({WB} * (1 + 0.0004 * VX * VX))
+r_max = 0.85 * 9.81 * {MU_REF} / max(VA, 1)
+r_ref = clamp(r_lin, -r_max, r_max)
+beta = atan2(VL, max(VA, 1))          # 横滑り角（+ = 速度が車の向きの右 = 左旋回で尻が出ている）
+beta_x = beta - clamp(beta, -0.06, 0.06)
+yaw_e = YAW - r_ref
+yaw_x = yaw_e - clamp(yaw_e, -0.04, 0.04)
+Mz = VDC_ON * (-8000 * yaw_x - 30000 * beta_x)      # 欲しいヨーモーメント (N m、+ = 左へ)
+over = (yaw_e * YAW > 0) + (abs(beta_x) > 0) > 0.5  # オーバーステア
+Tv = min(abs(Mz) * {R_TIRE} / ({TRACK} / 2), 1800)   # そのモーメントを片側 1 輪の制動で出すトルク
+left = Mz > 0
+vdc_fl = Tv * left * over
+vdc_fr = Tv * (1 - left) * over
+vdc_rl = Tv * left * (1 - over)
+vdc_rr = Tv * (1 - left) * (1 - over)
+var:vdc_cut = ratelimit(clamp(1 - abs(Mz) / 3000, 0.2, 1), 2, 20)
+
+# ---- ブレーキ LSD（制御盤の blsd）: 後輪の片側が空転したら（左右の速さの差から旋回ぶんを引いた
+# 残りが 1 m/s を超えたら）、速く回っている側にブレーキを掛けて、デフを通して反対側へ駆動力を回す。
+# アクセルを踏んでいて 80 km/h 以下のときだけ。
+vwl = -joint:hub_rl.rate * {R_REAR}
+vwr = -joint:hub_rr.rate * {R_REAR}
+spin = (vwl - vwr) + YAW * {TRACK_R}   # 旋回のぶん（左旋回で左が遅い）を足した差（+ = 左が空転）
+BLSD_ON = (param:blsd > 0.5) * (var:throttle > 0.1) * (VA < 22)
+blsd_rl = BLSD_ON * clamp(700 * (spin - 1), 0, 1200)
+blsd_rr = BLSD_ON * clamp(700 * (-spin - 1), 0, 1200)
+scope:yaw_ref_dps = r_ref * 180 / pi
+scope:beta_deg = beta * 180 / pi
+scope:vdc_Nm = Mz
+scope:blsd_spin = spin

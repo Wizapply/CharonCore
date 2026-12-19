@@ -87,6 +87,10 @@ inline double bodyQuantity(Quantity q, const BodyState& b) {
         case Quantity::Rx: return eulerFromQuat(b.q).x;
         case Quantity::Ry: return eulerFromQuat(b.q).y;
         case Quantity::Rz: return eulerFromQuat(b.q).z;
+        case Quantity::Qw: return b.q.w;
+        case Quantity::Qx: return b.q.x;
+        case Quantity::Qy: return b.q.y;
+        case Quantity::Qz: return b.q.z;
         case Quantity::Speed: return length(b.v);
         case Quantity::VFwd: return dot(b.v, rotate(b.q, Vec3{0.0, 0.0, -1.0}));
         case Quantity::VLat: return dot(b.v, rotate(b.q, Vec3{1.0, 0.0, 0.0}));

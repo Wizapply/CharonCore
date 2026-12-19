@@ -9,7 +9,7 @@
 
 // シーン文書の <control> の中の <transmission> 節 ⇔ AtDesc。
 //
-//   <transmission name="jr913e" input="torque" load="vehicle" rating="700"
+//   <transmission name="jr913e" input="torque" load="vehicle|dyno|axle" rating="700"
 //                 inputShaft="input" outputShaft="output">
 //     <engine inertia="0.18" idle="650" idleGain="1" redline="7000"/>
 //             （input="body" なら body="<剛体の名前>" axis="0 0 1" も）
@@ -20,6 +20,9 @@
 //     <pump displacement="14" pressureMin="4" pressureMax="18" efficiency="0.85"/>
 //     <shift upLight="1500" upFull="6500" downLight="1050" downFull="3500" .../>
 //     <output finalDrive="3.133" wheelRadius="0.337" mass="1700" .../>
+//             （case="<車体>" でケースをその剛体の回転に結ぶ。load="axle" なら
+//              left="<左の駆動輪>" right="<右>" axle="-1 0 0" diffInertia sideInertia
+//              lsdPreload lsdLock も = 傘歯車の終減速 → デフ → ドライブシャフト → 3D の車輪）
 //     <shaft name="input" inertia="0.012" drag="0.0008"/>  ...
 //     <gearset name="P1" sun="input" carrier="c1" ring="n1" zs="60" zr="128"
 //              zp="34" planets="4" efficiency="0.985"/>  ...

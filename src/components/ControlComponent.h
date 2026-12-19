@@ -198,8 +198,9 @@ private:
         std::unique_ptr<AtDriveline> driveline;  // 制御器の入力（inputs）もここが持つ
         bool running = false;                    // Chrono の網ができている
         std::string error;                       // 作れなかった理由（英語）
-        int bodyObject = -1;                     // input = body のつなぎ先（オブジェクト番号）
-        std::size_t bodyPhys = static_cast<std::size_t>(-1);
+        // つないだ剛体（input = body のクランク・<output case>・axle の車輪）のオブジェクト
+        // 番号と、作ったときの物理の番号（作り直されたら網も作り直す）。
+        std::vector<std::pair<int, std::size_t>> linked;
     };
     std::vector<TransRuntime> trans_;
     std::uint64_t transVersion_ = ~std::uint64_t(0);

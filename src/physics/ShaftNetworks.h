@@ -17,6 +17,7 @@ class ChShaft;
 class ChShaftBodyRotation;
 class ChShaftsClutch;
 class ChShaftsGear;
+class ChShaftsGearboxAngled;
 class ChShaftsMotorSpeed;
 class ChShaftsPlanetary;
 class ChShaftsTorqueConverter;
@@ -63,6 +64,7 @@ private:
         std::vector<std::shared_ptr<chrono::ChShaftsMotorSpeed>> motors;
         std::vector<std::shared_ptr<chrono::ChFunctionConst>> motorSpeeds;
         std::vector<std::shared_ptr<chrono::ChShaftBodyRotation>> bodyLinks;
+        std::vector<std::shared_ptr<chrono::ChShaftsGearboxAngled>> angledGears;
         // 系から外すための一覧（足した順）。
         std::vector<std::shared_ptr<chrono::ChPhysicsItem>> items;
     };

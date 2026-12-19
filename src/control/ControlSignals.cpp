@@ -22,6 +22,8 @@ const std::vector<Entry>& bodySensors() {
         {"vx", Quantity::Vx},   {"vy", Quantity::Vy},       {"vz", Quantity::Vz},
         {"wx", Quantity::Wx},   {"wy", Quantity::Wy},       {"wz", Quantity::Wz},
         {"rx", Quantity::Rx},   {"ry", Quantity::Ry},       {"rz", Quantity::Rz},
+        {"qw", Quantity::Qw},   {"qx", Quantity::Qx},       {"qy", Quantity::Qy},
+        {"qz", Quantity::Qz},
         {"speed", Quantity::Speed}, {"vfwd", Quantity::VFwd}, {"vlat", Quantity::VLat},
     };
     return t;
@@ -164,6 +166,16 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
             return false;
         }
         out = SignalRef{Source::Shm, cname, Quantity::None, ""};
+        return true;
+    }
+    if (sensor && kind == "drive") {
+        const std::string q = name.substr(name.find(':') + 1);
+        if (q != "throttle" && q != "brake" && q != "steer" && q != "handbrake") {
+            error = "\"" + name + "\": unknown drive input (drive:throttle, drive:brake, "
+                    "drive:steer, drive:handbrake)";
+            return false;
+        }
+        out = SignalRef{Source::Drive, "", Quantity::None, q};
         return true;
     }
     if (sensor && kind == "key") {

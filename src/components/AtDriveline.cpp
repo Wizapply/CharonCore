@@ -58,8 +58,8 @@ void converterTable(const at::ConverterDesc& cv, std::vector<double>& sr, std::v
 AtDriveline::AtDriveline(const at::AtDesc& desc)
     : desc_(desc), kin_(desc_), control_(desc_, kin_) {}
 
-bool AtDriveline::build(PhysicsWorld& physics, std::size_t engineBody, const double bodyAxis[3],
-                        double engineW0, std::string& error) {
+bool AtDriveline::build(PhysicsWorld& physics, const Bodies& bodies, double engineW0,
+                        std::string& error) {
     if (!kin_.ok()) {
         error = kin_.errors().empty() ? "invalid transmission" : kin_.errors().front();
         return false;
@@ -82,10 +82,30 @@ bool AtDriveline::build(PhysicsWorld& physics, std::size_t engineBody, const dou
     spec.shafts[std::size_t(input_)].inertia += d.converter.turbineInertia;
     spec.shafts[std::size_t(output_)].inertia += o.inertia;
     const bool vehicle = d.load == at::LoadMode::Vehicle;
+    const bool axle = d.load == at::LoadMode::Axle;
     fd_ = wheel_ = -1;
     if (vehicle) {
         fd_ = addShaft(0.01, 0.0);
         wheel_ = addShaft(o.mass * o.wheelRadius * o.wheelRadius + o.wheelInertia, 0.0);
+    }
+    diff_ = sideL_ = sideR_ = hubL_ = hubR_ = -1;
+    if (axle) {
+        if (bodies.caseBody == Bodies::kNone) {
+            error = "load=\"axle\": the case body \"" + o.caseBody + "\" was not found";
+            return false;
+        }
+        if (bodies.left == Bodies::kNone || bodies.right == Bodies::kNone) {
+            error = "load=\"axle\": the wheel bodies \"" + o.leftWheel + "\" / \"" +
+                    o.rightWheel + "\" were not found";
+            return false;
+        }
+        diff_ = addShaft(o.diffInertia, 0.0);
+        sideL_ = addShaft(o.sideInertia, 0.0);
+        sideR_ = addShaft(o.sideInertia, 0.0);
+        if (o.stiffness > 0.0) {
+            hubL_ = addShaft(0.005, 0.0);
+            hubR_ = addShaft(0.005, 0.0);
+        }
     }
     shaftCount_ = spec.shafts.size();
     // 遊星
@@ -116,6 +136,13 @@ bool AtDriveline::build(PhysicsWorld& physics, std::size_t engineBody, const dou
         coupleClutch_ = int(spec.clutches.size());
         spec.clutches.push_back(ph::ShaftNetworkSpec::Clutch{link_, engine_});
     }
+    // axle: LSD（左右のサイドギヤの間の摩擦クラッチ。容量は毎ステップ apply で）
+    lsdClutch_ = -1;
+    if (axle && (o.lsdPreload > 0.0 || o.lsdLock > 0.0)) {
+        lsdClutch_ = int(spec.clutches.size());
+        spec.clutches.push_back(ph::ShaftNetworkSpec::Clutch{sideL_, sideR_});
+    }
+    clutchCount_ = spec.clutches.size();
     // ばね: ダンパ（1 次側 → 入力軸）、ドライブシャフト（終減速の後 → 車輪）
     damperSpring_ = 0;
     spec.springs.push_back(ph::ShaftNetworkSpec::Spring{primary_, input_, d.lockup.stiffness,
@@ -127,6 +154,33 @@ bool AtDriveline::build(PhysicsWorld& physics, std::size_t engineBody, const dou
             ph::ShaftNetworkSpec::Spring{fd_, wheel_, o.stiffness, o.damping});
         finalGear_ = 0;
         spec.gears.push_back(ph::ShaftNetworkSpec::Gear{output_, fd_, 1.0 / o.finalDrive});
+    }
+    springL_ = springR_ = angledGear_ = -1;
+    if (axle) {
+        // 終減速: 出力軸（エンジン軸の向き）→ デフケース（車軸の向き）。ケースの剛体から
+        // 見た相対回転で ω_diff = ω_out / finalDrive、向きを変える反トルクは剛体へ。
+        ph::ShaftNetworkSpec::AngledGear g;
+        g.a = output_;
+        g.b = diff_;
+        g.body = bodies.caseBody;
+        for (int i = 0; i < 3; ++i) {
+            g.dirA[i] = bodies.caseLong[i];
+            g.dirB[i] = bodies.caseLat[i];
+        }
+        g.ratio = 1.0 / o.finalDrive;
+        angledGear_ = 0;
+        spec.angledGears.push_back(g);
+        // デフ: オープンの遊星（ω_L + ω_R = 2 ω_diff）
+        spec.planetaries.push_back(ph::ShaftNetworkSpec::Planetary{diff_, sideL_, sideR_, 1.0});
+        // ドライブシャフトのねじり（左右合わせて o.stiffness = 片側は半分）
+        if (hubL_ >= 0) {
+            springL_ = int(spec.springs.size());
+            spec.springs.push_back(ph::ShaftNetworkSpec::Spring{sideL_, hubL_, o.stiffness * 0.5,
+                                                                o.damping * 0.5});
+            springR_ = int(spec.springs.size());
+            spec.springs.push_back(ph::ShaftNetworkSpec::Spring{sideR_, hubR_, o.stiffness * 0.5,
+                                                                o.damping * 0.5});
+        }
     }
     // トルコン
     {
@@ -147,16 +201,38 @@ bool AtDriveline::build(PhysicsWorld& physics, std::size_t engineBody, const dou
         spec.motors.push_back(ph::ShaftNetworkSpec::SpeedMotor{output_});
     }
     if (d.input == at::InputMode::Body) {
-        if (engineBody == kNone) {
+        if (bodies.engine == kNone) {
             error = "input=\"body\": the engine body \"" + d.engine.body + "\" was not found";
             return false;
         }
         ph::ShaftNetworkSpec::BodyLink b;
         b.shaft = link_;
-        b.body = engineBody;
-        for (int i = 0; i < 3; ++i) b.dir[i] = bodyAxis[i];
-        bodyLink_ = 0;
+        b.body = bodies.engine;
+        for (int i = 0; i < 3; ++i) b.dir[i] = bodies.engineAxis[i];
+        bodyLink_ = int(spec.bodyLinks.size());
         spec.bodyLinks.push_back(b);
+    }
+    linkL_ = linkR_ = -1;
+    if (axle) {
+        auto link = [&](int shaft, std::size_t body, const double dir[3]) {
+            ph::ShaftNetworkSpec::BodyLink b;
+            b.shaft = shaft;
+            b.body = body;
+            for (int i = 0; i < 3; ++i) b.dir[i] = dir[i];
+            spec.bodyLinks.push_back(b);
+            return int(spec.bodyLinks.size()) - 1;
+        };
+        linkL_ = link(hubL_ >= 0 ? hubL_ : sideL_, bodies.left, bodies.leftAxis);
+        linkR_ = link(hubR_ >= 0 ? hubR_ : sideR_, bodies.right, bodies.rightAxis);
+    }
+    // ケースを剛体に結ぶ（<output case>）。軸はエンジン軸の向き。
+    if (!o.caseBody.empty()) {
+        if (bodies.caseBody == kNone) {
+            error = "<output case=\"" + o.caseBody + "\">: that body was not found";
+            return false;
+        }
+        spec.housingBody = bodies.caseBody;
+        for (int i = 0; i < 3; ++i) spec.housingDir[i] = bodies.caseLong[i];
     }
 
     net_ = physics.addShaftNetwork(spec);
@@ -256,11 +332,16 @@ void AtDriveline::apply(PhysicsWorld& physics, double dt) {
                          0.5 * o.rho * o.cda * v * std::fabs(v) + o.mass * kG * std::sin(in_.grade);
         loads[std::size_t(wheel_)] -= f * o.wheelRadius;
     }
+    if (diff_ >= 0) {
+        // axle: 終減速の損失だけ（車両の質量・抵抗はシーンの剛体とタイヤが持つ）。
+        loads[std::size_t(output_)] -= (1.0 - o.finalEfficiency) * std::fabs(out_.outputTorque) *
+                                       std::tanh(W(output_) / 2.0);
+    }
     physics.setShaftLoads(net_, loads);
 
     // クラッチの容量: 締結要素（滑っている間は動摩擦 = すべり速度で 1 へ戻る比）・
     // ロックアップ・ブレーキ・パーキング
-    std::vector<double> limits(els.size() + 4, 0.0);
+    std::vector<double> limits(clutchCount_, 0.0);
     for (std::size_t e = 0; e < els.size(); ++e) {
         const int a = train0_ + els[e].a;
         const int b = els[e].b >= 0 ? train0_ + els[e].b : -1;
@@ -279,7 +360,10 @@ void AtDriveline::apply(PhysicsWorld& physics, double dt) {
     if (coupleClutch_ >= 0) {
         limits[std::size_t(coupleClutch_)] = in_.couple > 0.5 ? 1e5 : 0.0;
     }
-    limits.resize(std::size_t(std::max(parkClutch_, coupleClutch_)) + 1);
+    if (lsdClutch_ >= 0) {
+        // LSD: イニシャル + デフへ入るトルク（前のステップの終減速のトルク）× ロック率。
+        limits[std::size_t(lsdClutch_)] = o.lsdPreload + o.lsdLock * std::fabs(out_.axleTorque);
+    }
     physics.setShaftClutchLimits(net_, limits);
 
     // 速度モータ（エンジン回転を与える / 台上の出力回転）
@@ -310,7 +394,12 @@ void AtDriveline::read(PhysicsWorld& physics, double dt) {
     r.engineRpm = W(engine_) * kRpm;
     r.turbineRpm = W(input_) * kRpm;
     r.outputRpm = W(output_) * kRpm;
-    const double wWheel = wheel_ >= 0 ? W(wheel_) : W(output_) / o.finalDrive;
+    const int wl = hubL_ >= 0 ? hubL_ : sideL_, wr = hubR_ >= 0 ? hubR_ : sideR_;
+    const double wWheel = wheel_ >= 0  ? W(wheel_)
+                          : diff_ >= 0 ? 0.5 * (W(wl) + W(wr))
+                                       : W(output_) / o.finalDrive;
+    r.wheelLRpm = diff_ >= 0 ? W(wl) * kRpm : wWheel * kRpm;
+    r.wheelRRpm = diff_ >= 0 ? W(wr) * kRpm : wWheel * kRpm;
     r.wheelRpm = wWheel * kRpm;
 
     const auto tc = st_.converters.empty() ? ph::ShaftNetworkState::ConverterState{}
@@ -331,10 +420,25 @@ void AtDriveline::read(PhysicsWorld& physics, double dt) {
         // トルク（反トルクは直結の軸 = 軸 a に掛かるので反転する）。
         r.engineTorque = -at0(st_.clutchTorque, coupleClutch_);
     }
+    r.axleLTorque = r.axleRTorque = r.lsdTorque = 0.0;
     if (wheel_ >= 0) {
         r.axleTorque = at0(st_.springTorque, shaftSpring_);
         // 歯車が終減速の後の軸に掛けたトルク ÷ 終減速比 = 出力軸が出したトルク。
         r.outputTorque = at0(st_.gearTorque, finalGear_) / o.finalDrive;
+        r.axleLTorque = r.axleRTorque = 0.5 * r.axleTorque;
+    } else if (diff_ >= 0) {
+        // 傘歯車がデフケースに掛けたトルク = 車軸（左右合計）、÷ 終減速比 = 出力軸。
+        r.axleTorque = at0(st_.angledTorque, angledGear_);
+        r.outputTorque = r.axleTorque / o.finalDrive;
+        // 片側: ねじりばねがハブに掛けたトルク、直結なら剛体との結合の反トルクの反対。
+        if (springL_ >= 0) {
+            r.axleLTorque = at0(st_.springTorque, springL_);
+            r.axleRTorque = at0(st_.springTorque, springR_);
+        } else {
+            r.axleLTorque = -at0(st_.bodyTorque, linkL_);
+            r.axleRTorque = -at0(st_.bodyTorque, linkR_);
+        }
+        r.lsdTorque = at0(st_.clutchTorque, lsdClutch_);
     } else {
         // 台上: モータが出力軸に掛けたトルクの反対 = AT が出したトルク。
         r.outputTorque = -at0(st_.motorTorque, dynoMotor_);

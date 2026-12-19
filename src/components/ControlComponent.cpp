@@ -53,6 +53,7 @@ const char* sourceName(ctl::Source s) {
         case ctl::Source::Table: return "table";
         case ctl::Source::Shm: return "shm";
         case ctl::Source::Key: return "key";
+        case ctl::Source::Drive: return "drive";
         case ctl::Source::Scene: return "scene";
         case ctl::Source::Ui: return "ui";
     }
@@ -659,6 +660,7 @@ void ControlComponent::bind(Scene& scene, Runtime& rt, Binding& b, bool sensor) 
             return;
         case ctl::Source::Key:
         case ctl::Source::Scene:
+        case ctl::Source::Drive:
             b.ok = true;  // 名前は parse で確かめ済み
             return;
         case ctl::Source::Ui: {
@@ -994,6 +996,14 @@ double ControlComponent::readSensor(Scene& scene, const Binding& b) {
             const auto it = keys_.find(r.target);
             return it == keys_.end() ? 0.0 : it->second;
         }
+        case ctl::Source::Drive: {
+            if (!vehicles_) return 0.0;
+            const VehicleComponent::DriveInput in = vehicles_->driveInput();
+            if (r.sub == "throttle") return in.throttle;
+            if (r.sub == "brake") return in.brake;
+            if (r.sub == "steer") return in.steer;
+            return in.handbrake;
+        }
         case ctl::Source::Scene: return 0.0;  // アクチュエータだけ
         case ctl::Source::Ui: return 0.0;     // アクチュエータだけ
         case ctl::Source::Table: {
@@ -1254,6 +1264,7 @@ void ControlComponent::applyOutputs(Scene& scene, Runtime& rt, double dt) {
                 break;
             }
             case ctl::Source::Key: break;  // センサだけ
+            case ctl::Source::Drive: break;
             case ctl::Source::Ui: {
                 // 値が変わったときだけ書く（setUiProp と同じ上書き。Reset・停止で消える）。
                 if (b.uiCanvas < 0 || b.uiProp < 0 || !std::isfinite(v)) break;
@@ -1404,35 +1415,55 @@ void ControlComponent::rebuildTransmissions(Scene& scene) {
             trans_.push_back(std::move(t));
             continue;
         }
-        // input = body: つなぐ剛体（名前で引く）。回転軸はワールドの向きを、今の姿勢で
-        // 剛体のローカルへ直す。エンジン軸の初めの回転は剛体の今の回転。
-        std::size_t bodyPhys = static_cast<std::size_t>(-1);
-        double axisLocal[3] = {0.0, 0.0, 1.0};
+        // つなぐ剛体（名前で引く）。向きはワールドで書かれているので、今の姿勢で剛体の
+        // ローカルへ直す（シミュレート開始時 = 置いた姿勢）。エンジン軸の初めの回転は
+        // input = body なら剛体の今の回転。
+        AtDriveline::Bodies links;
         double w0 = d.engine.idle * wizengine::kPi / 30.0;
         if (d.input != at::InputMode::Torque) w0 = 0.0;
-        if (d.input == at::InputMode::Body) {
+        auto find = [&](const std::string& name, ctl::BodyState* state) {
+            if (name.empty()) return AtDriveline::Bodies::kNone;
             for (std::size_t i = 0; i < scene.objectCount(); ++i) {
                 const GameObject& o = scene.object(i);
-                if (!o.alive || o.desc.name != d.engine.body) continue;
-                t.bodyObject = int(i);
-                bodyPhys = o.physId;
-                break;
+                if (!o.alive || o.desc.name != name || o.physId == GameObject::kInvalidId) continue;
+                t.linked.emplace_back(int(i), o.physId);
+                if (state) *state = bodyState(scene, int(i));
+                return o.physId;
             }
-            if (t.bodyObject >= 0 && bodyPhys != GameObject::kInvalidId) {
-                const ctl::BodyState bs = bodyState(scene, t.bodyObject);
-                const ctl::Vec3 a{d.engine.axis[0], d.engine.axis[1], d.engine.axis[2]};
-                const ctl::Vec3 l = ctl::rotate(ctl::conj(bs.q), a);
-                axisLocal[0] = l.x;
-                axisLocal[1] = l.y;
-                axisLocal[2] = l.z;
-                w0 = bs.w.x * a.x + bs.w.y * a.y + bs.w.z * a.z;
-            } else {
-                bodyPhys = static_cast<std::size_t>(-1);
+            return AtDriveline::Bodies::kNone;
+        };
+        auto toLocal = [](const ctl::BodyState& bs, const double w[3], double out[3]) {
+            const ctl::Vec3 l = ctl::rotate(ctl::conj(bs.q), ctl::Vec3{w[0], w[1], w[2]});
+            out[0] = l.x;
+            out[1] = l.y;
+            out[2] = l.z;
+        };
+        if (d.input == at::InputMode::Body) {
+            ctl::BodyState bs;
+            links.engine = find(d.engine.body, &bs);
+            if (links.engine != AtDriveline::Bodies::kNone) {
+                toLocal(bs, d.engine.axis, links.engineAxis);
+                w0 = bs.w.x * d.engine.axis[0] + bs.w.y * d.engine.axis[1] +
+                     bs.w.z * d.engine.axis[2];
             }
         }
-        t.bodyPhys = bodyPhys;
+        {
+            ctl::BodyState bs;
+            links.caseBody = find(d.output.caseBody, &bs);
+            if (links.caseBody != AtDriveline::Bodies::kNone) {
+                toLocal(bs, d.engine.axis, links.caseLong);
+                toLocal(bs, d.output.axle, links.caseLat);
+            }
+        }
+        if (d.load == at::LoadMode::Axle) {
+            ctl::BodyState bs;
+            links.left = find(d.output.leftWheel, &bs);
+            if (links.left != AtDriveline::Bodies::kNone) toLocal(bs, d.output.axle, links.leftAxis);
+            links.right = find(d.output.rightWheel, &bs);
+            if (links.right != AtDriveline::Bodies::kNone) toLocal(bs, d.output.axle, links.rightAxis);
+        }
         std::string err;
-        t.running = t.driveline->build(physics, bodyPhys, axisLocal, w0, err);
+        t.running = t.driveline->build(physics, links, w0, err);
         if (!t.running) {
             t.error = err;
             LOGW("control", "transmission '%s': %s", d.name.c_str(), err.c_str());
@@ -1473,10 +1504,11 @@ bool ControlComponent::transmissionsStale(Scene& scene) const {
     if (trans_.empty()) return false;
     if (scene.physics().systemSerial() != transSerial_) return true;
     for (const auto& t : trans_) {
-        if (t.bodyObject < 0) continue;
-        if (std::size_t(t.bodyObject) >= scene.objectCount()) return true;
-        const GameObject& o = scene.object(std::size_t(t.bodyObject));
-        if (!o.alive || o.physId != t.bodyPhys) return true;
+        for (const auto& l : t.linked) {
+            if (std::size_t(l.first) >= scene.objectCount()) return true;
+            const GameObject& o = scene.object(std::size_t(l.first));
+            if (!o.alive || o.physId != l.second) return true;
+        }
     }
     return false;
 }

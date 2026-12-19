@@ -30,7 +30,7 @@ std::string controlSignalSpecText() {
         const char* note;
     };
     const Row rows[] = {
-        {"body:<名前>.<量>", Source::Body, "物の状態（ワールド。rx ry rz は R = Rz Ry Rx のオイラー角）/ 力・トルク（l… はローカル）"},
+        {"body:<名前>.<量>", Source::Body, "物の状態（ワールド。rx ry rz は R = Rz Ry Rx のオイラー角 = Y 軸まわり ±90° で特異点、qw qx qy qz は四元数）/ 力・トルク（l… はローカル）"},
         {"joint:<名前>.<量>", Source::Joint, "body1 を body2 から見た軸まわり / 軸方向（開始時 0）。target はモータの目標値"},
         {"vehicle:<名前>.<量>", Source::Vehicle, "車両（<vehicle> を持つ物）"},
         {"trans:<名前>.<量>", Source::Transmission, "遊星歯車式 AT（要素・軸ごとの torque_<要素> rpm_<軸> なども読める）"},
@@ -52,6 +52,7 @@ std::string controlSignalSpecText() {
          "| `var:<名前>` | 制御器の間で共有する変数（読む / 書く。最初は 0、開始・Reset で 0） |\n"
          "| `table:<名前>.<列名>` | CSV の時系列の今の値（読む）。`table:<名前>.time` は再生時刻（読む / 書く）、`.duration` は長さ |\n"
          "| `key:<名前>` | キーを押した回数（読む。押した瞬間は `increased(key:space)`） |\n"
+         "| `drive:throttle` `drive:brake` `drive:steer` `drive:handbrake` | 運転の入力（W / S / A / D・Space・ゲームパッド。読む。steer は + が左） |\n"
          "| `shm:<名前>` | 共有メモリのチャンネル（読む / 書く） |\n"
          "| `scope:<ラベル>` | スコープとグラフに出すだけ（書く） |\n"
          "| `audiogroup:<グループ>.volume` | 音源のグループの音量の倍率（書く） |\n"

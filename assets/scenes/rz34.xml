@@ -1,0 +1,1328 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- フェアレディ Z（RZ34、9AT）相当の車: エンジン → AT → プロペラシャフト → 終減速とデフ →
+     ドライブシャフト → 車輪 → タイヤ → 路面を全部 Chrono の中でつないだ「走る車」。
+     samples/rz34/gen.py が作った文書（寸法・質量・ばねはそちらが唯一の定義。手で直すより
+     gen.py を直して作り直す。部品のメッシュは samples/rz34/meshes.py）。
+
+     エンジン   … v6_engine.xml の V6（VR30DDTT 相当）の機構と燃焼・動弁の式をそのまま車体へ
+                  載せたもの。ワールドに留めていたジョイントは全部エンジンブロック（block）へ、
+                  ブロックは車体（chassis）へ weld。ピストンへの筒内圧の力はピストンのローカルで
+                  掛け、同じ大きさの反力をブロックへ返す（燃焼の反トルクで車体がロールする）。
+     AT         … JATCO JR913E（<control> の <transmission>）。入力軸はクランクの剛体に直結
+                  （input="body"）、ケースは車体の回転に結ぶ（<output case="chassis">）。出力は
+                  load="axle": 傘歯車の終減速 3.133（反トルクは車体へ）→ デフ（遊星 + LSD の
+                  クラッチ、LSD の値は仮定）→ 左右のドライブシャフト（ねじりばね）→ 後輪の剛体。
+     サスペンション … 4 輪ともダブルウィッシュボーン（A アーム = hinge + ball、タイロッド =
+                  universal + ball、コイルオーバー = universal + slide + ball + spring）。前輪の
+                  タイロッドはステアリングラック（rack、車体へ slide の位置モータ）へ。後輪は
+                  車体に留めたトーコントロールリンク（実車の後ろはマルチリンク。ここではダブル
+                  ウィッシュボーンで近似）。スタビライザは制御器 chassis が下のアームへトルクで掛ける。
+     タイヤ     … 計算式の関数ファイル assets/formulas/lib/tire.fml（Pacejka の簡易 Magic
+                  Formula・摩擦円・緩和長・荷重感度、路面は y = 0 の平面）を chassis の式が 4 本
+                  呼んで、車輪の剛体へ力とトルクを掛ける。車輪には当たり判定が無い（路面との
+                  接触はこの式だけ）。車体の床下には見えない当たり判定の箱がある（腹を擦る）。
+     ブレーキ   … chassis の式が車輪とナックルの間にトルク（容量は前 3500・後 2500 N m = グリップより
+                  大きく、限界は ABS が決める。ハンドブレーキは後輪）。
+     運転支援（制御盤のスイッチ。どれも既定で入り）:
+       ABS        … 車速 2 m/s 以上で、その輪のスリップ比が -0.12 を超えたらブレーキを緩める。
+       TCS        … 後輪のスリップ比（周速と車速の差）を 0.12 に保つようにエンジンへのアクセルを PI で絞る
+                    （driver）。変速中は TCU のトルク要求にも従う。
+       VDC        … 舵角と車速から目標のヨーレート（定常円 + 弱アンダー、摩擦で頭打ち）を出し、
+                    実際のヨーレートとの差・横滑り角が大きすぎる分を打ち消すヨーモーメントを
+                    4 輪の個別のブレーキで作る（オーバーステア = 外側の前輪、アンダーステア =
+                    内側の後輪）。働いている間はエンジンへのアクセルも絞る。
+       ブレーキ LSD … 後輪の片側が空転したら（左右の速さの差から旋回ぶんを引いた残りが 1 m/s 超）、
+                    空転している側にブレーキを掛けて、デフを通して反対側へ駆動力を回す。
+       「左の車輪の路面の摩擦」（mu_left）を下げると片側だけ滑りやすい路面（μ スプリット）になる。
+
+     運転（シミュレート中、どのカメラのページからでも）: W = アクセル、S = ブレーキ、A / D =
+     ハンドル、Space = ハンドブレーキ（ゲームパッドも可。式は drive:<量> で読む）。セレクタ
+     （P R N D M）と M レンジの段は制御盤のパラメータ。制御盤の「運転のしかた」で 全開加速
+     （ローンチコントロール = 2 秒ブレーキを踏んだままアクセル全開で回転を launch_rpm に保ってから発進。
+     「cruise_kmh でフルブレーキ」を入れると、その車速でフルブレーキして止まる）/ 一定速 /
+     定常円旋回 の自動運転もできる。カメラ: Camera 1 = 車の後ろを追う（follow_car）、
+     Camera 2 = 車に付いて回る（マウスで回り込める）。
+
+     物理は v6_engine.xml と同じ 240 Hz × 16 サブステップ = 3840 Hz（6800 rpm のクランク）。
+     反復回数は 80（50 だとスピンのような大きな力のときにソルバが収束しきらず、車輪が振動して
+     破綻した）。ボディ約 75・ジョイント約 90 なので実時間の約 0.2 倍で回る（制御器の時刻は物理の
+     時刻なので結果は同じ。オーバーレイの speed が実時間との比）。 -->
+<wizengine model="rz34" version="4">
+  <option gravity="0 -9.81 0" rate="240" substeps="16" iterations="80" envelope="0.002" recovery="10" friction="0.9" restitution="0" lineardamping="0" angulardamping="0" sleeping="false" solver="bb" />
+  <visual>
+    <quality shadowMap="2048" cascades="3" shadow="pcss" contactShadows="true" msaa="4" taa="false" fxaa="true" />
+    <postprocess enabled="true" ssao="true" ssaoIntensity="1" bloom="0.04" ssr="false" dof="0" dofBlur="1" vignette="0.2" />
+  </visual>
+  <asset>
+    <formula name="driver">
+      <source line="# 運転: キー / ゲームパッド（drive:&lt;量&gt;）か、制御盤の「運転のしかた」（param:program）の自動運転。" />
+      <source line="# アクセル・ブレーキ・ハンドブレーキは変数（var:throttle / var:brake / var:handbrake）にして、" />
+      <source line="# 動弁・燃焼（valvetrain / combustion）とタイヤ・ブレーキ（chassis）が同じステップで読む" />
+      <source line="# （この式が制御器の一覧の先頭）。" />
+      <source line="prog = param:program" />
+      <source line="manual = prog &lt; 0.5" />
+      <source line="launch = abs(prog - 1) &lt; 0.5" />
+      <source line="auto = prog &gt; 1.5                 # 一定速 / 定常円旋回" />
+      <source line="kmh = body:chassis.vfwd * 3.6     # 車体の前向きの速さ（車輪の回転からの値は空転で狂う）" />
+      <source line="" />
+      <source line="# 全開加速（ローンチコントロール）: 選んでから 2 秒はブレーキを踏んだままアクセルも全開にし、" />
+      <source line="# エンジンの回転を launch_rpm に保つ（ECU がアクセルを回転の PI で絞る = トルコンのストールで" />
+      <source line="# 過給を立てておく。保つ回転は後輪のブレーキで駆動輪を止めておける範囲 = 1500 rpm。それより上では" />
+      <source line="# トルコンのストールのトルクに後輪のブレーキが負けて後輪が回る）。2 秒でブレーキを" />
+      <source line="# 離して全開。「止まるまで」を選んでいれば、車速が cruise_kmh に届いたらアクセルを離してフルブレーキ" />
+      <source line="tl = timer(launch)" />
+      <source line="hold = launch * (tl &lt; 2)" />
+      <source line="stopping = latch(launch * (param:launch_stop &gt; 0.5) * (tl &gt; 2) * (kmh &gt; param:cruise_kmh), 1 - launch)" />
+      <source line="thr_l = 1 - stopping" />
+      <source line="brk_l = max(tl &lt; 2, stopping)" />
+      <source line="lc = clamp(pid((param:launch_rpm - joint:crank.rate * 30 / pi) * hold, 0.002, 0.004, 0, 0, 1), 0, 1)" />
+      <source line="" />
+      <source line="# 一定速 / 定常円旋回: 車速の PI（目標より 5 km/h 以上速いとブレーキ）" />
+      <source line="e = param:cruise_kmh - kmh" />
+      <source line="thr_c = pid(e * auto, 0.06, 0.03, 0, 0, 1)" />
+      <source line="brk_c = clamp(-(e + 5) * 0.05, 0, 1) * auto" />
+      <source line="" />
+      <source line="thr = select(manual, drive:throttle, select(launch, thr_l, thr_c))" />
+      <source line="brk = select(manual, drive:brake, select(launch, brk_l, brk_c))" />
+      <source line="str = select(manual, drive:steer, select(prog &gt; 2.5, param:steer_cmd, 0))   # -1..1、+ = 左" />
+      <source line="" />
+      <source line="# ペダルの動き（踏む / 戻すの速さ）" />
+      <source line="pedal = ratelimit(clamp(thr, 0, 1), 6, 8)" />
+      <source line="brake = ratelimit(clamp(brk, 0, 1), 8, 8)" />
+      <source line="" />
+      <source line="# トラクションコントロール（TCS、制御盤の tcs）: 後輪のスリップ比（chassis が前のステップに書いた" />
+      <source line="# var:rear_slip）を 0.12（タイヤの縦の力の山 0.11 のすぐ先 = 力はほぼ山のまま）に保つように、エンジンへの" />
+      <source line="# アクセルを PI で絞る（比例だけで強く切ると 0 と全開を行き来して、発進で回転が沈んだ）。滑っていない" />
+      <source line="# 間は積分が 0 に張り付く = 絞らない。ローンチコントロールで待つ間は働かせない。TCU（変速の判断）へは" />
+      <source line="# ドライバーの踏み込みのまま渡す。" />
+      <source line="tcs_on = (param:tcs &gt; 0.5) * (1 - hold)" />
+      <source line="tcs = select(tcs_on, clamp(1 + pid(min(0.12 - var:rear_slip, 0.2), 2, 25, 0, -0.9, 0), 0.1, 1), 1)" />
+      <source line="# VDC が働いている間はさらに絞る（chassis が前のステップに書いた var:vdc_cut。切っていれば 1）。" />
+      <source line="# ローンチコントロールで待つ間は回転を保つ絞り（lc）" />
+      <source line="# 変速中は TCU のトルク要求（trans:jr913e.torque_request。上げ変速のイナーシャ相で 4 割絞る）にも従う" />
+      <source line="# = エンジンの回転が落ちるときの慣性のトルクが後輪を空転させない（ECU と TCU の協調）" />
+      <source line="throttle = select(hold, lc, pedal * tcs * trans:jr913e.torque_request * select(param:vdc &gt; 0.5, max(var:vdc_cut, 0.2), 1))" />
+      <source line="var:throttle = throttle" />
+      <source line="var:brake = brake" />
+      <source line="var:handbrake = drive:handbrake * manual" />
+      <source line="" />
+      <source line="# ステアリング: 前輪の最大舵角 34 度を車速で絞る（18 m/s で半分 = 高速でハンドルが敏感すぎない）、" />
+      <source line="# 前輪の切れる速さは 1.2 rad/s。ラックの変位 = 舵角 × 0.13980 m/rad（gen.py がサスペンションの" />
+      <source line="# 運動学から求めた値。右の前輪の舵角）。" />
+      <source line="vms = abs(body:chassis.vfwd)" />
+      <source line="dmax = 0.593 / (1 + vms / 18)" />
+      <source line="delta = ratelimit(clamp(str, -1, 1) * dmax, 1.2, 1.2)" />
+      <source line="joint:rack.target = delta * 0.13980" />
+      <source line="var:steer = delta" />
+      <source line="" />
+      <source line="# AT（JR913E）: セレクタと M レンジの段は制御盤、アクセル・ブレーキは TCU の判断（変速線・" />
+      <source line="# キックダウン・ブレーキ中は上げない）に使う。エンジンとは常に直結（couple = 1）。" />
+      <source line="trans:jr913e.throttle = pedal" />
+      <source line="trans:jr913e.brake = brake" />
+      <source line="trans:jr913e.select = param:shifter" />
+      <source line="trans:jr913e.manual = param:at_manual" />
+      <source line="trans:jr913e.couple = 1" />
+      <source line="" />
+      <source line="# 始動とアイドル: 800 rpm を下回るとスタータ / アイドル補助がクランクを押す（ECU のアイドル" />
+      <source line="# 制御の代わり。combustion はアクセル 0 で 900 rpm より上は燃料カット、下はアイドルの燃料）。" />
+      <source line="w = joint:crank.rate" />
+      <source line="joint:crank.target = clamp(30 * (83.8 - w), 0, 300)" />
+      <source line="" />
+      <source line="# ---- 計測（制御盤のグラフ）" />
+      <source line="scope:speed_kmh = kmh" />
+      <source line="scope:wheel_kmh = trans:jr913e.speed_kmh" />
+      <source line="scope:rpm = w * 30 / pi" />
+      <source line="scope:turbine_rpm = trans:jr913e.turbine_rpm" />
+      <source line="scope:gear_x1000 = trans:jr913e.gear * 1000" />
+      <source line="scope:throttle = throttle" />
+      <source line="scope:pedal = pedal" />
+      <source line="scope:tcs = tcs" />
+      <source line="scope:brake = brake" />
+      <source line="scope:steer_deg = delta * 180 / pi" />
+      <source line="scope:output_Nm = trans:jr913e.output_torque" />
+      <source line="scope:axle_kNm = trans:jr913e.axle_torque / 1000" />
+      <source line="scope:lockup = trans:jr913e.lockup" />
+      <source line="scope:wheel_l_rpm = trans:jr913e.wheel_l_rpm" />
+      <source line="scope:wheel_r_rpm = trans:jr913e.wheel_r_rpm" />
+      <source line="scope:lsd_Nm = trans:jr913e.lsd_torque" />
+      <source line="scope:gear = trans:jr913e.gear" />
+    </formula>
+    <formula name="valvetrain">
+      <source line="# 動弁系: DOHC 4 バルブ。カムシャフト 4 本はクランクの半分の速さで回し（速度モータを" />
+      <source line="# 位相ロック）、吸気側は電動 VTC で位相を変える。バルブ（1 気筒の吸気 2 本 / 排気 2 本" />
+      <source line="# を 1 体ずつ）は**カムの計測角**から余弦形のリフトを求めて位置モータで動かす。" />
+      <source line="# 作用角 240 度、リフト 吸気 10 mm / 排気 9.5 mm（仮定）。" />
+      <source line="throttle = clamp(var:throttle, 0, 1)   # アクセル開度（combustion と同じパラメータ）" />
+      <source line="K = 300                           # カム位相ロックのゲイン (1/s)" />
+      <source line="q = 1.0471976                    # 作用角の 1/4（カム角, rad）" />
+      <source line="Li = 0.01; Le = 0.0095" />
+      <source line="th = joint:crank.angle" />
+      <source line="w = joint:crank.rate" />
+      <source line="rpm = abs(w) * 30 / pi" />
+      <source line="# 吸気 VTC（クランク角, rad。負 = 進角）: 全開は低中速で進角（オーバーラップ = 掃気）、" />
+      <source line="# 高速で 0。部分負荷は遅角（ミラーサイクル = 実圧縮を減らしてポンプ損失を減らす）。" />
+      <source line="vtc_map = curve(rpm, 0, -0.17453, 1500, -0.5236, 3500, -0.5236, 5000, 0, 7000, 0)" />
+      <source line="vtc = ratelimit(lerp(0.698132, vtc_map, throttle), 5, 5)   # 電動 VTC は速い（5 rad/s）" />
+      <source line="# カムシャフトの速度モータの目標: クランクの半分の速さ + 位相のずれをゲイン K で戻す（吸気は VTC の位相を足す）" />
+      <source line="def camlock(w, th, cam) = w / 2 + K * (th / 2 - cam)" />
+      <source line="def camlock_vtc(w, th, cam, vtc) = w / 2 + K * (th / 2 + vtc / 2 - cam)" />
+      <source line="# バルブのリフト: カム角 cam をローブの中心へずらして（center）-180..180 度へ折り返し、余弦形のリフト（最大 L）" />
+      <source line="def lift(cam, center, L) -&gt; y" />
+      <source line="  d = wrap(cam + center)" />
+      <source line="  y = L * 0.5 * (1 + cos(pi * d / q)) * (abs(d) &lt; q)" />
+      <source line="end" />
+      <source line="" />
+      <source line="cRi = joint:camRi.angle" />
+      <source line="cRe = joint:camRe.angle" />
+      <source line="cLi = joint:camLi.angle" />
+      <source line="cLe = joint:camLe.angle" />
+      <source line="joint:camRi.target = camlock_vtc(w, th, cRi, vtc)" />
+      <source line="joint:camRe.target = camlock(w, th, cRe)" />
+      <source line="joint:camLi.target = camlock_vtc(w, th, cLi, vtc)" />
+      <source line="joint:camLe.target = camlock(w, th, cLe)" />
+      <source line="" />
+      <source line="# 気筒ごとの吸気 / 排気のバルブ（ローブの中心 = 点火順 1-2-3-4-5-6 の位相）。奇数の気筒は右バンク、" />
+      <source line="# 偶数は左バンクのカム。" />
+      <source line="ci = [2.1816616, 1.1344640, 0.0872665, -0.9599311, -2.0071286, -3.0543262]" />
+      <source line="ce = [-2.1816616, 3.0543262, 2.0071286, 0.9599311, -0.0872665, -1.1344640]" />
+      <source line="camIn = [cRi, cLi]" />
+      <source line="camEx = [cRe, cLe]" />
+      <source line="for i = 1, 6" />
+      <source line="  joint:in{i}.target = lift(camIn[2 - mod(i, 2)], ci[i], Li)" />
+      <source line="  joint:ex{i}.target = lift(camEx[2 - mod(i, 2)], ce[i], Le)" />
+      <source line="end" />
+      <source line="" />
+      <source line="scope:vtc_deg = vtc * 180 / pi" />
+      <source line="scope:lift_in1_mm = joint:in1.pos * 1000" />
+      <source line="scope:lift_ex1_mm = joint:ex1.pos * 1000" />
+    </formula>
+    <formula name="combustion">
+      <source line="# VR30DDTT 風 3.0L V6 ツインターボの燃焼モデル（筒内圧 → ピストンへの力）。物理の式で組んである:" />
+      <source line="#   吸気: 閉じ込めた空気の質量 = 吸気圧 × IVC の容積 / (気体定数 × 吸気温度)。" />
+      <source line="#   燃焼: 燃料 = 空気 / 空燃比（理論空燃比より濃いぶんは酸素が足りず燃えない）、" />
+      <source line="#         発熱量 = 燃料 × 低位発熱量 × 燃焼効率 × (1 - 壁への熱損失)。" />
+      <source line="#   筒内圧: IVC から EVO までは閉じた筒。圧縮・膨張はポリトロープ p V^n = 一定、燃焼は" />
+      <source line="#         Wiebe 関数の熱放出を熱力学の第 1 法則で圧力に直す（容積 V' で熱 dQ を加えると" />
+      <source line="#         圧力が (n - 1) dQ / V' 上がり、その後 (V'/V)^n で膨張する）。重みの積分" />
+      <source line="#         Gw(psi) = ∫ (V/Vc)^(n-1) dxb は形（点火時期・燃焼期間）だけで決まるので折れ線の表にした。" />
+      <source line="#   排気: EVO の筒内の温度（状態方程式）から排気管の圧力まで膨張させた温度、背圧はタービンを" />
+      <source line="#         流れる量で決まる（タービン入口の圧力）。" />
+      <source line="#   ターボ: タービン（排気のエネルギー）とコンプレッサー（速度線: 流量が増えると圧力比が下がり、" />
+      <source line="#         チョーク流量で頭打ち）の仕事の差で軸が加速 / 減速する。吸気圧はインタークーラーと" />
+      <source line="#         マニホールドを満たす遅れ（時定数）で速度線の圧力へ近づく。" />
+      <source line="#   ECU: トルクの上限（仕様の 475 N m）になる吸気圧を、このモデルの式（1 サイクルの仕事）から" />
+      <source line="#         逆算してウェイストゲートで保つ。ターボ回転の上限も守る。過給圧の形の表は持たない。" />
+      <source line="# 係数として持つのは損失と部品の諸元だけ: 燃焼効率・壁の熱損失・吸気バルブの流れの詰まり・摩擦" />
+      <source line="# （FMEP）・排気ポートと排気管の熱損失・タービンのノズルと効率・コンプレッサーの速度線とチョーク流量・" />
+      <source line="# インタークーラーの効率・ターボ回転の上限。" />
+      <source line="# IVC / EVO はカムシャフトの**実際の角度**（ジョイントの計測値）から求める = 吸気 VTC で吸気を" />
+      <source line="# 遅く閉じれば実圧縮が減り（ミラーサイクル）、進めればオーバーラップが増えて掃気が効く。" />
+      <source line="# 寸法: ボア 86 x ストローク 86 mm、圧縮比 10.3、コンロッド 144 mm（仮定）。" />
+      <source line="throttle = clamp(var:throttle, 0, 1)   # アクセル開度（制御盤のパラメータ。走らせながら変えられる）" />
+      <source line="r = 0.043; Lr = 0.144             # クランク半径・コンロッド長 (m)" />
+      <source line="A = 0.0058088048                  # ピストン面積 (m^2)" />
+      <source line="Vc = 0.0000537158                 # すきま容積 = 行程容積 / (圧縮比 - 1) (m^3)" />
+      <source line="vevo = 0.000486227652              # EVO（下死点前 50 度）の容積 (m^3)" />
+      <source line="n = 1.32                          # ポリトロープ指数（圧縮・膨張・燃焼ガス）" />
+      <source line="ign = -0.2094395                  # 点火（燃焼開始）= 上死点前 12 度 (rad)" />
+      <source line="burn = 0.9599311                  # 燃焼期間 55 度 (rad)（Wiebe a = 5, m = 2）" />
+      <source line="Gend = 1.09299                    # Gw の燃焼後の値" />
+      <source line="Hw = 0.459818                      # 熱 1 J が IVC〜EVO で出す仕事 (J)（Gw と容積から求めた値）" />
+      <source line="ivc0 = -2.2689280             # 吸気が閉じる角（VTC 0、点火上死点から）= 下死点後 50 度" />
+      <source line="evo0 = 2.2689280              # 排気が開く角 = 下死点前 50 度" />
+      <source line="ovl0 = 0.3490659              # オーバーラップ（VTC 0）= 20 度" />
+      <source line="patm = 101325" />
+      <source line="Rg = 287                          # 空気の気体定数 (J/kg K)" />
+      <source line="LHV = 44000000                    # ガソリンの低位発熱量 (J/kg)" />
+      <source line="# ---- 損失の係数" />
+      <source line="eta_comb = 0.97               # 燃焼効率（燃え残り）" />
+      <source line="qref = 0.12; qe = 0.3           # 壁への熱損失 = qref (3000 / rpm)^qe（低回転ほど 1 サイクルが長く逃げる熱が多い）" />
+      <source line="Sp0 = 22.5; mv = 10             # 吸気バルブの流れの詰まり（平均ピストン速度 Sp0 m/s で充填が半分になる急な落ち方）" />
+      <source line="f0 = 0.4; f1 = 0.06; f2 = 0.002; f3 = 0.08   # 摩擦 FMEP (bar) = f0 + f1 Sp + f2 Sp^2 + f3 吸気圧 (bar)" />
+      <source line="kport = 0.2; Twall = 500         # 排気ポートと排気管の熱損失: 壁へ逃げる割合 1 - exp(-kport 流量^-0.2)（熱伝達率は流量の 0.8 乗 = 流量が少ないほど大きく冷える）、壁の温度 (K)" />
+      <source line="Kn = 82000; eta_t = 0.7          # タービンのノズル（大きいほど小さいタービン = 背圧が上がりよく回る）・効率" />
+      <source line="mch = 0.19                        # コンプレッサー 1 基のチョーク流量 (kg/s)" />
+      <source line="wtcap = 23500                    # ターボ回転の上限（ECU の過回転保護、rad/s = 約 224 krpm）" />
+      <source line="tman = 0.02                       # インタークーラーとマニホールドを満たす時定数 (s)" />
+      <source line="" />
+      <source line="th = joint:crank.angle            # 力は始点の姿勢でクランクへ伝わるので角度も始点の値" />
+      <source line="w = joint:crank.rate" />
+      <source line="rpm = abs(w) * 30 / pi" />
+      <source line="Sp = rpm * 0.0028667              # 平均ピストン速度 (m/s)" />
+      <source line="# 400 rpm で点火、7000 rpm で燃料カット（レブリミッタ）" />
+      <source line="idle = clamp((900 - rpm) / 300, 0, 1)   # アクセルを戻したときの ECU: 900 rpm より上は燃料カット、下はアイドルの燃料（回転で絞る）" />
+      <source line="fire = (rpm &gt; 400) * (rpm &lt; 7000) * select(throttle &gt; 0.02, 1, idle)" />
+      <source line="" />
+      <source line="# ---- ツインターボ（左右のバンクに 1 基ずつ。同じ物なので 1 基ぶんを解いて流量を半分にする）" />
+      <source line="# パラメータ（制御盤）: torque_limit = ECU のトルク上限 (N m)、boost = 過給圧の上限 (bar ゲージ)、" />
+      <source line="# turbo_inertia = タービン軸の慣性の倍率（大きいほどラグが長い）、intercooler = インタークーラーの" />
+      <source line="# 効率 (0..0.95)、afr = 空燃比、ambient = 外気温 (℃)。" />
+      <source line="T1 = 273.15 + clamp(param:ambient, -30, 50)   # 外気温 (K)" />
+      <source line="Tcool = T1 + 7                    # インタークーラーの冷却側（外気より少し高い）" />
+      <source line="eps = clamp(param:intercooler, 0, 0.95)" />
+      <source line="afr = clamp(param:afr, 9, 18)" />
+      <source line="Jt = 0.00003 * clamp(param:turbo_inertia, 0.2, 5)   # タービン軸の慣性 (kg m^2)" />
+      <source line="wt = integrate(dwt, 0, 26000)     # タービン軸の角速度 (rad/s)" />
+      <source line="PR = 1 + integrate((pline - PR) / tman, -0.7, 4)   # コンプレッサー出口（スロットル手前）の圧力比" />
+      <source line="pin = lerp(35000, PR * patm, throttle)   # 吸気圧 (Pa abs) = スロットルで絞った過給圧" />
+      <source line="VEv = 1 / (1 + (Sp / Sp0)^mv)     # 吸気バルブを通る流れの詰まり（高回転で急に効く）" />
+      <source line="pivc = pin * VEv                  # IVC で筒に閉じ込める圧力" />
+      <source line="pex = delay(pt3, 104000) / VEv    # 排気行程の筒内圧 = タービン入口の圧力 + 排気バルブの詰まり（前のステップの値）" />
+      <source line="# 吸気温度: 圧縮で上がり（効率 etac）、インタークーラーで冷える。流量（= 効率）と温度は" />
+      <source line="# 互いに依存するので、まず効率 0.72 で見積もった流量 ma0 から効率を決める（代数ループを切る）。" />
+      <source line="# 左右のバンクは VTC が同じなので、充填は右バンクの値（vivcR / resR）で代表する。" />
+      <source line="# コンプレッサー（圧力比 PR、効率 eff）で上がってインタークーラー（効率 eps、冷却側 Tcool）で冷えた吸気温度 (K)" />
+      <source line="def intake_temp(T1, PR, eff, eps, Tcool) -&gt; Tin" />
+      <source line="  T2 = T1 * (1 + (PR^0.2857 - 1) / eff)" />
+      <source line="  Tin = T2 - eps * (T2 - Tcool)" />
+      <source line="end" />
+      <source line="# コンプレッサーの効率（1 基の流量がチョーク流量 mch に近づくと落ちる）" />
+      <source line="def compressor_eff(m) = max(0.4, 0.72 - 1.2 * max(0, m / mch - 0.75)^2)" />
+      <source line="Tin0 = intake_temp(T1, PR, 0.72, eps, Tcool)" />
+      <source line="ma0 = 6 * (pivc * vivcR - resR) / (Rg * Tin0) * rpm / 120" />
+      <source line="etac = compressor_eff(ma0 / 2)   # チョークに近づくと効率が落ちる" />
+      <source line="Tin = intake_temp(T1, PR, etac, eps, Tcool)   # 吸気温度 (K)" />
+      <source line="# 1 気筒・1 サイクルに閉じ込める新しい空気 (kg)。IVC で筒の中は吸気圧で、前のサイクルの残留ガス" />
+      <source line="# （排気上死点のすきま容積に背圧で残った分、掃気で追い出した残り）と混ざる。同じ比熱で混ぜると" />
+      <source line="# p V = R (m_air T_air + m_res T_res) なので、残留ガスのぶん（resR = (1 - 掃気) 背圧 × Vc）を引けばよい。" />
+      <source line="def trapped_air(pivc, vivc, res, Tin) = max(0, pivc * vivc - res) / (Rg * Tin)" />
+      <source line="mR = trapped_air(pivc, vivcR, resR, Tin)" />
+      <source line="mL = trapped_air(pivc, vivcL, resL, Tin)" />
+      <source line="mres = resR / (Rg * max(delay(egt, 1000), 400))   # 残留ガスの質量（右バンク）" />
+      <source line="ma = 3 * (mR + mL) * rpm / 120    # 吸気量 (kg/s)" />
+      <source line="mc = ma / 2                       # コンプレッサー 1 基の流量" />
+      <source line="# コンプレッサーの速度線: 軸の角速度 wt・1 基の流量 m で出せる圧力比（流量 0 で翼端速度の 2 乗に比例、チョーク流量で 0）" />
+      <source line="def compressor_pr(wt, m) -&gt; pr" />
+      <source line="  PR0 = 1 + 0.0000000045 * wt * wt" />
+      <source line="  pr = PR0 * max(0, 1 - (m / mch)^4)" />
+      <source line="end" />
+      <source line="pline = compressor_pr(wt, mc)" />
+      <source line="# 燃焼の熱（1 気筒・1 サイクル、J）。理論空燃比より濃いぶんの燃料は燃えない（酸素が足りない）" />
+      <source line="qloss = qref * (3000 / max(rpm, 500))^qe" />
+      <source line="def heat(fire, qloss, m, afr) = fire * eta_comb * LHV * (1 - qloss) * m / max(afr, 14.7)" />
+      <source line="QR = heat(fire, qloss, mR, afr)" />
+      <source line="QL = heat(fire, qloss, mL, afr)" />
+      <source line="# 排気温度: EVO の筒内（状態方程式）→ 排気管の圧力まで膨張 → ポートと排気管で壁へ熱が逃げる。" />
+      <source line="# 濃い混合気は燃えない燃料のぶん冷える" />
+      <source line="me = ma * (1 + 1 / afr)           # 排気の流量（空気 + 燃料）" />
+      <source line="def exhaust_temp(pivc, vivc, Q, m, mres, afr, pex, me) -&gt; egt" />
+      <source line="  pevo = pivc * (vivc / vevo)^n + (n - 1) * Q * Gend * (Vc / vevo)^(n - 1) / vevo" />
+      <source line="  Tblow = pevo * vevo / ((m * (1 + 1 / afr) + mres) * Rg) * min(1, pex / pevo)^((n - 1) / n)   # 筒から出た直後（背圧より低ければ膨張しない）" />
+      <source line="  egt = Twall + (Tblow - Twall) * exp(-kport * max(me / 2, 0.002)^(-0.2))   # 排気温度 (K) = タービン入口" />
+      <source line="end" />
+      <source line="egt = exhaust_temp(pivc, vivcR, QR, mR, mres, afr, pex, me)" />
+      <source line="# ECU: 1 サイクルの仕事 W = Q Hw + 圧縮・膨張 + 吸排気（吸気圧に比例する部分と背圧の部分）から、" />
+      <source line="# トルクの上限になる吸気圧を逆算する（今の吸気温度・背圧・掃気・摩擦で）。" />
+      <source line="Tlim = clamp(param:torque_limit, 0, 800)" />
+      <source line="Tf = (f0 + f1 * Sp + f2 * Sp * Sp + f3 * pin / 100000) * 23.856   # 摩擦トルク (N m) = FMEP × 行程容積 × 6 / 4π" />
+      <source line="# ECU: トルクの上限 Tlim（+ 摩擦 Tf）になる吸気圧を 1 サイクルの仕事の式から逆算し、過給圧の上限 boost (bar) で抑える" />
+      <source line="def ecu_target(Tlim, Tf, qloss, afr, Tin, vivc, res, pex, VEv, boost) -&gt; target" />
+      <source line="  cq = eta_comb * LHV * (1 - qloss) / max(afr, 14.7) / (Rg * Tin)" />
+      <source line="  aw = cq * vivc * Hw + vivc^n / (1 - n) * (vevo^(1 - n) - vivc^(1 - n)) + vivc - Vc" />
+      <source line="  bw = pex * (Vc - vevo) - cq * res * Hw" />
+      <source line="  target = lag(min(((Tlim + Tf) * 2.0943951 - bw) / aw / VEv, patm * (1 + boost)), 0.3)   # 背圧はウェイストゲートで変わるので ECU の中で 0.3 s のフィルタ" />
+      <source line="end" />
+      <source line="# タービン: 排気の流量 me・ウェイストゲートの開度 wg・排気温度 egt → 入口の圧力 pt3・出力 Pt (W)・1 基を通る流量 mt" />
+      <source line="def turbine(me, wg, egt) -&gt; (pt3, Pt, mt)" />
+      <source line="  wgf = 1.5 * wg / (1 + 1.5 * wg)   # タービンを素通りする排気の割合" />
+      <source line="  mt = (1 - wgf) * me / 2           # 1 基のタービンを通る流量" />
+      <source line="  pt4 = patm * 1.03                 # タービンの出口（触媒・マフラー）" />
+      <source line="  pt3 = sqrt(pt4 * pt4 + (Kn * mt)^2 * egt)   # タービンの入口 = ノズルを流れる量で決まる" />
+      <source line="  Pt = eta_t * mt * 1150 * egt * (1 - (pt4 / pt3)^0.2481)   # タービンの出力 (W)" />
+      <source line="end" />
+      <source line="target = ecu_target(Tlim, Tf, qloss, afr, Tin, vivcR, resR, pex, VEv, clamp(param:boost, 0, 2.5))   # 目標の吸気圧 (Pa abs)" />
+      <source line="wg = pid(max((PR * patm - target) / patm, (wt - wtcap) / wtcap * 3), 2, 8, 0, 0, 0.95)   # ウェイストゲートの開度" />
+      <source line="pt3, Pt, _ = turbine(me, wg, egt)" />
+      <source line="Pc = mc * 1005 * T1 * (PR^0.2857 - 1) / etac             # コンプレッサーが要る仕事 (W)" />
+      <source line="dwt = (Pt - Pc) / (Jt * max(wt, 2000))" />
+      <source line="# 炎のパーティクル（見た目だけ）: 燃えている間（点火から燃焼期間）だけ、1 回の燃焼で" />
+      <source line="# 約 60 粒（吸気圧で増減）を出す。量 = 粒子 / 秒なので、角度の幅を時間に直す（w / burn）。" />
+      <source line="flame = clamp(param:flame, 0, 1)" />
+      <source line="nflame = 60 * flame * abs(w) / burn * fire * pin / 200000" />
+      <source line="# 点火音: 燃焼が始まったステップで気筒ごとの音源を一発鳴らす（audio:fireN.trigger の立ち上がり。" />
+      <source line="# 音の頭はそのステップの時刻に割り付けられるので、6800 rpm = 340 回 / 秒でも並びが崩れない）。" />
+      <source line="# 燃料カット中（熱 0）は鳴らさない。大きさは燃やした熱（1 気筒・1 サイクル）の平方根に比例し、" />
+      <source line="# 全開（約 3.3 kJ）で 1 = 制御盤の「点火音の音量」。" />
+      <source line="snd = clamp(param:ignition_sound, 0, 1)" />
+      <source line="vR = snd * sqrt(clamp(QR / 3300, 0, 1.5))" />
+      <source line="vL = snd * sqrt(clamp(QL / 3300, 0, 1.5))" />
+      <source line="" />
+      <source line="# ---- 関数（同じ形の式をバンク 2 つ・気筒 6 つで使い回す）" />
+      <source line="# Wiebe 関数の熱放出の重みの積分 Gw(psi)（点火時期・燃焼期間だけで決まるので折れ線の表）" />
+      <source line="def Gw(psi) = curve(psi, -0.2094395, 0, -0.1340163, 0.002432, -0.05859318, 0.019258, 0.01682997, 0.063356, 0.09225313, 0.14398, 0.1676763, 0.26374, 0.2430994, 0.41589, 0.3185226, 0.58408, 0.3939458, 0.74525, 0.4693689, 0.88142, 0.5447921, 0.9799, 0.6202152, 1.0407, 0.6956384, 1.0724, 0.7710616, 1.0862, 0.8464847, 1.0911, 0.9219079, 1.0926, 0.997331, 1.0929, 1.072754, 1.093, 1.148177, 1.093, 1.2236, 1.093, 1.299024, 1.093, 1.374447, 1.093, 1.44987, 1.093, 1.525293, 1.093, 1.600716, 1.093, 1.676139, 1.093, 1.751563, 1.093, 1.826986, 1.093, 1.902409, 1.093)" />
+      <source line="# クランク角 x（点火上死点から, rad）での筒の容積（スライダクランク）" />
+      <source line="def volume(x) = Vc + A * (r * (1 - cos(x)) + Lr - sqrt(Lr * Lr - (r * sin(x))^2))" />
+      <source line="# カムの位相（クランク角, rad。正 = 遅角）: カムの計測角とクランクの半分の差を -360..360 度へ" />
+      <source line="def camphase(cam, th) -&gt; ph" />
+      <source line="  d = cam - th / 2" />
+      <source line="  ph = 2 * atan2(sin(d), cos(d))" />
+      <source line="end" />
+      <source line="# 1 バンクの吸排気の時期: IVC / EVO の角・IVC の容積・オーバーラップ・残留ガス（p V）" />
+      <source line="def bank(cami, came, th, pivc, pex) -&gt; (ivc, evo, vivc, ovl, res)" />
+      <source line="  phi = camphase(cami, th)" />
+      <source line="  phe = camphase(came, th)" />
+      <source line="  ivc = ivc0 + phi" />
+      <source line="  evo = evo0 + phe" />
+      <source line="  vivc = volume(ivc)   # IVC の容積" />
+      <source line="  ovl = ovl0 - phi + phe" />
+      <source line="  # 残留ガス（p V）。オーバーラップ中に吸気圧が背圧より高いと追い出せる（掃気）" />
+      <source line="  res = (1 - clamp((ovl - ovl0) / 0.7, 0, 1) * clamp((pivc - pex) / (0.1 * pivc), 0, 1)) * pex * Vc" />
+      <source line="end" />
+      <source line="# 1 気筒: 点火上死点のクランク角 ofs (rad)、バンクの向き (sx, sy) → 筒内圧・ピストンへの力・炎・点火音" />
+      <source line="def cylinder(th, ofs, sx, sy, vivc, Q, ivc, evo, pivc, pex, nflame, snd) -&gt; (p, F, flame, fire)" />
+      <source line="  psi = wrapcycle(th - ofs)     # 点火上死点からのクランク角（-360..360 度 = 1 サイクル。標準ライブラリ）" />
+      <source line="  V = volume(psi)" />
+      <source line="  pc = pivc * (vivc / V)^n + (n - 1) * Q * Gw(psi) * (Vc / V)^(n - 1) / V" />
+      <source line="  p = select(psi &gt; evo, pex, select(psi &gt; ivc, pc, pivc))" />
+      <source line="  F = (p - patm) * A" />
+      <source line="  flame = nflame * (psi &gt; ign) * (psi &lt; ign + burn)" />
+      <source line="  fire = (psi &gt; ign) * (psi &lt; ign + burn) * (Q &gt; 1) * (snd &gt; 0)" />
+      <source line="end" />
+      <source line="" />
+      <source line="# 右バンク（1・3・5 番）と左バンク（2・4・6 番）の吸排気の時期" />
+      <source line="ivcR, evoR, vivcR, ovlR, resR = bank(joint:camRi.angle, joint:camRe.angle, th, pivc, pex)" />
+      <source line="ivcL, evoL, vivcL, _, resL = bank(joint:camLi.angle, joint:camLe.angle, th, pivc, pex)" />
+      <source line="" />
+      <source line="# 6 気筒（点火順 1-2-3-4-5-6、120 度ずつ）。右バンクは (-0.5, -0.866)、左バンクは (0.5, -0.866) の向きに押す" />
+      <source line="p1, F1, emitter:flame1.rate, audio:fire1.trigger = cylinder(th, 0, -0.500000, -0.866025, vivcR, QR, ivcR, evoR, pivc, pex, nflame, snd)" />
+      <source line="_, F2, emitter:flame2.rate, audio:fire2.trigger = cylinder(th, 2.0943951, 0.500000, -0.866025, vivcL, QL, ivcL, evoL, pivc, pex, nflame, snd)" />
+      <source line="_, F3, emitter:flame3.rate, audio:fire3.trigger = cylinder(th, 4.1887902, -0.500000, -0.866025, vivcR, QR, ivcR, evoR, pivc, pex, nflame, snd)" />
+      <source line="p4, F4, emitter:flame4.rate, audio:fire4.trigger = cylinder(th, 6.2831853, 0.500000, -0.866025, vivcL, QL, ivcL, evoL, pivc, pex, nflame, snd)" />
+      <source line="_, F5, emitter:flame5.rate, audio:fire5.trigger = cylinder(th, 8.3775804, -0.500000, -0.866025, vivcR, QR, ivcR, evoR, pivc, pex, nflame, snd)" />
+      <source line="_, F6, emitter:flame6.rate, audio:fire6.trigger = cylinder(th, 10.471975, 0.500000, -0.866025, vivcL, QL, ivcL, evoL, pivc, pex, nflame, snd)" />
+      <source line="audio:fire1.volume = vR" />
+      <source line="audio:fire2.volume = vL" />
+      <source line="audio:fire3.volume = vR" />
+      <source line="audio:fire4.volume = vL" />
+      <source line="audio:fire5.volume = vR" />
+      <source line="audio:fire6.volume = vL" />
+      <source line="" />
+      <source line="# 機械損失（摩擦）: FMEP をクランクへ（上の Tf）。アクセルを戻したときのポンプ損失は筒内圧の" />
+      <source line="# 吸排気行程（吸気圧 &lt; 背圧）からそのまま出る。" />
+      <source line="Tfric = -Tf * clamp(w * 0.5, -1, 1)" />
+      <source line="body:crank.ltz = Tfric" />
+      <source line="Tblock_fric = -Tfric" />
+      <source line="scope:p1_bar = p1 / 100000" />
+      <source line="scope:p4_bar = p4 / 100000" />
+      <source line="scope:boost_bar = pin / 100000           # 吸気圧（マニホールド）" />
+      <source line="scope:target_bar = target / 100000       # ECU の目標の吸気圧" />
+      <source line="scope:turbo_krpm = wt * 30 / pi / 1000   # タービン軸の回転数" />
+      <source line="scope:wastegate_pct = wg * 100" />
+      <source line="scope:air_gs = ma * 1000                 # 吸気量 (g/s)" />
+      <source line="scope:fuel_gs = ma / afr * 1000          # 燃料 (g/s)" />
+      <source line="scope:charge_mg = mR * 1000000           # 1 気筒 1 回ぶんの空気 (mg)" />
+      <source line="scope:intake_C = Tin - 273.15" />
+      <source line="scope:egt_C = egt - 273.15" />
+      <source line="scope:exhaust_bar = pt3 / 100000          # タービン入口の排気圧" />
+      <source line="scope:friction_Nm = Tf" />
+      <source line="scope:ivc_deg = ivcR * 180 / pi + 360    # 吸気が閉じる角（下死点 = 180）" />
+      <source line="scope:overlap_deg = ovlR * 180 / pi" />
+      <source line="scope:rod1_kN = joint:rod1.force / 1000" />
+      <source line="" />
+      <source line="# ---- 筒内圧の力: ピストンのローカルの -Y（シリンダの軸の内向き）へ F、同じ大きさの反力を" />
+      <source line="# ブロック（シリンダヘッド）へ。軸はクランクの中心線を通るので、ブロックの中心（= クランクの" />
+      <source line="# 中心）まわりのモーメントは z × F u（u = シリンダの軸の向き、z = 気筒の前後の位置）。" />
+      <source line="body:piston1.lfy = -F1" />
+      <source line="body:piston2.lfy = -F2" />
+      <source line="body:piston3.lfy = -F3" />
+      <source line="body:piston4.lfy = -F4" />
+      <source line="body:piston5.lfy = -F5" />
+      <source line="body:piston6.lfy = -F6" />
+      <source line="body:block.lfx = +0.500011 * F1 -0.500011 * F2 +0.500011 * F3 -0.500011 * F4 +0.500011 * F5 -0.500011 * F6" />
+      <source line="body:block.lfy = +0.866019 * F1 +0.866019 * F2 +0.866019 * F3 +0.866019 * F4 +0.866019 * F5 +0.866019 * F6" />
+      <source line="body:block.ltx = +0.1043553 * F1 +0.0827048 * F2 +0.0108252 * F3 -0.0108252 * F4 -0.0827048 * F5 -0.1043553 * F6" />
+      <source line="body:block.lty = -0.0602513 * F1 +0.0477511 * F2 -0.0062501 * F3 -0.0062501 * F4 +0.0477511 * F5 -0.0602513 * F6" />
+      <source line="body:block.ltz = Tblock_fric" />
+    </formula>
+    <formula name="chassis">
+      <source line="# 車台: 4 本のタイヤ（関数ファイル lib/tire）・ブレーキ・スタビライザ・空気抵抗と、車の計測。" />
+      <source line="# 車輪は当たり判定を持たない剛体なので、路面との接触はここが掛けるタイヤの力だけ（路面 = y = 0）。" />
+      <source line="use &quot;lib/tire&quot;" />
+      <source line="use &quot;lib/kinematics&quot;" />
+      <source line="KZ = 260000; CZ = 400           # タイヤの縦ばね (N/m)・減衰 (N s/m)" />
+      <source line="MU_F = 1.2; MU_R = 1.3   # 摩擦係数（前 / 後）" />
+      <source line="FZ0 = 4000                    # 荷重感度の基準 (N)" />
+      <source line="KPK = 0.11; APK = 0.123       # 力の山: スリップ比 / tan 滑り角（7 度）" />
+      <source line="SX = 0.15; SA = 0.45           # 緩和長 (m): 縦 / 横" />
+      <source line="CRR = 0.012                    # 転がり抵抗係数" />
+      <source line="MU_LEFT = clamp(param:mu_left, 0.05, 1)   # 左の車輪の路面の摩擦の倍率（μ スプリット = 片側だけ凍った路面）" />
+      <source line="CB = 3000; KB = 20000          # ブレーキ: 滑っている間の減衰 (N m s/rad)・止まったときのばね (N m/rad)" />
+      <source line="# ABS（制御盤の abs）: 車速 2 m/s 以上で、その輪のスリップ比が -0.12 を超えて滑ったらブレーキを緩める" />
+      <source line="# （緩めるのは速く、戻すのはゆっくり）。止まる直前と止まった後は効かない（止まった車を抑えたまま）" />
+      <source line="ABS_ON = (param:abs &gt; 0.5) * (abs(body:chassis.vfwd) &gt; 2)" />
+      <source line="" />
+      <source line="# ---- VDC（横滑り防止、制御盤の vdc）: 舵角と車速から目標のヨーレートを出し（2 輪モデルの定常円 +" />
+      <source line="# 弱アンダー、路面の摩擦で頭打ち）、実際のヨーレートとの差と横滑り角が大きすぎる分を打ち消す" />
+      <source line="# ヨーモーメントを、4 輪の個別のブレーキで作る（左を制動 = 左へ回るモーメント）。オーバーステア" />
+      <source line="# （実際の方が多く回っている / 横滑り）は外側の前輪、アンダーステアは内側の後輪を使う。エンジンへの" />
+      <source line="# アクセルも絞る（var:vdc_cut を driver が次のステップで読む）。3 m/s 以上でだけ効く。" />
+      <source line="VX = body:chassis.vfwd" />
+      <source line="VL = body:chassis.vlat               # 右が +" />
+      <source line="YAW = body:chassis.wy                # 左回りが +" />
+      <source line="VA = abs(VX)" />
+      <source line="VDC_ON = (param:vdc &gt; 0.5) * (VA &gt; 3)" />
+      <source line="r_lin = VX * var:steer / (2.55 * (1 + 0.0004 * VX * VX))" />
+      <source line="r_max = 0.85 * 9.81 * 1.2 / max(VA, 1)" />
+      <source line="r_ref = clamp(r_lin, -r_max, r_max)" />
+      <source line="beta = atan2(VL, max(VA, 1))          # 横滑り角（+ = 速度が車の向きの右 = 左旋回で尻が出ている）" />
+      <source line="beta_x = beta - clamp(beta, -0.06, 0.06)" />
+      <source line="yaw_e = YAW - r_ref" />
+      <source line="yaw_x = yaw_e - clamp(yaw_e, -0.04, 0.04)" />
+      <source line="Mz = VDC_ON * (-8000 * yaw_x - 30000 * beta_x)      # 欲しいヨーモーメント (N m、+ = 左へ)" />
+      <source line="over = (yaw_e * YAW &gt; 0) + (abs(beta_x) &gt; 0) &gt; 0.5  # オーバーステア" />
+      <source line="Tv = min(abs(Mz) * 0.343 / (1.55 / 2), 1800)   # そのモーメントを片側 1 輪の制動で出すトルク" />
+      <source line="left = Mz &gt; 0" />
+      <source line="vdc_fl = Tv * left * over" />
+      <source line="vdc_fr = Tv * (1 - left) * over" />
+      <source line="vdc_rl = Tv * left * (1 - over)" />
+      <source line="vdc_rr = Tv * (1 - left) * (1 - over)" />
+      <source line="var:vdc_cut = ratelimit(clamp(1 - abs(Mz) / 3000, 0.2, 1), 2, 20)" />
+      <source line="" />
+      <source line="# ---- ブレーキ LSD（制御盤の blsd）: 後輪の片側が空転したら（左右の速さの差から旋回ぶんを引いた" />
+      <source line="# 残りが 1 m/s を超えたら）、速く回っている側にブレーキを掛けて、デフを通して反対側へ駆動力を回す。" />
+      <source line="# アクセルを踏んでいて 80 km/h 以下のときだけ。" />
+      <source line="vwl = -joint:hub_rl.rate * 0.3229" />
+      <source line="vwr = -joint:hub_rr.rate * 0.3229" />
+      <source line="spin = (vwl - vwr) + YAW * 1.59   # 旋回のぶん（左旋回で左が遅い）を足した差（+ = 左が空転）" />
+      <source line="BLSD_ON = (param:blsd &gt; 0.5) * (var:throttle &gt; 0.1) * (VA &lt; 22)" />
+      <source line="blsd_rl = BLSD_ON * clamp(700 * (spin - 1), 0, 1200)" />
+      <source line="blsd_rr = BLSD_ON * clamp(700 * (-spin - 1), 0, 1200)" />
+      <source line="scope:yaw_ref_dps = r_ref * 180 / pi" />
+      <source line="scope:beta_deg = beta * 180 / pi" />
+      <source line="scope:vdc_Nm = Mz" />
+      <source line="scope:blsd_spin = spin" />
+      <source line="" />
+      <source line="# ---- fl" />
+      <source line="ax_fl, ay_fl, az_fl = wheel_axis(body:wheel_fl.qw, body:wheel_fl.qx, body:wheel_fl.qy, body:wheel_fl.qz)" />
+      <source line="fx_fl, fy_fl, fz_fl, tx_fl, ty_fl, tz_fl, Fz_fl, kap_fl, alpha_fl = tire(body:wheel_fl.x, body:wheel_fl.y, body:wheel_fl.z, body:wheel_fl.vx, body:wheel_fl.vy, body:wheel_fl.vz, body:wheel_fl.wx, body:wheel_fl.wy, body:wheel_fl.wz, ax_fl, ay_fl, az_fl, 0.3433, KZ, CZ, MU_F * MU_LEFT, FZ0, KPK, APK, SX, SA, CRR)" />
+      <source line="abs_fl = ratelimit(select(ABS_ON, clamp(1 - 10 * max(-kap_fl - 0.12, 0), 0, 1), 1), 5, 50)" />
+      <source line="Tb_fl = wheel_brake(joint:hub_fl.rate, (var:brake * 3500 + vdc_fl) * abs_fl, CB, KB)" />
+      <source line="body:wheel_fl.fx = fx_fl" />
+      <source line="body:wheel_fl.fy = fy_fl" />
+      <source line="body:wheel_fl.fz = fz_fl" />
+      <source line="body:wheel_fl.tx = tx_fl + Tb_fl * ax_fl" />
+      <source line="body:wheel_fl.ty = ty_fl + Tb_fl * ay_fl" />
+      <source line="body:wheel_fl.tz = tz_fl + Tb_fl * az_fl" />
+      <source line="body:upright_fl.tx = -Tb_fl * ax_fl" />
+      <source line="body:upright_fl.ty = -Tb_fl * ay_fl" />
+      <source line="body:upright_fl.tz = -Tb_fl * az_fl" />
+      <source line="scope:Fz_fl_N = Fz_fl" />
+      <source line="scope:slip_fl = kap_fl" />
+      <source line="scope:alpha_fl_deg = alpha_fl * 180 / pi" />
+      <source line="# ---- fr" />
+      <source line="ax_fr, ay_fr, az_fr = wheel_axis(body:wheel_fr.qw, body:wheel_fr.qx, body:wheel_fr.qy, body:wheel_fr.qz)" />
+      <source line="fx_fr, fy_fr, fz_fr, tx_fr, ty_fr, tz_fr, Fz_fr, kap_fr, alpha_fr = tire(body:wheel_fr.x, body:wheel_fr.y, body:wheel_fr.z, body:wheel_fr.vx, body:wheel_fr.vy, body:wheel_fr.vz, body:wheel_fr.wx, body:wheel_fr.wy, body:wheel_fr.wz, ax_fr, ay_fr, az_fr, 0.3433, KZ, CZ, MU_F, FZ0, KPK, APK, SX, SA, CRR)" />
+      <source line="abs_fr = ratelimit(select(ABS_ON, clamp(1 - 10 * max(-kap_fr - 0.12, 0), 0, 1), 1), 5, 50)" />
+      <source line="Tb_fr = wheel_brake(joint:hub_fr.rate, (var:brake * 3500 + vdc_fr) * abs_fr, CB, KB)" />
+      <source line="body:wheel_fr.fx = fx_fr" />
+      <source line="body:wheel_fr.fy = fy_fr" />
+      <source line="body:wheel_fr.fz = fz_fr" />
+      <source line="body:wheel_fr.tx = tx_fr + Tb_fr * ax_fr" />
+      <source line="body:wheel_fr.ty = ty_fr + Tb_fr * ay_fr" />
+      <source line="body:wheel_fr.tz = tz_fr + Tb_fr * az_fr" />
+      <source line="body:upright_fr.tx = -Tb_fr * ax_fr" />
+      <source line="body:upright_fr.ty = -Tb_fr * ay_fr" />
+      <source line="body:upright_fr.tz = -Tb_fr * az_fr" />
+      <source line="scope:Fz_fr_N = Fz_fr" />
+      <source line="scope:slip_fr = kap_fr" />
+      <source line="scope:alpha_fr_deg = alpha_fr * 180 / pi" />
+      <source line="# ---- rl" />
+      <source line="ax_rl, ay_rl, az_rl = wheel_axis(body:wheel_rl.qw, body:wheel_rl.qx, body:wheel_rl.qy, body:wheel_rl.qz)" />
+      <source line="fx_rl, fy_rl, fz_rl, tx_rl, ty_rl, tz_rl, Fz_rl, kap_rl, alpha_rl = tire(body:wheel_rl.x, body:wheel_rl.y, body:wheel_rl.z, body:wheel_rl.vx, body:wheel_rl.vy, body:wheel_rl.vz, body:wheel_rl.wx, body:wheel_rl.wy, body:wheel_rl.wz, ax_rl, ay_rl, az_rl, 0.3376, KZ, CZ, MU_R * MU_LEFT, FZ0, KPK, APK, SX, SA, CRR)" />
+      <source line="abs_rl = ratelimit(select(ABS_ON, clamp(1 - 10 * max(-kap_rl - 0.12, 0), 0, 1), 1), 5, 50)" />
+      <source line="Tb_rl = wheel_brake(joint:hub_rl.rate, (var:brake * 2500 + vdc_rl + blsd_rl) * abs_rl + var:handbrake * 1500, CB, KB)" />
+      <source line="body:wheel_rl.fx = fx_rl" />
+      <source line="body:wheel_rl.fy = fy_rl" />
+      <source line="body:wheel_rl.fz = fz_rl" />
+      <source line="body:wheel_rl.tx = tx_rl + Tb_rl * ax_rl" />
+      <source line="body:wheel_rl.ty = ty_rl + Tb_rl * ay_rl" />
+      <source line="body:wheel_rl.tz = tz_rl + Tb_rl * az_rl" />
+      <source line="body:upright_rl.tx = -Tb_rl * ax_rl" />
+      <source line="body:upright_rl.ty = -Tb_rl * ay_rl" />
+      <source line="body:upright_rl.tz = -Tb_rl * az_rl" />
+      <source line="scope:Fz_rl_N = Fz_rl" />
+      <source line="scope:slip_rl = kap_rl" />
+      <source line="scope:alpha_rl_deg = alpha_rl * 180 / pi" />
+      <source line="# ---- rr" />
+      <source line="ax_rr, ay_rr, az_rr = wheel_axis(body:wheel_rr.qw, body:wheel_rr.qx, body:wheel_rr.qy, body:wheel_rr.qz)" />
+      <source line="fx_rr, fy_rr, fz_rr, tx_rr, ty_rr, tz_rr, Fz_rr, kap_rr, alpha_rr = tire(body:wheel_rr.x, body:wheel_rr.y, body:wheel_rr.z, body:wheel_rr.vx, body:wheel_rr.vy, body:wheel_rr.vz, body:wheel_rr.wx, body:wheel_rr.wy, body:wheel_rr.wz, ax_rr, ay_rr, az_rr, 0.3376, KZ, CZ, MU_R, FZ0, KPK, APK, SX, SA, CRR)" />
+      <source line="abs_rr = ratelimit(select(ABS_ON, clamp(1 - 10 * max(-kap_rr - 0.12, 0), 0, 1), 1), 5, 50)" />
+      <source line="Tb_rr = wheel_brake(joint:hub_rr.rate, (var:brake * 2500 + vdc_rr + blsd_rr) * abs_rr + var:handbrake * 1500, CB, KB)" />
+      <source line="body:wheel_rr.fx = fx_rr" />
+      <source line="body:wheel_rr.fy = fy_rr" />
+      <source line="body:wheel_rr.fz = fz_rr" />
+      <source line="body:wheel_rr.tx = tx_rr + Tb_rr * ax_rr" />
+      <source line="body:wheel_rr.ty = ty_rr + Tb_rr * ay_rr" />
+      <source line="body:wheel_rr.tz = tz_rr + Tb_rr * az_rr" />
+      <source line="body:upright_rr.tx = -Tb_rr * ax_rr" />
+      <source line="body:upright_rr.ty = -Tb_rr * ay_rr" />
+      <source line="body:upright_rr.tz = -Tb_rr * az_rr" />
+      <source line="scope:Fz_rr_N = Fz_rr" />
+      <source line="scope:slip_rr = kap_rr" />
+      <source line="scope:alpha_rr_deg = alpha_rr * 180 / pi" />
+      <source line="" />
+      <source line="# ---- スタビライザ（アンチロールバー）: 左右のロアアームの角度の差をねじるばね。下のアームへ" />
+      <source line="# 車体の前後の軸（アームの hinge の軸 = ローカルの Z）まわりのトルク、反トルクは車体へ。" />
+      <source line="# 右のバンプ = 右のアームの角度 +、左のバンプ = 左のアームの角度 −（左右で鏡写し）。" />
+      <source line="roll_f = joint:lower_pivot_fr.angle + joint:lower_pivot_fl.angle" />
+      <source line="roll_r = joint:lower_pivot_rr.angle + joint:lower_pivot_rl.angle" />
+      <source line="Tarb_f = -2462 * roll_f" />
+      <source line="Tarb_r = -1136 * roll_r" />
+      <source line="body:lower_arm_fr.ltz = Tarb_f" />
+      <source line="body:lower_arm_fl.ltz = Tarb_f" />
+      <source line="body:lower_arm_rr.ltz = Tarb_r" />
+      <source line="body:lower_arm_rl.ltz = Tarb_r" />
+      <source line="body:chassis.ltz = -2 * (Tarb_f + Tarb_r)" />
+      <source line="" />
+      <source line="# ---- 空気抵抗（Cd 0.3557 × 前面投影面積 1.96 m^2 = 0.6972 m^2、車体の重心へ。揚力は無し）" />
+      <source line="vx = body:chassis.vx" />
+      <source line="vz = body:chassis.vz" />
+      <source line="vh = sqrt(vx * vx + vz * vz)" />
+      <source line="body:chassis.fx = -0.5 * 1.2 * 0.6972 * vh * vx" />
+      <source line="body:chassis.fz = -0.5 * 1.2 * 0.6972 * vh * vz" />
+      <source line="" />
+      <source line="# ---- プロペラシャフト（見た目）: AT の出力軸の回転で回す" />
+      <source line="joint:propshaft.target = trans:jr913e.output_rpm * pi / 30" />
+      <source line="" />
+      <source line="# ---- 後輪のスリップ比（driver の TCS が次のステップで読む）: 後輪の周速と車速の差 ÷ 車速（3 m/s 以下は" />
+      <source line="# 3 m/s で割る）。タイヤの式の過渡スリップ（緩和長の状態）は止まっている間にも溜まる（ブレーキで" />
+      <source line="# 止めたまま駆動すると 1 を超えた）ので使わない" />
+      <source line="var:rear_slip = (max(vwl, vwr) - VX) / max(abs(VX), 3)" />
+      <source line="" />
+      <source line="# ---- 計測。ロール / ピッチは車体の右（ローカル +X）と前（ローカル -Z）の向きの上下の成分から" />
+      <source line="# （姿勢は四元数で。オイラー角は車が ±X を向くと特異点で乱れる）" />
+      <source line="v = body:chassis.vfwd" />
+      <source line="scope:speed_kmh = v * 3.6" />
+      <source line="scope:ax_g = lag(derivative(v), 0.05) / 9.81" />
+      <source line="scope:ay_g = lag(body:chassis.wy * v, 0.05) / 9.81" />
+      <source line="_, rgt_y, _ = rotate_quat(body:chassis.qw, body:chassis.qx, body:chassis.qy, body:chassis.qz, 1, 0, 0)" />
+      <source line="_, fwd_y, _ = rotate_quat(body:chassis.qw, body:chassis.qx, body:chassis.qy, body:chassis.qz, 0, 0, -1)" />
+      <source line="scope:roll_deg = asin(clamp(rgt_y, -1, 1)) * 180 / pi" />
+      <source line="scope:pitch_deg = asin(clamp(fwd_y, -1, 1)) * 180 / pi" />
+      <source line="scope:yaw_rate_dps = body:chassis.wy * 180 / pi" />
+      <source line="scope:ride_f_mm = 1000 * (body:chassis.y - initial(body:chassis.y))" />
+    </formula>
+    <mesh name="v6_crankshaft" file="models/v6/crankshaft.glb" scale="1" />
+    <mesh name="v6_conrod" file="models/v6/conrod.glb" scale="1" />
+    <mesh name="v6_piston_R" file="models/v6/piston_R.glb" scale="1" />
+    <mesh name="v6_piston_L" file="models/v6/piston_L.glb" scale="1" />
+    <mesh name="v6_valve_in" file="models/v6/valve_in.glb" scale="1" />
+    <mesh name="v6_valve_ex" file="models/v6/valve_ex.glb" scale="1" />
+    <mesh name="v6_camRi" file="models/v6/camRi.glb" scale="1" />
+    <mesh name="v6_camRe" file="models/v6/camRe.glb" scale="1" />
+    <mesh name="v6_camLi" file="models/v6/camLi.glb" scale="1" />
+    <mesh name="v6_camLe" file="models/v6/camLe.glb" scale="1" />
+    <mesh name="v6_block" file="models/v6/block.glb" scale="1" />
+    <mesh name="v6_head_R" file="models/v6/head_R.glb" scale="1" />
+    <mesh name="v6_head_L" file="models/v6/head_L.glb" scale="1" />
+    <mesh name="v6_intake" file="models/v6/intake.glb" scale="1" />
+    <mesh name="v6_exhaust" file="models/v6/exhaust.glb" scale="1" />
+    <mesh name="v6_timing" file="models/v6/timing.glb" scale="1" />
+    <mesh name="rz_chassis" file="models/rz34/chassis.glb" scale="1" />
+    <mesh name="rz_body" file="models/rz34/body.glb" scale="1" />
+    <mesh name="rz_at_case" file="models/rz34/at_case.glb" scale="1" />
+    <mesh name="rz_propshaft" file="models/rz34/propshaft.glb" scale="1" />
+    <mesh name="rz_rack" file="models/rz34/rack.glb" scale="1" />
+    <mesh name="rz_lower_arm_fl" file="models/rz34/lower_arm_fl.glb" scale="1" />
+    <mesh name="rz_upper_arm_fl" file="models/rz34/upper_arm_fl.glb" scale="1" />
+    <mesh name="rz_upright_fl" file="models/rz34/upright_fl.glb" scale="1" />
+    <mesh name="rz_wheel_fl" file="models/rz34/wheel_fl.glb" scale="1" />
+    <mesh name="rz_tie_rod_fl" file="models/rz34/tie_rod_fl.glb" scale="1" />
+    <mesh name="rz_shock_rod_fl" file="models/rz34/shock_rod_fl.glb" scale="1" />
+    <mesh name="rz_shock_body_fl" file="models/rz34/shock_body_fl.glb" scale="1" />
+    <mesh name="rz_lower_arm_fr" file="models/rz34/lower_arm_fr.glb" scale="1" />
+    <mesh name="rz_upper_arm_fr" file="models/rz34/upper_arm_fr.glb" scale="1" />
+    <mesh name="rz_upright_fr" file="models/rz34/upright_fr.glb" scale="1" />
+    <mesh name="rz_wheel_fr" file="models/rz34/wheel_fr.glb" scale="1" />
+    <mesh name="rz_tie_rod_fr" file="models/rz34/tie_rod_fr.glb" scale="1" />
+    <mesh name="rz_shock_rod_fr" file="models/rz34/shock_rod_fr.glb" scale="1" />
+    <mesh name="rz_shock_body_fr" file="models/rz34/shock_body_fr.glb" scale="1" />
+    <mesh name="rz_lower_arm_rl" file="models/rz34/lower_arm_rl.glb" scale="1" />
+    <mesh name="rz_upper_arm_rl" file="models/rz34/upper_arm_rl.glb" scale="1" />
+    <mesh name="rz_upright_rl" file="models/rz34/upright_rl.glb" scale="1" />
+    <mesh name="rz_wheel_rl" file="models/rz34/wheel_rl.glb" scale="1" />
+    <mesh name="rz_tie_rod_rl" file="models/rz34/tie_rod_rl.glb" scale="1" />
+    <mesh name="rz_shock_rod_rl" file="models/rz34/shock_rod_rl.glb" scale="1" />
+    <mesh name="rz_shock_body_rl" file="models/rz34/shock_body_rl.glb" scale="1" />
+    <mesh name="rz_hs_in_rl" file="models/rz34/hs_in_rl.glb" scale="1" />
+    <mesh name="rz_hs_out_rl" file="models/rz34/hs_out_rl.glb" scale="1" />
+    <mesh name="rz_lower_arm_rr" file="models/rz34/lower_arm_rr.glb" scale="1" />
+    <mesh name="rz_upper_arm_rr" file="models/rz34/upper_arm_rr.glb" scale="1" />
+    <mesh name="rz_upright_rr" file="models/rz34/upright_rr.glb" scale="1" />
+    <mesh name="rz_wheel_rr" file="models/rz34/wheel_rr.glb" scale="1" />
+    <mesh name="rz_tie_rod_rr" file="models/rz34/tie_rod_rr.glb" scale="1" />
+    <mesh name="rz_shock_rod_rr" file="models/rz34/shock_rod_rr.glb" scale="1" />
+    <mesh name="rz_shock_body_rr" file="models/rz34/shock_body_rr.glb" scale="1" />
+    <mesh name="rz_hs_in_rr" file="models/rz34/hs_in_rr.glb" scale="1" />
+    <mesh name="rz_hs_out_rr" file="models/rz34/hs_out_rr.glb" scale="1" />
+    <prefab name="crankshaft">
+      <part name="crankshaft" type="mesh" mesh="v6_crankshaft" size="1 1 1" />
+    </prefab>
+    <prefab name="conrod">
+      <part name="conrod" type="mesh" mesh="v6_conrod" size="1 1 1" />
+    </prefab>
+    <prefab name="piston_R">
+      <part name="piston_R" type="mesh" mesh="v6_piston_R" size="1 1 1" />
+    </prefab>
+    <prefab name="piston_L">
+      <part name="piston_L" type="mesh" mesh="v6_piston_L" size="1 1 1" />
+    </prefab>
+    <prefab name="valve_in">
+      <part name="valve_in" type="mesh" mesh="v6_valve_in" size="1 1 1" />
+    </prefab>
+    <prefab name="valve_ex">
+      <part name="valve_ex" type="mesh" mesh="v6_valve_ex" size="1 1 1" />
+    </prefab>
+    <prefab name="camRi">
+      <part name="camRi" type="mesh" mesh="v6_camRi" size="1 1 1" />
+    </prefab>
+    <prefab name="camRe">
+      <part name="camRe" type="mesh" mesh="v6_camRe" size="1 1 1" />
+    </prefab>
+    <prefab name="camLi">
+      <part name="camLi" type="mesh" mesh="v6_camLi" size="1 1 1" />
+    </prefab>
+    <prefab name="camLe">
+      <part name="camLe" type="mesh" mesh="v6_camLe" size="1 1 1" />
+    </prefab>
+    <prefab name="engine_block">
+      <part name="block" type="mesh" mesh="v6_block" size="1 1 1" />
+      <part name="head_R" type="mesh" mesh="v6_head_R" size="1 1 1" />
+      <part name="head_L" type="mesh" mesh="v6_head_L" size="1 1 1" />
+      <part name="intake" type="mesh" mesh="v6_intake" size="1 1 1" />
+      <part name="exhaust" type="mesh" mesh="v6_exhaust" size="1 1 1" />
+      <part name="timing" type="mesh" mesh="v6_timing" size="1 1 1" />
+      <part name="at_case" type="mesh" mesh="rz_at_case" size="1 1 1" />
+    </prefab>
+    <prefab name="chassis">
+      <part name="mesh" type="mesh" mesh="rz_chassis" size="1 1 1" />
+      <part name="body" type="mesh" mesh="rz_body" size="1 1 1" />
+      <part name="floor_hit" type="box" pos="0 -0.33 -0.05704" size="1.3 0.08 3.6" collide="true" visible="false" rgba="0.2 0.2 0.2 1" />
+    </prefab>
+    <prefab name="propshaft">
+      <part name="mesh" type="mesh" mesh="rz_propshaft" size="1 1 1" />
+    </prefab>
+    <prefab name="rack">
+      <part name="mesh" type="mesh" mesh="rz_rack" size="1 1 1" />
+    </prefab>
+    <prefab name="lower_arm_fl">
+      <part name="mesh" type="mesh" mesh="rz_lower_arm_fl" size="1 1 1" />
+    </prefab>
+    <prefab name="upper_arm_fl">
+      <part name="mesh" type="mesh" mesh="rz_upper_arm_fl" size="1 1 1" />
+    </prefab>
+    <prefab name="upright_fl">
+      <part name="mesh" type="mesh" mesh="rz_upright_fl" size="1 1 1" />
+    </prefab>
+    <prefab name="wheel_fl">
+      <part name="mesh" type="mesh" mesh="rz_wheel_fl" size="1 1 1" />
+    </prefab>
+    <prefab name="tie_rod_fl">
+      <part name="mesh" type="mesh" mesh="rz_tie_rod_fl" size="1 1 1" />
+    </prefab>
+    <prefab name="shock_rod_fl">
+      <part name="mesh" type="mesh" mesh="rz_shock_rod_fl" size="1 1 1" />
+    </prefab>
+    <prefab name="shock_body_fl">
+      <part name="mesh" type="mesh" mesh="rz_shock_body_fl" size="1 1 1" />
+    </prefab>
+    <prefab name="lower_arm_fr">
+      <part name="mesh" type="mesh" mesh="rz_lower_arm_fr" size="1 1 1" />
+    </prefab>
+    <prefab name="upper_arm_fr">
+      <part name="mesh" type="mesh" mesh="rz_upper_arm_fr" size="1 1 1" />
+    </prefab>
+    <prefab name="upright_fr">
+      <part name="mesh" type="mesh" mesh="rz_upright_fr" size="1 1 1" />
+    </prefab>
+    <prefab name="wheel_fr">
+      <part name="mesh" type="mesh" mesh="rz_wheel_fr" size="1 1 1" />
+    </prefab>
+    <prefab name="tie_rod_fr">
+      <part name="mesh" type="mesh" mesh="rz_tie_rod_fr" size="1 1 1" />
+    </prefab>
+    <prefab name="shock_rod_fr">
+      <part name="mesh" type="mesh" mesh="rz_shock_rod_fr" size="1 1 1" />
+    </prefab>
+    <prefab name="shock_body_fr">
+      <part name="mesh" type="mesh" mesh="rz_shock_body_fr" size="1 1 1" />
+    </prefab>
+    <prefab name="lower_arm_rl">
+      <part name="mesh" type="mesh" mesh="rz_lower_arm_rl" size="1 1 1" />
+    </prefab>
+    <prefab name="upper_arm_rl">
+      <part name="mesh" type="mesh" mesh="rz_upper_arm_rl" size="1 1 1" />
+    </prefab>
+    <prefab name="upright_rl">
+      <part name="mesh" type="mesh" mesh="rz_upright_rl" size="1 1 1" />
+    </prefab>
+    <prefab name="wheel_rl">
+      <part name="mesh" type="mesh" mesh="rz_wheel_rl" size="1 1 1" />
+    </prefab>
+    <prefab name="tie_rod_rl">
+      <part name="mesh" type="mesh" mesh="rz_tie_rod_rl" size="1 1 1" />
+    </prefab>
+    <prefab name="shock_rod_rl">
+      <part name="mesh" type="mesh" mesh="rz_shock_rod_rl" size="1 1 1" />
+    </prefab>
+    <prefab name="shock_body_rl">
+      <part name="mesh" type="mesh" mesh="rz_shock_body_rl" size="1 1 1" />
+    </prefab>
+    <prefab name="hs_in_rl">
+      <part name="mesh" type="mesh" mesh="rz_hs_in_rl" size="1 1 1" />
+    </prefab>
+    <prefab name="hs_out_rl">
+      <part name="mesh" type="mesh" mesh="rz_hs_out_rl" size="1 1 1" />
+    </prefab>
+    <prefab name="lower_arm_rr">
+      <part name="mesh" type="mesh" mesh="rz_lower_arm_rr" size="1 1 1" />
+    </prefab>
+    <prefab name="upper_arm_rr">
+      <part name="mesh" type="mesh" mesh="rz_upper_arm_rr" size="1 1 1" />
+    </prefab>
+    <prefab name="upright_rr">
+      <part name="mesh" type="mesh" mesh="rz_upright_rr" size="1 1 1" />
+    </prefab>
+    <prefab name="wheel_rr">
+      <part name="mesh" type="mesh" mesh="rz_wheel_rr" size="1 1 1" />
+    </prefab>
+    <prefab name="tie_rod_rr">
+      <part name="mesh" type="mesh" mesh="rz_tie_rod_rr" size="1 1 1" />
+    </prefab>
+    <prefab name="shock_rod_rr">
+      <part name="mesh" type="mesh" mesh="rz_shock_rod_rr" size="1 1 1" />
+    </prefab>
+    <prefab name="shock_body_rr">
+      <part name="mesh" type="mesh" mesh="rz_shock_body_rr" size="1 1 1" />
+    </prefab>
+    <prefab name="hs_in_rr">
+      <part name="mesh" type="mesh" mesh="rz_hs_in_rr" size="1 1 1" />
+    </prefab>
+    <prefab name="hs_out_rr">
+      <part name="mesh" type="mesh" mesh="rz_hs_out_rr" size="1 1 1" />
+    </prefab>
+    <event name="camera_control" file="events/camera_control.xml" />
+    <event name="follow_car" file="events/follow_car.xml" />
+    <event name="orbit_car">
+      <node id="1" type="onUpdate" pos="40 60" />
+      <node id="2" type="cameraLookAt" pos="300 20" target="2" other="-1" height="0.1" />
+      <node id="3" type="cameraOrbit" pos="300 140" target="2" distance="5.5" elevation="12" />
+      <wire from="1" to="2" />
+      <wire from="1" to="3" />
+    </event>
+    <prefab name="track_marks">
+      <part name="dash0" type="box" pos="0 0.002 -12" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash1" type="box" pos="0 0.002 -18" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash2" type="box" pos="0 0.002 -24" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash3" type="box" pos="0 0.002 -30" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash4" type="box" pos="0 0.002 -36" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash5" type="box" pos="0 0.002 -42" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash6" type="box" pos="0 0.002 -48" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash7" type="box" pos="0 0.002 -54" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash8" type="box" pos="0 0.002 -60" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash9" type="box" pos="0 0.002 -66" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash10" type="box" pos="0 0.002 -72" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash11" type="box" pos="0 0.002 -78" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash12" type="box" pos="0 0.002 -84" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash13" type="box" pos="0 0.002 -90" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash14" type="box" pos="0 0.002 -96" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash15" type="box" pos="0 0.002 -102" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash16" type="box" pos="0 0.002 -108" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash17" type="box" pos="0 0.002 -114" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash18" type="box" pos="0 0.002 -120" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash19" type="box" pos="0 0.002 -126" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash20" type="box" pos="0 0.002 -132" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash21" type="box" pos="0 0.002 -138" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash22" type="box" pos="0 0.002 -144" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash23" type="box" pos="0 0.002 -150" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash24" type="box" pos="0 0.002 -156" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash25" type="box" pos="0 0.002 -162" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash26" type="box" pos="0 0.002 -168" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash27" type="box" pos="0 0.002 -174" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash28" type="box" pos="0 0.002 -180" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash29" type="box" pos="0 0.002 -186" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash30" type="box" pos="0 0.002 -192" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash31" type="box" pos="0 0.002 -198" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash32" type="box" pos="0 0.002 -204" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash33" type="box" pos="0 0.002 -210" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash34" type="box" pos="0 0.002 -216" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash35" type="box" pos="0 0.002 -222" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash36" type="box" pos="0 0.002 -228" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash37" type="box" pos="0 0.002 -234" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash38" type="box" pos="0 0.002 -240" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash39" type="box" pos="0 0.002 -246" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash40" type="box" pos="0 0.002 -252" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash41" type="box" pos="0 0.002 -258" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash42" type="box" pos="0 0.002 -264" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash43" type="box" pos="0 0.002 -270" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash44" type="box" pos="0 0.002 -276" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash45" type="box" pos="0 0.002 -282" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash46" type="box" pos="0 0.002 -288" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash47" type="box" pos="0 0.002 -294" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash48" type="box" pos="0 0.002 -300" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash49" type="box" pos="0 0.002 -306" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash50" type="box" pos="0 0.002 -312" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash51" type="box" pos="0 0.002 -318" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash52" type="box" pos="0 0.002 -324" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash53" type="box" pos="0 0.002 -330" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash54" type="box" pos="0 0.002 -336" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash55" type="box" pos="0 0.002 -342" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash56" type="box" pos="0 0.002 -348" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash57" type="box" pos="0 0.002 -354" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash58" type="box" pos="0 0.002 -360" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash59" type="box" pos="0 0.002 -366" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash60" type="box" pos="0 0.002 -372" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash61" type="box" pos="0 0.002 -378" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash62" type="box" pos="0 0.002 -384" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash63" type="box" pos="0 0.002 -390" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash64" type="box" pos="0 0.002 -396" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash65" type="box" pos="0 0.002 -402" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash66" type="box" pos="0 0.002 -408" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash67" type="box" pos="0 0.002 -414" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash68" type="box" pos="0 0.002 -420" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash69" type="box" pos="0 0.002 -426" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash70" type="box" pos="0 0.002 -432" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash71" type="box" pos="0 0.002 -438" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash72" type="box" pos="0 0.002 -444" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash73" type="box" pos="0 0.002 -450" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash74" type="box" pos="0 0.002 -456" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash75" type="box" pos="0 0.002 -462" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash76" type="box" pos="0 0.002 -468" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash77" type="box" pos="0 0.002 -474" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash78" type="box" pos="0 0.002 -480" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash79" type="box" pos="0 0.002 -486" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash80" type="box" pos="0 0.002 -492" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash81" type="box" pos="0 0.002 -498" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash82" type="box" pos="0 0.002 -504" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash83" type="box" pos="0 0.002 -510" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash84" type="box" pos="0 0.002 -516" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash85" type="box" pos="0 0.002 -522" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash86" type="box" pos="0 0.002 -528" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash87" type="box" pos="0 0.002 -534" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash88" type="box" pos="0 0.002 -540" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash89" type="box" pos="0 0.002 -546" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash90" type="box" pos="0 0.002 -552" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash91" type="box" pos="0 0.002 -558" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash92" type="box" pos="0 0.002 -564" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash93" type="box" pos="0 0.002 -570" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash94" type="box" pos="0 0.002 -576" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash95" type="box" pos="0 0.002 -582" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash96" type="box" pos="0 0.002 -588" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="dash97" type="box" pos="0 0.002 -594" size="0.12 0.004 3" rgba="0.85 0.85 0.8 1" roughness="0.8" />
+      <part name="line0" type="box" pos="0 0.002 0" size="8 0.004 0.25" rgba="0.9 0.75 0.1 1" roughness="0.8" />
+      <part name="line1" type="box" pos="0 0.002 -100" size="8 0.004 0.25" rgba="0.9 0.75 0.1 1" roughness="0.8" />
+      <part name="line2" type="box" pos="0 0.002 -200" size="8 0.004 0.25" rgba="0.9 0.75 0.1 1" roughness="0.8" />
+      <part name="line3" type="box" pos="0 0.002 -300" size="8 0.004 0.25" rgba="0.9 0.75 0.1 1" roughness="0.8" />
+      <part name="line4" type="box" pos="0 0.002 -400" size="8 0.004 0.25" rgba="0.9 0.75 0.1 1" roughness="0.8" />
+      <part name="line5" type="box" pos="0 0.002 -500" size="8 0.004 0.25" rgba="0.9 0.75 0.1 1" roughness="0.8" />
+      <part name="line6" type="box" pos="0 0.002 -600" size="8 0.004 0.25" rgba="0.9 0.75 0.1 1" roughness="0.8" />
+    </prefab>
+  </asset>
+  <worldbody>
+    <environment hdr="env/ocean_sky.hdr" intensity="30000" skybox="true" />
+    <ground size="800" visual="400" texture="textures/ground.png" tile="3" rgba="0.55 0.56 0.58 1" roughness="0.85" />
+    <light name="sun" type="sun" pos="0 10 0" euler="45 -140 0" diffuse="1 0.96 0.9 1" intensity="100000" castshadow="true" />
+    <camera name="cam0" target="0 0.5 0" azimuth="140" elevation="18" radius="6.5" />
+    <camera name="cam1" target="0 0.8 0" azimuth="0" elevation="14" radius="9" />
+    <camera name="cam2" target="0 0.4 0" azimuth="215" elevation="12" radius="5.5" />
+    <!-- 車体（ばね上の残り）。重心 = 原点 -->
+    <body name="chassis" pos="0 0.5 0.05704" mass="1192.16" inertia="1600 1800 420">
+      <prefab name="chassis" />
+      <event name="follow_car" />
+      <event name="orbit_car" />
+    </body>
+    <!-- 路面の目印（見た目だけ） -->
+    <body name="track" pos="0 0 0" fixed="true" mass="1">
+      <prefab name="track_marks" />
+    </body>
+    <body name="block" pos="0 0.375 -0.975" mass="250">
+      <prefab name="engine_block" />
+    </body>
+    <body name="crank" pos="0 0.375 -0.975" mass="2.9">
+      <prefab name="crankshaft" />
+    </body>
+    <body name="camRi" pos="0.1331 0.7064 -0.9875" mass="1">
+      <prefab name="camRi" />
+    </body>
+    <body name="camRe" pos="0.2205 0.6559 -0.9875" mass="1">
+      <prefab name="camRe" />
+    </body>
+    <body name="camLi" pos="-0.1331 0.7064 -0.9625" mass="1">
+      <prefab name="camLi" />
+    </body>
+    <body name="camLe" pos="-0.2205 0.6559 -0.9625" mass="1">
+      <prefab name="camLe" />
+    </body>
+    <body name="valve_in1" pos="0.105 0.5939 -1.0955" euler="0 0 -14" mass="0.12">
+      <prefab name="valve_in" />
+    </body>
+    <body name="valve_ex1" pos="0.137 0.5754 -1.0955" euler="0 0 -46" mass="0.12">
+      <prefab name="valve_ex" />
+    </body>
+    <body name="valve_in2" pos="-0.105 0.5939 -1.0705" euler="0 0 14" mass="0.12">
+      <prefab name="valve_in" />
+    </body>
+    <body name="valve_ex2" pos="-0.137 0.5754 -1.0705" euler="0 0 46" mass="0.12">
+      <prefab name="valve_ex" />
+    </body>
+    <body name="valve_in3" pos="0.105 0.5939 -0.9875" euler="0 0 -14" mass="0.12">
+      <prefab name="valve_in" />
+    </body>
+    <body name="valve_ex3" pos="0.137 0.5754 -0.9875" euler="0 0 -46" mass="0.12">
+      <prefab name="valve_ex" />
+    </body>
+    <body name="valve_in4" pos="-0.105 0.5939 -0.9625" euler="0 0 14" mass="0.12">
+      <prefab name="valve_in" />
+    </body>
+    <body name="valve_ex4" pos="-0.137 0.5754 -0.9625" euler="0 0 46" mass="0.12">
+      <prefab name="valve_ex" />
+    </body>
+    <body name="valve_in5" pos="0.105 0.5939 -0.8795" euler="0 0 -14" mass="0.12">
+      <prefab name="valve_in" />
+    </body>
+    <body name="valve_ex5" pos="0.137 0.5754 -0.8795" euler="0 0 -46" mass="0.12">
+      <prefab name="valve_ex" />
+    </body>
+    <body name="valve_in6" pos="-0.105 0.5939 -0.8545" euler="0 0 14" mass="0.12">
+      <prefab name="valve_in" />
+    </body>
+    <body name="valve_ex6" pos="-0.137 0.5754 -0.8545" euler="0 0 46" mass="0.12">
+      <prefab name="valve_ex" />
+    </body>
+    <body name="rod1" pos="0.0575 0.4746 -1.0955" euler="0 0 -30">
+      <geom type="box" size="0.004 0.072 0.003" mass="0.55" rgba="0.5 0.52 0.56 1" layer="1" nocollide="1" />
+      <prefab name="conrod" />
+    </body>
+    <body name="piston1" pos="0.0935 0.5369 -1.0955" euler="0 0 -30">
+      <geom type="sphere" size="0.008" mass="0.4" rgba="0.85 0.45 0.2 1" layer="1" nocollide="1" />
+      <prefab name="piston_R" />
+    </body>
+    <body name="rod2" pos="-0.0079 0.4259 -1.0705" euler="0 0 44.9873">
+      <geom type="box" size="0.004 0.072 0.003" mass="0.55" rgba="0.5 0.52 0.56 1" layer="1" nocollide="1" />
+      <prefab name="conrod" />
+    </body>
+    <body name="piston2" pos="-0.0588 0.4768 -1.0705" euler="0 0 30">
+      <geom type="sphere" size="0.008" mass="0.4" rgba="0.25 0.55 0.85 1" layer="1" nocollide="1" />
+      <prefab name="piston_L" />
+    </body>
+    <body name="rod3" pos="0.0079 0.4259 -0.9875" euler="0 0 -44.9873">
+      <geom type="box" size="0.004 0.072 0.003" mass="0.55" rgba="0.5 0.52 0.56 1" layer="1" nocollide="1" />
+      <prefab name="conrod" />
+    </body>
+    <body name="piston3" pos="0.0588 0.4768 -0.9875" euler="0 0 -30">
+      <geom type="sphere" size="0.008" mass="0.4" rgba="0.85 0.45 0.2 1" layer="1" nocollide="1" />
+      <prefab name="piston_R" />
+    </body>
+    <body name="rod4" pos="-0.0575 0.4746 -0.9625" euler="0 0 30">
+      <geom type="box" size="0.004 0.072 0.003" mass="0.55" rgba="0.5 0.52 0.56 1" layer="1" nocollide="1" />
+      <prefab name="conrod" />
+    </body>
+    <body name="piston4" pos="-0.0935 0.5369 -0.9625" euler="0 0 30">
+      <geom type="sphere" size="0.008" mass="0.4" rgba="0.25 0.55 0.85 1" layer="1" nocollide="1" />
+      <prefab name="piston_L" />
+    </body>
+    <body name="rod5" pos="0.0402 0.4073 -0.8795" euler="0 0 -15.0127">
+      <geom type="box" size="0.004 0.072 0.003" mass="0.55" rgba="0.5 0.52 0.56 1" layer="1" nocollide="1" />
+      <prefab name="conrod" />
+    </body>
+    <body name="piston5" pos="0.0588 0.4768 -0.8795" euler="0 0 -30">
+      <geom type="sphere" size="0.008" mass="0.4" rgba="0.85 0.45 0.2 1" layer="1" nocollide="1" />
+      <prefab name="piston_R" />
+    </body>
+    <body name="rod6" pos="-0.0402 0.4073 -0.8545" euler="0 0 15.0127">
+      <geom type="box" size="0.004 0.072 0.003" mass="0.55" rgba="0.5 0.52 0.56 1" layer="1" nocollide="1" />
+      <prefab name="conrod" />
+    </body>
+    <body name="piston6" pos="-0.0588 0.4768 -0.8545" euler="0 0 30">
+      <geom type="sphere" size="0.008" mass="0.4" rgba="0.25 0.55 0.85 1" layer="1" nocollide="1" />
+      <prefab name="piston_L" />
+    </body>
+    <emitter name="flame1" body="piston1" pos="0 0.0445 0" radius="0.036" height="0.009" life="0.028" size="0.013" grow="2.4" speed="1.5" inherit="0" rgba="1 0.62 0.22 1" rgba2="0.75 0.12 0.02 1" intensity="3" light="900" lightrange="0.14" max="240" />
+    <emitter name="flame2" body="piston2" pos="0 0.0445 0" radius="0.036" height="0.009" life="0.028" size="0.013" grow="2.4" speed="1.5" inherit="0" rgba="1 0.62 0.22 1" rgba2="0.75 0.12 0.02 1" intensity="3" max="240" />
+    <emitter name="flame3" body="piston3" pos="0 0.0445 0" radius="0.036" height="0.009" life="0.028" size="0.013" grow="2.4" speed="1.5" inherit="0" rgba="1 0.62 0.22 1" rgba2="0.75 0.12 0.02 1" intensity="3" light="900" lightrange="0.14" max="240" />
+    <emitter name="flame4" body="piston4" pos="0 0.0445 0" radius="0.036" height="0.009" life="0.028" size="0.013" grow="2.4" speed="1.5" inherit="0" rgba="1 0.62 0.22 1" rgba2="0.75 0.12 0.02 1" intensity="3" max="240" />
+    <emitter name="flame5" body="piston5" pos="0 0.0445 0" radius="0.036" height="0.009" life="0.028" size="0.013" grow="2.4" speed="1.5" inherit="0" rgba="1 0.62 0.22 1" rgba2="0.75 0.12 0.02 1" intensity="3" light="900" lightrange="0.14" max="240" />
+    <emitter name="flame6" body="piston6" pos="0 0.0445 0" radius="0.036" height="0.009" life="0.028" size="0.013" grow="2.4" speed="1.5" inherit="0" rgba="1 0.62 0.22 1" rgba2="0.75 0.12 0.02 1" intensity="3" max="240" />
+    <audiosource name="fire1" body="piston1" pos="0 0.0445 0" clip="audio/combustion.wav" pitch="1" playonawake="false" spatialblend="1" mindistance="2" maxdistance="30" doppler="0" />
+    <audiosource name="fire2" body="piston2" pos="0 0.0445 0" clip="audio/combustion.wav" pitch="0.96" playonawake="false" spatialblend="1" mindistance="2" maxdistance="30" doppler="0" />
+    <audiosource name="fire3" body="piston3" pos="0 0.0445 0" clip="audio/combustion.wav" pitch="1.02" playonawake="false" spatialblend="1" mindistance="2" maxdistance="30" doppler="0" />
+    <audiosource name="fire4" body="piston4" pos="0 0.0445 0" clip="audio/combustion.wav" pitch="0.95" playonawake="false" spatialblend="1" mindistance="2" maxdistance="30" doppler="0" />
+    <audiosource name="fire5" body="piston5" pos="0 0.0445 0" clip="audio/combustion.wav" pitch="0.99" playonawake="false" spatialblend="1" mindistance="2" maxdistance="30" doppler="0" />
+    <audiosource name="fire6" body="piston6" pos="0 0.0445 0" clip="audio/combustion.wav" pitch="0.97" playonawake="false" spatialblend="1" mindistance="2" maxdistance="30" doppler="0" />
+    <!-- ステアリングラック（車体へ slide の位置モータ。目標は driver の式） -->
+    <body name="rack" pos="0 0.26008 -1.135" mass="4">
+      <prefab name="rack" />
+    </body>
+    <!-- プロペラシャフト（見た目: AT の出力軸の回転で回す速度モータ） -->
+    <body name="propshaft" pos="0 0.375 0.6075" mass="9">
+      <prefab name="propshaft" />
+    </body>
+    <body name="lower_arm_fl" pos="-0.485 0.16608 -1.275" euler="0 0 -177.27369" mass="4.5">
+      <prefab name="lower_arm_fl" />
+    </body>
+    <body name="upper_arm_fl" pos="-0.535 0.54108 -1.275" euler="0 0 172.23483" mass="2.5">
+      <prefab name="upper_arm_fl" />
+    </body>
+    <body name="upright_fl" pos="-0.67 0.35608 -1.275" euler="0 0 -7.12502" mass="11">
+      <prefab name="upright_fl" />
+    </body>
+    <body name="wheel_fl" pos="-0.775 0.32608 -1.275" mass="30" inertia="1.6 1 1">
+      <prefab name="wheel_fl" />
+    </body>
+    <body name="tie_rod_fl" pos="-0.4775 0.25808 -1.135" euler="0 0 -179.33573" mass="1">
+      <prefab name="tie_rod_fl" />
+    </body>
+    <body name="shock_rod_fl" pos="-0.48252 0.67737 -1.275" euler="0 0 -8.39293" mass="1.2">
+      <prefab name="shock_rod_fl" />
+    </body>
+    <body name="shock_body_fl" pos="-0.53748 0.3048 -1.275" euler="0 0 -8.39293" mass="2">
+      <prefab name="shock_body_fl" />
+    </body>
+    <body name="lower_arm_fr" pos="0.485 0.16608 -1.275" euler="0 0 -2.72631" mass="4.5">
+      <prefab name="lower_arm_fr" />
+    </body>
+    <body name="upper_arm_fr" pos="0.535 0.54108 -1.275" euler="0 0 7.76517" mass="2.5">
+      <prefab name="upper_arm_fr" />
+    </body>
+    <body name="upright_fr" pos="0.67 0.35608 -1.275" euler="0 0 7.12502" mass="11">
+      <prefab name="upright_fr" />
+    </body>
+    <body name="wheel_fr" pos="0.775 0.32608 -1.275" mass="30" inertia="1.6 1 1">
+      <prefab name="wheel_fr" />
+    </body>
+    <body name="tie_rod_fr" pos="0.4775 0.25808 -1.135" euler="0 0 -0.66427" mass="1">
+      <prefab name="tie_rod_fr" />
+    </body>
+    <body name="shock_rod_fr" pos="0.48252 0.67737 -1.275" euler="0 0 8.39293" mass="1.2">
+      <prefab name="shock_rod_fr" />
+    </body>
+    <body name="shock_body_fr" pos="0.53748 0.3048 -1.275" euler="0 0 8.39293" mass="2">
+      <prefab name="shock_body_fr" />
+    </body>
+    <body name="lower_arm_rl" pos="-0.505 0.16293 1.275" euler="0 0 -177.27369" mass="4.5">
+      <prefab name="lower_arm_rl" />
+    </body>
+    <body name="upper_arm_rl" pos="-0.555 0.53793 1.275" euler="0 0 172.23483" mass="2.5">
+      <prefab name="upper_arm_rl" />
+    </body>
+    <body name="upright_rl" pos="-0.69 0.35293 1.275" euler="0 0 -7.12502" mass="11">
+      <prefab name="upright_rl" />
+    </body>
+    <body name="wheel_rl" pos="-0.795 0.32293 1.275" mass="31" inertia="1.6 1 1">
+      <prefab name="wheel_rl" />
+    </body>
+    <body name="tie_rod_rl" pos="-0.51 0.25593 1.135" euler="0 0 -179.07096" mass="1">
+      <prefab name="tie_rod_rl" />
+    </body>
+    <body name="shock_rod_rl" pos="-0.50252 0.67422 1.405" euler="0 0 -8.39293" mass="1.2">
+      <prefab name="shock_rod_rl" />
+    </body>
+    <body name="shock_body_rl" pos="-0.55748 0.30165 1.405" euler="0 0 -8.39293" mass="2">
+      <prefab name="shock_body_rl" />
+    </body>
+    <body name="hs_in_rl" pos="-0.27875 0.32293 1.275" euler="180 0 180" mass="2.5">
+      <prefab name="hs_in_rl" />
+    </body>
+    <body name="hs_out_rl" pos="-0.55625 0.32293 1.275" euler="180 0 180" mass="2.5">
+      <prefab name="hs_out_rl" />
+    </body>
+    <body name="lower_arm_rr" pos="0.505 0.16293 1.275" euler="0 0 -2.72631" mass="4.5">
+      <prefab name="lower_arm_rr" />
+    </body>
+    <body name="upper_arm_rr" pos="0.555 0.53793 1.275" euler="0 0 7.76517" mass="2.5">
+      <prefab name="upper_arm_rr" />
+    </body>
+    <body name="upright_rr" pos="0.69 0.35293 1.275" euler="0 0 7.12502" mass="11">
+      <prefab name="upright_rr" />
+    </body>
+    <body name="wheel_rr" pos="0.795 0.32293 1.275" mass="31" inertia="1.6 1 1">
+      <prefab name="wheel_rr" />
+    </body>
+    <body name="tie_rod_rr" pos="0.51 0.25593 1.135" euler="0 0 -0.92904" mass="1">
+      <prefab name="tie_rod_rr" />
+    </body>
+    <body name="shock_rod_rr" pos="0.50252 0.67422 1.405" euler="0 0 8.39293" mass="1.2">
+      <prefab name="shock_rod_rr" />
+    </body>
+    <body name="shock_body_rr" pos="0.55748 0.30165 1.405" euler="0 0 8.39293" mass="2">
+      <prefab name="shock_body_rr" />
+    </body>
+    <body name="hs_in_rr" pos="0.27875 0.32293 1.275" mass="2.5">
+      <prefab name="hs_in_rr" />
+    </body>
+    <body name="hs_out_rr" pos="0.55625 0.32293 1.275" mass="2.5">
+      <prefab name="hs_out_rr" />
+    </body>
+  </worldbody>
+  <equality>
+    <joint name="crank" type="hinge" body1="crank" body2="block" anchor="0 0.375 -0.975" axis="0 0 1" motor="force" target="0" />
+    <joint name="rod1" type="hinge" body1="rod1" body2="crank" anchor="0.0215 0.4122 -1.0955" axis="0 0 1" />
+    <joint name="wrist1" type="pointline" body1="rod1" body2="piston1" anchor="0.0935 0.5369 -1.0955" axis="0 0 1" />
+    <joint name="bore1" type="slide" body1="piston1" body2="block" anchor="0.0935 0.5369 -1.0955" axis="0.5 0.866 0" />
+    <joint name="rod2" type="hinge" body1="rod2" body2="crank" anchor="0.043 0.375 -1.0705" axis="0 0 1" />
+    <joint name="wrist2" type="pointline" body1="rod2" body2="piston2" anchor="-0.0588 0.4768 -1.0705" axis="0 0 1" />
+    <joint name="bore2" type="slide" body1="piston2" body2="block" anchor="-0.0588 0.4768 -1.0705" axis="-0.5 0.866 0" />
+    <joint name="rod3" type="hinge" body1="rod3" body2="crank" anchor="-0.043 0.375 -0.9875" axis="0 0 1" />
+    <joint name="wrist3" type="pointline" body1="rod3" body2="piston3" anchor="0.0588 0.4768 -0.9875" axis="0 0 1" />
+    <joint name="bore3" type="slide" body1="piston3" body2="block" anchor="0.0588 0.4768 -0.9875" axis="0.5 0.866 0" />
+    <joint name="rod4" type="hinge" body1="rod4" body2="crank" anchor="-0.0215 0.4122 -0.9625" axis="0 0 1" />
+    <joint name="wrist4" type="pointline" body1="rod4" body2="piston4" anchor="-0.0935 0.5369 -0.9625" axis="0 0 1" />
+    <joint name="bore4" type="slide" body1="piston4" body2="block" anchor="-0.0935 0.5369 -0.9625" axis="-0.5 0.866 0" />
+    <joint name="rod5" type="hinge" body1="rod5" body2="crank" anchor="0.0215 0.3378 -0.8795" axis="0 0 1" />
+    <joint name="wrist5" type="pointline" body1="rod5" body2="piston5" anchor="0.0588 0.4768 -0.8795" axis="0 0 1" />
+    <joint name="bore5" type="slide" body1="piston5" body2="block" anchor="0.0588 0.4768 -0.8795" axis="0.5 0.866 0" />
+    <joint name="rod6" type="hinge" body1="rod6" body2="crank" anchor="-0.0215 0.3378 -0.8545" axis="0 0 1" />
+    <joint name="wrist6" type="pointline" body1="rod6" body2="piston6" anchor="-0.0588 0.4768 -0.8545" axis="0 0 1" />
+    <joint name="bore6" type="slide" body1="piston6" body2="block" anchor="-0.0588 0.4768 -0.8545" axis="-0.5 0.866 0" />
+    <joint name="camRi" type="hinge" body1="camRi" body2="block" anchor="0.1331 0.7064 -0.9875" axis="0 0 1" motor="speed" target="0" />
+    <joint name="camRe" type="hinge" body1="camRe" body2="block" anchor="0.2205 0.6559 -0.9875" axis="0 0 1" motor="speed" target="0" />
+    <joint name="camLi" type="hinge" body1="camLi" body2="block" anchor="-0.1331 0.7064 -0.9625" axis="0 0 1" motor="speed" target="0" />
+    <joint name="camLe" type="hinge" body1="camLe" body2="block" anchor="-0.2205 0.6559 -0.9625" axis="0 0 1" motor="speed" target="0" />
+    <joint name="in1" type="slide" body1="valve_in1" body2="block" anchor="0.105 0.5939 -1.0955" axis="-0.2419 -0.9703 0" motor="position" target="0" />
+    <joint name="ex1" type="slide" body1="valve_ex1" body2="block" anchor="0.137 0.5754 -1.0955" axis="-0.7193 -0.6947 0" motor="position" target="0" />
+    <joint name="in2" type="slide" body1="valve_in2" body2="block" anchor="-0.105 0.5939 -1.0705" axis="0.2419 -0.9703 0" motor="position" target="0" />
+    <joint name="ex2" type="slide" body1="valve_ex2" body2="block" anchor="-0.137 0.5754 -1.0705" axis="0.7193 -0.6947 0" motor="position" target="0" />
+    <joint name="in3" type="slide" body1="valve_in3" body2="block" anchor="0.105 0.5939 -0.9875" axis="-0.2419 -0.9703 0" motor="position" target="0" />
+    <joint name="ex3" type="slide" body1="valve_ex3" body2="block" anchor="0.137 0.5754 -0.9875" axis="-0.7193 -0.6947 0" motor="position" target="0" />
+    <joint name="in4" type="slide" body1="valve_in4" body2="block" anchor="-0.105 0.5939 -0.9625" axis="0.2419 -0.9703 0" motor="position" target="0" />
+    <joint name="ex4" type="slide" body1="valve_ex4" body2="block" anchor="-0.137 0.5754 -0.9625" axis="0.7193 -0.6947 0" motor="position" target="0" />
+    <joint name="in5" type="slide" body1="valve_in5" body2="block" anchor="0.105 0.5939 -0.8795" axis="-0.2419 -0.9703 0" motor="position" target="0" />
+    <joint name="ex5" type="slide" body1="valve_ex5" body2="block" anchor="0.137 0.5754 -0.8795" axis="-0.7193 -0.6947 0" motor="position" target="0" />
+    <joint name="in6" type="slide" body1="valve_in6" body2="block" anchor="-0.105 0.5939 -0.8545" axis="0.2419 -0.9703 0" motor="position" target="0" />
+    <joint name="ex6" type="slide" body1="valve_ex6" body2="block" anchor="-0.137 0.5754 -0.8545" axis="0.7193 -0.6947 0" motor="position" target="0" />
+    <joint name="engine_mount" type="weld" body1="block" body2="chassis" anchor="0 0.375 -0.975" />
+    <joint name="rack" type="slide" body1="rack" body2="chassis" anchor="0 0.26008 -1.135" axis="1 0 0" motor="position" target="0" />
+    <joint name="propshaft" type="hinge" body1="propshaft" body2="chassis" anchor="0 0.375 0.6075" axis="0 0 1" motor="speed" target="0" />
+    <joint name="lower_pivot_fl" type="hinge" body1="lower_arm_fl" body2="chassis" anchor="-0.275 0.17608 -1.275" axis="0 0 1" />
+    <joint name="upper_pivot_fl" type="hinge" body1="upper_arm_fl" body2="chassis" anchor="-0.425 0.52608 -1.275" axis="0 0 1" />
+    <joint name="lower_ball_fl" type="ball" body1="upright_fl" body2="lower_arm_fl" anchor="-0.695 0.15608 -1.275" axis="0.12403 0.99228 0" />
+    <joint name="upper_ball_fl" type="ball" body1="upright_fl" body2="upper_arm_fl" anchor="-0.645 0.55608 -1.275" axis="0.12403 0.99228 0" />
+    <joint name="tie_rod_inner_fl" type="universal" body1="tie_rod_fl" body2="rack" anchor="-0.305 0.26008 -1.135" axis="-0.99993 -0.01159 0" />
+    <joint name="tie_rod_outer_fl" type="ball" body1="tie_rod_fl" body2="upright_fl" anchor="-0.65 0.25608 -1.135" axis="-0.99993 -0.01159 0" />
+    <joint name="hub_fl" type="hinge" body1="wheel_fl" body2="upright_fl" anchor="-0.775 0.32608 -1.275" axis="1 0 0" />
+    <joint name="strut_top_fl" type="universal" body1="shock_rod_fl" body2="chassis" anchor="-0.465 0.79608 -1.275" axis="0.14596 0.98929 0" />
+    <joint name="strut_slide_fl" type="slide" body1="shock_body_fl" body2="shock_rod_fl" anchor="-0.51 0.49108 -1.275" axis="0.14596 0.98929 0" />
+    <joint name="strut_bottom_fl" type="ball" body1="shock_body_fl" body2="lower_arm_fl" anchor="-0.555 0.18608 -1.275" axis="0.14596 0.98929 0" />
+    <joint name="coil_fl" type="spring" body1="shock_body_fl" body2="shock_rod_fl" anchor="-0.48252 0.67737 -1.275" axis="0.14596 0.98929 0" distance="0.42981" stiffness="118343" damping="6485" />
+    <joint name="lower_pivot_fr" type="hinge" body1="lower_arm_fr" body2="chassis" anchor="0.275 0.17608 -1.275" axis="0 0 1" />
+    <joint name="upper_pivot_fr" type="hinge" body1="upper_arm_fr" body2="chassis" anchor="0.425 0.52608 -1.275" axis="0 0 1" />
+    <joint name="lower_ball_fr" type="ball" body1="upright_fr" body2="lower_arm_fr" anchor="0.695 0.15608 -1.275" axis="-0.12403 0.99228 0" />
+    <joint name="upper_ball_fr" type="ball" body1="upright_fr" body2="upper_arm_fr" anchor="0.645 0.55608 -1.275" axis="-0.12403 0.99228 0" />
+    <joint name="tie_rod_inner_fr" type="universal" body1="tie_rod_fr" body2="rack" anchor="0.305 0.26008 -1.135" axis="0.99993 -0.01159 0" />
+    <joint name="tie_rod_outer_fr" type="ball" body1="tie_rod_fr" body2="upright_fr" anchor="0.65 0.25608 -1.135" axis="0.99993 -0.01159 0" />
+    <joint name="hub_fr" type="hinge" body1="wheel_fr" body2="upright_fr" anchor="0.775 0.32608 -1.275" axis="1 0 0" />
+    <joint name="strut_top_fr" type="universal" body1="shock_rod_fr" body2="chassis" anchor="0.465 0.79608 -1.275" axis="-0.14596 0.98929 0" />
+    <joint name="strut_slide_fr" type="slide" body1="shock_body_fr" body2="shock_rod_fr" anchor="0.51 0.49108 -1.275" axis="-0.14596 0.98929 0" />
+    <joint name="strut_bottom_fr" type="ball" body1="shock_body_fr" body2="lower_arm_fr" anchor="0.555 0.18608 -1.275" axis="-0.14596 0.98929 0" />
+    <joint name="coil_fr" type="spring" body1="shock_body_fr" body2="shock_rod_fr" anchor="0.48252 0.67737 -1.275" axis="-0.14596 0.98929 0" distance="0.42981" stiffness="118343" damping="6485" />
+    <joint name="lower_pivot_rl" type="hinge" body1="lower_arm_rl" body2="chassis" anchor="-0.295 0.17293 1.275" axis="0 0 1" />
+    <joint name="upper_pivot_rl" type="hinge" body1="upper_arm_rl" body2="chassis" anchor="-0.445 0.52293 1.275" axis="0 0 1" />
+    <joint name="lower_ball_rl" type="ball" body1="upright_rl" body2="lower_arm_rl" anchor="-0.715 0.15293 1.275" axis="0.12403 0.99228 0" />
+    <joint name="upper_ball_rl" type="ball" body1="upright_rl" body2="upper_arm_rl" anchor="-0.665 0.55293 1.275" axis="0.12403 0.99228 0" />
+    <joint name="tie_rod_inner_rl" type="universal" body1="tie_rod_rl" body2="chassis" anchor="-0.325 0.25893 1.135" axis="-0.99987 -0.01621 0" />
+    <joint name="tie_rod_outer_rl" type="ball" body1="tie_rod_rl" body2="upright_rl" anchor="-0.695 0.25293 1.135" axis="-0.99987 -0.01621 0" />
+    <joint name="hub_rl" type="hinge" body1="wheel_rl" body2="upright_rl" anchor="-0.795 0.32293 1.275" axis="1 0 0" />
+    <joint name="strut_top_rl" type="universal" body1="shock_rod_rl" body2="chassis" anchor="-0.485 0.79293 1.405" axis="0.14596 0.98929 0" />
+    <joint name="strut_slide_rl" type="slide" body1="shock_body_rl" body2="shock_rod_rl" anchor="-0.53 0.48793 1.405" axis="0.14596 0.98929 0" />
+    <joint name="strut_bottom_rl" type="ball" body1="shock_body_rl" body2="lower_arm_rl" anchor="-0.575 0.18293 1.405" axis="0.14596 0.98929 0" />
+    <joint name="coil_rl" type="spring" body1="shock_body_rl" body2="shock_rod_rl" anchor="-0.50252 0.67422 1.405" axis="0.14596 0.98929 0" distance="0.41845" stiffness="124420" damping="6036" />
+    <joint name="hs_inner_rl" type="universal" body1="hs_in_rl" body2="chassis" anchor="-0.14 0.32293 1.275" axis="-1 0 0" />
+    <joint name="hs_slide_rl" type="slide" body1="hs_out_rl" body2="hs_in_rl" anchor="-0.4175 0.32293 1.275" axis="-1 0 0" />
+    <joint name="hs_outer_rl" type="ball" body1="hs_out_rl" body2="upright_rl" anchor="-0.695 0.32293 1.275" axis="-1 0 0" />
+    <joint name="lower_pivot_rr" type="hinge" body1="lower_arm_rr" body2="chassis" anchor="0.295 0.17293 1.275" axis="0 0 1" />
+    <joint name="upper_pivot_rr" type="hinge" body1="upper_arm_rr" body2="chassis" anchor="0.445 0.52293 1.275" axis="0 0 1" />
+    <joint name="lower_ball_rr" type="ball" body1="upright_rr" body2="lower_arm_rr" anchor="0.715 0.15293 1.275" axis="-0.12403 0.99228 0" />
+    <joint name="upper_ball_rr" type="ball" body1="upright_rr" body2="upper_arm_rr" anchor="0.665 0.55293 1.275" axis="-0.12403 0.99228 0" />
+    <joint name="tie_rod_inner_rr" type="universal" body1="tie_rod_rr" body2="chassis" anchor="0.325 0.25893 1.135" axis="0.99987 -0.01621 0" />
+    <joint name="tie_rod_outer_rr" type="ball" body1="tie_rod_rr" body2="upright_rr" anchor="0.695 0.25293 1.135" axis="0.99987 -0.01621 0" />
+    <joint name="hub_rr" type="hinge" body1="wheel_rr" body2="upright_rr" anchor="0.795 0.32293 1.275" axis="1 0 0" />
+    <joint name="strut_top_rr" type="universal" body1="shock_rod_rr" body2="chassis" anchor="0.485 0.79293 1.405" axis="-0.14596 0.98929 0" />
+    <joint name="strut_slide_rr" type="slide" body1="shock_body_rr" body2="shock_rod_rr" anchor="0.53 0.48793 1.405" axis="-0.14596 0.98929 0" />
+    <joint name="strut_bottom_rr" type="ball" body1="shock_body_rr" body2="lower_arm_rr" anchor="0.575 0.18293 1.405" axis="-0.14596 0.98929 0" />
+    <joint name="coil_rr" type="spring" body1="shock_body_rr" body2="shock_rod_rr" anchor="0.50252 0.67422 1.405" axis="-0.14596 0.98929 0" distance="0.41845" stiffness="124420" damping="6036" />
+    <joint name="hs_inner_rr" type="universal" body1="hs_in_rr" body2="chassis" anchor="0.14 0.32293 1.275" axis="1 0 0" />
+    <joint name="hs_slide_rr" type="slide" body1="hs_out_rr" body2="hs_in_rr" anchor="0.4175 0.32293 1.275" axis="1 0 0" />
+    <joint name="hs_outer_rr" type="ball" body1="hs_out_rr" body2="upright_rr" anchor="0.695 0.32293 1.275" axis="1 0 0" />
+  </equality>
+  <events>
+    <event name="camera_control" />
+  </events>
+  <control>
+    <controller formula="driver" period="0" />
+    <controller formula="valvetrain" period="0" />
+    <controller formula="combustion" period="0" />
+    <controller formula="chassis" period="0" />
+    <param name="program" value="0" min="0" max="3" step="1" label="運転のしかた" options="手動（キー・パッド）|全開加速|一定速|定常円旋回" />
+    <param name="shifter" value="3" min="0" max="4" step="1" label="セレクタ" options="P|R|N|D|M" />
+    <param name="at_manual" value="1" min="1" max="9" step="1" label="M レンジの段" />
+    <param name="cruise_kmh" value="60" min="5" max="250" step="5" label="一定速 / 定常円の車速 (km/h)" />
+    <param name="steer_cmd" value="0.3" min="-1" max="1" step="0.05" label="定常円のハンドル（+ = 左）" />
+    <param name="tcs" value="1" min="0" max="1" step="1" label="トラクションコントロール" />
+    <param name="abs" value="1" min="0" max="1" step="1" label="ABS" />
+    <param name="vdc" value="1" min="0" max="1" step="1" label="VDC（横滑り防止）" />
+    <param name="blsd" value="1" min="0" max="1" step="1" label="ブレーキ LSD" />
+    <param name="mu_left" value="1" min="0.1" max="1" step="0.05" label="左の車輪の路面の摩擦（倍率。μ スプリットの試験）" />
+    <param name="launch_rpm" value="1500" min="800" max="3000" step="100" label="全開加速: ローンチコントロールで保つ回転 (rpm)" />
+    <param name="launch_stop" value="0" min="0" max="1" step="1" label="全開加速: cruise_kmh でフルブレーキ" />
+    <param name="torque_limit" value="475" min="200" max="700" step="5" label="ECU のトルク上限 (N m)" />
+    <param name="boost" value="1.5" min="0" max="2.5" step="0.05" label="過給圧の上限 (bar ゲージ)" />
+    <param name="turbo_inertia" value="1" min="0.3" max="3" step="0.1" label="ターボの慣性（ラグ）" />
+    <param name="intercooler" value="0.8" min="0" max="0.95" step="0.05" label="インタークーラー効率" />
+    <param name="afr" value="12.5" min="10" max="16" step="0.1" label="空燃比" />
+    <param name="ambient" value="25" min="-20" max="45" step="1" label="外気温 (℃)" />
+    <param name="flame" value="1" min="0" max="1" step="1" label="炎のパーティクル" />
+    <param name="ignition_sound" value="0.8" min="0" max="1" step="0.05" label="点火音の音量" />
+    <chart title="車速 (km/h): 車体と後輪の回転から" signals="chassis/scope:speed_kmh driver/scope:wheel_kmh" span="30" />
+    <chart title="エンジン回転数・タービン回転数 (rpm) と段" signals="driver/scope:rpm driver/scope:turbine_rpm driver/scope:gear_x1000" span="30" />
+    <chart title="ペダル・エンジンへのアクセル（TCS 後）・ブレーキ" signals="driver/scope:pedal driver/scope:throttle driver/scope:brake" span="30" />
+    <chart title="ハンドル（前輪の舵角、度）" signals="driver/scope:steer_deg" span="30" />
+    <chart title="出力軸トルク (N m)・車軸 (kN m)・ロックアップ" signals="driver/scope:output_Nm driver/scope:axle_kNm driver/scope:lockup" span="30" />
+    <chart title="後輪の回転数 (rpm) 左右・LSD (N m)" signals="driver/scope:wheel_l_rpm driver/scope:wheel_r_rpm driver/scope:lsd_Nm" span="30" />
+    <chart title="前後・横の加速度 (G)" signals="chassis/scope:ax_g chassis/scope:ay_g" span="30" />
+    <chart title="接地荷重 (N)" signals="chassis/scope:Fz_fl_N chassis/scope:Fz_fr_N chassis/scope:Fz_rl_N chassis/scope:Fz_rr_N" span="30" />
+    <chart title="スリップ比（後輪）" signals="chassis/scope:slip_rl chassis/scope:slip_rr" span="30" />
+    <chart title="滑り角 (度)" signals="chassis/scope:alpha_fl_deg chassis/scope:alpha_fr_deg chassis/scope:alpha_rl_deg chassis/scope:alpha_rr_deg" span="30" />
+    <chart title="ロール・ピッチ (度)" signals="chassis/scope:roll_deg chassis/scope:pitch_deg" span="30" />
+    <chart title="ヨーレート (度/s): 実際と VDC の目標・横滑り角 (度)" signals="chassis/scope:yaw_rate_dps chassis/scope:yaw_ref_dps chassis/scope:beta_deg" span="30" />
+    <chart title="VDC のヨーモーメント (N m)・ブレーキ LSD の空転 (m/s)" signals="chassis/scope:vdc_Nm chassis/scope:blsd_spin" span="30" />
+    <chart title="吸気圧・目標過給圧 (bar 絶対圧)" signals="combustion/scope:boost_bar combustion/scope:target_bar" span="30" />
+    <chart title="筒内圧 (bar、1 番 / 4 番)" signals="combustion/scope:p1_bar combustion/scope:p4_bar" span="0.2" />
+    <transmission name="jr913e" input="body" load="axle" rating="700" inputShaft="input" outputShaft="output">
+      <engine inertia="0.18" idle="650" idleGain="1" redline="7000" body="crank" axis="0 0 1" />
+      <converter sr="0 0.2 0.4 0.6 0.7 0.8 0.85 0.9 0.95 1" k="120 121 123 128 133 142 150 168 230 0" tr="1.9 1.71 1.52 1.33 1.23 1.12 1.05 1 1 1" pumpInertia="0.1" turbineInertia="0.05" />
+      <lockup capacity="900" tau="0.25" fromGear="2" speed="18" stiffness="1500" damping="3" inertia="0.03" />
+      <pump displacement="14" pressureMin="4" pressureMax="18" efficiency="0.85" />
+      <shift upLight="1500" upFull="6500" downLight="1050" downFull="3500" kickdown="0.9" minTime="0.6" torquePhase="0.12" inertiaPhase="0.3" reduction="0.6" kiss="0.06" margin="1.3" kp="2" ki="40" engage="0.5" />
+      <output inertia="0.05" finalDrive="3.133" finalEfficiency="0.97" stiffness="8000" damping="40" wheelRadius="0.3229" case="chassis" left="wheel_rl" right="wheel_rr" axle="-1 0 0" diffInertia="0.05" sideInertia="0.01" lsdPreload="40" lsdLock="0.25" />
+      <shaft name="input" inertia="0.012" drag="0.0008" />
+      <shaft name="c1" inertia="0.01" drag="0.0004" />
+      <shaft name="n1" inertia="0.014" drag="0.0004" />
+      <shaft name="s2" inertia="0.004" drag="0.0002" />
+      <shaft name="n2" inertia="0.012" drag="0.0004" />
+      <shaft name="output" inertia="0.02" drag="0.0008" />
+      <shaft name="r3" inertia="0.012" drag="0.0002" />
+      <shaft name="s4" inertia="0.004" drag="0.0002" />
+      <gearset name="P1" sun="input" carrier="c1" ring="n1" zs="60" zr="128" zp="34" planets="4" efficiency="0.985" />
+      <gearset name="P2" sun="s2" carrier="n1" ring="n2" zs="41" zr="91" zp="25" planets="4" efficiency="0.985" />
+      <gearset name="P3" sun="n2" carrier="output" ring="r3" zs="38" zr="86" zp="24" planets="4" efficiency="0.985" />
+      <gearset name="P4" sun="s4" carrier="input" ring="output" zs="39" zr="97" zp="29" planets="4" efficiency="0.985" />
+      <element name="A" type="brake" a="s2" capacity="0" fill="0.08" tau="0.03" dynamic="0.85" drag="0.003" />
+      <element name="B" type="brake" a="r3" capacity="0" fill="0.08" tau="0.03" dynamic="0.85" drag="0.003" />
+      <element name="C" type="brake" a="c1" capacity="0" fill="0.08" tau="0.03" dynamic="0.85" drag="0.003" />
+      <element name="D" type="clutch" a="c1" b="n2" capacity="0" fill="0.08" tau="0.03" dynamic="0.85" drag="0.003" />
+      <element name="E" type="clutch" a="input" b="c1" capacity="0" fill="0.08" tau="0.03" dynamic="0.85" drag="0.003" />
+      <element name="F" type="clutch" a="s4" b="n2" capacity="0" fill="0.08" tau="0.03" dynamic="0.85" drag="0.003" />
+      <gear name="1" elements="A B D" />
+      <gear name="2" elements="B D E" />
+      <gear name="3" elements="A B E" />
+      <gear name="4" elements="B E F" />
+      <gear name="5" elements="A E F" />
+      <gear name="6" elements="D E F" />
+      <gear name="7" elements="A D F" />
+      <gear name="8" elements="C D F" />
+      <gear name="9" elements="A C F" />
+      <gear name="R" elements="A B C" />
+      <neutral elements="A B" />
+    </transmission>
+  </control>
+</wizengine>

@@ -61,7 +61,9 @@ AtDesc jr913eDesc() {
 const char* inputModeName(InputMode m) {
     return m == InputMode::Speed ? "speed" : m == InputMode::Body ? "body" : "torque";
 }
-const char* loadModeName(LoadMode m) { return m == LoadMode::Dyno ? "dyno" : "vehicle"; }
+const char* loadModeName(LoadMode m) {
+    return m == LoadMode::Dyno ? "dyno" : m == LoadMode::Axle ? "axle" : "vehicle";
+}
 const char* elementKindName(ElementKind k) { return k == ElementKind::Brake ? "brake" : "clutch"; }
 InputMode inputModeFromName(const std::string& s, InputMode fallback) {
     if (s == "torque") return InputMode::Torque;
@@ -72,6 +74,7 @@ InputMode inputModeFromName(const std::string& s, InputMode fallback) {
 LoadMode loadModeFromName(const std::string& s, LoadMode fallback) {
     if (s == "vehicle") return LoadMode::Vehicle;
     if (s == "dyno") return LoadMode::Dyno;
+    if (s == "axle") return LoadMode::Axle;
     return fallback;
 }
 ElementKind elementKindFromName(const std::string& s, ElementKind fallback) {
@@ -198,6 +201,32 @@ AtDesc clampAt(const AtDesc& in, std::vector<std::string>* warnings) {
     c.num(o.rho, 0.0, 10.0, "<output rho>");
     c.num(o.brake, 0.0, 1e6, "<output brake>");
     c.num(o.dynoRpm, -30000.0, 30000.0, "<output dynoRpm>");
+    c.num(o.diffInertia, 0.001, 10.0, "<output diffInertia>");
+    c.num(o.sideInertia, 0.001, 10.0, "<output sideInertia>");
+    c.num(o.lsdPreload, 0.0, 1e5, "<output lsdPreload>");
+    c.num(o.lsdLock, 0.0, 10.0, "<output lsdLock>");
+    {
+        double* a = o.axle;
+        const double len = std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+        if (!(len > 1e-9) || !std::isfinite(len)) {
+            if (warnings) warnings->push_back("<output axle>: zero vector - using -1 0 0");
+            a[0] = -1.0;
+            a[1] = 0.0;
+            a[2] = 0.0;
+        } else {
+            for (int i = 0; i < 3; ++i) a[i] /= len;
+        }
+    }
+    if (d.load == LoadMode::Axle && warnings) {
+        if (o.leftWheel.empty() || o.rightWheel.empty()) {
+            warnings->push_back("load=\"axle\" needs <output left=\"<wheel>\" right=\"<wheel>\"> - "
+                                "the axle will not be connected");
+        }
+        if (o.caseBody.empty()) {
+            warnings->push_back("load=\"axle\" needs <output case=\"<chassis>\"> (the body the "
+                                "final drive is bolted to) - the axle will not be connected");
+        }
+    }
     for (auto& sh : d.shafts) {
         c.num(sh.inertia, 1e-5, 100.0, ("<shaft " + sh.name + "> inertia").c_str());
         c.num(sh.drag, 0.0, 100.0, ("<shaft " + sh.name + "> drag").c_str());
