@@ -112,12 +112,12 @@
       <source line="var:handbrake = drive:handbrake * manual" />
       <source line="" />
       <source line="# ステアリング: 前輪の最大舵角 34 度を車速で絞る（18 m/s で半分 = 高速でハンドルが敏感すぎない）、" />
-      <source line="# 前輪の切れる速さは 1.2 rad/s。ラックの変位 = 舵角 × 0.13980 m/rad（gen.py がサスペンションの" />
+      <source line="# 前輪の切れる速さは 1.2 rad/s。ラックの変位 = 舵角 × 0.15978 m/rad（gen.py がサスペンションの" />
       <source line="# 運動学から求めた値。右の前輪の舵角）。" />
       <source line="vms = abs(body:chassis.vfwd)" />
       <source line="dmax = 0.593 / (1 + vms / 18)" />
       <source line="delta = ratelimit(clamp(str, -1, 1) * dmax, 1.2, 1.2)" />
-      <source line="joint:rack.target = delta * 0.13980" />
+      <source line="joint:rack.target = delta * 0.15978" />
       <source line="var:steer = delta" />
       <source line="" />
       <source line="# AT（JR913E）: セレクタと M レンジの段は制御盤、アクセル・ブレーキは TCU の判断（変速線・" />
@@ -717,7 +717,7 @@
     <prefab name="chassis">
       <part name="mesh" type="mesh" mesh="rz_chassis" size="1 1 1" />
       <part name="body" type="mesh" mesh="rz_body" size="1 1 1" />
-      <part name="floor_hit" type="box" pos="0 -0.33 -0.1244" size="1.3 0.08 3.6" collide="true" visible="false" rgba="0.2 0.2 0.2 1" />
+      <part name="floor_hit" type="box" pos="0 -0.33 -0.1243" size="1.3 0.08 3.6" collide="true" visible="false" rgba="0.2 0.2 0.2 1" />
     </prefab>
     <prefab name="propshaft">
       <part name="mesh" type="mesh" mesh="rz_propshaft" size="1 1 1" />
@@ -952,7 +952,7 @@
     <camera name="cam1" target="0 0.8 0" azimuth="0" elevation="14" radius="9" />
     <camera name="cam2" target="0 0.4 0" azimuth="215" elevation="12" radius="5.5" />
     <!-- 車体（ばね上の残り）。重心 = 原点 -->
-    <body name="chassis" pos="0 0.5 0.1244" mass="1191.96" inertia="1600 1800 420">
+    <body name="chassis" pos="0 0.5 0.1243" mass="1191.96" inertia="1600 1800 420">
       <prefab name="chassis" />
       <event name="follow_car" />
       <event name="orbit_car" />
@@ -1076,7 +1076,7 @@
     <audiosource name="fire5" body="piston5" pos="0 0.0445 0" clip="audio/combustion.wav" pitch="0.99" playonawake="false" spatialblend="1" mindistance="2" maxdistance="30" doppler="0" />
     <audiosource name="fire6" body="piston6" pos="0 0.0445 0" clip="audio/combustion.wav" pitch="0.97" playonawake="false" spatialblend="1" mindistance="2" maxdistance="30" doppler="0" />
     <!-- ステアリングラック（車体へ slide の位置モータ。目標は driver の式） -->
-    <body name="rack" pos="0 0.26008 -1.135" mass="4">
+    <body name="rack" pos="0 0.26008 -1.115" mass="4">
       <prefab name="rack" />
     </body>
     <!-- プロペラシャフト（見た目: AT の出力軸の回転で回す速度モータ） -->
@@ -1093,7 +1093,7 @@
       <prefab name="wheel_fl" />
       <softtire radius="0.3433" width="0.255" rimradius="0.2413" rimwidth="0.2413" force="tire_fl" segments="64" rows="8" sidewall="4" />
     </body>
-    <body name="tie_rod_fl" pos="-0.4775 0.25808 -1.135" euler="0 0 -179.33573" mass="1">
+    <body name="tie_rod_fl" pos="-0.485 0.25808 -1.115" euler="0 0 -179.36341" mass="1">
       <prefab name="tie_rod_fl" />
     </body>
     <body name="shock_rod_fl" pos="-0.48252 0.67737 -1.275" euler="0 0 -8.39293" mass="1.2">
@@ -1115,7 +1115,7 @@
       <prefab name="wheel_fr" />
       <softtire radius="0.3433" width="0.255" rimradius="0.2413" rimwidth="0.2413" force="tire_fr" segments="64" rows="8" sidewall="4" />
     </body>
-    <body name="tie_rod_fr" pos="0.4775 0.25808 -1.135" euler="0 0 -0.66427" mass="1">
+    <body name="tie_rod_fr" pos="0.485 0.25808 -1.115" euler="0 0 -0.63659" mass="1">
       <prefab name="tie_rod_fr" />
     </body>
     <body name="shock_rod_fr" pos="0.48252 0.67737 -1.275" euler="0 0 8.39293" mass="1.2">
@@ -1227,14 +1227,14 @@
     <joint name="in6" type="slide" body1="valve_in6" body2="block" anchor="-0.105 0.5939 -1.1545" axis="0.2419 -0.9703 0" motor="position" target="0" />
     <joint name="ex6" type="slide" body1="valve_ex6" body2="block" anchor="-0.137 0.5754 -1.1545" axis="0.7193 -0.6947 0" motor="position" target="0" />
     <joint name="engine_mount" type="weld" body1="block" body2="chassis" anchor="0 0.375 -1.275" />
-    <joint name="rack" type="slide" body1="rack" body2="chassis" anchor="0 0.26008 -1.135" axis="1 0 0" motor="position" target="0" />
+    <joint name="rack" type="slide" body1="rack" body2="chassis" anchor="0 0.26008 -1.115" axis="1 0 0" motor="position" target="0" />
     <joint name="propshaft" type="hinge" body1="propshaft" body2="chassis" anchor="0 0.375 0.4575" axis="0 0 1" motor="speed" target="0" />
     <joint name="upper_pivot_fl" type="hinge" body1="upper_arm_fl" body2="chassis" anchor="-0.425 0.52608 -1.275" axis="0 0 1" />
     <joint name="upper_ball_fl" type="ball" body1="upright_fl" body2="upper_arm_fl" anchor="-0.645 0.55608 -1.275" axis="0.12403 0.99228 0" />
     <joint name="lower_pivot_fl" type="hinge" body1="lower_arm_fl" body2="chassis" anchor="-0.275 0.17608 -1.275" axis="0 0 1" />
     <joint name="lower_ball_fl" type="ball" body1="upright_fl" body2="lower_arm_fl" anchor="-0.695 0.15608 -1.275" axis="0.12403 0.99228 0" />
-    <joint name="tie_rod_inner_fl" type="universal" body1="tie_rod_fl" body2="rack" anchor="-0.305 0.26008 -1.135" axis="-0.99993 -0.01159 0" />
-    <joint name="tie_rod_outer_fl" type="ball" body1="tie_rod_fl" body2="upright_fl" anchor="-0.65 0.25608 -1.135" axis="-0.99993 -0.01159 0" />
+    <joint name="tie_rod_inner_fl" type="universal" body1="tie_rod_fl" body2="rack" anchor="-0.305 0.26008 -1.115" axis="-0.99994 -0.01111 0" />
+    <joint name="tie_rod_outer_fl" type="ball" body1="tie_rod_fl" body2="upright_fl" anchor="-0.665 0.25608 -1.115" axis="-0.99994 -0.01111 0" />
     <joint name="hub_fl" type="hinge" body1="wheel_fl" body2="upright_fl" anchor="-0.775 0.32608 -1.275" axis="1 0 0" />
     <joint name="strut_top_fl" type="universal" body1="shock_rod_fl" body2="chassis" anchor="-0.465 0.79608 -1.275" axis="0.14596 0.98929 0" />
     <joint name="strut_slide_fl" type="slide" body1="shock_body_fl" body2="shock_rod_fl" anchor="-0.51 0.49108 -1.275" axis="0.14596 0.98929 0" />
@@ -1244,8 +1244,8 @@
     <joint name="upper_ball_fr" type="ball" body1="upright_fr" body2="upper_arm_fr" anchor="0.645 0.55608 -1.275" axis="-0.12403 0.99228 0" />
     <joint name="lower_pivot_fr" type="hinge" body1="lower_arm_fr" body2="chassis" anchor="0.275 0.17608 -1.275" axis="0 0 1" />
     <joint name="lower_ball_fr" type="ball" body1="upright_fr" body2="lower_arm_fr" anchor="0.695 0.15608 -1.275" axis="-0.12403 0.99228 0" />
-    <joint name="tie_rod_inner_fr" type="universal" body1="tie_rod_fr" body2="rack" anchor="0.305 0.26008 -1.135" axis="0.99993 -0.01159 0" />
-    <joint name="tie_rod_outer_fr" type="ball" body1="tie_rod_fr" body2="upright_fr" anchor="0.65 0.25608 -1.135" axis="0.99993 -0.01159 0" />
+    <joint name="tie_rod_inner_fr" type="universal" body1="tie_rod_fr" body2="rack" anchor="0.305 0.26008 -1.115" axis="0.99994 -0.01111 0" />
+    <joint name="tie_rod_outer_fr" type="ball" body1="tie_rod_fr" body2="upright_fr" anchor="0.665 0.25608 -1.115" axis="0.99994 -0.01111 0" />
     <joint name="hub_fr" type="hinge" body1="wheel_fr" body2="upright_fr" anchor="0.775 0.32608 -1.275" axis="1 0 0" />
     <joint name="strut_top_fr" type="universal" body1="shock_rod_fr" body2="chassis" anchor="0.465 0.79608 -1.275" axis="-0.14596 0.98929 0" />
     <joint name="strut_slide_fr" type="slide" body1="shock_body_fr" body2="shock_rod_fr" anchor="0.51 0.49108 -1.275" axis="-0.14596 0.98929 0" />
