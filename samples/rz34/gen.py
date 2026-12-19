@@ -13,12 +13,15 @@
                  剛体に直結（input="body"）、ケースは車体の回転に結び（<output case>）、出力は
                  load="axle" = 傘歯車の終減速（反トルクは車体へ）→ デフ（遊星 + LSD のクラッチ）→
                  左右のドライブシャフト（ねじりばね）→ 後輪の剛体（ChShaftBodyRotation）。
-  * サスペンション … 4 輪ともダブルウィッシュボーン（samples/double_wishbone と同じ組み方:
+  * サスペンション … 前はダブルウィッシュボーン（samples/double_wishbone と同じ組み方:
                  A アームは車体へ hinge、ナックルへ ball、タイロッドは universal + ball、
-                 コイルオーバーは universal + slide + ball + spring）。前輪のタイロッドは
-                 ステアリングラック（車体へ slide の位置モータ）につなぐ。後輪のタイロッドは
-                 車体に留めたトーコントロールリンク（RZ34 の後ろはマルチリンクだが、ここでは
-                 ダブルウィッシュボーンで近似）。スタビライザは制御器が下のアームへトルクで掛ける。
+                 コイルオーバーは universal + slide + ball + spring）で、タイロッドは
+                 ステアリングラック（車体へ slide の位置モータ）につなぐ。後ろはダブルウィッシュ
+                 ボーンを元にしたマルチリンク（実車と同じ形）: アッパー A アーム + 前後 2 本の
+                 ロアリンク（車体側 universal・ナックル側 ball、コイルは後ろのスプリングリンクに
+                 載る）+ 車体に留めたトーコントロールリンク。運動学は CornerKin.solve_multilink
+                 （ナックルの向きを 3 本のリンクの長さで解く）。スタビライザは制御器が前はロアアーム、
+                 後ろはアッパーアームへトルクで掛ける。
   * タイヤ     … 計算式の関数ファイル assets/formulas/lib/tire.fml（Pacejka の簡易 Magic Formula +
                  摩擦円 + 緩和長 + 荷重感度、路面は y = 0 の平面）。車輪の剛体に力とトルクを掛ける。
                  見た目は車輪の剛体のソフトタイヤ（<softtire>）: サイドウォールと肩のある断面の
@@ -120,10 +123,20 @@ HP = dict(
     # 前: タイロッドは車軸の後ろ（ナックルアームは内へ向けてアッカーマン）、コイルオーバーは車軸上
     f=dict(HP_COMMON, TI=(-0.47, -0.066, 0.14), TO=(-0.125, -0.07, 0.14),
            CL=(-0.22, -0.14, 0.0), CU=(-0.31, 0.47, 0.0)),
-    # 後: トーコントロールリンクは車軸の前、コイルオーバーはドライブシャフトを避けて後ろへずらす
-    r=dict(HP_COMMON, TI=(-0.47, -0.064, -0.14), TO=(-0.10, -0.07, -0.14),
-           CL=(-0.22, -0.14, 0.13), CU=(-0.31, 0.47, 0.13)),
+    # 後: ダブルウィッシュボーンを元にしたマルチリンク（実車と同じ形）。アッパーは A アームのまま、
+    # ロアは A アームを前後の 2 本のリンクに分ける（前のロアリンク LFI → LFO と、コイルを載せる
+    # 後ろのロアリンク = スプリングリンク LRI → LRO）。どちらも車体側 universal・ナックル側 ball の
+    # 2 力部材に近いリンク。トーコントロールリンクは車軸の前。LBJ は 2 本の外側の中点（ナックルの
+    # 形と、キングピンの向きの目安にだけ使う）。前のロアリンクは前へ斜めに、後ろはほぼ真横に張り、
+    # 平面で見た 2 本の延長の交点（仮想の回転中心）は車輪の外側 = 制動・横力でトーインに向かう。
+    # コイルオーバーはスプリングリンクの上に載せ、ドライブシャフトを避けて車軸の後ろへずらす。
+    r=dict(HP_COMMON, LBJ=(-0.08, -0.17, 0.01),
+           LFI=(-0.47, -0.15, -0.22), LFO=(-0.08, -0.17, -0.06),
+           LRI=(-0.50, -0.16, 0.12), LRO=(-0.08, -0.17, 0.08),
+           TI=(-0.47, -0.068, -0.14), TO=(-0.10, -0.07, -0.14),
+           CL=(-0.22, -0.14, 0.0933), CU=(-0.31, 0.47, 0.0933)),
 )
+MULTILINK = dict(f=False, r=True)
 LEG = dict(L=0.16, U=0.12)          # A アームの車体側の取り付けの前後の幅（半分、見た目）
 TUBE_OFF = 0.12                     # コイルオーバーの上端 → 上のボディの中心
 ROD_OFF = 0.12                      # 下端 → 下のボディの中心
@@ -132,6 +145,7 @@ HS_OUT = 0.10                       # 後輪: ドライブシャフトの外側�
 # 質量 (kg)。ばね下は 1 輪ぶん（ホイール = ホイール + タイヤ + ディスク）。
 M_CORNER = dict(lower_arm=4.5, upper_arm=2.5, upright=11.0, tie_rod=1.0, shock_rod=1.2,
                 shock_body=2.0)
+M_MULTILINK = dict(lower_front=1.6, lower_rear=3.0)   # マルチリンクのロア 2 本（A アームの代わり）
 M_WHEEL = dict(f=30.0, r=31.0)
 WHEEL_INERTIA = (1.6, 1.0, 1.0)     # 車輪の主慣性（x = 回転軸）
 M_HALFSHAFT = 2.5                   # 後輪のドライブシャフト 1 本の内側 / 外側それぞれ
@@ -204,9 +218,58 @@ class CornerKin:
         self.r_ua = np.linalg.norm((h["UBJ"] - h["UP"])[:2])
         self.l_kp = np.linalg.norm(h["UBJ"] - h["LBJ"])
         self.l_tr = np.linalg.norm(h["TO"] - h["TI"])
+        self.multilink = MULTILINK[axle]
+        if self.multilink:
+            self.l_lf = np.linalg.norm(h["LFO"] - h["LFI"])
+            self.l_lr = np.linalg.norm(h["LRO"] - h["LRI"])
+
+    def solve_multilink(self, phi, rack=0.0):
+        """マルチリンク: アッパーアームを phi 回した姿勢。UBJ はアッパーアームで決まり、ナックルの
+        向き（UBJ まわりの回転 3 つ）を前後のロアリンクとトーコントロールリンクの長さ 3 つで解く
+        （ニュートン法、数値のヤコビアン）。"""
+        h = self.h
+        ubj = h["UP"] + rot_z(phi) @ (h["UBJ"] - h["UP"])
+        ti = h["TI"] + np.array([rack, 0.0, 0.0])
+
+        def rot(v):
+            a = np.linalg.norm(v)
+            return np.eye(3) if a < 1e-15 else rot_axis(v / a, a)
+
+        def resid(v):
+            R = rot(v)
+            q = lambda k: ubj + R @ (h[k] - h["UBJ"])
+            return np.array([np.linalg.norm(q("LFO") - h["LFI"]) - self.l_lf,
+                             np.linalg.norm(q("LRO") - h["LRI"]) - self.l_lr,
+                             np.linalg.norm(q("TO") - ti) - self.l_tr])
+
+        v = getattr(self, "_ml_guess", np.zeros(3)).copy()
+        for _ in range(60):
+            e = resid(v)
+            if np.max(np.abs(e)) < 1e-13:
+                break
+            J = np.zeros((3, 3))
+            for i in range(3):
+                dv = np.zeros(3)
+                dv[i] = 1e-7
+                J[:, i] = (resid(v + dv) - e) / 1e-7
+            v = v - np.linalg.solve(J, e)
+        self._ml_guess = v
+        Ru = rot(v)
+        q = lambda k: ubj + Ru @ (h[k] - h["UBJ"])
+        lro = q("LRO")
+        # スプリングリンクの向き（車体側の universal = 自分の軸まわりには回らない = 最短の回転）
+        Rl = rot_from_to(h["LRO"] - h["LRI"], lro - h["LRI"])
+        cl = h["LRI"] + Rl @ (h["CL"] - h["LRI"])
+        axle = Ru @ np.array([1.0, 0, 0])
+        return dict(lbj=q("LBJ"), ubj=ubj, lfo=q("LFO"), lro=lro, to=q("TO"),
+                    wc=ubj + Ru @ (self.WC - h["UBJ"]), cl=cl, Ru=Ru,
+                    axle=axle, steer=math.atan2(-axle[2], axle[0]))
 
     def solve(self, phi, rack=0.0):
-        """ロアアームを phi 回し、タイロッドの内側を x へ rack ずらした姿勢。"""
+        """ロアアーム（マルチリンクはアッパーアーム）を phi 回し、タイロッドの内側を x へ rack
+        ずらした姿勢。"""
+        if self.multilink:
+            return self.solve_multilink(phi, rack)
         h = self.h
         Rl = rot_z(phi)
         lbj = h["LP"] + Rl @ (h["LBJ"] - h["LP"])
@@ -239,10 +302,15 @@ class CornerKin:
     def centers(self, s):
         h = self.h
         d = unit(h["CU"] - s["cl"])
-        c = dict(lower_arm=0.5 * (h["LP"] + s["lbj"]), upper_arm=0.5 * (h["UP"] + s["ubj"]),
+        c = dict(upper_arm=0.5 * (h["UP"] + s["ubj"]),
                  upright=0.5 * (s["lbj"] + s["ubj"]), wheel=s["wc"],
                  tie_rod=0.5 * (h["TI"] + s["to"]), shock_rod=h["CU"] - TUBE_OFF * d,
                  shock_body=s["cl"] + ROD_OFF * d)
+        if self.multilink:
+            c["lower_front"] = 0.5 * (h["LFI"] + s["lfo"])
+            c["lower_rear"] = 0.5 * (h["LRI"] + s["lro"])
+        else:
+            c["lower_arm"] = 0.5 * (h["LP"] + s["lbj"])
         if self.axle == "r":
             # 外側のドライブシャフトは車輪と一緒に上下する（重さのぶんだけ）
             c["hs_out"] = s["wc"] + np.array([-HS_OUT * 0.5 - 0.15, 0, 0])
@@ -254,6 +322,9 @@ class CornerKin:
 
     def masses(self):
         m = dict(M_CORNER)
+        if self.multilink:
+            del m["lower_arm"]
+            m.update(M_MULTILINK)
         m["wheel"] = M_WHEEL[self.axle]
         if self.axle == "r":
             m["hs_out"] = M_HALFSHAFT
@@ -340,7 +411,6 @@ class Corner:
         sd = unit(h["CU"] - h["CL"])
         st_R = rot_from_to(np.array([0, 1.0, 0]), sd)
         f = dict(
-            lower_arm=link(h["LP"], h["LBJ"]),
             upper_arm=link(h["UP"], h["UBJ"]),
             upright=link(h["LBJ"], h["UBJ"], (0, 1.0, 0)),
             wheel=(self.WC, I),
@@ -348,6 +418,11 @@ class Corner:
             shock_rod=(h["CU"] - TUBE_OFF * sd, st_R),
             shock_body=(h["CL"] + ROD_OFF * sd, st_R),
         )
+        if self.kin.multilink:
+            f["lower_front"] = link(h["LFI"], h["LFO"])
+            f["lower_rear"] = link(h["LRI"], h["LRO"])
+        else:
+            f["lower_arm"] = link(h["LP"], h["LBJ"])
         if self.axle == "r":
             hi, ho = self.hs_points()
             mid = 0.5 * (hi + ho)
@@ -598,11 +673,13 @@ HEADER = """フェアレディ Z（RZ34、9AT）相当の車: エンジン → A
                   （input="body"）、ケースは車体の回転に結ぶ（<output case="chassis">）。出力は
                   load="axle": 傘歯車の終減速 3.133（反トルクは車体へ）→ デフ（遊星 + LSD の
                   クラッチ、LSD の値は仮定）→ 左右のドライブシャフト（ねじりばね）→ 後輪の剛体。
-     サスペンション … 4 輪ともダブルウィッシュボーン（A アーム = hinge + ball、タイロッド =
-                  universal + ball、コイルオーバー = universal + slide + ball + spring）。前輪の
-                  タイロッドはステアリングラック（rack、車体へ slide の位置モータ）へ。後輪は
-                  車体に留めたトーコントロールリンク（実車の後ろはマルチリンク。ここではダブル
-                  ウィッシュボーンで近似）。スタビライザは制御器 chassis が下のアームへトルクで掛ける。
+     サスペンション … 前はダブルウィッシュボーン（A アーム = hinge + ball、タイロッド =
+                  universal + ball、コイルオーバー = universal + slide + ball + spring）で、
+                  タイロッドはステアリングラック（rack、車体へ slide の位置モータ）へ。後ろは
+                  ダブルウィッシュボーンを元にしたマルチリンク（実車と同じ形）: アッパー A アーム
+                  + 前後 2 本のロアリンク（車体側 universal・ナックル側 ball、コイルは後ろの
+                  スプリングリンクに載る）+ 車体に留めたトーコントロールリンク。スタビライザは
+                  制御器 chassis が前はロアアーム、後ろはアッパーアームへトルクで掛ける。
      タイヤ     … 計算式の関数ファイル assets/formulas/lib/tire.fml（Pacejka の簡易 Magic
                   Formula・摩擦円・緩和長・荷重感度、路面は y = 0 の平面）を chassis の式が 4 本
                   呼んで、車輪の剛体へ力とトルクを掛ける。車輪には当たり判定が無い（路面との
@@ -821,10 +898,19 @@ def build_xml(car):
         kp = unit(h["UBJ"] - h["LBJ"])
         sd = unit(h["CU"] - h["CL"])
         tr = unit(h["TO"] - h["TI"])
-        joint(f"lower_pivot_{n}", "hinge", f"lower_arm_{n}", "chassis", h["LP"], (0, 0, 1))
         joint(f"upper_pivot_{n}", "hinge", f"upper_arm_{n}", "chassis", h["UP"], (0, 0, 1))
-        joint(f"lower_ball_{n}", "ball", f"upright_{n}", f"lower_arm_{n}", h["LBJ"], kp)
         joint(f"upper_ball_{n}", "ball", f"upright_{n}", f"upper_arm_{n}", h["UBJ"], kp)
+        if c.kin.multilink:
+            # ロアリンク 2 本: 車体側 universal（自分の軸まわりの回転を止める = 冗長な自由度を
+            # 残さない）・ナックル側 ball。アッパー A アーム（2）+ ロア 2 本（1 + 1）+ トー
+            # コントロールリンク（1）= ナックルの 5 自由度を止める = 残りは上下の 1 つ。
+            for k, pi, po in (("lower_front", "LFI", "LFO"), ("lower_rear", "LRI", "LRO")):
+                ld = unit(h[po] - h[pi])
+                joint(f"{k}_inner_{n}", "universal", f"{k}_{n}", "chassis", h[pi], ld)
+                joint(f"{k}_outer_{n}", "ball", f"{k}_{n}", f"upright_{n}", h[po], ld)
+        else:
+            joint(f"lower_pivot_{n}", "hinge", f"lower_arm_{n}", "chassis", h["LP"], (0, 0, 1))
+            joint(f"lower_ball_{n}", "ball", f"upright_{n}", f"lower_arm_{n}", h["LBJ"], kp)
         joint(f"tie_rod_inner_{n}", "universal", f"tie_rod_{n}",
               "rack" if c.axle == "f" else "chassis", h["TI"], tr)
         joint(f"tie_rod_outer_{n}", "ball", f"tie_rod_{n}", f"upright_{n}", h["TO"], tr)
@@ -833,7 +919,8 @@ def build_xml(car):
         joint(f"strut_top_{n}", "universal", f"shock_rod_{n}", "chassis", h["CU"], sd)
         joint(f"strut_slide_{n}", "slide", f"shock_body_{n}", f"shock_rod_{n}",
               0.5 * (tube_c + rod_c), sd)
-        joint(f"strut_bottom_{n}", "ball", f"shock_body_{n}", f"lower_arm_{n}", h["CL"], sd)
+        joint(f"strut_bottom_{n}", "ball", f"shock_body_{n}",
+              f"lower_rear_{n}" if c.kin.multilink else f"lower_arm_{n}", h["CL"], sd)
         joint(f"coil_{n}", "spring", f"shock_body_{n}", f"shock_rod_{n}", tube_c, sd,
               distance=f"{d['rest']:.5f}", stiffness=f"{d['k_spring']:.0f}",
               damping=f"{d['c_damper']:.0f}")

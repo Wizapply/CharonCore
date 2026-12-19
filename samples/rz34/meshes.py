@@ -100,6 +100,31 @@ def build_lower_arm(c):
     return m
 
 
+def link_bar(m, pi, po, mat, r_tube, r_bush):
+    """マルチリンクのリンク 1 本: 車体側にブッシュ（リンクの軸に直角な筒）、ナックル側にボール。"""
+    d = gen.unit(po - pi)
+    side = gen.unit(np.cross(d, Y))
+    m.add(ml.cyl_between(pi + d * 0.02, po - d * 0.02, r_tube), mat)
+    m.add(cyl_along(pi, side, 0.055, r_bush), "bush")
+    m.add(cyl_along(pi, side, 0.07, r_bush * 0.45), "chrome")
+    m.add(sphere(po, r_tube * 1.7), "ball")
+
+
+def build_lower_front(c):
+    m = ml.Model()
+    link_bar(m, c.hp("LFI"), c.hp("LFO"), "lower", 0.015, 0.028)
+    return m
+
+
+def build_lower_rear(c):
+    """後ろのロアリンク = スプリングリンク: 太めのリンクの上にコイルの受け皿。"""
+    m = ml.Model()
+    link_bar(m, c.hp("LRI"), c.hp("LRO"), "lower", 0.019, 0.030)
+    d = gen.unit(c.hp("LRO") - c.hp("LRI"))
+    m.add(obox(c.hp("CL") - Y * 0.025, d, Y, (0.10, 0.025, 0.08)), "lower")
+    return m
+
+
 def build_upper_arm(c):
     m = ml.Model()
     arm(m, c.hp("UP"), gen.LEG["U"], c.hp("UBJ"), "upper", 0.014, 0.026)
@@ -118,6 +143,10 @@ def build_upright(c):
     m.add(ml.cyl_between(wc - out * 0.09, wc + out * 0.03, 0.022), "chrome")
     t2 = (to[1] - lbj[1]) / (ubj[1] - lbj[1])
     m.add(ml.cyl_between(lbj + t2 * (ubj - lbj), to, 0.015), "knuckle")
+    if c.kin.multilink:
+        # マルチリンク: 下のナックルを前後の 2 本のリンクの外側の点まで伸ばす
+        for k in ("LFO", "LRO"):
+            m.add(ml.cyl_between(lbj + kp * 0.01, c.hp(k), 0.018), "knuckle")
     # キャリパ（ディスクの後ろ上）
     zc = 0.12 if c.axle == "f" else -0.12
     cal = wc - out * 0.06 + Y * 0.10 + Z * (abs(zc) * (1 if c.axle == "f" else 1))
@@ -233,7 +262,8 @@ def build_hs_out(c):
     return m
 
 
-CORNER_BUILDERS = dict(lower_arm=build_lower_arm, upper_arm=build_upper_arm,
+CORNER_BUILDERS = dict(lower_arm=build_lower_arm, lower_front=build_lower_front,
+                       lower_rear=build_lower_rear, upper_arm=build_upper_arm,
                        upright=build_upright, wheel=build_wheel, tie_rod=build_tie_rod,
                        shock_rod=build_shock_rod, shock_body=build_shock_body,
                        hs_in=build_hs_in, hs_out=build_hs_out)
@@ -344,9 +374,15 @@ def build_chassis():
         cu = cr.hp("CU")
         m.add(abox((-lp[0], lp[1] - 0.06, zc - 0.22), (lp[0], lp[1] - 0.03, zc + 0.22)), "frame")
         for s in (-1, 1):
+            if cr.kin.multilink:
+                # マルチリンクのロアリンク 2 本の車体側の受け
+                for k in ("LFI", "LRI"):
+                    q = cr.hp(k)
+                    m.add(abox((s * q[0] - 0.03, q[1] - 0.05, q[2] - 0.04), (s * q[0] + 0.03, q[1] + 0.04, q[2] + 0.04)), "frame")
             for e in (-1, 1):
-                zz = zc + cr.kin.h["CL"][2] * 0 + e * gen.LEG["L"]
-                m.add(abox((s * lp[0] - 0.03, lp[1] - 0.05, zz - 0.04), (s * lp[0] + 0.03, lp[1] + 0.04, zz + 0.04)), "frame")
+                if not cr.kin.multilink:
+                    zz = zc + e * gen.LEG["L"]
+                    m.add(abox((s * lp[0] - 0.03, lp[1] - 0.05, zz - 0.04), (s * lp[0] + 0.03, lp[1] + 0.04, zz + 0.04)), "frame")
                 zz = zc + e * gen.LEG["U"]
                 m.add(abox((s * up[0] - 0.03, up[1] - 0.04, zz - 0.035), (s * up[0] + 0.03, up[1] + 0.05, zz + 0.035)), "frame")
             # ストラットタワー

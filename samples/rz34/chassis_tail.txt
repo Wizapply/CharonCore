@@ -1,15 +1,16 @@
 
-# ---- スタビライザ（アンチロールバー）: 左右のロアアームの角度の差をねじるばね。下のアームへ
-# 車体の前後の軸（アームの hinge の軸 = ローカルの Z）まわりのトルク、反トルクは車体へ。
-# 右のバンプ = 右のアームの角度 +、左のバンプ = 左のアームの角度 −（左右で鏡写し）。
+# ---- スタビライザ（アンチロールバー）: 左右のアームの角度の差をねじるばね。アームへ車体の
+# 前後の軸（アームの hinge の軸 = ローカルの Z）まわりのトルク、反トルクは車体へ。前はロアアーム、
+# 後ろ（マルチリンク = ロアは 2 本のリンク）はアッパーアーム。剛性 KARB_R はアッパーアームの角度で
+# 出してある（gen.py の design）。右のバンプ = 右のアームの角度 +、左は −（左右で鏡写し）。
 roll_f = joint:lower_pivot_fr.angle + joint:lower_pivot_fl.angle
-roll_r = joint:lower_pivot_rr.angle + joint:lower_pivot_rl.angle
+roll_r = joint:upper_pivot_rr.angle + joint:upper_pivot_rl.angle
 Tarb_f = -{KARB_F} * roll_f
 Tarb_r = -{KARB_R} * roll_r
 body:lower_arm_fr.ltz = Tarb_f
 body:lower_arm_fl.ltz = Tarb_f
-body:lower_arm_rr.ltz = Tarb_r
-body:lower_arm_rl.ltz = Tarb_r
+body:upper_arm_rr.ltz = Tarb_r
+body:upper_arm_rl.ltz = Tarb_r
 body:chassis.ltz = -2 * (Tarb_f + Tarb_r)
 
 # ---- 空気抵抗（Cd {CD} × 前面投影面積 {AREA} m^2 = {CDA} m^2、車体の重心へ。揚力は無し）

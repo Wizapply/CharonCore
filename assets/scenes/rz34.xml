@@ -12,11 +12,13 @@
                   （input="body"）、ケースは車体の回転に結ぶ（<output case="chassis">）。出力は
                   load="axle": 傘歯車の終減速 3.133（反トルクは車体へ）→ デフ（遊星 + LSD の
                   クラッチ、LSD の値は仮定）→ 左右のドライブシャフト（ねじりばね）→ 後輪の剛体。
-     サスペンション … 4 輪ともダブルウィッシュボーン（A アーム = hinge + ball、タイロッド =
-                  universal + ball、コイルオーバー = universal + slide + ball + spring）。前輪の
-                  タイロッドはステアリングラック（rack、車体へ slide の位置モータ）へ。後輪は
-                  車体に留めたトーコントロールリンク（実車の後ろはマルチリンク。ここではダブル
-                  ウィッシュボーンで近似）。スタビライザは制御器 chassis が下のアームへトルクで掛ける。
+     サスペンション … 前はダブルウィッシュボーン（A アーム = hinge + ball、タイロッド =
+                  universal + ball、コイルオーバー = universal + slide + ball + spring）で、
+                  タイロッドはステアリングラック（rack、車体へ slide の位置モータ）へ。後ろは
+                  ダブルウィッシュボーンを元にしたマルチリンク（実車と同じ形）: アッパー A アーム
+                  + 前後 2 本のロアリンク（車体側 universal・ナックル側 ball、コイルは後ろの
+                  スプリングリンクに載る）+ 車体に留めたトーコントロールリンク。スタビライザは
+                  制御器 chassis が前はロアアーム、後ろはアッパーアームへトルクで掛ける。
      タイヤ     … 計算式の関数ファイル assets/formulas/lib/tire.fml（Pacejka の簡易 Magic
                   Formula・摩擦円・緩和長・荷重感度、路面は y = 0 の平面）を chassis の式が 4 本
                   呼んで、車輪の剛体へ力とトルクを掛ける。車輪には当たり判定が無い（路面との
@@ -576,17 +578,18 @@
       <source line="scope:slip_rr = kap_rr" />
       <source line="scope:alpha_rr_deg = alpha_rr * 180 / pi" />
       <source line="" />
-      <source line="# ---- スタビライザ（アンチロールバー）: 左右のロアアームの角度の差をねじるばね。下のアームへ" />
-      <source line="# 車体の前後の軸（アームの hinge の軸 = ローカルの Z）まわりのトルク、反トルクは車体へ。" />
-      <source line="# 右のバンプ = 右のアームの角度 +、左のバンプ = 左のアームの角度 −（左右で鏡写し）。" />
+      <source line="# ---- スタビライザ（アンチロールバー）: 左右のアームの角度の差をねじるばね。アームへ車体の" />
+      <source line="# 前後の軸（アームの hinge の軸 = ローカルの Z）まわりのトルク、反トルクは車体へ。前はロアアーム、" />
+      <source line="# 後ろ（マルチリンク = ロアは 2 本のリンク）はアッパーアーム。剛性 KARB_R はアッパーアームの角度で" />
+      <source line="# 出してある（gen.py の design）。右のバンプ = 右のアームの角度 +、左は −（左右で鏡写し）。" />
       <source line="roll_f = joint:lower_pivot_fr.angle + joint:lower_pivot_fl.angle" />
-      <source line="roll_r = joint:lower_pivot_rr.angle + joint:lower_pivot_rl.angle" />
+      <source line="roll_r = joint:upper_pivot_rr.angle + joint:upper_pivot_rl.angle" />
       <source line="Tarb_f = -2462 * roll_f" />
-      <source line="Tarb_r = -1136 * roll_r" />
+      <source line="Tarb_r = -324 * roll_r" />
       <source line="body:lower_arm_fr.ltz = Tarb_f" />
       <source line="body:lower_arm_fl.ltz = Tarb_f" />
-      <source line="body:lower_arm_rr.ltz = Tarb_r" />
-      <source line="body:lower_arm_rl.ltz = Tarb_r" />
+      <source line="body:upper_arm_rr.ltz = Tarb_r" />
+      <source line="body:upper_arm_rl.ltz = Tarb_r" />
       <source line="body:chassis.ltz = -2 * (Tarb_f + Tarb_r)" />
       <source line="" />
       <source line="# ---- 空気抵抗（Cd 0.3557 × 前面投影面積 1.96 m^2 = 0.6972 m^2、車体の重心へ。揚力は無し）" />
@@ -638,36 +641,38 @@
     <mesh name="rz_at_case" file="models/rz34/at_case.glb" scale="1" />
     <mesh name="rz_propshaft" file="models/rz34/propshaft.glb" scale="1" />
     <mesh name="rz_rack" file="models/rz34/rack.glb" scale="1" />
-    <mesh name="rz_lower_arm_fl" file="models/rz34/lower_arm_fl.glb" scale="1" />
     <mesh name="rz_upper_arm_fl" file="models/rz34/upper_arm_fl.glb" scale="1" />
     <mesh name="rz_upright_fl" file="models/rz34/upright_fl.glb" scale="1" />
     <mesh name="rz_wheel_fl" file="models/rz34/wheel_fl.glb" scale="1" />
     <mesh name="rz_tie_rod_fl" file="models/rz34/tie_rod_fl.glb" scale="1" />
     <mesh name="rz_shock_rod_fl" file="models/rz34/shock_rod_fl.glb" scale="1" />
     <mesh name="rz_shock_body_fl" file="models/rz34/shock_body_fl.glb" scale="1" />
-    <mesh name="rz_lower_arm_fr" file="models/rz34/lower_arm_fr.glb" scale="1" />
+    <mesh name="rz_lower_arm_fl" file="models/rz34/lower_arm_fl.glb" scale="1" />
     <mesh name="rz_upper_arm_fr" file="models/rz34/upper_arm_fr.glb" scale="1" />
     <mesh name="rz_upright_fr" file="models/rz34/upright_fr.glb" scale="1" />
     <mesh name="rz_wheel_fr" file="models/rz34/wheel_fr.glb" scale="1" />
     <mesh name="rz_tie_rod_fr" file="models/rz34/tie_rod_fr.glb" scale="1" />
     <mesh name="rz_shock_rod_fr" file="models/rz34/shock_rod_fr.glb" scale="1" />
     <mesh name="rz_shock_body_fr" file="models/rz34/shock_body_fr.glb" scale="1" />
-    <mesh name="rz_lower_arm_rl" file="models/rz34/lower_arm_rl.glb" scale="1" />
+    <mesh name="rz_lower_arm_fr" file="models/rz34/lower_arm_fr.glb" scale="1" />
     <mesh name="rz_upper_arm_rl" file="models/rz34/upper_arm_rl.glb" scale="1" />
     <mesh name="rz_upright_rl" file="models/rz34/upright_rl.glb" scale="1" />
     <mesh name="rz_wheel_rl" file="models/rz34/wheel_rl.glb" scale="1" />
     <mesh name="rz_tie_rod_rl" file="models/rz34/tie_rod_rl.glb" scale="1" />
     <mesh name="rz_shock_rod_rl" file="models/rz34/shock_rod_rl.glb" scale="1" />
     <mesh name="rz_shock_body_rl" file="models/rz34/shock_body_rl.glb" scale="1" />
+    <mesh name="rz_lower_front_rl" file="models/rz34/lower_front_rl.glb" scale="1" />
+    <mesh name="rz_lower_rear_rl" file="models/rz34/lower_rear_rl.glb" scale="1" />
     <mesh name="rz_hs_in_rl" file="models/rz34/hs_in_rl.glb" scale="1" />
     <mesh name="rz_hs_out_rl" file="models/rz34/hs_out_rl.glb" scale="1" />
-    <mesh name="rz_lower_arm_rr" file="models/rz34/lower_arm_rr.glb" scale="1" />
     <mesh name="rz_upper_arm_rr" file="models/rz34/upper_arm_rr.glb" scale="1" />
     <mesh name="rz_upright_rr" file="models/rz34/upright_rr.glb" scale="1" />
     <mesh name="rz_wheel_rr" file="models/rz34/wheel_rr.glb" scale="1" />
     <mesh name="rz_tie_rod_rr" file="models/rz34/tie_rod_rr.glb" scale="1" />
     <mesh name="rz_shock_rod_rr" file="models/rz34/shock_rod_rr.glb" scale="1" />
     <mesh name="rz_shock_body_rr" file="models/rz34/shock_body_rr.glb" scale="1" />
+    <mesh name="rz_lower_front_rr" file="models/rz34/lower_front_rr.glb" scale="1" />
+    <mesh name="rz_lower_rear_rr" file="models/rz34/lower_rear_rr.glb" scale="1" />
     <mesh name="rz_hs_in_rr" file="models/rz34/hs_in_rr.glb" scale="1" />
     <mesh name="rz_hs_out_rr" file="models/rz34/hs_out_rr.glb" scale="1" />
     <prefab name="crankshaft">
@@ -712,16 +717,13 @@
     <prefab name="chassis">
       <part name="mesh" type="mesh" mesh="rz_chassis" size="1 1 1" />
       <part name="body" type="mesh" mesh="rz_body" size="1 1 1" />
-      <part name="floor_hit" type="box" pos="0 -0.33 -0.12462" size="1.3 0.08 3.6" collide="true" visible="false" rgba="0.2 0.2 0.2 1" />
+      <part name="floor_hit" type="box" pos="0 -0.33 -0.1244" size="1.3 0.08 3.6" collide="true" visible="false" rgba="0.2 0.2 0.2 1" />
     </prefab>
     <prefab name="propshaft">
       <part name="mesh" type="mesh" mesh="rz_propshaft" size="1 1 1" />
     </prefab>
     <prefab name="rack">
       <part name="mesh" type="mesh" mesh="rz_rack" size="1 1 1" />
-    </prefab>
-    <prefab name="lower_arm_fl">
-      <part name="mesh" type="mesh" mesh="rz_lower_arm_fl" size="1 1 1" />
     </prefab>
     <prefab name="upper_arm_fl">
       <part name="mesh" type="mesh" mesh="rz_upper_arm_fl" size="1 1 1" />
@@ -741,8 +743,8 @@
     <prefab name="shock_body_fl">
       <part name="mesh" type="mesh" mesh="rz_shock_body_fl" size="1 1 1" />
     </prefab>
-    <prefab name="lower_arm_fr">
-      <part name="mesh" type="mesh" mesh="rz_lower_arm_fr" size="1 1 1" />
+    <prefab name="lower_arm_fl">
+      <part name="mesh" type="mesh" mesh="rz_lower_arm_fl" size="1 1 1" />
     </prefab>
     <prefab name="upper_arm_fr">
       <part name="mesh" type="mesh" mesh="rz_upper_arm_fr" size="1 1 1" />
@@ -762,8 +764,8 @@
     <prefab name="shock_body_fr">
       <part name="mesh" type="mesh" mesh="rz_shock_body_fr" size="1 1 1" />
     </prefab>
-    <prefab name="lower_arm_rl">
-      <part name="mesh" type="mesh" mesh="rz_lower_arm_rl" size="1 1 1" />
+    <prefab name="lower_arm_fr">
+      <part name="mesh" type="mesh" mesh="rz_lower_arm_fr" size="1 1 1" />
     </prefab>
     <prefab name="upper_arm_rl">
       <part name="mesh" type="mesh" mesh="rz_upper_arm_rl" size="1 1 1" />
@@ -783,14 +785,17 @@
     <prefab name="shock_body_rl">
       <part name="mesh" type="mesh" mesh="rz_shock_body_rl" size="1 1 1" />
     </prefab>
+    <prefab name="lower_front_rl">
+      <part name="mesh" type="mesh" mesh="rz_lower_front_rl" size="1 1 1" />
+    </prefab>
+    <prefab name="lower_rear_rl">
+      <part name="mesh" type="mesh" mesh="rz_lower_rear_rl" size="1 1 1" />
+    </prefab>
     <prefab name="hs_in_rl">
       <part name="mesh" type="mesh" mesh="rz_hs_in_rl" size="1 1 1" />
     </prefab>
     <prefab name="hs_out_rl">
       <part name="mesh" type="mesh" mesh="rz_hs_out_rl" size="1 1 1" />
-    </prefab>
-    <prefab name="lower_arm_rr">
-      <part name="mesh" type="mesh" mesh="rz_lower_arm_rr" size="1 1 1" />
     </prefab>
     <prefab name="upper_arm_rr">
       <part name="mesh" type="mesh" mesh="rz_upper_arm_rr" size="1 1 1" />
@@ -809,6 +814,12 @@
     </prefab>
     <prefab name="shock_body_rr">
       <part name="mesh" type="mesh" mesh="rz_shock_body_rr" size="1 1 1" />
+    </prefab>
+    <prefab name="lower_front_rr">
+      <part name="mesh" type="mesh" mesh="rz_lower_front_rr" size="1 1 1" />
+    </prefab>
+    <prefab name="lower_rear_rr">
+      <part name="mesh" type="mesh" mesh="rz_lower_rear_rr" size="1 1 1" />
     </prefab>
     <prefab name="hs_in_rr">
       <part name="mesh" type="mesh" mesh="rz_hs_in_rr" size="1 1 1" />
@@ -941,7 +952,7 @@
     <camera name="cam1" target="0 0.8 0" azimuth="0" elevation="14" radius="9" />
     <camera name="cam2" target="0 0.4 0" azimuth="215" elevation="12" radius="5.5" />
     <!-- 車体（ばね上の残り）。重心 = 原点 -->
-    <body name="chassis" pos="0 0.5 0.12462" mass="1192.16" inertia="1600 1800 420">
+    <body name="chassis" pos="0 0.5 0.1244" mass="1191.96" inertia="1600 1800 420">
       <prefab name="chassis" />
       <event name="follow_car" />
       <event name="orbit_car" />
@@ -1072,9 +1083,6 @@
     <body name="propshaft" pos="0 0.375 0.4575" mass="9">
       <prefab name="propshaft" />
     </body>
-    <body name="lower_arm_fl" pos="-0.485 0.16608 -1.275" euler="0 0 -177.27369" mass="4.5">
-      <prefab name="lower_arm_fl" />
-    </body>
     <body name="upper_arm_fl" pos="-0.535 0.54108 -1.275" euler="0 0 172.23483" mass="2.5">
       <prefab name="upper_arm_fl" />
     </body>
@@ -1094,8 +1102,8 @@
     <body name="shock_body_fl" pos="-0.53748 0.3048 -1.275" euler="0 0 -8.39293" mass="2">
       <prefab name="shock_body_fl" />
     </body>
-    <body name="lower_arm_fr" pos="0.485 0.16608 -1.275" euler="0 0 -2.72631" mass="4.5">
-      <prefab name="lower_arm_fr" />
+    <body name="lower_arm_fl" pos="-0.485 0.16608 -1.275" euler="0 0 -177.27369" mass="4.5">
+      <prefab name="lower_arm_fl" />
     </body>
     <body name="upper_arm_fr" pos="0.535 0.54108 -1.275" euler="0 0 7.76517" mass="2.5">
       <prefab name="upper_arm_fr" />
@@ -1116,27 +1124,33 @@
     <body name="shock_body_fr" pos="0.53748 0.3048 -1.275" euler="0 0 8.39293" mass="2">
       <prefab name="shock_body_fr" />
     </body>
-    <body name="lower_arm_rl" pos="-0.505 0.16293 1.275" euler="0 0 -177.27369" mass="4.5">
-      <prefab name="lower_arm_rl" />
+    <body name="lower_arm_fr" pos="0.485 0.16608 -1.275" euler="0 0 -2.72631" mass="4.5">
+      <prefab name="lower_arm_fr" />
     </body>
     <body name="upper_arm_rl" pos="-0.555 0.53793 1.275" euler="0 0 172.23483" mass="2.5">
       <prefab name="upper_arm_rl" />
     </body>
-    <body name="upright_rl" pos="-0.69 0.35293 1.275" euler="0 0 -7.12502" mass="11">
+    <body name="upright_rl" pos="-0.69 0.35293 1.28" euler="-1.42104 -0.08845 -7.12282" mass="11">
       <prefab name="upright_rl" />
     </body>
     <body name="wheel_rl" pos="-0.795 0.32293 1.275" mass="31" inertia="1.6 1 1">
       <prefab name="wheel_rl" />
       <softtire radius="0.3376" width="0.275" rimradius="0.2413" rimwidth="0.2540" force="tire_rl" segments="64" rows="8" sidewall="4" />
     </body>
-    <body name="tie_rod_rl" pos="-0.51 0.25593 1.135" euler="0 0 -179.07096" mass="1">
+    <body name="tie_rod_rl" pos="-0.51 0.25393 1.135" euler="0 0 -179.6903" mass="1">
       <prefab name="tie_rod_rl" />
     </body>
-    <body name="shock_rod_rl" pos="-0.50252 0.67422 1.405" euler="0 0 -8.39293" mass="1.2">
+    <body name="shock_rod_rl" pos="-0.50252 0.67422 1.3683" euler="0 0 -8.39293" mass="1.2">
       <prefab name="shock_rod_rl" />
     </body>
-    <body name="shock_body_rl" pos="-0.55748 0.30165 1.405" euler="0 0 -8.39293" mass="2">
+    <body name="shock_body_rl" pos="-0.55748 0.30165 1.3683" euler="0 0 -8.39293" mass="2">
       <prefab name="shock_body_rl" />
+    </body>
+    <body name="lower_front_rl" pos="-0.52 0.16293 1.135" euler="165.17177 -22.2798 -177.06433" mass="1.6">
+      <prefab name="lower_front_rl" />
+    </body>
+    <body name="lower_rear_rl" pos="-0.505 0.15793 1.375" euler="-151.86273 5.4388 -178.63607" mass="3">
+      <prefab name="lower_rear_rl" />
     </body>
     <body name="hs_in_rl" pos="-0.27875 0.32293 1.275" euler="180 0 180" mass="2.5">
       <prefab name="hs_in_rl" />
@@ -1144,27 +1158,30 @@
     <body name="hs_out_rl" pos="-0.55625 0.32293 1.275" euler="180 0 180" mass="2.5">
       <prefab name="hs_out_rl" />
     </body>
-    <body name="lower_arm_rr" pos="0.505 0.16293 1.275" euler="0 0 -2.72631" mass="4.5">
-      <prefab name="lower_arm_rr" />
-    </body>
     <body name="upper_arm_rr" pos="0.555 0.53793 1.275" euler="0 0 7.76517" mass="2.5">
       <prefab name="upper_arm_rr" />
     </body>
-    <body name="upright_rr" pos="0.69 0.35293 1.275" euler="0 0 7.12502" mass="11">
+    <body name="upright_rr" pos="0.69 0.35293 1.28" euler="-1.42104 0.08845 7.12282" mass="11">
       <prefab name="upright_rr" />
     </body>
     <body name="wheel_rr" pos="0.795 0.32293 1.275" mass="31" inertia="1.6 1 1">
       <prefab name="wheel_rr" />
       <softtire radius="0.3376" width="0.275" rimradius="0.2413" rimwidth="0.2540" force="tire_rr" segments="64" rows="8" sidewall="4" />
     </body>
-    <body name="tie_rod_rr" pos="0.51 0.25593 1.135" euler="0 0 -0.92904" mass="1">
+    <body name="tie_rod_rr" pos="0.51 0.25393 1.135" euler="0 0 -0.3097" mass="1">
       <prefab name="tie_rod_rr" />
     </body>
-    <body name="shock_rod_rr" pos="0.50252 0.67422 1.405" euler="0 0 8.39293" mass="1.2">
+    <body name="shock_rod_rr" pos="0.50252 0.67422 1.3683" euler="0 0 8.39293" mass="1.2">
       <prefab name="shock_rod_rr" />
     </body>
-    <body name="shock_body_rr" pos="0.55748 0.30165 1.405" euler="0 0 8.39293" mass="2">
+    <body name="shock_body_rr" pos="0.55748 0.30165 1.3683" euler="0 0 8.39293" mass="2">
       <prefab name="shock_body_rr" />
+    </body>
+    <body name="lower_front_rr" pos="0.52 0.16293 1.135" euler="0.5782 -22.2798 -2.93567" mass="1.6">
+      <prefab name="lower_front_rr" />
+    </body>
+    <body name="lower_rear_rr" pos="0.505 0.15793 1.375" euler="-0.06479 5.4388 -1.36393" mass="3">
+      <prefab name="lower_rear_rr" />
     </body>
     <body name="hs_in_rr" pos="0.27875 0.32293 1.275" mass="2.5">
       <prefab name="hs_in_rr" />
@@ -1212,10 +1229,10 @@
     <joint name="engine_mount" type="weld" body1="block" body2="chassis" anchor="0 0.375 -1.275" />
     <joint name="rack" type="slide" body1="rack" body2="chassis" anchor="0 0.26008 -1.135" axis="1 0 0" motor="position" target="0" />
     <joint name="propshaft" type="hinge" body1="propshaft" body2="chassis" anchor="0 0.375 0.4575" axis="0 0 1" motor="speed" target="0" />
-    <joint name="lower_pivot_fl" type="hinge" body1="lower_arm_fl" body2="chassis" anchor="-0.275 0.17608 -1.275" axis="0 0 1" />
     <joint name="upper_pivot_fl" type="hinge" body1="upper_arm_fl" body2="chassis" anchor="-0.425 0.52608 -1.275" axis="0 0 1" />
-    <joint name="lower_ball_fl" type="ball" body1="upright_fl" body2="lower_arm_fl" anchor="-0.695 0.15608 -1.275" axis="0.12403 0.99228 0" />
     <joint name="upper_ball_fl" type="ball" body1="upright_fl" body2="upper_arm_fl" anchor="-0.645 0.55608 -1.275" axis="0.12403 0.99228 0" />
+    <joint name="lower_pivot_fl" type="hinge" body1="lower_arm_fl" body2="chassis" anchor="-0.275 0.17608 -1.275" axis="0 0 1" />
+    <joint name="lower_ball_fl" type="ball" body1="upright_fl" body2="lower_arm_fl" anchor="-0.695 0.15608 -1.275" axis="0.12403 0.99228 0" />
     <joint name="tie_rod_inner_fl" type="universal" body1="tie_rod_fl" body2="rack" anchor="-0.305 0.26008 -1.135" axis="-0.99993 -0.01159 0" />
     <joint name="tie_rod_outer_fl" type="ball" body1="tie_rod_fl" body2="upright_fl" anchor="-0.65 0.25608 -1.135" axis="-0.99993 -0.01159 0" />
     <joint name="hub_fl" type="hinge" body1="wheel_fl" body2="upright_fl" anchor="-0.775 0.32608 -1.275" axis="1 0 0" />
@@ -1223,10 +1240,10 @@
     <joint name="strut_slide_fl" type="slide" body1="shock_body_fl" body2="shock_rod_fl" anchor="-0.51 0.49108 -1.275" axis="0.14596 0.98929 0" />
     <joint name="strut_bottom_fl" type="ball" body1="shock_body_fl" body2="lower_arm_fl" anchor="-0.555 0.18608 -1.275" axis="0.14596 0.98929 0" />
     <joint name="coil_fl" type="spring" body1="shock_body_fl" body2="shock_rod_fl" anchor="-0.48252 0.67737 -1.275" axis="0.14596 0.98929 0" distance="0.42981" stiffness="118343" damping="6485" />
-    <joint name="lower_pivot_fr" type="hinge" body1="lower_arm_fr" body2="chassis" anchor="0.275 0.17608 -1.275" axis="0 0 1" />
     <joint name="upper_pivot_fr" type="hinge" body1="upper_arm_fr" body2="chassis" anchor="0.425 0.52608 -1.275" axis="0 0 1" />
-    <joint name="lower_ball_fr" type="ball" body1="upright_fr" body2="lower_arm_fr" anchor="0.695 0.15608 -1.275" axis="-0.12403 0.99228 0" />
     <joint name="upper_ball_fr" type="ball" body1="upright_fr" body2="upper_arm_fr" anchor="0.645 0.55608 -1.275" axis="-0.12403 0.99228 0" />
+    <joint name="lower_pivot_fr" type="hinge" body1="lower_arm_fr" body2="chassis" anchor="0.275 0.17608 -1.275" axis="0 0 1" />
+    <joint name="lower_ball_fr" type="ball" body1="upright_fr" body2="lower_arm_fr" anchor="0.695 0.15608 -1.275" axis="-0.12403 0.99228 0" />
     <joint name="tie_rod_inner_fr" type="universal" body1="tie_rod_fr" body2="rack" anchor="0.305 0.26008 -1.135" axis="0.99993 -0.01159 0" />
     <joint name="tie_rod_outer_fr" type="ball" body1="tie_rod_fr" body2="upright_fr" anchor="0.65 0.25608 -1.135" axis="0.99993 -0.01159 0" />
     <joint name="hub_fr" type="hinge" body1="wheel_fr" body2="upright_fr" anchor="0.775 0.32608 -1.275" axis="1 0 0" />
@@ -1234,31 +1251,35 @@
     <joint name="strut_slide_fr" type="slide" body1="shock_body_fr" body2="shock_rod_fr" anchor="0.51 0.49108 -1.275" axis="-0.14596 0.98929 0" />
     <joint name="strut_bottom_fr" type="ball" body1="shock_body_fr" body2="lower_arm_fr" anchor="0.555 0.18608 -1.275" axis="-0.14596 0.98929 0" />
     <joint name="coil_fr" type="spring" body1="shock_body_fr" body2="shock_rod_fr" anchor="0.48252 0.67737 -1.275" axis="-0.14596 0.98929 0" distance="0.42981" stiffness="118343" damping="6485" />
-    <joint name="lower_pivot_rl" type="hinge" body1="lower_arm_rl" body2="chassis" anchor="-0.295 0.17293 1.275" axis="0 0 1" />
     <joint name="upper_pivot_rl" type="hinge" body1="upper_arm_rl" body2="chassis" anchor="-0.445 0.52293 1.275" axis="0 0 1" />
-    <joint name="lower_ball_rl" type="ball" body1="upright_rl" body2="lower_arm_rl" anchor="-0.715 0.15293 1.275" axis="0.12403 0.99228 0" />
-    <joint name="upper_ball_rl" type="ball" body1="upright_rl" body2="upper_arm_rl" anchor="-0.665 0.55293 1.275" axis="0.12403 0.99228 0" />
-    <joint name="tie_rod_inner_rl" type="universal" body1="tie_rod_rl" body2="chassis" anchor="-0.325 0.25893 1.135" axis="-0.99987 -0.01621 0" />
-    <joint name="tie_rod_outer_rl" type="ball" body1="tie_rod_rl" body2="upright_rl" anchor="-0.695 0.25293 1.135" axis="-0.99987 -0.01621 0" />
+    <joint name="upper_ball_rl" type="ball" body1="upright_rl" body2="upper_arm_rl" anchor="-0.665 0.55293 1.275" axis="0.124 0.99197 -0.0248" />
+    <joint name="lower_front_inner_rl" type="universal" body1="lower_front_rl" body2="chassis" anchor="-0.325 0.17293 1.055" axis="-0.92413 -0.04739 0.37913" />
+    <joint name="lower_front_outer_rl" type="ball" body1="lower_front_rl" body2="upright_rl" anchor="-0.715 0.15293 1.215" axis="-0.92413 -0.04739 0.37913" />
+    <joint name="lower_rear_inner_rl" type="universal" body1="lower_rear_rl" body2="chassis" anchor="-0.295 0.16293 1.395" axis="-0.99522 -0.0237 -0.09478" />
+    <joint name="lower_rear_outer_rl" type="ball" body1="lower_rear_rl" body2="upright_rl" anchor="-0.715 0.15293 1.355" axis="-0.99522 -0.0237 -0.09478" />
+    <joint name="tie_rod_inner_rl" type="universal" body1="tie_rod_rl" body2="chassis" anchor="-0.325 0.25493 1.135" axis="-0.99999 -0.00541 0" />
+    <joint name="tie_rod_outer_rl" type="ball" body1="tie_rod_rl" body2="upright_rl" anchor="-0.695 0.25293 1.135" axis="-0.99999 -0.00541 0" />
     <joint name="hub_rl" type="hinge" body1="wheel_rl" body2="upright_rl" anchor="-0.795 0.32293 1.275" axis="1 0 0" />
-    <joint name="strut_top_rl" type="universal" body1="shock_rod_rl" body2="chassis" anchor="-0.485 0.79293 1.405" axis="0.14596 0.98929 0" />
-    <joint name="strut_slide_rl" type="slide" body1="shock_body_rl" body2="shock_rod_rl" anchor="-0.53 0.48793 1.405" axis="0.14596 0.98929 0" />
-    <joint name="strut_bottom_rl" type="ball" body1="shock_body_rl" body2="lower_arm_rl" anchor="-0.575 0.18293 1.405" axis="0.14596 0.98929 0" />
-    <joint name="coil_rl" type="spring" body1="shock_body_rl" body2="shock_rod_rl" anchor="-0.50252 0.67422 1.405" axis="0.14596 0.98929 0" distance="0.41845" stiffness="124420" damping="6036" />
+    <joint name="strut_top_rl" type="universal" body1="shock_rod_rl" body2="chassis" anchor="-0.485 0.79293 1.3683" axis="0.14596 0.98929 0" />
+    <joint name="strut_slide_rl" type="slide" body1="shock_body_rl" body2="shock_rod_rl" anchor="-0.53 0.48793 1.3683" axis="0.14596 0.98929 0" />
+    <joint name="strut_bottom_rl" type="ball" body1="shock_body_rl" body2="lower_rear_rl" anchor="-0.575 0.18293 1.3683" axis="0.14596 0.98929 0" />
+    <joint name="coil_rl" type="spring" body1="shock_body_rl" body2="shock_rod_rl" anchor="-0.50252 0.67422 1.3683" axis="0.14596 0.98929 0" distance="0.41895" stiffness="121447" damping="5892" />
     <joint name="hs_inner_rl" type="universal" body1="hs_in_rl" body2="chassis" anchor="-0.14 0.32293 1.275" axis="-1 0 0" />
     <joint name="hs_slide_rl" type="slide" body1="hs_out_rl" body2="hs_in_rl" anchor="-0.4175 0.32293 1.275" axis="-1 0 0" />
     <joint name="hs_outer_rl" type="ball" body1="hs_out_rl" body2="upright_rl" anchor="-0.695 0.32293 1.275" axis="-1 0 0" />
-    <joint name="lower_pivot_rr" type="hinge" body1="lower_arm_rr" body2="chassis" anchor="0.295 0.17293 1.275" axis="0 0 1" />
     <joint name="upper_pivot_rr" type="hinge" body1="upper_arm_rr" body2="chassis" anchor="0.445 0.52293 1.275" axis="0 0 1" />
-    <joint name="lower_ball_rr" type="ball" body1="upright_rr" body2="lower_arm_rr" anchor="0.715 0.15293 1.275" axis="-0.12403 0.99228 0" />
-    <joint name="upper_ball_rr" type="ball" body1="upright_rr" body2="upper_arm_rr" anchor="0.665 0.55293 1.275" axis="-0.12403 0.99228 0" />
-    <joint name="tie_rod_inner_rr" type="universal" body1="tie_rod_rr" body2="chassis" anchor="0.325 0.25893 1.135" axis="0.99987 -0.01621 0" />
-    <joint name="tie_rod_outer_rr" type="ball" body1="tie_rod_rr" body2="upright_rr" anchor="0.695 0.25293 1.135" axis="0.99987 -0.01621 0" />
+    <joint name="upper_ball_rr" type="ball" body1="upright_rr" body2="upper_arm_rr" anchor="0.665 0.55293 1.275" axis="-0.124 0.99197 -0.0248" />
+    <joint name="lower_front_inner_rr" type="universal" body1="lower_front_rr" body2="chassis" anchor="0.325 0.17293 1.055" axis="0.92413 -0.04739 0.37913" />
+    <joint name="lower_front_outer_rr" type="ball" body1="lower_front_rr" body2="upright_rr" anchor="0.715 0.15293 1.215" axis="0.92413 -0.04739 0.37913" />
+    <joint name="lower_rear_inner_rr" type="universal" body1="lower_rear_rr" body2="chassis" anchor="0.295 0.16293 1.395" axis="0.99522 -0.0237 -0.09478" />
+    <joint name="lower_rear_outer_rr" type="ball" body1="lower_rear_rr" body2="upright_rr" anchor="0.715 0.15293 1.355" axis="0.99522 -0.0237 -0.09478" />
+    <joint name="tie_rod_inner_rr" type="universal" body1="tie_rod_rr" body2="chassis" anchor="0.325 0.25493 1.135" axis="0.99999 -0.00541 0" />
+    <joint name="tie_rod_outer_rr" type="ball" body1="tie_rod_rr" body2="upright_rr" anchor="0.695 0.25293 1.135" axis="0.99999 -0.00541 0" />
     <joint name="hub_rr" type="hinge" body1="wheel_rr" body2="upright_rr" anchor="0.795 0.32293 1.275" axis="1 0 0" />
-    <joint name="strut_top_rr" type="universal" body1="shock_rod_rr" body2="chassis" anchor="0.485 0.79293 1.405" axis="-0.14596 0.98929 0" />
-    <joint name="strut_slide_rr" type="slide" body1="shock_body_rr" body2="shock_rod_rr" anchor="0.53 0.48793 1.405" axis="-0.14596 0.98929 0" />
-    <joint name="strut_bottom_rr" type="ball" body1="shock_body_rr" body2="lower_arm_rr" anchor="0.575 0.18293 1.405" axis="-0.14596 0.98929 0" />
-    <joint name="coil_rr" type="spring" body1="shock_body_rr" body2="shock_rod_rr" anchor="0.50252 0.67422 1.405" axis="-0.14596 0.98929 0" distance="0.41845" stiffness="124420" damping="6036" />
+    <joint name="strut_top_rr" type="universal" body1="shock_rod_rr" body2="chassis" anchor="0.485 0.79293 1.3683" axis="-0.14596 0.98929 0" />
+    <joint name="strut_slide_rr" type="slide" body1="shock_body_rr" body2="shock_rod_rr" anchor="0.53 0.48793 1.3683" axis="-0.14596 0.98929 0" />
+    <joint name="strut_bottom_rr" type="ball" body1="shock_body_rr" body2="lower_rear_rr" anchor="0.575 0.18293 1.3683" axis="-0.14596 0.98929 0" />
+    <joint name="coil_rr" type="spring" body1="shock_body_rr" body2="shock_rod_rr" anchor="0.50252 0.67422 1.3683" axis="-0.14596 0.98929 0" distance="0.41895" stiffness="121447" damping="5892" />
     <joint name="hs_inner_rr" type="universal" body1="hs_in_rr" body2="chassis" anchor="0.14 0.32293 1.275" axis="1 0 0" />
     <joint name="hs_slide_rr" type="slide" body1="hs_out_rr" body2="hs_in_rr" anchor="0.4175 0.32293 1.275" axis="1 0 0" />
     <joint name="hs_outer_rr" type="ball" body1="hs_out_rr" body2="upright_rr" anchor="0.695 0.32293 1.275" axis="1 0 0" />
