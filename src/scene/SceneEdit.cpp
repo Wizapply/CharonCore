@@ -1477,8 +1477,7 @@ void Scene::applyEditorOp(const EditorState::Op& op) {
     }
 
     // ---- 車輪の部品（Inspector の「車輪」節）-----------------------------------
-    //   vehicle.enable    {index, on}       … on: 車輪が無ければ箱の大きさに合わせた 4 輪と駆動系を
-    //                                          付ける / off: 車輪・スタビ・舵・駆動系を全部外す
+    //   vehicle.clear     {index}           … 車輪・スタビ・舵・駆動系を全部外す
     //   vehicle.powertrain {index, on}      … 駆動系を付ける / 外す
     //   vehicle.wheel.add {index, from}     … 車輪を足す（from の車輪を左右反対へ写す。無ければ
     //                                          最後の車輪の写し）
@@ -1498,38 +1497,25 @@ void Scene::applyEditorOp(const EditorState::Op& op) {
         {
             std::lock_guard<std::mutex> lk(objectsMutex_);
             wizengine::vehicle::VehicleDesc v = obj.desc.vehicle;
-            if (op.kind == "vehicle.enable") {
-                if (ed::jsonBool(a, "on", true)) {
-                    if (v.wheels.empty()) {
-                        // 既定の 4 輪を、箱の下面の四隅（少し内側）へ置く。
-                        v = wizengine::vehicle::defaultVehicleDesc();
-                        const ed::Vec3d& sz = obj.desc.size;
-                        const double hx = std::max(0.2, sz.x * 0.5);
-                        const double hz = std::max(0.3, sz.z * 0.31);
-                        const double y = -std::max(0.05, sz.y * 0.3);
-                        for (auto& w : v.wheels) {
-                            w.x = w.x < 0.0 ? -hx : hx;
-                            w.z = w.z < 0.0 ? -hz : hz;
-                            w.y = y;
-                        }
-                    }
-                    status = who + " に車輪と駆動系を付けました";
-                } else {
-                    v = wizengine::vehicle::VehicleDesc{};
-                    status = who + " の車輪を外しました";
-                }
+            if (op.kind == "vehicle.clear") {
+                v = wizengine::vehicle::VehicleDesc{};
+                status = who + " の車輪の部品を全部外しました";
             } else if (op.kind == "vehicle.powertrain") {
                 v.hasPowertrain = ed::jsonBool(a, "on", true);
                 status = who + (v.hasPowertrain ? " に駆動系を付けました" : " の駆動系を外しました");
             } else if (op.kind == "vehicle.wheel.add") {
+                // 部品 1 つずつ: 写す元が無ければ既定値の車輪 1 本を物の下面の中心へ
+                // （組み上がった車の構成は持たない）。写す元があれば左右反対の位置へ
+                // （真ん中の車輪なら 1 m 後ろへ）。
                 wizengine::vehicle::WheelDesc w;
+                w.x = 0.0;
+                w.y = -obj.desc.size.y * 0.5;
+                w.z = 0.0;
                 const int from = v.wheelIndex(ed::jsonString(a, "from", ""));
                 if (from >= 0) {
                     w = v.wheels[std::size_t(from)];
-                    w.x = -w.x;  // 左右反対の位置
-                } else if (!v.wheels.empty()) {
-                    w = v.wheels.back();
-                    w.z += 1.0;
+                    if (w.x != 0.0) w.x = -w.x;
+                    else w.z += 1.0;
                 }
                 w.name = ed::jsonString(a, "name", "");
                 if (w.name.empty()) {

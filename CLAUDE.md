@@ -1303,11 +1303,14 @@ Chrono の車体へ「点に掛かる力」として積む（`PhysicsWorld::appl
   `"aR"`、group = "a"、brake = `<vehicle brake>` × 軸の brake / handbrake の倍率、スタビは軸ごと
   1 本）= プレハブの古いソケット `wheel:<軸>:<L|R>` は `wheel:aL` として引ける（`parseWheelSocket`）。
   同梱の vehicle / terrain / forest は書き直した（車輪 fl fr rl rr、group front / rear）。
-  **Inspector の「車輪」節**（`renderVehicleSection`）: 車輪を付ける / 外す（`edit.vehicle.enable` =
-  箱の下面の四隅へ既定の 4 輪 + 駆動系）・駆動系の有無（`edit.vehicle.powertrain`）・車輪ごとの
-  カード（位置・舵角・ブレーキ・ハンド・半径・幅・デフの組・駆動輪・ソフトタイヤ・剛性・空気圧 =
-  `edit.vehicle.wheel.set {wheel, …}`、＋ 反対側 = `wheel.add {from}`、🗑 = `wheel.remove`）・
-  ＋ 車輪を足す。サス・エンジン・ギア・デフ・スタビの数値は 📄 XML。設計値を変えたら
+  **Inspector の「車輪」節**（`renderVehicleSection`）は**部品だけを足す・外す**（組み上がった「車」の
+  構成は C++ にもブラウザにも持たない。以前の「車輪を付ける」= 既定の 4 輪 + 駆動系を入れる
+  `defaultVehicleDesc` と `edit.vehicle.enable` は廃止）: ＋ 車輪を足す（`edit.vehicle.wheel.add` = 既定値の
+  車輪 1 本を物の下面の中心へ）・車輪ごとのカード（位置・舵角・ブレーキ・ハンド・半径・幅・デフの組・
+  駆動輪・ソフトタイヤ・剛性・空気圧 = `edit.vehicle.wheel.set {wheel, …}`、＋ 反対側 = `wheel.add {from}`
+  = 左右反対の位置へ写す（真ん中の車輪は 1 m 後ろへ）、🗑 = `wheel.remove`）・駆動系の有無（車輪がある
+  ときだけ、`edit.vehicle.powertrain`）・🗑 全部外す（`edit.vehicle.clear`）。4 輪の車は同梱シーンの車を
+  写すか、1 本足して反対側に写して組む。サス・エンジン・ギア・デフ・スタビの数値は 📄 XML。設計値を変えたら
   `EditorState::bumpVehicleVersion()`（edit.vehicle.* と読込）で VehicleComponent が車輪の
   モデルを作り直す。`/scene` の selected に `vehicleWheels`（車輪ごとの要点）・
   `vehiclePowertrain`、プレハブ編集の `prefabEdit.wheels`（ソケットに選べる車輪の名前）。

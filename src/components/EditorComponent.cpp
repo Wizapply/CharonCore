@@ -985,11 +985,11 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
     }
 
     // ---- 車輪の部品（Inspector の「車輪」節）--------------------------------
-    // vehicle.enable / vehicle.powertrain / vehicle.wheel.add / remove / set（中身は
+    // vehicle.clear / vehicle.powertrain / vehicle.wheel.add / remove / set（中身は
     // Scene::applyEdit の「車輪の部品」の節）。対象は index（省略時は選択中のオブジェクト）。
     // 値は物理スレッドが型を信じない取り出し（jsonNumber など）で読むので、送られてきた
     // キーをそのまま積む。
-    if (what == "vehicle.enable" || what == "vehicle.powertrain" || what == "vehicle.wheel.add" ||
+    if (what == "vehicle.clear" || what == "vehicle.powertrain" || what == "vehicle.wheel.add" ||
         what == "vehicle.wheel.remove" || what == "vehicle.wheel.set") {
         int index = ed::jsonInt(msg, "index", -2);
         if (index == -2) index = selectionOf(scene, camIndex);

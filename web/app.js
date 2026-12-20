@@ -4153,12 +4153,6 @@
     if (!clean) return;
     send('edit.prefab.add', { name: clean });
   }
-  // Inspector の「車両」節。
-  function applyVehicleEnable(on) {
-    const sel = mySelectedDesc();
-    if (!sel) return;
-    send('edit.vehicle.enable', { index: sel.index, on: !!on });
-  }
   // ---- ソフトボディ（Inspector の節）----------------------------------------
   // 設定は edit.set の "soft" キー 1 個にまとめて送る（部分更新なので、触った
   // 欄の値だけが変わる）。サーバー側は変更があれば粒子を作り直す。
@@ -4211,6 +4205,10 @@
     send('edit.vehicle.' + cmd, Object.assign({ index: sel.index }, args || {}));
   }
   function applyVehiclePowertrain(on) { vehicleSend('powertrain', { on: !!on }); }
+  async function clearVehicleParts() {
+    if (!(await uiConfirm('車輪・スタビ・舵・駆動系を全部外しますか？', { danger: true, ok: '全部外す' }))) return;
+    vehicleSend('clear');
+  }
   function applyWheel(name, key, value) {
     const v = (typeof value === 'string' && key !== 'group' && key !== 'name')
       ? parseFloat(value) : value;
@@ -4234,9 +4232,8 @@
     const hint = document.getElementById('edVehicleHint');
     if (!box) return;
     if (!sel) { box.innerHTML = ''; vehicleSecKey = ''; return; }
-    setField('edVehicleOn', !!sel.vehicle);
-    hint.hidden = !sel.vehicle;
     const wheels = sel.vehicleWheels || [];
+    hint.hidden = !wheels.length;
     const key = sel.index + '|' + (sel.vehicle ? 1 : 0) + '|' + (sel.vehiclePowertrain ? 1 : 0) +
       '|' + JSON.stringify(wheels);
     if (key === vehicleSecKey) return;
@@ -4244,15 +4241,18 @@
     const act = document.activeElement;
     if (act && box.contains(act) && act.tagName === 'INPUT' && act.type !== 'checkbox') return;
     vehicleSecKey = key;
-    if (!sel.vehicle) { box.innerHTML = ''; return; }
     const r2 = (v) => Math.round(v * 1000) / 1000;
     const num = (id, v, onch, step, w) =>
       '<input id="' + id + '" class="num" type="number" step="' + step + '" value="' + v + '"' +
       (w ? ' style="max-width:' + w + '"' : '') + ' onchange="' + onch + '">';
-    let h = '<div class="edRow"><span>駆動系（エンジン・変速機・デフ）</span>' +
-      '<input type="checkbox"' + (sel.vehiclePowertrain ? ' checked' : '') +
-      ' title="駆動系のある物は driven の車輪を回し、ブラウザの運転（W/S/A/D）を受ける"' +
-      ' onchange="applyVehiclePowertrain(this.checked)"></div>';
+    // 部品だけを足す・外す（組み上がった車の設定は持たない）。駆動系は車輪があるときだけ。
+    let h = '';
+    if (wheels.length || sel.vehiclePowertrain) {
+      h += '<div class="edRow"><span>駆動系（エンジン・変速機・デフ）</span>' +
+        '<input type="checkbox"' + (sel.vehiclePowertrain ? ' checked' : '') +
+        ' title="駆動系のある物は driven の車輪を回し、ブラウザの運転（W/S/A/D）を受ける"' +
+        ' onchange="applyVehiclePowertrain(this.checked)"></div>';
+    }
     wheels.forEach((w, i) => {
       const nm = ndEsc(w.name);
       const q = "'" + nm + "'";
@@ -4288,7 +4288,10 @@
           : '') +
         '</div></div>';
     });
-    h += '<div class="edRow btnRow"><button onclick="vehicleSend(\'wheel.add\')">＋ 車輪を足す</button></div>';
+    h += '<div class="edRow btnRow"><button title="既定値の車輪を 1 本、物の下面の中心に足す（位置と値は下で直す）"' +
+      ' onclick="vehicleSend(\'wheel.add\')">＋ 車輪を足す</button>' +
+      ((wheels.length || sel.vehiclePowertrain)
+        ? '<button class="danger" onclick="clearVehicleParts()">🗑 全部外す</button>' : '') + '</div>';
     box.innerHTML = h;
   }
   function currentAsset() {

@@ -47,29 +47,6 @@ DiffKind diffKindFromName(const std::string& s, DiffKind fallback) {
     return fallback;
 }
 
-VehicleDesc defaultVehicleDesc() {
-    // 前輪操舵・後輪駆動の 4 輪（ホイールベース 2.6 m・トレッド 1.6 m）。ブレーキは
-    // 前 2500・後 1625 N·m（前寄り）、ハンドブレーキは後ろだけ。
-    VehicleDesc d;
-    auto wheel = [](const char* name, double x, double z, bool front) {
-        WheelDesc w;
-        w.name = name;
-        w.x = x;
-        w.z = z;
-        w.steerDeg = front ? 32.0 : 0.0;
-        w.driven = !front;
-        w.group = front ? "front" : "rear";
-        w.brakeTorque = front ? 2500.0 : 1625.0;
-        w.handbrakeTorque = front ? 0.0 : 2500.0;
-        return w;
-    };
-    d.wheels = {wheel("fl", -0.8, -1.3, true), wheel("fr", 0.8, -1.3, true),
-                wheel("rl", -0.8, 1.3, false), wheel("rr", 0.8, 1.3, false)};
-    d.antiRolls = {AntiRollDesc{"fl", "fr", 6000.0}, AntiRollDesc{"rl", "rr", 6000.0}};
-    d.hasPowertrain = true;
-    return d;
-}
-
 void clampSoftTire(TireDesc& t) {
     auto cl = [](double& v, double lo, double hi) {
         if (!std::isfinite(v)) v = lo;

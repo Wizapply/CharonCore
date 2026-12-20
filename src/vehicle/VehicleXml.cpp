@@ -425,7 +425,8 @@ VehicleDesc vehicleFromLegacyXml(const xml::Element& e, xml::Warn& warn) {
         antiRollDefault = s->number("antiroll", antiRollDefault);
     }
 
-    // 軸の既定（以前の defaultVehicleDesc: 前 z 1.3 操舵 32°・後 z -1.3 駆動）。
+    // <axle> を 1 本も書かない古い文書の軸（以前の書式の既定 = 前 z 1.3 操舵 32°・後 z -1.3
+    // 駆動）。古い文書をそのまま読むためだけの値。
     struct Axle {
         double z = 1.3, y = -0.15, halfTrack = 0.8, steer = 0.0, ackermann = 1.0;
         bool driven = false;
