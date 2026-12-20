@@ -29,6 +29,9 @@ bool sameTerrainName(const std::string& a, const std::string& b);
 // 一覧の 1 件（見出しだけを読んだ値）。
 struct TerrainEntry {
     std::string name;
+    // ファイルのパス（サブフォルダに置いた物も。名前はテレインの中で一つだけ = 同じ名前の
+    // ファイルが 2 つあればパスの順で先の物）。
+    std::filesystem::path path;
     TerrainGuid guid;
     int resolution = 0;
     float size = 0.0f;
@@ -145,7 +148,8 @@ public:
     // true を返す名前もふさがっている扱い。上限まで空かなければ空文字列。
     std::string uniqueName(const std::string& base, const NameInUse& inUse = {}) const;
 
-    // 名前のファイルのパス。name が正規化済みの名前でなければ空のパス。
+    // 名前のファイルのパス（一覧にあればその場所 = サブフォルダも、無ければ dir の直下 =
+    // 新しく作る置き場）。name が正規化済みの名前でなければ空のパス。
     std::filesystem::path pathFor(const std::string& name) const;
 
 private:

@@ -232,6 +232,21 @@ void HttpServer::registerRoutes(httplib::Server& srv,
         res.set_content(provider ? provider() : "{}", "application/json");
     });
 
+    // アセットパネルのフォルダの木（JSON）。
+    srv.Get(prefix + "/assets/tree", [this](const httplib::Request&, httplib::Response& res) {
+        std::function<std::string()> provider;
+        {
+            std::lock_guard<std::mutex> lock(offerMutex_);
+            provider = assetTreeProvider_;
+        }
+        if (!provider) {
+            res.status = 503;
+            return;
+        }
+        res.set_header("Cache-Control", "no-store");
+        res.set_content(provider(), "application/json");
+    });
+
     // シーン文書（XML）。保存ファイルと同じ中身を、保存せずに読む口。
     srv.Get(prefix + "/scene.xml", [this](const httplib::Request&,
                                           httplib::Response& res) {
@@ -486,6 +501,11 @@ void HttpServer::setStatsProvider(std::function<std::string()> provider) {
 void HttpServer::setSceneProvider(std::function<std::string()> provider) {
     std::lock_guard<std::mutex> lock(offerMutex_);
     sceneProvider_ = std::move(provider);
+}
+
+void HttpServer::setAssetTreeProvider(std::function<std::string()> provider) {
+    std::lock_guard<std::mutex> lock(offerMutex_);
+    assetTreeProvider_ = std::move(provider);
 }
 
 void HttpServer::setSceneXmlProvider(std::function<std::string()> provider) {

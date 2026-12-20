@@ -1760,6 +1760,12 @@ void Scene::applyEditorOp(const EditorState::Op& op) {
         return;
     }
 
+    // アセットパネルのフォルダの操作（作成・移動・名前の変更）。
+    if (op.kind.rfind("asset.", 0) == 0) {
+        applyAssetFolderOp(op.kind, a);
+        return;
+    }
+
     // 水面と流体粒子（Inspector の secWater / secFluid 節・ギズモ以外の操作とアセットパネルのタイル）。
     if (op.kind == "water") {
         applyWaterOp(a);

@@ -132,6 +132,8 @@ set(WIZ_SCENE_SOURCES
     ${CHARON_ROOT}/src/scene/SceneXrUi.cpp
     ${CHARON_ROOT}/src/scene/UiHit.cpp
     ${CHARON_ROOT}/src/scene/AssetUpload.cpp
+    ${CHARON_ROOT}/src/scene/AssetFolders.cpp
+    ${CHARON_ROOT}/src/scene/SceneAssetFolders.cpp
     ${CHARON_ROOT}/src/scene/SharedAssetFile.cpp
     ${CHARON_ROOT}/src/scene/SoftLattice.cpp
     ${CHARON_ROOT}/src/scene/UiFiles.cpp

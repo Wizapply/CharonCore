@@ -934,6 +934,12 @@ private:
     bool resetFluid();
     // edit.water / edit.fluid（部分更新。"present": false で節ごと外す）。PHYSICS。
     void applyWaterOp(const nlohmann::json& args);
+    // アセットパネルのフォルダの操作（edit.asset.mkdir / move / rename。SceneAssetFolders.cpp）。
+    // 本当のファイルを動かし、assets/ の中の参照と開いているシーンの参照を書き換える。
+    void applyAssetFolderOp(const std::string& kind, const nlohmann::json& args);
+    // 保存していないグローバルの資産（共通イベント・計算式・プレハブ・ノード＆ビーム構造）の
+    // 編集があるか（シーンを読み直すと消えるので、読み直す前に確かめる）。
+    bool libraryEditsPending();
     void applyFluidOp(const nlohmann::json& args);
     // /scene の water・fluid・fluidStatus（どのスレッドからでも。EditorState と
     // poseMutex_ のロックを順に取る）。

@@ -41,9 +41,17 @@
       '@' + e.cur.name + (e.cur.dirty ? '*' : '') + (isOpenTerrain(e.cur.name) ? '' : '!');
   }
   function renderTerrainTiles() {
-    const e = terrainTileEntries();
     let html = '';
+    for (const t of terrainTileMap().values()) html += t;
+    return html;
+  }
+  // テレインのタイルを名前で引く表（アセットパネルのフォルダの見え方が、そのフォルダにある
+  // .terrain のぶんだけを並べるため。assetfolders.js）。
+  function terrainTileMap() {
+    const e = terrainTileEntries();
+    const map = new Map();
     for (const f of e.list) {
+      let html = '';
       const cur = isOpenTerrain(f.name);
       const dirty = cur && e.cur.dirty;
       const title = '解像度 ' + f.resolution + ' ／ 全幅 ' + round2(f.size) +
@@ -55,8 +63,9 @@
         '" ondblclick="openTerrain(this.dataset.terrain)">' +
         '<span class="ico">⛰&#xFE0E;</span><span class="name">' + ndEsc(f.name) +
         (dirty ? ' *' : '') + '</span><span class="kind">terrain</span></div>';
+      map.set(f.name, html);
     }
-    return html;
+    return map;
   }
 
   // ---- 名前の変更（タイルのその場編集）--------------------------------------

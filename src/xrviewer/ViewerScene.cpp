@@ -9,6 +9,7 @@
 //   * ライトは「回転ゼロ = 真下」（scenemath::lightDirection）。
 // scene/SceneMath.h は Chrono（PhysicsWorld.h）を引くので使わず、同じ式を Filament の
 // 行列で書く。
+#include "core/AssetFind.h"
 #include "xrviewer/ViewerScene.h"
 
 #include <cmath>
@@ -273,7 +274,9 @@ Spawn spawnFrom(const ed::SceneDocument& doc) {
 
 bool loadScene(const std::string& sceneName, Renderer& renderer, Spawn& spawn,
                std::string& error) {
-    const std::string file = "scenes/" + sceneName + ".xml";
+    // サブフォルダに置いたシーンも名前で引く（core/AssetFind）。
+    std::string file = resolveAssetByStem("scenes", sceneName, ".xml");
+    if (file.empty()) file = "scenes/" + sceneName + ".xml";
     std::string text, reason;
     if (!readText(file, text, reason)) {
         error = "cannot read " + assetPath(file) + " (" + reason + ")";

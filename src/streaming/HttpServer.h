@@ -55,6 +55,9 @@ public:
     // 同じ MJCF 風の XML）。ブラウザで開けば、いま組んでいるシーンが
     // どういう文書になっているかがそのまま読める。
     void setSceneXmlProvider(std::function<std::string()> provider);
+    // "<prefix>/assets/tree": アセットパネルのフォルダの木（JSON。scene/AssetFolders の
+    // listTree）。ブラウザは /scene の assetTreeVersion が変わったときだけ読む。
+    void setAssetTreeProvider(std::function<std::string()> provider);
     // Served at "<prefix>/control?since=N": 制御器の記録（スコープ）の差分 JSON。
     // "<prefix>/control.csv?formula=名前": 1 つの制御器の記録を CSV で。
     // "<prefix>/control/values?formula=名前": その計算式のノードごとの今の値（JSON。ノード
@@ -121,6 +124,7 @@ private:
     std::function<std::string()> statsProvider_;
     std::function<std::string()> sceneProvider_;
     std::function<std::string()> sceneXmlProvider_;
+    std::function<std::string()> assetTreeProvider_;
     std::function<std::string(std::uint64_t)> controlProvider_;
     std::function<std::string(const std::string&)> controlCsvProvider_;
     std::function<std::string(const std::string&)> controlValuesProvider_;

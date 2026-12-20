@@ -248,10 +248,12 @@
     if (secObj) {
       const sel = typeof mySelectedDesc === 'function' ? mySelectedDesc() : null;
       const eKind = (typeof myEditorSel === 'function' && editing) ? myEditorSel().kind : 'none';
-      const show = !!sel && editorHere && eKind === 'none';
+      // 音源はコンポーネント: 付いている物にだけ節を出す（付けるのは Inspector の一番下の
+      // 「＋ コンポーネントを追加」）。
+      const mine = sel ? sources.filter((s) => s.body === sel.index) : [];
+      const show = !!sel && editorHere && eKind === 'none' && mine.length > 0;
       secObj.hidden = !show;
       if (show) {
-        const mine = sources.filter((s) => s.body === sel.index);
         audioRenderList(document.getElementById('auObjList'), mine, clips, 'obj', sel.index);
         const hint = document.getElementById('auObjHint');
         if (hint) {

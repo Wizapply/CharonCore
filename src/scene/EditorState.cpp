@@ -1,5 +1,7 @@
 #include "scene/EditorState.h"
 
+#include "core/AssetFind.h"
+
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
@@ -1153,25 +1155,22 @@ std::vector<std::string> EditorState::sceneFiles() const {
 }
 
 void EditorState::refreshSceneFiles() {
+    // .xml が今の形式、.json は旧形式（読み込みのみ）。一覧に出す名前は拡張子を
+    // 落としたもの（同名の新旧が両方あってもタイルは 1 個 = 読み込みは .xml を先に見る）。
+    // サブフォルダに置いたシーンも名前で引く（core/AssetFind）。
     std::vector<std::string> found;
-    std::error_code ec;
-    const std::filesystem::path dir(scenesDir());
-    if (std::filesystem::exists(dir, ec)) {
-        for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
-            if (ec) break;
-            if (!entry.is_regular_file(ec)) continue;
-            const std::string ext = entry.path().extension().string();
-            // .xml が今の形式、.json は旧形式（読み込みのみ）。一覧に出す
-            // 名前は拡張子を落としたものなので、同名の新旧が両方あっても
-            // タイルは 1 個になる（読み込みは .xml を先に見る）。
-            if (ext != ".xml" && ext != ".json") continue;
-            found.push_back(entry.path().stem().string());
+    for (const char* ext : {".xml", ".json"}) {
+        for (const auto& entry : wizengine::listAssetsByStem("scenes", ext)) {
+            found.push_back(entry.first);
         }
     }
     std::sort(found.begin(), found.end());
     found.erase(std::unique(found.begin(), found.end()), found.end());
-    std::lock_guard<std::mutex> lk(mutex_);
-    files_.swap(found);
+    {
+        std::lock_guard<std::mutex> lk(mutex_);
+        files_.swap(found);
+    }
+    bumpAssetTree();
 }
 
 std::vector<std::string> EditorState::eventLibrary() const {
@@ -1281,6 +1280,7 @@ void EditorState::refreshLibraries() {
     nodeBeamLibrary_.swap(nb);
     meshLibrary_.swap(m);
     uiLibrary_.swap(u);
+    assetTreeVersion_.fetch_add(1);
 }
 
 std::string EditorState::formulaLibraryFile(const std::string& name) {
@@ -1307,13 +1307,14 @@ std::string EditorState::scenesDir() {
 std::string EditorState::scenePath(const std::string& name) {
     const std::string safe = sanitizeSceneName(name);
     if (safe.empty()) return {};
-    return scenesDir() + "/" + safe + ".xml";
+    // サブフォルダに置いたシーンも名前で引く。無ければ assets/scenes の直下（新しく保存）。
+    return wizengine::assetPath(wizengine::resolveAssetByStem("scenes", safe, ".xml"));
 }
 
 std::string EditorState::legacyScenePath(const std::string& name) {
     const std::string safe = sanitizeSceneName(name);
     if (safe.empty()) return {};
-    return scenesDir() + "/" + safe + ".json";
+    return wizengine::assetPath(wizengine::resolveAssetByStem("scenes", safe, ".json"));
 }
 
 bool EditorState::readJson(const std::string& path, nlohmann::json& doc,

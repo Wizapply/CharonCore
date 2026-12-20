@@ -407,6 +407,8 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
         // 今のシーンに無いものを「読み込める」タイルとして出す。
         ev["library"] = editor_.eventLibrary();
         // グローバル（ライブラリ）の一覧をまとめて（アセットパネルの「グローバル」）。
+        // アセットパネルのフォルダの木の版（中身は GET <prefix>/assets/tree。変わったときだけ読む）。
+        j["assetTreeVersion"] = editor_.assetTreeVersion();
         j["library"] = {{"events", editor_.eventLibrary()},
                         {"formulas", editor_.formulaLibrary()},
                         {"prefabs", editor_.prefabLibrary()},

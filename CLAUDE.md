@@ -287,9 +287,20 @@ PhysicsWorld.step(dt)
   `renderEditor()` が表示する。**Inspector は「選択しているオブジェクトの
   内容」だけ**: Transform・質量・固定・色（メッシュ = glTF / スプラットには「当たり判定」=
   凸包 / 三角メッシュ / 球 / なし）に加え、**付いているイベント
-  アセットの一覧**（付ける / 外す。シーン全体ぶんは World タブの World 節）と、ジョイント節も
-  選択時のみ表示し、一覧は選択が関わるものに絞る（どのジョイントにも地面でない体が
-  必ずあるので、どれかを選べば必ず一覧に届く）。ギズモの数値設定（スナップ・
+  アセットの一覧**（付ける / 外す。シーン全体ぶんは World タブの World 節）。**Inspector のコンポーネント**（Unity の Add Component
+  と同じ）: 車輪・ソフトボディ・オーディオソース・ジョイント・ケーブルの節は、その部品が付いている物にだけ出る（何も付いて
+  いない物に「車輪」の節や「車輪を足す」を出さない = 車輪は物に付ける部品の 1 つでしかない）。付けるのは
+  コンポーネントの節の下の「＋ コンポーネントを追加」（`secAddComp`、app.js の `addComponentMenu`）の
+  メニュー = 🛞 車輪（`edit.vehicle.wheel.add`）・🫧 ソフトボディ（`edit.set {soft: true}`、箱 / 球だけ）・
+  🔊 オーディオソース（`edit.audio.add`、何個でも）・🔗 ジョイント（節を開くだけ = `openJointComponent`。
+  関わるジョイントが無い物でも、開いた物を選んでいる間は節が出る。節の先頭が選択が関わるジョイントの一覧
+  （どのジョイントにも地面でない体が必ずあるので、どれかを選べば必ず一覧に届く）、その下が新しい
+  ジョイントの設定と「＋ 選択中と B を繋ぐ」）・🧵 ケーブル（ジョイントと同じ扱い = `openCableComponent`、
+  節の先頭が一覧、その下が新しいケーブルの設定と「＋ 選択中と B を繋ぐ / ＋ 垂らす」）・🧩 プレハブ（`edit.prefab.open` = 空のプレハブを作って
+  編集）。**相手 B は選択肢**（`edJointBSel`、地面 + 選んでいる物以外の物。ケーブルの節の `cbPartnerSel` と
+  同じ値 = `jointPartner` を共有）: 以前の「選択中を B に」（B を選んでから A を選び直す）は、選び直すと
+  ジョイントの節が消えるので廃止した。「＋ コンポーネントを追加」はコンポーネントの節の一番下（ケーブルの節の下）。付いている物・付けられない組み合わせ（ノード＆ビーム構造の物に車輪 / ソフトボディ）は灰色。
+  外すのは各節の 🗑。サーバーは変えていない（既存の edit.* を送るだけ）。ギズモの数値設定（スナップ・
   刻み・グリッド）は普段隠れた `secGizmo` 節で、ツールバー右端の ⚙
   （`gzSettings` → `toggleGizmoSettings()`）が開閉する。ブラウザ内の表示
   状態だけの話なのでサーバーには送らない。
@@ -720,8 +731,66 @@ PC 無しで HMD の上で動かすための殻。2 つの版がある:
 
 ## ローカルアセットとグローバルアセット（アセットパネル）
 
-アセットパネル（`renderAssets`）は **🧱 作成 / 📍 ローカル / 🌐 グローバル** の 3 区分
-（見出しは `.asSec`）。**タイルの操作（置く・使う・開く・読込）は全部ダブルクリック**で、
+アセットパネル（`renderAssets`）は **左にフォルダの木、右に開いている場所の中身**（Unity の Project
+ウィンドウ。`web/assetfolders.js`）。木は **🧱 作成**（組み込み）・**📍 このシーン**（ローカル = 中身が
+シーンの XML に入る物）・**📁 assets**（assets/ の**本物のフォルダ**。グローバル = 中身が assets/ の
+ファイル）。フォルダを開くとパンくず（assets ▸ models ▸ v6）・サブフォルダのタイル・ファイルのタイル
+（モデルは置ける・URDF などは取込・他は情報だけ）、名前で引くフォルダ（とそのサブフォルダ）は種類ごとのタイル（events =
+イベント、scenes = シーン…）。開いている場所と木の開閉はこのブラウザが覚える（localStorage）。
+- **フォルダの木はサーバーの `GET <prefix>/assets/tree`**（`scene/AssetFolders` の `listTree` = フォルダと
+  ファイルの種類、2 万件まで）。/scene には版 `assetTreeVersion` だけを載せ（`EditorState::bumpAssetTree`、
+  一覧の取り直し・取込・フォルダの操作で進む）、ブラウザは変わったときだけ取り直す。web・materials・
+  .filamat・ドットで始まる物は見せない。
+- **フォルダの作成・名前の変更・移動はサーバーが本当のファイルを動かす**（`edit.asset.mkdir {parent,
+  name}` / `edit.asset.rename {path, name}` / `edit.asset.move {paths, to}` → Op → 物理スレッドの
+  `Scene::applyAssetFolderOp` = `scene/SceneAssetFolders.cpp`。エディタモードだけ、名前は英数字と _ -、
+  ファイルの改名は拡張子を保つ）。ブラウザは右クリック（フォルダ = 開く / 新しいフォルダ / 名前を変更、
+  ファイル = 名前を変更、自由なフォルダの何もない所 = 新しいフォルダ）と、タイル・木のフォルダの
+  **ドラッグ**（`data-apath` → `data-dropdir` のフォルダのタイル・木の行）。
+- **移したら参照を書き換える**（`assetfolders::rewriteReferences`）: assets/ の下の .xml / .json の
+  引用符で囲んだ値が、動かしたパス（フォルダならその下も、`assets/` を前に付けた書き方も）と一致する
+  ところを新しいパスへ（シーン・プレハブ・UI・AI の目録など）、.terrain は読み直して層の画像と
+  散布物のモデルのパスを書き直す。**開いているシーン**がそのパスを使っていれば、今の中身（保存して
+  いない編集も込み = `documentXml`）を同じく書き換えて `loadDocument` で読み直す。読み直すと消える物
+  （保存していないテレインの編集・グローバルの資産の編集 = `Scene::libraryEditsPending`）があるときは、
+  ファイルを動かす前に断る（ステータスで「保存してから」）。ステータスに書き換えたファイルの一覧。
+- **名前で引くフォルダ**（🗂 scenes / events / formulas / prefabs / nodebeams / ui / terrains / transmissions）:
+  中のファイルは「名前 = 語幹」で引く約束で、**エンジンはサブフォルダまで名前で探す**（唯一の規則は
+  `core/AssetFind.h` の `listAssetsByStem` / `findAssetByStem` / `resolveAssetByStem`。名前はその種類の
+  中で一つだけ、同じ語幹が 2 つあればパスの順で先の物、まだ無い名前の置き場は種類のフォルダの直下）。
+  だから中にサブフォルダを作って整理できる。名前 → パスを作っていた所は全部これを通す: ライブラリ
+  （`sharedasset::libraryFile` / `listLibrary` = イベント・計算式・プレハブ・ノード＆ビーム構造・UI の
+  一覧・共通化・読み込み・削除）、シーン（`EditorState::scenePath` / `legacyScenePath` / `refreshSceneFiles` =
+  読込・保存（サブフォルダのシーンはその場所へ書き戻す）・起動シーン・イベントの LoadScene・バッチ実行、
+  XR ビューアの `ViewerScene`）、テレイン（`TerrainLibrary` が再帰で一覧を作り `TerrainEntry::path` を持つ。
+  `pathFor` は一覧の場所、改名・複製は元と同じフォルダ、ハイトマップの .raw / .png も同じフォルダ）、
+  AT のプリセット（`atPresetPath`）、取込（`assetupload::store` の上書きの確かめと置き場）。
+  ただし（`scene/AssetFolders` の `isFixed` / `isSealed`、一覧の `fixed` / `sealed`）:
+  * 種類のフォルダ自体（assets/events など）は動かせない・名前を変えられない（エンジンが決まった場所を読む）。
+  * 中の物は同じ種類のフォルダの中でだけ動かせる（events の物を prefabs へ・外の物を events へは移さない）。
+  * 中のファイルの名前は変えない（名前 = 資産の名前 = シーンが名前で参照している。テレインの改名は
+    そのタイルの右クリックの「名前を変更」）。整理用のサブフォルダの名前は変えてよい（参照のパスを書き換える）。
+  * **formulas/lib（計算式の関数ファイル）とその中は固定**（🔒）: `use "lib/名前"` で引く = パスが式の
+    テキストの中にあり、引用符の値の書き換えでは直せないため。
+  * 名前で引くフォルダの何もない所の右クリックは「新しいフォルダ」とその種類の新しい資産（置き場は直下）。
+  * ブラウザは名前で引くフォルダ（とサブフォルダ）にあるファイルを、その種類のタイル（`pieces.kinds` の
+    「名前 → タイル」= イベント・計算式・プレハブ・ノード＆ビーム構造（nodebeam.js の `byName`）・UI（ui.js の
+    `byName`）・テレイン（terrain-files.js の `terrainTileMap`）・シーン）にドラッグの印を足して並べる。
+    種類のフォルダの直下には、ファイルがまだ無い資産（保存していない新しいテレイン）も出す。
+  * 確認（Windows 実機の web モード・build/assets の試し用のファイル）: events / prefabs / scenes / terrains に
+    サブフォルダを作って移すと、一覧に名前のまま出て、シーンの `file=` が書き換わり、開いているシーンも
+    読み直される。サブフォルダのシーンを名前で読込・保存（その場所へ書き戻す）、サブフォルダのテレインを
+    開く・複製（同じフォルダに作る）、種類をまたぐ移動・資産のファイルの改名・種類のフォルダの移動・
+    formulas/lib の中への作成を断る、サブフォルダの名前の変更で参照が書き換わる。AT のプリセットを
+    サブフォルダに置いた確認は未（`atPresetPath` は同じ規則を通すだけ）。
+- **書くのは実行フォルダの assets/**（build/assets = リポジトリの assets/ の写し。保存したシーンと同じ =
+  リポジトリへは手で写す）。.gltf を単独で移すと、外の .bin への相対パスは切れる（フォルダごと移す）。
+- 確認（Windows 実機の web モード・build/assets の試し用のフォルダ）: フォルダの作成・フォルダの移動・
+  ファイルの改名で 2 つのシーンの参照と開いているシーンのメッシュが書き換わり、モデルがそのまま描かれる、
+  マウスのドラッグでフォルダを木の行へ移せる、右クリックの各メニュー。
+
+以前の **🧱 作成 / 📍 ローカル / 🌐 グローバル** の 3 区分（見出しは `.asSec`）は、この木の
+「作成」「このシーン」「assets」に置き換わった（下の説明の「ローカル」「グローバル」はその意味で読む）。**タイルの操作（置く・使う・開く・読込）は全部ダブルクリック**で、
 シングルクリックはタイルを選んで強調するだけ（`.asItem.pick`。パネルの上で何気なく押して
 物が増えないように）。作り方は `renderAssets` の `tile()` が呼び手の `onclick=` を
 `ondblclick=` に、説明の「クリック」を「ダブルクリック」に直す 1 か所（ui.js の UI の
@@ -1305,7 +1374,9 @@ Chrono の車体へ「点に掛かる力」として積む（`PhysicsWorld::appl
   同梱の vehicle / terrain / forest は書き直した（車輪 fl fr rl rr、group front / rear）。
   **Inspector の「車輪」節**（`renderVehicleSection`）は**部品だけを足す・外す**（組み上がった「車」の
   構成は C++ にもブラウザにも持たない。以前の「車輪を付ける」= 既定の 4 輪 + 駆動系を入れる
-  `defaultVehicleDesc` と `edit.vehicle.enable` は廃止）: ＋ 車輪を足す（`edit.vehicle.wheel.add` = 既定値の
+  `defaultVehicleDesc` と `edit.vehicle.enable` は廃止）。**車輪はコンポーネント**: 節は車輪か駆動系が付いている
+  物にだけ出て、最初の 1 本は Inspector の一番下の「＋ コンポーネントを追加」→ 🛞 車輪で付ける（下の
+  「Inspector のコンポーネント」の項）。節の中は ＋ 車輪をもう 1 本（`edit.vehicle.wheel.add` = 既定値の
   車輪 1 本を物の下面の中心へ）・車輪ごとのカード（位置・舵角・ブレーキ・ハンド・半径・幅・デフの組・
   駆動輪・ソフトタイヤ・剛性・空気圧 = `edit.vehicle.wheel.set {wheel, …}`、＋ 反対側 = `wheel.add {from}`
   = 左右反対の位置へ写す（真ん中の車輪は 1 m 後ろへ）、🗑 = `wheel.remove`）・駆動系の有無（車輪がある
@@ -3125,7 +3196,7 @@ Chrono の「中規模」の機能（新モジュールのリンクか設計変�
   `applySimSettings` が **admm に置き換える**（`ed::solverHandlesStiffness`。
   admm の内側の直接法は Pardiso / MUMPS があればそれ、無ければ SparseQR）。
   minres と直接法は線形ソルバなので `contact="smc"` のときだけ使える。編集は
-  Inspector の「ケーブル」節（edit.cable.add / remove / set、EditorState の
+  Inspector の「🧵 ケーブル」節（コンポーネント = 関わるケーブルがある物と、「＋ コンポーネントを追加」で開いた物にだけ出る。edit.cable.add / remove / set、EditorState の
   `cables()`）。オブジェクトを消すと端は固定点（-1）に付け替わる。
 - **直接法ソルバと HHT / Newmark（16）**: `<option solver="sparselu|sparseqr|
   pardiso|mumps">` と `integrator="hht|newmark"`。SparseLU / QR は Chrono
@@ -3675,7 +3746,8 @@ Window / OpenXR モード: ミキサーは 1 つ（耳 = 操作した窓のカ�
   （localStorage）。`?popup=1` の窓・PiP は音を出さない（PiP の回線は映像だけを頼む）。
   Inspector の ▶ 試聴だけはこのページの Web Audio（`/camN/clip?file=` を復号して 2D で
   1 回。エディタの道具なので同期とは無関係）。
-- **UI**: Inspector の「🔊 オーディオソース」節（`secAudioSrc`、選んだ物に付いた音源の
+- **UI**: Inspector の「🔊 オーディオソース」節（`secAudioSrc`。コンポーネント = 音源が付いている物にだけ
+  出る、最初の 1 個は「＋ コンポーネントを追加」→ 🔊 オーディオソース。選んだ物に付いた音源の
   カード: 名前・クリップ（▶ 試聴）・音量 / ピッチ・ループ / Play On Awake / ミュート・
   2D ⇄ 3D のスライダー・パン・距離・減衰・ドップラー・付け先のローカル位置・削除）と、
   World タブの「🔊 オーディオ」節（`secAudio`、耳の付け先（カメラ（各ページ）・
@@ -3998,8 +4070,9 @@ Chrono::Multicore の流体コンテナ（`ChFluidContainer`）が水を粒子�
 を書いたオブジェクト（`BodyDesc::hasSoft` / `soft` = `ed::SoftDesc`）が
 対象で、形（箱 / 球）と大きさ（size）が格子の外形、mass が全粒子の合計。
 サンプルは `assets/scenes/softbody.xml`、UI はアセットパネルの **🫧 Soft
-Box / Soft Ball** タイルと Inspector の「ソフトボディ」節（チェックで
-剛体⇄ソフトを切替、数値は edit.set の `soft` キー 1 個で部分更新）。
+Box / Soft Ball** タイルと Inspector の「🫧 ソフトボディ」節（コンポーネント = 付いている物にだけ出る。
+付けるのは「＋ コンポーネントを追加」→ 🫧 ソフトボディ = `edit.set {soft: true}`、外すのは節の
+「🗑 ソフトボディを外す」= `{soft: false}`、数値は edit.set の `soft` キー 1 個で部分更新）。
 
 - **格子は `softlattice::build(desc)` の純粋な計算**（Chrono も Filament も
   知らない）。1 軸 `res` 個（2〜8 = 8〜512 粒子）で、箱は各辺を n 等分した

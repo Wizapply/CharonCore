@@ -145,10 +145,17 @@ std::vector<std::string> TerrainLibrary::refresh() {
         warnings.push_back("cannot access " + dir_.u8string() + ": " + ec.message());
     ec.clear();
     if (isDir) {
-        for (std::filesystem::directory_iterator it(dir_, ec), end; !ec && it != end;
-             it.increment(ec)) {
+        // サブフォルダも見る（名前はテレインの中で一つだけ。ドットで始まるフォルダ = .trash は見ない）。
+        std::filesystem::recursive_directory_iterator it(
+            dir_, std::filesystem::directory_options::skip_permission_denied, ec);
+        for (; !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
             const std::filesystem::path& path = it->path();
             std::error_code fileEc;
+            const std::string base = path.filename().u8string();
+            if (!base.empty() && base[0] == '.') {
+                if (it->is_directory(fileEc)) it.disable_recursion_pending();
+                continue;
+            }
             // 書き込みの残骸 *.terrain.tmp は拡張子が .tmp なのでここで落ちる。
             // 拡張子の大文字・小文字は問わない（Windows の Hill.TERRAIN）。
             if (!it->is_regular_file(fileEc) ||
@@ -166,7 +173,15 @@ std::vector<std::string> TerrainLibrary::refresh() {
                 warnings.push_back(reason + "; ignored");
                 continue;
             }
-            found.push_back({name, header.guid, header.resolution, header.size, header.height});
+            const bool dup = std::any_of(found.begin(), found.end(), [&](const TerrainEntry& e) {
+                return sameTerrainName(e.name, name);
+            });
+            if (dup) {
+                warnings.push_back(path.u8string() + ": another terrain is already named '" + name +
+                                   "'; ignored");
+                continue;
+            }
+            found.push_back({name, path, header.guid, header.resolution, header.size, header.height});
         }
         if (ec) warnings.push_back("cannot list " + dir_.u8string() + ": " + ec.message());
     }
@@ -214,7 +229,8 @@ TerrainRenameResult TerrainLibrary::rename(const std::string& from, const std::s
     // taken() は大文字・小文字だけの違いをディスクで見ないので、区別する OS で
     // foo と Foo が両方あるときもここで止まる。同じファイル（区別しない OS での
     // 大文字・小文字だけの改名）なら通す。
-    const std::filesystem::path dst = pathFor(r.name);
+    // 改名しても置いてあるフォルダ（サブフォルダ）は変えない。
+    const std::filesystem::path dst = src.parent_path() / (r.name + kExtension);
     if (occupiedByOther(src, dst)) {
         r.status = TerrainRenameStatus::AlreadyExists;
         r.reason = "terrain " + inQuotes(r.name) + " already exists";
@@ -231,7 +247,10 @@ TerrainRenameResult TerrainLibrary::rename(const std::string& from, const std::s
     std::lock_guard<std::mutex> lock(mutex_);
     // 改名した 1 件だけを書き換える。背番号と見出しはそのまま。
     const auto it = findCached(from);
-    if (it != entries_.end()) it->name = r.name;
+    if (it != entries_.end()) {
+        it->name = r.name;
+        it->path = dst;
+    }
     std::sort(entries_.begin(), entries_.end(), byName);
     return r;
 }
@@ -278,7 +297,8 @@ TerrainDuplicateResult TerrainLibrary::duplicate(const std::string& name,
         return r;
     }
     // 採番のあとに同じ名前のファイルが置かれていたら書かない（writeFile は上書きする）。
-    const std::filesystem::path dst = pathFor(newName);
+    // 複製は元と同じフォルダに置く（サブフォルダに整理してあればその中）。
+    const std::filesystem::path dst = src.parent_path() / (newName + kExtension);
     std::error_code existsEc;
     if (std::filesystem::exists(dst, existsEc)) {
         r.reason = "terrain " + inQuotes(newName) + " already exists";
@@ -292,7 +312,7 @@ TerrainDuplicateResult TerrainLibrary::duplicate(const std::string& name,
     r.name = newName;
     std::lock_guard<std::mutex> lock(mutex_);
     entries_.push_back(
-        {newName, guid, data.field.resolution(), data.field.size(), data.height});
+        {newName, dst, guid, data.field.resolution(), data.field.size(), data.height});
     std::sort(entries_.begin(), entries_.end(), byName);
     return r;
 }
@@ -334,6 +354,15 @@ std::string TerrainLibrary::uniqueName(const std::string& base, const NameInUse&
 
 std::filesystem::path TerrainLibrary::pathFor(const std::string& name) const {
     if (!isSafeName(name)) return {};
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        for (const TerrainEntry& e : entries_) {
+            if (e.name == name && !e.path.empty()) return e.path;
+        }
+        for (const TerrainEntry& e : entries_) {
+            if (sameTerrainName(e.name, name) && !e.path.empty()) return e.path;
+        }
+    }
     return dir_ / (name + kExtension);
 }
 

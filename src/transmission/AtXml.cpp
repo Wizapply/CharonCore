@@ -1,5 +1,7 @@
 #include "transmission/AtXml.h"
 
+#include "core/AssetFind.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -411,7 +413,9 @@ AtDesc readInto(const xml::Element& root, AtDesc d, xml::Warn& warn) {
 }  // namespace
 
 std::string atPresetPath(const std::string& name) {
-    return "assets/transmissions/" + name + ".xml";
+    // サブフォルダに置いたプリセットも名前で引く（core/AssetFind）。
+    const std::string rel = resolveAssetByStem("transmissions", name, ".xml");
+    return rel.empty() ? "assets/transmissions/" + name + ".xml" : std::string(kAssetRoot) + "/" + rel;
 }
 
 void setAtPresetResolver(AtPresetResolver resolver) { presetResolver() = std::move(resolver); }

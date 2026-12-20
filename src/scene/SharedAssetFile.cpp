@@ -1,5 +1,7 @@
 #include "scene/SharedAssetFile.h"
 
+#include "core/AssetFind.h"
+
 #include <fstream>
 #include <iterator>
 
@@ -74,11 +76,14 @@ std::string libraryFile(const std::string& subdir, const std::string& name,
                         const std::string& ext) {
     const std::string safe = sanitizeSafeName(name);
     if (safe.empty()) return {};
-    return subdir + "/" + safe + ext;
+    // サブフォルダに置いた物も名前で引く（無ければ直下 = 新しく作るとき）。規則は core/AssetFind。
+    return resolveAssetByStem(subdir, safe, ext);
 }
 
 std::vector<std::string> listLibrary(const std::string& subdir, const std::string& ext) {
-    return listLibraryIn(std::filesystem::path(assetPath(subdir)), ext);
+    std::vector<std::string> out;
+    for (const auto& entry : listAssetsByStem(subdir, ext)) out.push_back(entry.first);
+    return out;
 }
 
 bool libraryFileExists(const std::string& file) {

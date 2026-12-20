@@ -443,6 +443,11 @@ public:
     // ディレクトリを走査しないための配慮。
     std::vector<std::string> sceneFiles() const;
     void refreshSceneFiles();
+    // アセットパネルのフォルダの木（scene/AssetFolders の listTree）の版。ファイルが増減・移動
+    // しうる操作（一覧の取り直し・取込・フォルダの操作）で進め、ブラウザは変わったときだけ
+    // GET <prefix>/assets/tree で取り直す（/scene に毎回載せると大きいため）。
+    std::uint64_t assetTreeVersion() const { return assetTreeVersion_.load(); }
+    void bumpAssetTree() { assetTreeVersion_.fetch_add(1); }
 
     // ---- ファイル ---------------------------------------------------------
     // assets/scenes（無ければ作る）。
@@ -494,6 +499,7 @@ private:
     wizengine::editor::FluidDesc fluid_;  // mutex_ の下
     bool hasFluid_ = false;
     std::atomic<std::uint64_t> fluidVersion_{0};
+    std::atomic<std::uint64_t> assetTreeVersion_{0};
     // イベントアセット（mutex_ の下）。nextNodeId はアセットごとの採番、
     // fireCounts_ は（アセット名, ノード id）-> 発火回数。
     struct EventAssetState {

@@ -1167,7 +1167,8 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
     if (what == "ground" || what == "environment" || what == "render" ||
         what == "terrain" || what == "water" || what == "fluid" ||
         what == "audio.add" || what == "audio.set" || what == "audio.remove" ||
-        what == "audiolistener") {
+        what == "audiolistener" || what == "asset.mkdir" || what == "asset.move" ||
+        what == "asset.rename") {
         EditorState::Op op;
         op.kind = what;
         op.args = msg;

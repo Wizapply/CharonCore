@@ -1,5 +1,7 @@
 #include "scene/AssetUpload.h"
 
+#include "core/AssetFind.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cstring>
@@ -202,7 +204,15 @@ Result store(const std::string& filename, const std::string& body, bool overwrit
         return r;
     }
 
-    auto fileFor = [&](const std::string& stem) { return p.dir + "/" + stem + p.ext; };
+    // 名前で引く種類（シーン・イベント・計算式・プレハブ・UI など）は、サブフォルダに置いた
+    // 同じ名前の物があればそれを指す（上書きの確かめ・上書きの置き場。core/AssetFind）。
+    const bool byName = p.dir == "scenes" || p.dir == "events" || p.dir == "formulas" ||
+                        p.dir == "prefabs" || p.dir == "nodebeams" || p.dir == "ui" ||
+                        p.dir == "transmissions";
+    auto fileFor = [&](const std::string& stem) {
+        const std::string found = byName ? findAssetByStem(p.dir, stem, p.ext) : std::string();
+        return found.empty() ? p.dir + "/" + stem + p.ext : found;
+    };
     auto taken = [&](const std::string& stem) {
         std::error_code ec;
         return std::filesystem::exists(utf8Path(assetPath(fileFor(stem))), ec);

@@ -201,7 +201,9 @@
     const u = uiData();
     const assets = (u && u.assets) || [];
     const lib = (sceneData && sceneData.library && sceneData.library.ui) || [];
-    const out = { local: '', global: '', key: '' };
+    // byName = グローバルのタイルを名前で引く表（アセットパネルのフォルダの見え方が、そのフォルダに
+    // あるファイルのぶんだけを並べるため。assetfolders.js）。
+    const out = { local: '', global: '', key: '', byName: new Map() };
     out.key = assets.map((a) => a.name + ':' + a.elements + ':' + (a.file || '') +
                                (a.unreadable ? '!' : '')).join('|') + '~' + lib.join('|');
     const one = (a) => tile('data-uiasset="' + ndEsc(a.name) + '" onclick="uiAddCanvasWith(this.dataset.uiasset)"',
@@ -212,14 +214,17 @@
       '🖼&#xFE0E;' + (a.file ? badge : ''), ndEsc(a.name), 'ui', a.unreadable ? 'lib' : '');
     const used = new Set(assets.map((a) => a.name));
     for (const a of assets) {
-      if (a.file) out.global += one(a); else out.local += one(a);
+      if (a.file) { const t = one(a); out.global += t; out.byName.set(a.name, t); }
+      else out.local += one(a);
     }
     for (const n of lib) {
       if (used.has(n)) continue;
-      out.global += tile('data-ulib="' + ndEsc(n) + '" onclick="importLibraryAsset(\'ui\', this.dataset.ulib)"',
-        'グローバル（assets/' + LIB_DIR.ui + '/' + n + '.xml）。このシーンではまだ使っていません\n' +
+      const t = tile('data-ulib="' + ndEsc(n) + '" onclick="importLibraryAsset(\'ui\', this.dataset.ulib)"',
+        'グローバル（assets/' + LIB_DIR.ui + '/ の ' + n + '.xml）。このシーンではまだ使っていません\n' +
         'クリック: このシーンで使う ／ 右クリック: メニュー',
         '🖼&#xFE0E;' + badge, ndEsc(n), 'ui', 'lib');
+      out.global += t;
+      out.byName.set(n, t);
     }
     return out;
   }

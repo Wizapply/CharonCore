@@ -76,6 +76,7 @@
 #include "physics/PluginWorld.h"
 #include "render/Renderer.h"
 #include "scene/Scene.h"
+#include "scene/AssetFolders.h"
 #include "scene/AssetUpload.h"
 #include "physics/ModelImport.h"
 #include "core/Stats.h"
@@ -936,6 +937,20 @@ int run(int argc, char** argv) {
             // シーン文書そのもの（保存されるのと同じ XML）。ブラウザの
             // アセットパネルの「📄 XML」から開く。
             ep->http->setSceneXmlProvider([&scene] { return scene.documentXml(); });
+            // アセットパネルのフォルダの木（assets/ の本物のフォルダ。HTTP のスレッドで読む）。
+            ep->http->setAssetTreeProvider([&scene] {
+                bool truncated = false;
+                const auto entries = wizengine::assetfolders::listTree(20000, truncated);
+                nlohmann::json j;
+                j["version"] = scene.editor().assetTreeVersion();
+                j["truncated"] = truncated;
+                j["entries"] = nlohmann::json::array();
+                for (const auto& e : entries) {
+                    j["entries"].push_back({{"path", e.path}, {"kind", e.kind}, {"fixed", e.fixed},
+                                            {"sealed", e.sealed}});
+                }
+                return wizengine::jsonDumpLenient(j);
+            });
 
             endpoints.push_back(std::move(ep));
         }

@@ -132,11 +132,8 @@ function renderNodeBeamObject(sel) {
   if (!box) return;
   const name = sel && sel.nodebeam;
   box.hidden = !name;
-  // 剛体の車両・粒子のソフトボディの欄はノード＆ビームの物には効かないので隠す。
-  for (const id of ['edVehicleBlock', 'edSoftBlock']) {
-    const el = document.getElementById(id);
-    if (el) el.hidden = !!name;
-  }
+  // 剛体の車両・粒子のソフトボディの欄はノード＆ビームの物には出さない（判断は app.js の
+  // renderVehicleSection / renderSoftSection が sel.nodebeam を見て持つ）。
   if (!name) return;
   const a = (sceneData.nodebeams || []).find((x) => x.name === name);
   document.getElementById('edNbObjName').textContent =
@@ -320,20 +317,24 @@ function nodeBeamTiles(tile, BADGE) {
     (a.file ? '\nグローバル（' + a.file + '）' : '') +
     '\nクリック: カメラ正面に置く ／ 右クリック: メニュー',
     '🕸' + (a.file ? BADGE : ''), ndEsc(a.name), 'nodebeam');
+  // byName = グローバルのタイルを名前で引く表（アセットパネルのフォルダの見え方が使う）。
   let local = '', global = '';
+  const byName = new Map();
   for (const a of assets) {
-    if (a.file) global += one(a);
+    if (a.file) { const t = one(a); global += t; byName.set(a.name, t); }
     else local += one(a);
   }
   const used = new Set(assets.map((a) => a.name));
   for (const n of lib) {
     if (used.has(n)) continue;
-    global += tile('data-nblib="' + ndEsc(n) + '" onclick="placeLibraryNodeBeam(this.dataset.nblib)"',
-      'グローバル（assets/nodebeams/' + n + '.xml）。このシーンではまだ使っていません\n' +
+    const t = tile('data-nblib="' + ndEsc(n) + '" onclick="placeLibraryNodeBeam(this.dataset.nblib)"',
+      'グローバル（assets/nodebeams/ の ' + n + '.xml）。このシーンではまだ使っていません\n' +
       'クリック: このシーンで使ってカメラ正面に置く ／ 右クリック: メニュー',
       '🕸' + BADGE, ndEsc(n), 'nodebeam', 'lib');
+    global += t;
+    byName.set(n, t);
   }
-  return { local: local, global: global, key: key };
+  return { local: local, global: global, key: key, byName: byName };
 }
 function placeNodeBeam(name) {
   if (!name) return;

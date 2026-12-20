@@ -226,22 +226,31 @@
             <input id="edPartVisible" type="checkbox" onchange="applyPartField('visible', this.checked)">
           </div>
           <div class="trRow" title="親（車体 / ソケット）からの位置 (m)">
-            <span class="trLabel">位置</span>
-            <span class="trAxis x">X</span><input id="edPPX" class="num" type="number" step="0.01" onchange="applyPartVec('position')">
-            <span class="trAxis y">Y</span><input id="edPPY" class="num" type="number" step="0.01" onchange="applyPartVec('position')">
-            <span class="trAxis z">Z</span><input id="edPPZ" class="num" type="number" step="0.01" onchange="applyPartVec('position')">
+            <span class="trName">位置</span>
+            <label class="trCell"><span class="axis axX">X</span>
+              <input id="edPPX" class="num" type="number" step="0.01" onchange="applyPartVec('position')"></label>
+            <label class="trCell"><span class="axis axY">Y</span>
+              <input id="edPPY" class="num" type="number" step="0.01" onchange="applyPartVec('position')"></label>
+            <label class="trCell"><span class="axis axZ">Z</span>
+              <input id="edPPZ" class="num" type="number" step="0.01" onchange="applyPartVec('position')"></label>
           </div>
           <div class="trRow" title="回転（度）">
-            <span class="trLabel">回転</span>
-            <span class="trAxis x">X</span><input id="edPRX" class="num" type="number" step="1" onchange="applyPartVec('rotation')">
-            <span class="trAxis y">Y</span><input id="edPRY" class="num" type="number" step="1" onchange="applyPartVec('rotation')">
-            <span class="trAxis z">Z</span><input id="edPRZ" class="num" type="number" step="1" onchange="applyPartVec('rotation')">
+            <span class="trName">回転</span>
+            <label class="trCell"><span class="axis axX">X</span>
+              <input id="edPRX" class="num" type="number" step="1" onchange="applyPartVec('rotation')"></label>
+            <label class="trCell"><span class="axis axY">Y</span>
+              <input id="edPRY" class="num" type="number" step="1" onchange="applyPartVec('rotation')"></label>
+            <label class="trCell"><span class="axis axZ">Z</span>
+              <input id="edPRZ" class="num" type="number" step="1" onchange="applyPartVec('rotation')"></label>
           </div>
           <div class="trRow" title="大きさ (m)。Sphere は直径 X、Cylinder は長さ X と直径 Y、Mesh は倍率 X">
-            <span class="trLabel">大きさ</span>
-            <span class="trAxis x">X</span><input id="edPSX" class="num" type="number" step="0.01" min="0.005" onchange="applyPartVec('size')">
-            <span class="trAxis y">Y</span><input id="edPSY" class="num" type="number" step="0.01" min="0.005" onchange="applyPartVec('size')">
-            <span class="trAxis z">Z</span><input id="edPSZ" class="num" type="number" step="0.01" min="0.005" onchange="applyPartVec('size')">
+            <span class="trName">大きさ</span>
+            <label class="trCell"><span class="axis axX">X</span>
+              <input id="edPSX" class="num" type="number" step="0.01" min="0.005" onchange="applyPartVec('size')"></label>
+            <label class="trCell"><span class="axis axY">Y</span>
+              <input id="edPSY" class="num" type="number" step="0.01" min="0.005" onchange="applyPartVec('size')"></label>
+            <label class="trCell"><span class="axis axZ">Z</span>
+              <input id="edPSZ" class="num" type="number" step="0.01" min="0.005" onchange="applyPartVec('size')"></label>
           </div>
           <div class="edRow">
             <span>色</span>
@@ -461,11 +470,14 @@
                     >＋ 付ける</button>
           </div>
           <button class="wide" onclick="openNodeEditor()">⚡&#xFE0E; ノードエディタを開く</button>
+          <!-- ここから下の「車輪」「ソフトボディ」と、別の節の「オーディオソース」は、物に付ける
+               コンポーネント（Unity の Add Component と同じ）。付いているときだけ節が出て、付けるのは
+               一番下の「＋ コンポーネントを追加」（app.js の addComponentMenu）。 -->
           <!-- 車輪の部品（<wheel> <antiroll> <steering> <powertrain>）。組み上がった「車」の設定は
                持たない = 車輪を 1 本ずつ足し、駆動系を付ける。車輪ごとの位置・舵・駆動・ブレーキ・
                タイヤはここ、サス・エンジン・ギアの数値は 📄 XML で（renderVehicleSection）。 -->
-          <div id="edVehicleBlock">
-          <div class="edLabel">車輪</div>
+          <div id="edVehicleBlock" hidden>
+          <div class="edLabel">🛞 車輪</div>
           <div id="edVehicleWheels"></div>
           <div id="edVehicleHint" class="edHint" hidden>車輪は 1 本ずつ足します（何本でも = トレーラー・
             6 輪・3 輪）。駆動系のある物は W/S/A/D・Space・ゲームパッドで走り、無い物は転がるだけです。
@@ -473,17 +485,11 @@
             数値は 📄 XML の &lt;wheel&gt; / &lt;powertrain&gt; / &lt;antiroll&gt; で編集します。
             制御器からは vehicle:名前.throttle などで動かせます。</div>
           </div>
-          <!-- ソフトボディ。チェックで箱 / 球が粒子の格子 + ばねになる
+          <!-- ソフトボディ（コンポーネント）。付けると箱 / 球が粒子の格子 + ばねになる
                （質点ばね方式）。数値を変えると粒子を作り直す。 -->
-          <div id="edSoftBlock">
-          <div class="edLabel">ソフトボディ</div>
-          <div class="edRow">
-            <span>ソフトボディにする</span>
-            <input id="edSoftOn" type="checkbox"
-                   title="箱 / 球を粒子の格子とばねで作った柔らかい物にする"
-                   onchange="applySoft()">
-          </div>
-          <div id="edSoftProps" hidden>
+          <div id="edSoftBlock" hidden>
+          <div class="edLabel">🫧 ソフトボディ</div>
+          <div id="edSoftProps">
             <div class="edRow" title="1 軸あたりの粒子数（2〜8）。粒子は 3 乗で増える">
               <span>粒子数 / 軸</span>
               <input id="edSoftRes" class="num" type="number" step="1" min="2" max="8"
@@ -515,6 +521,10 @@
                      onchange="applySoft()">
             </div>
             <div id="edSoftHint" class="edHint"></div>
+            <div class="edRow btnRow">
+              <button class="danger" onclick="removeSoftComponent()"
+                      title="ソフトボディをやめて剛体に戻す">🗑 ソフトボディを外す</button>
+            </div>
           </div>
           </div>
           <!-- ノード＆ビーム構造（汎用のソフトボディの網。資産は <asset> の <nodebeam>）。
@@ -578,10 +588,12 @@
         </div>
         <div class="edRow" id="ltConeRow" title="スポットの円錐（半頂角）">
           <span>円錐 内 / 外 (度)</span>
-          <input id="ltInner" class="num coneNum" type="number" step="1"
-                 min="1" max="88" onchange="applyLightCone()">
-          <input id="ltOuter" class="num coneNum" type="number" step="1"
-                 min="1" max="89" onchange="applyLightCone()">
+          <span>
+            <input id="ltInner" class="num coneNum" type="number" step="1"
+                   min="1" max="88" onchange="applyLightCone()">
+            <input id="ltOuter" class="num coneNum" type="number" step="1"
+                   min="1" max="89" onchange="applyLightCone()">
+          </span>
         </div>
         <div class="edRow btnRow">
           <button class="danger" onclick="removeLight()">🗑 ライトを削除</button>
@@ -1227,10 +1239,13 @@
         <div class="edHint" id="auObjHint"></div>
       </section>
 
-      <!-- ジョイントも「選択しているオブジェクトの内容」として扱う:
-           選択が無いときは節ごと隠し、一覧も選択が関わるものだけ。 -->
+      <!-- ジョイント（コンポーネント）。選んでいる物が関わるジョイントがあるときと、
+           「＋ コンポーネントを追加」→ 🔗 ジョイントで開いたときだけ出す。一覧は選択が関わる
+           ものだけ（先頭）、その下が新しいジョイントの設定（相手 B は一覧から選ぶ）。 -->
       <section class="sbSec" id="secJoint" hidden>
-        <div class="sbSecHead">ジョイント</div>
+        <div class="sbSecHead">🔗 ジョイント</div>
+        <div id="edJointList" class="list scroll jointList"></div>
+        <div class="edLabel">新しいジョイント / ✎ で書き込む値</div>
         <div class="edRow">
           <span>種類</span>
           <select id="edJointKind" class="strSel" onchange="renderJointForm()">
@@ -1259,13 +1274,9 @@
             <option value="z">Z</option>
           </select>
         </div>
-        <div class="edRow">
+        <div class="edRow" title="つなぐ相手（A は選んでいる物）。地面 = 世界に固定した点">
           <span>相手 B</span>
-          <b id="edJointB" class="val">地面</b>
-        </div>
-        <div class="edRow btnRow">
-          <button onclick="setJointPartner()">選択中を B に</button>
-          <button onclick="clearJointPartner()">B = 地面</button>
+          <select id="edJointBSel" class="strSel" onchange="setJointPartnerFrom(this.value)"></select>
         </div>
         <!-- Chrono の拘束の追加設定（A の導入）。種類に合う行だけ
              renderJointForm() が出す。値は「作る」と一覧の ✎ の両方で使う。 -->
@@ -1315,8 +1326,10 @@
         </div>
         <div class="edRow" id="jtRowRatio" title="歯車比（B の角速度 / A の角速度）">
           <span>歯車比</span>
-          <input id="jtRatio" class="num" type="number" step="0.5" value="1">
-          <label title="B が内歯車（A がその内側でかみ合う = 遊星歯車のリングギヤ）"><input id="jtEpicyclic" type="checkbox"> 内歯車</label>
+          <span>
+            <input id="jtRatio" class="num" type="number" step="0.5" value="1">
+            <label title="B が内歯車（A がその内側でかみ合う = 遊星歯車のリングギヤ）"><input id="jtEpicyclic" type="checkbox"> 内歯車</label>
+          </span>
         </div>
         <div class="edRow" id="jtRowPitch" title="1 回転あたりの前進 (m)">
           <span>ピッチ (m/回転)</span>
@@ -1327,14 +1340,20 @@
           なら選択中の位置）になります。一覧は選択中のオブジェクトが関わる
           ジョイントだけで、シミュレート中は反力 (N) と反トルク (N·m) が
           出ます。✎ で上の設定をそのジョイントに書き込みます。</div>
-        <div id="edJointList" class="list scroll jointList"></div>
       </section>
 
-      <!-- ケーブル（FEA の ANCF 梁）。ジョイントと同じく「選択しているものの
-           内容」: A は選択中、B はジョイント節の「相手 B」。Core 専用なので、
+      <!-- ケーブル（FEA の ANCF 梁。コンポーネント）。ジョイントと同じく、選んでいる物が関わる
+           ケーブルがあるときと「＋ コンポーネントを追加」→ 🧵 ケーブルで開いたときだけ出す。
+           A は選択中、B は「相手 B」（ジョイントの節と同じ値を共有）。Core 専用なので、
            1 本でも置くと物理が自動で Core に切り替わる。 -->
       <section class="sbSec" id="secCable" hidden>
-        <div class="sbSecHead">ケーブル（FEA・Core）</div>
+        <div class="sbSecHead">🧵 ケーブル（FEA・Core）</div>
+        <div id="edCableList" class="list scroll jointList"></div>
+        <div class="edLabel">新しいケーブル</div>
+        <div class="edRow" title="つなぐ相手（A は選んでいる物）。地面 = 真上 2 m の固定点">
+          <span>相手 B</span>
+          <select id="cbPartnerSel" class="strSel" onchange="setJointPartnerFrom(this.value)"></select>
+        </div>
         <div class="edRow" title="要素数と直径 (m)">
           <span>分割 / 直径</span>
           <span class="ndVec">
@@ -1364,8 +1383,16 @@
         <div class="edHint">端は留め先の中心（地面なら真上 2 m の固定点）。
           一覧は選択中が関わるケーブルだけで、シミュレート中は張力 (N) が
           出ます。位置や材質は 📄 XML の &lt;cable&gt; で細かく直せます。</div>
-        <div id="edCableList" class="list scroll jointList"></div>
       </section>
+
+      <!-- 選んでいるオブジェクトにコンポーネント（車輪・ソフトボディ・オーディオソース・ジョイント・ケーブル・プレハブ）を
+           付ける入口（Unity の Add Component）。メニューは app.js の addComponentMenu。 -->
+      <section class="sbSec" id="secAddComp" hidden>
+        <button class="wide" onclick="addComponentMenu(event)"
+                title="この物にコンポーネントを付ける（車輪・ソフトボディ・オーディオソース・ジョイント・ケーブル・プレハブ）"
+                >＋ コンポーネントを追加</button>
+      </section>
+
     </div><!-- /paneEditor -->
 
     <div id="panePhysics" class="sbPane" hidden>
@@ -2284,7 +2311,12 @@
       <!-- サーバーのステータス（保存・名前の変更などの結果）。pollScene が出す。 -->
       <span id="asStatus" class="xmStatus"></span>
     </div>
-    <div id="assetList" class="asList"></div>
+    <!-- 左 = フォルダの木（🧱 作成・📍 このシーン・📁 assets の本物のフォルダ）、右 = 開いている
+         フォルダの中身（assetfolders.js）。木の高さは右の一覧（右下のつまみで変える）に揃う。 -->
+    <div class="asBody">
+      <div id="assetTree" class="asTree"></div>
+      <div id="assetList" class="asList"></div>
+    </div>
   </div>
   <div id="perf">measuring...</div>
   <div id="link">connecting...</div>
@@ -2337,6 +2369,7 @@
 <script src="app.js"></script>
 <script src="formulaview.js"></script>
 <script src="nodebeam.js"></script>
+<script src="assetfolders.js"></script>
 <script src="ui.js"></script>
 <script src="ui-inspector.js"></script>
 <script src="terrain.js"></script>

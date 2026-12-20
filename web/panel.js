@@ -81,6 +81,29 @@
   .pcard input[type=range] { width: 100%; margin: 8px 0 2px; }
   .pcard .rng { display: flex; justify-content: space-between; color: #6f7884; font-size: 11px; }
   .sw { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; margin-top: 6px; }
+  /* チェックボックス（本体の style.css と同じ見た目）。 */
+  input[type="checkbox"] {
+    -webkit-appearance: none; appearance: none;
+    flex: 0 0 auto; position: relative; display: inline-grid; place-content: center;
+    width: 16px; height: 16px; margin: 0; padding: 0; vertical-align: -3px;
+    border: 1.5px solid #4b515c; border-radius: 4px; background: #1a1c21;
+    cursor: pointer; transition: background-color .12s, border-color .12s, box-shadow .12s;
+  }
+  input[type="checkbox"]::after {
+    content: ''; width: 9px; height: 5px; margin-top: -2px;
+    border: solid #fff; border-width: 0 0 2px 2px; transform: rotate(-45deg) scale(0);
+    transition: transform .12s ease-out;
+  }
+  input[type="checkbox"]:hover:not(:disabled) { border-color: #7a8291; }
+  input[type="checkbox"]:checked { background: #3f7be0; border-color: #3f7be0; }
+  input[type="checkbox"]:checked:hover:not(:disabled) { background: #5590ec; border-color: #5590ec; }
+  input[type="checkbox"]:checked::after { transform: rotate(-45deg) scale(1); }
+  input[type="checkbox"]:indeterminate { background: #3f7be0; border-color: #3f7be0; }
+  input[type="checkbox"]:indeterminate::after {
+    width: 8px; height: 0; margin: 0; border-width: 0 0 2px 0; transform: none;
+  }
+  input[type="checkbox"]:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(63, 123, 224, .35); }
+  input[type="checkbox"]:disabled { opacity: .4; cursor: default; }
   .sw input { display: none; }
   .sw .knob { width: 40px; height: 22px; border-radius: 11px; background: #3a414d; position: relative;
               transition: background .15s; }

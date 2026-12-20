@@ -35,10 +35,12 @@ bool readAssetBytes(const std::string& file, std::uintmax_t maxBytes,
                     std::vector<std::uint8_t>& out, std::string& reason);
 // assets/ 相対の file へ書く（フォルダが無ければ作る）。
 bool writeAssetText(const std::string& file, const std::string& text, std::string& reason);
-// ライブラリのファイル（assets/ 相対の "<subdir>/<名前><ext>"）。名前が不正なら空。
+// ライブラリのファイル（assets/ 相対）。サブフォルダに置いた物も名前で引き（core/AssetFind）、
+// どこにも無ければ "<subdir>/<名前><ext>"（新しく作る置き場）。名前が不正なら空。
 std::string libraryFile(const std::string& subdir, const std::string& name,
                         const std::string& ext);
-// assets/<subdir> にある <名前><ext> の一覧（拡張子を落とした名前、並べ替え済み）。
+// assets/<subdir> の下（サブフォルダも）にある <名前><ext> の一覧（拡張子を落とした名前、
+// 並べ替え済み。同じ名前はパスの順で先の物だけ）。
 std::vector<std::string> listLibrary(const std::string& subdir, const std::string& ext);
 // ライブラリのファイル（assets/ 相対）があるか（共用にするときの上書きの確かめ）。
 bool libraryFileExists(const std::string& file);

@@ -1543,6 +1543,7 @@
     document.getElementById('secJoint').hidden = true;
     document.getElementById('secCable').hidden = true;
     document.getElementById('secAudioSrc').hidden = true;
+    document.getElementById('secAddComp').hidden = true;
     document.getElementById('vhPrefabName').textContent =
       '🧩 ' + pe.name + '（' + (pe.objectName || ('#' + pe.index)) + '）';
     document.getElementById('edPrefabInfo').textContent =
@@ -2484,13 +2485,49 @@
   // 握ったままになる）。
   window.addEventListener('pagehide', closeCamPopups);
 
-  function setJointPartner() {
-    const sel = mySelectedDesc();
-    if (!sel) return;
-    jointPartner = sel.index;
+  // 相手 B（ジョイントとケーブルの節の選択肢。-1 = 地面）。
+  function setJointPartnerFrom(v) {
+    const n = parseInt(v, 10);
+    jointPartner = Number.isInteger(n) ? n : -1;
     renderEditor();
   }
-  function clearJointPartner() { jointPartner = -1; renderEditor(); }
+  // 相手 B の選択肢（地面 + 選んでいる物以外の物）。中身が変わったときだけ組み直し、
+  // 開いている（フォーカス中の）選択肢は触らない。
+  let jointPartnerKey = '';
+  function renderJointPartnerSelects(sel) {
+    const objs = (sceneData.objects || []).filter((o) => !sel || o.index !== sel.index);
+    if (!objs.some((o) => o.index === jointPartner)) jointPartner = -1;
+    const name = (o) => ndEsc(o.name ? o.name : ((o.shape || 'object') + ' ' + o.index)) +
+      ' (#' + o.index + ')';
+    const key = JSON.stringify(objs.map((o) => [o.index, name(o)])) + '@' + jointPartner;
+    for (const id of ['edJointBSel', 'cbPartnerSel']) {
+      const el = document.getElementById(id);
+      if (!el || el === document.activeElement) continue;
+      if (el.dataset.key !== key) {
+        el.dataset.key = key;
+        el.innerHTML = '<option value="-1">地面（固定点）</option>' + objs.map((o) =>
+          '<option value="' + o.index + '">' + name(o) + '</option>').join('');
+      }
+      el.value = String(jointPartner);
+    }
+  }
+  // ジョイントの節を開いている物（「＋ コンポーネントを追加」→ 🔗 ジョイント。-1 = どれも）。
+  // 関わるジョイントが無い物でも、この物を選んでいる間は節を出す。
+  let jointFormFor = -1;
+  // ケーブルの節を開いている物（「＋ コンポーネントを追加」→ 🧵 ケーブル。ジョイントと同じ扱い）。
+  let cableFormFor = -1;
+  function openCableComponent(index) {
+    cableFormFor = index;
+    renderEditor();
+    const sec = document.getElementById('secCable');
+    if (sec) sec.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }
+  function openJointComponent(index) {
+    jointFormFor = index;
+    renderEditor();
+    const sec = document.getElementById('secJoint');
+    if (sec) sec.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }
 
   // ジョイント節の追加設定（可動範囲・モータ・ばね・破断・歯車比・ピッチ）。
   // 「作る」と一覧の ✎（既存のジョイントへ書き込む）で同じ値を使う。
@@ -3482,16 +3519,18 @@
     if (lightSel) renderNodesFor('light', lightSel.index, 'edLightEvents');
     if (camSel) renderNodesFor('camera', camSel.index, 'edCamEvents');
 
-    document.getElementById('edJointB').textContent =
-      jointPartner < 0 ? '地面' : ('#' + jointPartner);
+    renderJointPartnerSelects(sel);
 
-    // ジョイントも「選択しているオブジェクトの内容」: 節は選択中だけ出し、
-    // 一覧はその選択が関わるものに絞る（どのジョイントにも地面でない体が
-    // 必ずあるので、どれかを選べば必ず一覧に届く）。
-    document.getElementById('secJoint').hidden = !sel;
-    if (sel) renderJointForm();
+    // ジョイントはコンポーネント: 節は選んでいる物が関わるジョイントがあるか、「＋ コンポーネントを
+    // 追加」→ 🔗 ジョイントで開いたときだけ出す。一覧はその選択が関わるものに絞る（どのジョイントにも
+    // 地面でない体が必ずあるので、どれかを選べば必ず一覧に届く）。
     const joints = (sceneData.joints || []).filter(
       (j) => sel && (j.a === sel.index || j.b === sel.index));
+    document.getElementById('secJoint').hidden =
+      !sel || (joints.length === 0 && jointFormFor !== sel.index);
+    // コンポーネントの追加（オブジェクトを選んでいる間だけ。プレハブ / 構造の編集中は出さない）。
+    document.getElementById('secAddComp').hidden = !sel || !!prefabEdit() || !!nodeBeamEdit();
+    if (sel) renderJointForm();
     document.getElementById('edJointList').innerHTML = joints.length
       ? joints.map((j) => {
           const a = j.a < 0 ? '地面' : '#' + j.a;
@@ -3522,12 +3561,15 @@
             '<span class="x" title="削除" onclick="event.stopPropagation();removeJoint(' +
             j.index + ')">✕</span></div>';
         }).join('')
-      : '<div class="edHint">このオブジェクトのジョイントはまだありません。</div>';
+      : '<div class="edHint">このオブジェクトのジョイントはまだありません。下で相手 B と種類を選んで' +
+        '「＋ 選択中と B を繋ぐ」。</div>';
 
-    // ケーブル（FEA）も選択中が関わるものだけ。シミュレート中は張力。
-    document.getElementById('secCable').hidden = !sel;
+    // ケーブル（FEA）もコンポーネント: 選択中が関わるケーブルがあるか、「＋ コンポーネントを追加」→
+    // 🧵 ケーブルで開いたときだけ節を出す。一覧は選択中が関わるものだけ。シミュレート中は張力。
     const cables = (sceneData.cables || []).filter(
       (c) => sel && (c.a === sel.index || c.b === sel.index));
+    document.getElementById('secCable').hidden =
+      !sel || (cables.length === 0 && cableFormFor !== sel.index);
     document.getElementById('edCableList').innerHTML = cables.length
       ? cables.map((c) => {
           const end = (v) => v === -2 ? '自由端' : (v < 0 ? '固定点' : '#' + v);
@@ -3540,7 +3582,8 @@
             '<span class="x" title="削除" onclick="event.stopPropagation();removeCable(' +
             c.index + ')">✕</span></div>';
         }).join('')
-      : '<div class="edHint">このオブジェクトのケーブルはまだありません。</div>';
+      : '<div class="edHint">このオブジェクトのケーブルはまだありません。下で相手 B を選んで' +
+        '「＋ 選択中と B を繋ぐ」か「＋ 垂らす」。</div>';
 
     // シミュレート設定（World タブへ移設済み。全カメラで見える・変えられる）。
     const s = sceneData.sim;
@@ -3681,7 +3724,7 @@
       '&' + ndFormula + ndKind + '^' +
       prefabs.map((p) => p.name + ':' + p.parts + ':' + (p.file || '')).join('|') + '~' +
       libFormulas.join('|') + '~' + libPrefabs.join('|') + '~' + libMeshes.join('|') + '~' +
-      terrainTilesKey() + '~' + uiTiles.key + '~' + nbTiles.key;
+      terrainTilesKey() + '~' + uiTiles.key + '~' + nbTiles.key + '~' + assetFolderKey();
     if (key === assetListKey) return;  // 変化が無ければ DOM を組み直さない
     assetListKey = key;
 
@@ -3772,8 +3815,9 @@
     local += nbTiles.local;
     local += uiTiles.local;
 
-    // ---- 🌐 グローバル（全シーン共通）----------------------------------------
-    let global = '';
+    // ---- 🌐 グローバル（全シーン共通 = assets/ のファイル）--------------------------
+    // 種類ごとに組み、フォルダの見え方（assetfolders.js）がそのフォルダのぶんを並べる
+    // （assets/events を開けばイベント、assets/models/v6 を開けばそこのモデル）。
     // このシーンで使っているもの（参照）は濃く、使っていないものは薄く。
     const libTile = (attr, name, ico, kind, what) =>
       tile(attr + '="' + ndEsc(name) + '" onclick="importLibraryAsset(\'' + what +
@@ -3781,55 +3825,63 @@
            'グローバル（assets/' + what + 's/' + name + '.xml）。このシーンではまだ使っていません\n' +
            'クリック: このシーンで使う ／ 右クリック: メニュー',
            ico + BADGE, ndEsc(name), kind, 'lib');
+    // kinds = 名前で引く種類（フォルダの名前）ごとの「名前 → タイル」の表。フォルダの見え方は、
+    // そのフォルダ（サブフォルダも）にあるファイルの名前でここから引いて並べる。
+    const pieces = { create: create, local: local, tile: tile, kinds: {} };
+    let m = new Map();
     const usedEvents = new Set(events.map((e) => e.name));
-    for (const e of events) if (e.file) global += eventTile(e);
-    for (const n of eventLibrary()) if (!usedEvents.has(n)) global += libTile('data-evlib', n, '⚡&#xFE0E;', 'event', 'event');
+    for (const e of events) if (e.file) m.set(e.name, eventTile(e));
+    for (const n of eventLibrary()) if (!usedEvents.has(n)) m.set(n, libTile('data-evlib', n, '⚡&#xFE0E;', 'event', 'event'));
+    pieces.kinds.events = m;
+    m = new Map();
     const usedFormulas = new Set(formulas.map((f) => f.name));
-    for (const f of formulas) if (f.file) global += formulaTile(f);
-    for (const n of libFormulas) if (!usedFormulas.has(n)) global += libTile('data-flib', n, '🧮', 'formula', 'formula');
+    for (const f of formulas) if (f.file) m.set(f.name, formulaTile(f));
+    for (const n of libFormulas) if (!usedFormulas.has(n)) m.set(n, libTile('data-flib', n, '🧮', 'formula', 'formula'));
+    pieces.kinds.formulas = m;
+    m = new Map();
     const usedPrefabs = new Set(prefabs.map((p) => p.name));
-    for (const p of prefabs) if (p.file) global += prefabTile(p);
+    for (const p of prefabs) if (p.file) m.set(p.name, prefabTile(p));
     // まだ使っていないグローバルのプレハブ（階段 stairs・車 car など）は、このシーンで
     // 使ってから使っているタイルと同じ動き（付ける / 置く）。
     for (const n of libPrefabs) {
       if (usedPrefabs.has(n)) continue;
-      global += tile('data-plib="' + ndEsc(n) + '" onclick="useLibraryPrefab(this.dataset.plib)"',
-        'グローバル（assets/prefabs/' + n + '.xml）。このシーンではまだ使っていません\n' +
+      m.set(n, tile('data-plib="' + ndEsc(n) + '" onclick="useLibraryPrefab(this.dataset.plib)"',
+        'グローバル（assets/prefabs/ の ' + n + '.xml）。このシーンではまだ使っていません\n' +
         'クリック: このシーンで使い、選択オブジェクトに付ける（未選択ならカメラ正面に置く） ／ 右クリック: メニュー',
-        '🧩' + BADGE, ndEsc(n), 'prefab', 'lib');
+        '🧩' + BADGE, ndEsc(n), 'prefab', 'lib'));
     }
-    global += nbTiles.global;
-    global += uiTiles.global;
-    // assets/ のモデル（.glb / .gltf と、ガウシアンスプラッティングの .ply）で
-    // このシーンがまだ宣言していないもの。
-    // クリックでこのシーンに宣言して置く（以後はローカルのメッシュに並ぶ）。
-    const declared = new Set(meshes.map((m) => m.file));
-    libMeshes.forEach((f, i) => {
-      if (declared.has(f)) return;
-      const base = f.split('/').pop().replace(/\.(glb|gltf|ply)$/i, '');
-      const splat = isSplatFile(f);
-      global += tile('data-mlib="' + ndEsc(f) + '" onclick="placeLibraryMesh(this.dataset.mlib)"',
-                     'assets/' + f + '\nクリック: このシーンに宣言してカメラ正面に配置' +
-                     (splat ? '\nガウシアンスプラッティング: 固定・当たり判定なしで置きます' : ''),
-                     (splat ? '💠' : '🧊') + BADGE, ndEsc(base), 'model');
-    });
-    global += renderTerrainTiles();  // ⛰ assets/terrains/*.terrain（terrain-files.js）
+    pieces.kinds.prefabs = m;
+    pieces.kinds.nodebeams = nbTiles.byName;
+    pieces.kinds.ui = uiTiles.byName;
+    pieces.kinds.terrains = terrainTileMap();  // ⛰ assets/terrains/**.terrain（terrain-files.js）
     // シーンの一覧は assets/scenes のファイル名そのまま（手で置いたファイルは
     // 正規化されていない）なので、JS の文字列へは埋めず data 属性から読む。
+    m = new Map();
     for (const f of files) {
-      global += tile('data-scenefile="' + ndEsc(f) +
-                     '" ondblclick="assetLoad(this.dataset.scenefile)"', 'ダブルクリックで読込',
-                     '🗂&#xFE0E;', ndEsc(f), 'scene', f === sceneData.sceneFile ? 'sel' : '');
+      m.set(f, tile('data-scenefile="' + ndEsc(f) +
+                '" ondblclick="assetLoad(this.dataset.scenefile)"', 'ダブルクリックで読込',
+                '🗂&#xFE0E;', ndEsc(f), 'scene', f === sceneData.sceneFile ? 'sel' : ''));
     }
+    pieces.kinds.scenes = m;
+    // assets/ のモデル（.glb / .gltf と、ガウシアンスプラッティングの .ply）。このシーンが
+    // まだ宣言していないものは薄く（ダブルクリックでこのシーンに宣言して置く）、宣言して
+    // いるものは濃く（ダブルクリックで置く）。ドラッグで別のフォルダへ移せる（data-apath）。
+    const declared = new Set(meshes.map((m) => m.file));
+    pieces.modelTile = (f) => {
+      const base = f.split('/').pop().replace(/\.(glb|gltf|ply)$/i, '');
+      const splat = isSplatFile(f);
+      const used = declared.has(f);
+      return tile('data-mlib="' + ndEsc(f) + '" data-apath="' + ndEsc(f) + '" draggable="true"' +
+                  ' onclick="placeLibraryMesh(this.dataset.mlib)"',
+                  'assets/' + f + (used ? '（このシーンで宣言済み）' : '') +
+                  '\nクリック: ' + (used ? 'カメラ正面に配置' : 'このシーンに宣言してカメラ正面に配置') +
+                  (splat ? '\nガウシアンスプラッティング: 固定・当たり判定なしで置きます' : '') +
+                  '\nドラッグ: 別のフォルダへ移す',
+                  (splat ? '💠' : '🧊') + BADGE, ndEsc(base), 'model', used ? '' : 'lib');
+    };
 
-    const sec = (cls, label, hint) =>
-      '<div class="asSec ' + cls + '"><b>' + label + '</b><span>' + hint + '</span></div>';
-    let html =
-      sec('create', '🧱 作成', 'ダブルクリックで置く・追加する') + create +
-      sec('local', '📍 ローカル', 'このシーンだけ（中身はシーンの XML に入る）。右クリック →「🌐 グローバルにする」で全シーン共通に') +
-      (local || '<div class="asEmpty">このシーンだけのアセットはありません</div>') +
-      sec('global', '🌐 グローバル', '全シーン共通（中身は assets/ のファイル）。薄いものはこのシーンで未使用 = ダブルクリックで使う') +
-      (global || '<div class="asEmpty">グローバルのアセットはありません</div>');
+    // 左のフォルダの木と、右の中身（今のフォルダのぶん）は assetfolders.js が組む。
+    const html = assetFolderHtml(pieces);
     document.getElementById('assetList').innerHTML = html;
   }
   // プレハブのタイルのダブルクリック: 選択中のオブジェクトがあればそれに付ける（右クリックの
@@ -3920,6 +3972,7 @@
           onClick: () => placeLibraryMesh(file) },
         { label: 'このシーンに宣言だけする', hint: 'ローカルのメッシュに並ぶ',
           onClick: () => send('edit.mesh.add', { file: file }) },
+        ...assetFileMenuItems(file),  // assetfolders.js（名前の変更）
       ]);
       return;
     }
@@ -4295,10 +4348,9 @@
   function applySoft() {
     const sel = mySelectedDesc();
     if (!sel) return;
-    const on = document.getElementById('edSoftOn').checked;
     const cur = sel.soft || {};
     applyEdit({ soft: {
-      enabled: on,
+      enabled: true,
       res: Math.round(num('edSoftRes', cur.res || 4)),
       stiffness: num('edSoftStiff', cur.stiffness || 4000),
       damping: num('edSoftDamp', cur.damping !== undefined ? cur.damping : 0.3),
@@ -4307,14 +4359,15 @@
       iterations: Math.round(num('edSoftIter', cur.iterations || 2))
     } });
   }
+  // ソフトボディのコンポーネントを外す（剛体に戻す。数値は残るので付け直すと同じ設定）。
+  function removeSoftComponent() { applyEdit({ soft: false }); }
+  // 付いているときだけ節を出す（ノード＆ビーム構造の物には効かないので出さない）。
   function renderSoftSection(sel) {
-    const props = document.getElementById('edSoftProps');
-    if (!props) return;
-    if (!sel) { props.hidden = true; return; }
-    const s = sel.soft || {};
-    const on = !!s.enabled;
-    setField('edSoftOn', on);
-    props.hidden = !on;
+    const block = document.getElementById('edSoftBlock');
+    if (!block) return;
+    const s = (sel && sel.soft) || {};
+    const on = !!sel && !!s.enabled && !sel.nodebeam;
+    block.hidden = !on;
     if (!on) return;
     setField('edSoftRes', s.res);
     setField('edSoftStiff', round2(s.stiffness));
@@ -4366,8 +4419,13 @@
   function renderVehicleSection(sel) {
     const box = document.getElementById('edVehicleWheels');
     const hint = document.getElementById('edVehicleHint');
+    const block = document.getElementById('edVehicleBlock');
     if (!box) return;
-    if (!sel) { box.innerHTML = ''; vehicleSecKey = ''; return; }
+    // 車輪のコンポーネントが付いているとき（車輪か駆動系がある）だけ節を出す。
+    const present = !!sel && !sel.nodebeam &&
+      ((sel.vehicleWheels || []).length > 0 || !!sel.vehiclePowertrain);
+    block.hidden = !present;
+    if (!present) { box.innerHTML = ''; vehicleSecKey = ''; return; }
     const wheels = sel.vehicleWheels || [];
     hint.hidden = !wheels.length;
     const key = sel.index + '|' + (sel.vehicle ? 1 : 0) + '|' + (sel.vehiclePowertrain ? 1 : 0) +
@@ -4424,11 +4482,40 @@
           : '') +
         '</div></div>';
     });
-    h += '<div class="edRow btnRow"><button title="既定値の車輪を 1 本、物の下面の中心に足す（位置と値は下で直す）"' +
-      ' onclick="vehicleSend(\'wheel.add\')">＋ 車輪を足す</button>' +
+    h += '<div class="edRow btnRow"><button title="既定値の車輪をもう 1 本、物の下面の中心に足す（位置と値は上で直す）"' +
+      ' onclick="vehicleSend(\'wheel.add\')">＋ 車輪をもう 1 本</button>' +
       ((wheels.length || sel.vehiclePowertrain)
         ? '<button class="danger" onclick="clearVehicleParts()">🗑 全部外す</button>' : '') + '</div>';
     box.innerHTML = h;
+  }
+  // ---- コンポーネントの追加（Inspector の一番下。Unity の Add Component）-------------------
+  // 物に付ける部品を選ぶメニュー。付けると、その節が Inspector に出る（付いていない物には
+  // 車輪・ソフトボディ・オーディオソースの節を出さない）。付けられない組み合わせは灰色。
+  function addComponentMenu(ev) {
+    const sel = mySelectedDesc();
+    if (!sel) return;
+    const nb = !!sel.nodebeam;
+    const hasWheels = (sel.vehicleWheels || []).length > 0 || !!sel.vehiclePowertrain;
+    const softOk = sel.shape === 'box' || sel.shape === 'sphere';
+    const soft = !!(sel.soft && sel.soft.enabled);
+    showContextMenu(ev, [
+      { head: '＋ コンポーネント' },
+      { label: '🛞 車輪', disabled: nb || hasWheels,
+        hint: nb ? 'ノード＆ビーム構造の物には付かない' : (hasWheels ? '付いています' : 'レイキャスト式の車輪を 1 本'),
+        onClick: () => vehicleSend('wheel.add') },
+      { label: '🫧 ソフトボディ', disabled: nb || soft || !softOk,
+        hint: soft ? '付いています' : (!softOk ? '箱 / 球だけ' : (nb ? 'ノード＆ビーム構造の物には付かない' : '粒子の格子 + ばね')),
+        onClick: () => applyEdit({ soft: true }) },
+      { label: '🔊 オーディオソース', hint: '音源（何個でも）',
+        onClick: () => audioAddSource(sel.index) },
+      { label: '🔗 ジョイント', hint: '他の物・地面とつなぐ（何本でも）',
+        onClick: () => openJointComponent(sel.index) },
+      { label: '🧵 ケーブル', hint: 'FEA の曲がる紐（Core 専用・何本でも）',
+        onClick: () => openCableComponent(sel.index) },
+      { label: '🧩 プレハブ（見た目の部品）', disabled: !!sel.prefab,
+        hint: sel.prefab ? '付いています（' + sel.prefab + '）' : '空のプレハブを作って編集',
+        onClick: () => openPrefabEdit(sel.index) },
+    ]);
   }
   function currentAsset() {
     const list = eventAssets();
