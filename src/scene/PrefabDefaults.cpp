@@ -18,18 +18,15 @@ PrefabDesc vehicleWheelPrefab(const BodyDesc& body, const std::string& name) {
     PrefabDesc d;
     d.name = name;
     if (!body.hasVehicle) return d;
-    for (std::size_t a = 0; a < body.vehicle.axles.size(); ++a) {
-        const auto& axle = body.vehicle.axles[a];
-        const double r = axle.tire.radius, w = axle.tire.width;
-        for (int side = -1; side <= 1; side += 2) {
-            PartDesc tire;
-            tire.name = "tire_" + std::to_string(a) + (side < 0 ? "L" : "R");
-            tire.kind = PartKind::Cylinder;
-            tire.size = {w, 2.0 * r, 2.0 * r};
-            tire.color = kTire;
-            tire.socket = "wheel:" + std::to_string(a) + (side < 0 ? ":L" : ":R");
-            d.parts.push_back(tire);
-        }
+    for (const auto& wheel : body.vehicle.wheels) {
+        const double r = wheel.tire.radius, w = wheel.tire.width;
+        PartDesc tire;
+        tire.name = "tire_" + wheel.name;
+        tire.kind = PartKind::Cylinder;
+        tire.size = {w, 2.0 * r, 2.0 * r};
+        tire.color = kTire;
+        tire.socket = "wheel:" + wheel.name;
+        d.parts.push_back(tire);
     }
     return d;
 }

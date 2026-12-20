@@ -21,11 +21,11 @@ inline void parentFrame(const wizengine::editor::BodyDesc& body,
                         scenemath::Quat& q) {
     q = scenemath::quatFromEulerDegrees(body.rotation.x, body.rotation.y, body.rotation.z);
     p = scenemath::Vec3(body.position.x, body.position.y, body.position.z);
-    int axle = 0, side = 0;
-    if (body.hasVehicle && wizengine::editor::parseWheelSocket(part.socket, axle, side)) {
+    const int wheel = wizengine::editor::wheelSocketIndex(body, part.socket);
+    if (wheel >= 0) {
         const auto poses = wizengine::vehicle::VehicleModel::designWheelPoses(body.vehicle,
                                                                              body.mass);
-        const std::size_t idx = std::size_t(axle) * 2 + (side > 0 ? 1 : 0);
+        const std::size_t idx = std::size_t(wheel);
         if (idx < poses.size()) {
             const auto& w = poses[idx];
             const scenemath::Vec3 local(w.attach.x, w.attach.y - w.drop, w.attach.z);

@@ -72,33 +72,41 @@
       <geom type="box" size="0.7 0.25 2.1" mass="1400" rgba="0.85 0.2 0.15 1"/>
       <event name="follow_car"/>
       <prefab name="car"/>
-      <vehicle ticks="10" brake="2500" drag="0.7" steerRate="4" steerSpeed="12" tcs="0.25"
-               pedalRate="6">
+      <!-- 車輪の部品（書式は src/vehicle/VehicleXml.h）: <wheel> 4 本（pos = 取り付け点の車体
+           ローカル、前 = -Z・右 = +X）・スタビ 2 本・舵・駆動系（エンジン → クラッチ → 変速機 →
+           後ろの group の LSD）。タイヤは大きめで弾むソフトタイヤ（半径 0.42 m・幅 0.3 m、径方向
+           剛性 60 kN/m = 1 輪 3.4 kN で約 5.7 cm 潰れる、メッシュの減衰は低め、空気圧 320 kPa）。
+           剛タイヤに戻すなら soft から後ろを消す。 -->
+      <wheel name="fl" pos="-0.85 -0.15 -1.3" steer="32" group="front" brake="2500">
+        <tire radius="0.42" width="0.3" inertia="1.8" soft="true" stiffness="60000"
+              damping="0.2" segments="28" rows="4" pressure="320000"/>
+      </wheel>
+      <wheel name="fr" pos="0.85 -0.15 -1.3" steer="32" group="front" brake="2500">
+        <tire radius="0.42" width="0.3" inertia="1.8" soft="true" stiffness="60000"
+              damping="0.2" segments="28" rows="4" pressure="320000"/>
+      </wheel>
+      <wheel name="rl" pos="-0.85 -0.15 1.3" driven="true" group="rear" brake="1625"
+             handbrake="2500">
+        <tire radius="0.42" width="0.3" inertia="1.8" soft="true" stiffness="60000"
+              damping="0.2" segments="28" rows="4" pressure="320000"/>
+      </wheel>
+      <wheel name="rr" pos="0.85 -0.15 1.3" driven="true" group="rear" brake="1625"
+             handbrake="2500">
+        <tire radius="0.42" width="0.3" inertia="1.8" soft="true" stiffness="60000"
+              damping="0.2" segments="28" rows="4" pressure="320000"/>
+      </wheel>
+      <antiroll wheels="fl fr" stiffness="6000"/>
+      <antiroll wheels="rl rr" stiffness="6000"/>
+      <steering rate="4" speed="12"/>
+      <powertrain>
         <engine torque="300" idle="900" max="6500" inertia="0.25" friction="0.03"
                 frictionConst="10"/>
         <clutch torque="500" engage="1300" full="2200"/>
         <gearbox ratios="3.6 2.1 1.4 1 0.8" reverse="3.4" final="3.9" efficiency="0.92"
                  up="5800" down="2300" time="0.25" automatic="true"/>
+        <diff group="rear" type="lsd" stiffness="20" lock="250"/>
         <center type="open" bias="0.5" stiffness="20" lock="300"/>
-        <axle z="1.3" y="-0.15" track="1.7" steer="32" ackermann="1" driven="false" brake="1"
-              handbrake="0" diff="open" stiffness="20" lock="300">
-          <tire radius="0.42" width="0.3" inertia="1.8" mu="1.2" bx="12" cx="1.65" ex="0.97"
-                by="12" cy="1.4" ey="-1" relax="0.15" rolling="0.015" rays="9"
-                soft="true" stiffness="60000" damping="0.2" segments="28" rows="4"
-                iterations="3" pressure="320000"/>
-          <suspension rest="0.35" travel="0.25" stiffness="35000" bump="3500" rebound="4500"
-                      antiroll="6000"/>
-        </axle>
-        <axle z="-1.3" y="-0.15" track="1.7" steer="0" ackermann="1" driven="true" brake="0.65"
-              handbrake="1" diff="lsd" stiffness="20" lock="250">
-          <tire radius="0.42" width="0.3" inertia="1.8" mu="1.2" bx="12" cx="1.65" ex="0.97"
-                by="12" cy="1.4" ey="-1" relax="0.15" rolling="0.015" rays="9"
-                soft="true" stiffness="60000" damping="0.2" segments="28" rows="4"
-                iterations="3" pressure="320000"/>
-          <suspension rest="0.35" travel="0.25" stiffness="35000" bump="3500" rebound="4500"
-                      antiroll="6000"/>
-        </axle>
-      </vehicle>
+      </powertrain>
     </body>
     <body name="slider0" pos="8 6.39 -28" euler="0 0 0" fixed="false">
       <geom type="box" size="0.3 0.3 0.3" mass="20" rgba="0.8 0.36 0.18 1" friction="0.1"/>

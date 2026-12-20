@@ -145,16 +145,19 @@ void VehicleComponent::onPhysicsStep(Scene& scene, double dt) {
         if (it == models_.end()) {
             it = models_.emplace(i, std::make_unique<veh::VehicleModel>(obj.desc.vehicle))
                      .first;
-            LOGI("vehicle", "object %zu '%s': vehicle created (%zu wheels, %d ticks)",
-                 i, obj.desc.name.c_str(), it->second->wheelCount(),
-                 it->second->desc().ticks);
+            LOGI("vehicle", "object %zu '%s': wheels created (%zu wheels, %s, %d ticks)", i,
+                 obj.desc.name.c_str(), it->second->wheelCount(),
+                 it->second->desc().hasPowertrain ? "powertrain" : "no powertrain",
+                 it->second->desc().powertrain.ticks);
             for (const std::string& d : it->second->diagnostics()) {
                 LOGI("vehicle", "  %s", d.c_str());
             }
         }
         veh::VehicleModel& model = *it->second;
+        // ブラウザ・ゲームパッド・窓のキーの運転は、駆動系のある物だけが受ける（駆動系の
+        // 無い車輪 = トレーラー・台車は、制御器が書いた分だけで動く）。
         // 制御器が書いた項目だけ置き換える（このステップ限り）。
-        veh::VehicleInput in = input;
+        veh::VehicleInput in = obj.desc.vehicle.hasPowertrain ? input : veh::VehicleInput{};
         if (const auto cd = controlDrive_.find(i); cd != controlDrive_.end()) {
             const ControlDrive& c = cd->second;
             if (c.mask & kDriveThrottle) in.throttle = c.input.throttle;
@@ -362,7 +365,8 @@ void VehicleComponent::onPhysicsStep(Scene& scene, double dt) {
         }
         vis[i] = model.wheelLocalPoses();
         ++count;
-        if (first) {
+        // /stats の car 欄は駆動系のある最初の物（トレーラーの計測値は出さない）。
+        if (first && obj.desc.vehicle.hasPowertrain) {
             const veh::VehicleTelemetry& tm = model.telemetry();
             rpm_.store(tm.rpm);
             gear_.store(tm.gear);

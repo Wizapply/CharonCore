@@ -210,46 +210,36 @@ void Solver::init(const NodeBeamDesc& descIn, const Vec3& position, const Quat& 
         axleCount = std::max(axleCount, wh.axle + 1);
     }
 
-    // 駆動系: vehicle::Powertrain の設計図を組む（軸の前後の位置 = その軸の車輪のハブの
-    // 平均。前 = -Z なので z の符号を返す）。
+    // 駆動系: vehicle::Powertrain に資産の <powertrain> と車輪を渡す。デフの単位は車輪の
+    // axle の番号（group の名前はその文字列）、前後の位置はその軸のハブの平均（前 = -Z
+    // なので z の符号を返す）。
     hasPowertrain_ = desc_.powertrain.enabled && W > 0;
     if (hasPowertrain_) {
-        const Powertrain& pt = desc_.powertrain;
-        vehicle::VehicleDesc vd = vehicle::defaultVehicleDesc();
-        vd.axles.resize(std::size_t(axleCount));
+        const vehicle::PowertrainDesc& pt = desc_.powertrain.desc;
+        std::vector<vehicle::GroupSpec> groups(static_cast<std::size_t>(axleCount));
         for (int a = 0; a < axleCount; ++a) {
             double z = 0.0;
             int count = 0;
-            bool driven = false;
             for (const Wheel& wh : desc_.wheels) {
                 if (wh.axle != a) continue;
                 z += desc_.nodes[std::size_t(wh.hubIn)].pos.z;
                 ++count;
-                driven = driven || wh.driven;
             }
-            vd.axles[std::size_t(a)].z = count > 0 ? -z / count : 0.0;
-            vd.axles[std::size_t(a)].driven = driven;
-            const std::string diff =
-                std::size_t(a) < pt.diffs.size() ? pt.diffs[std::size_t(a)] : "open";
-            vd.axles[std::size_t(a)].diff.kind =
-                vehicle::diffKindFromName(diff, vehicle::DiffKind::Open);
+            groups[std::size_t(a)].forward = count > 0 ? -z / count : 0.0;
+            if (const vehicle::DifferentialDesc* diff = pt.groupDiff(std::to_string(a))) {
+                groups[std::size_t(a)].diff = *diff;
+            }
         }
-        vd.center.bias = pt.centerBias;
-        vd.engine.maxTorque = pt.torque;
-        vd.engine.maxRpm = pt.maxRpm;
-        vd.gearbox.finalDrive = pt.finalDrive;
-        vd.gearbox.shiftUpRpm = std::min(vd.gearbox.shiftUpRpm, pt.maxRpm - 400.0);
         std::vector<vehicle::WheelSpec> specs;
         for (std::size_t w = 0; w < W; ++w) {
             const Wheel& wh = desc_.wheels[w];
             vehicle::WheelSpec s;
-            s.axle = wh.axle;
-            s.side = wheelSide_[w];
+            s.group = wh.axle;
             s.inertia = wheelInertia_[w];
             s.driven = wh.driven;
             specs.push_back(s);
         }
-        powertrain_.configure(vd, specs);
+        powertrain_.configure(pt, specs, groups);
     }
     wheelOmega_.assign(W, 0.0);
     wheelAngle_.assign(W, 0.0);

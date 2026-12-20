@@ -265,7 +265,7 @@ struct MeshAssetDesc {
 // ---- プレハブ（見た目の部品の階層）------------------------------------------
 // Unity の prefab に相当する「部品の集合」。部品は物理ボディではなく、付け先の
 // オブジェクト（車体）に固定されて動く見た目の子。socket を書いた部品は
-// 車両が動かす（"wheel:<軸>:<L|R>" = その車輪の姿勢に付いていく）。
+// 車輪が動かす（"wheel:<車輪の名前>" = その <wheel> の姿勢に付いていく）。
 // 文書では <asset> の <prefab name> と、<body> の <prefab name/>（付け先）。
 // collide を立てた部品（箱 / 球、車体に固定のものだけ）は、付け先のボディの
 // 当たり形状に**足される**（Chrono の複合形状 = 1 ボディに複数の形）。
@@ -352,7 +352,7 @@ struct PartDesc {
     Vec3d size{0.5, 0.5, 0.5};
     Color3 color;
     MaterialDesc material;        // 材質（PBR）。車の塗装（clearCoat）など
-    std::string socket;           // "" = 車体に固定。"wheel:0:L" など
+    std::string socket;           // "" = 車体に固定。"wheel:fl" など
     // 当たり判定を持つ（付け先のボディの複合形状に足す）。箱 / 球で socket が
     // 空のものだけ有効（clampPart が他を false に落とす）。
     bool collide = false;
@@ -370,21 +370,30 @@ struct PrefabDesc {
     std::string file;
 };
 
-// "wheel:<軸>:<L|R>" を読む。違う書式なら false。
-inline bool parseWheelSocket(const std::string& socket, int& axle, int& side) {
-    if (socket.rfind("wheel:", 0) != 0) return false;
-    const std::size_t sep = socket.find(':', 6);
-    if (sep == std::string::npos || sep + 1 >= socket.size()) return false;
-    const std::string a = socket.substr(6, sep - 6);
-    if (a.empty()) return false;
-    for (const char c : a) {
-        if (c < '0' || c > '9') return false;
+// "wheel:<車輪の名前>" を読む（名前は英数字と _ -）。以前の "wheel:<軸>:<L|R>" は、
+// 以前の <vehicle> を読み替えた車輪の名前 "<軸><L|R>" として返す（vehicleFromLegacyXml と
+// 同じ規則）。違う書式なら false。
+inline bool parseWheelSocket(const std::string& socket, std::string& wheel) {
+    if (socket.rfind("wheel:", 0) != 0 || socket.size() <= 6) return false;
+    const std::string rest = socket.substr(6);
+    const std::size_t sep = rest.find(':');
+    if (sep != std::string::npos) {
+        const std::string a = rest.substr(0, sep);
+        if (a.empty() || sep + 2 != rest.size()) return false;
+        for (const char c : a) {
+            if (c < '0' || c > '9') return false;
+        }
+        const char sc = rest[sep + 1];
+        if (sc != 'L' && sc != 'l' && sc != 'R' && sc != 'r') return false;
+        wheel = a + ((sc == 'L' || sc == 'l') ? "L" : "R");
+        return true;
     }
-    axle = std::atoi(a.c_str());
-    const char sc = socket[sep + 1];
-    if (sc == 'L' || sc == 'l') side = -1;
-    else if (sc == 'R' || sc == 'r') side = 1;
-    else return false;
+    for (const char c : rest) {
+        const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                        (c >= '0' && c <= '9') || c == '_' || c == '-';
+        if (!ok) return false;
+    }
+    wheel = rest;
     return true;
 }
 
@@ -669,7 +678,8 @@ struct BodyDesc {
     // 同じ名前は 1 回だけ。番号ではなく名前で持つので、保存でオブジェクトを
     // 詰めても付け替えが要らない。
     std::vector<std::string> events;
-    // 車両（<body> の中の <vehicle> 節）。hasVehicle のオブジェクトは
+    // 車輪の部品（<body> の中の <wheel> <antiroll> <steering> <powertrain>）。hasVehicle =
+    // 車輪が 1 本以上（clampBody が揃える）。hasVehicle のオブジェクトは
     // シミュレート中に VehicleComponent が「車体」として扱い、サスと
     // タイヤの力を掛ける。設計値は src/vehicle/VehicleTypes.h。
     bool hasVehicle = false;
@@ -737,6 +747,14 @@ struct BodyDesc {
     // 選択判定・描画で使う代表半径（Sphere/Model）と半サイズ（Box）。
     double radius() const { return size.x * 0.5; }
 };
+
+// 部品の socket "wheel:<名前>"（以前の "wheel:<軸>:<L|R>" も）が指すこの物の車輪の番号。
+// 車輪のソケットでない・その名前の車輪が無ければ -1。
+inline int wheelSocketIndex(const BodyDesc& b, const std::string& socket) {
+    std::string name;
+    if (!b.hasVehicle || !parseWheelSocket(socket, name)) return -1;
+    return b.vehicle.wheelIndex(name);
+}
 
 // 2つの剛体（または剛体と地面）をつなぐ拘束。anchor / axis はワールド座標で
 // 持つ: エディタ上で「ここを軸に回す」と指定した位置と向きそのもの。
@@ -2016,7 +2034,7 @@ inline nlohmann::json toJson(const BodyDesc& b) {
     j["color"] = colorToHex(b.color);
     j["material"] = toJson(b.material);  // 材質（PBR）
     j["events"] = b.events;  // 付いているイベントアセット名
-    j["vehicle"] = b.hasVehicle;  // 車両か（中身の編集は XML で）
+    j["vehicle"] = b.hasVehicle;  // 車輪があるか（中身の編集は Inspector と XML で）
     j["prefab"] = b.prefab;
     j["soft"] = toJson(b.soft, b.hasSoft);  // ソフトボディ（Inspector で編集）
     j["nodebeam"] = b.nodebeam;  // ノード＆ビーム構造の資産の名前（空 = 無し）
@@ -3381,7 +3399,7 @@ inline BodyDesc clampBody(BodyDesc b) {
         b.shape = ShapeKind::None;
         b.collision = ShapeKind::None;
         b.fixed = true;
-        b.hasVehicle = false;
+        b.vehicle = wizengine::vehicle::VehicleDesc{};
         b.hasSoft = false;
         b.mesh.clear();
     }
@@ -3414,6 +3432,8 @@ inline BodyDesc clampBody(BodyDesc b) {
     if (b.collision == ShapeKind::None && b.shape != ShapeKind::None && !visualOnly) {
         b.collision = b.shape;
     }
+    // 車輪の部品の有無（hasVehicle = 車輪が 1 本以上）。
+    b.hasVehicle = !b.vehicle.wheels.empty();
     return b;
 }
 

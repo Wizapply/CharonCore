@@ -14,7 +14,7 @@
 #include "scene/SceneComponent.h"
 #include "vehicle/VehicleModel.h"
 
-// 車両（BodyDesc::hasVehicle のオブジェクト）を走らせ、車輪を描く
+// 車輪の部品（<wheel> / <powertrain>。BodyDesc::hasVehicle = 車輪のある物）を走らせる
 // SceneComponent。
 //
 //   onCommand     (INPUT)   … "drive" {throttle, brake, steer, handbrake} を
@@ -29,9 +29,9 @@
 //   （描画は PrefabComponent: 車輪と車体の飾りはプレハブの部品として描く。
 //     ここは車輪の姿勢を wheelLocalPoses で渡すだけ）
 //
-// 車輪は Chrono の剛体ではない（レイキャスト式）。地面は物理の床と同じ
-// y = 0 の平面として見る - 他のオブジェクトの上には乗れない（今回の範囲外）。
-// 複数の車両があれば全部が同じ入力で走る。
+// 車輪は Chrono の剛体ではない（レイキャスト式）。レイは地面の面・テレイン・シーンの
+// 剛体（箱・球・プレハブの collide 部品）に当たる。運転の入力は駆動系（<powertrain>）の
+// ある物が全部同じに受ける（無い物は制御器の vehicle:<名前>.* だけ）。
 //
 // ロック: visMutex_ は葉のロック（この中で他のロックを取らない）。RENDER
 // スレッドは objectsMutex_ を持ったまま取り、PHYSICS スレッドは何も持たずに

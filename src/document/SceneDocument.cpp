@@ -610,8 +610,9 @@ void appendBodyChildren(xml::Element& body, const BodyDesc& b) {
         ev.set("name", name);
         body.append(std::move(ev));
     }
-    // 車両の設計値（WizEngine の拡張。書式は vehicle/VehicleXml.h）。
-    if (b.hasVehicle) body.append(vehicle::vehicleElement(b.vehicle));
+    // 車輪の部品（<wheel> <antiroll> <steering> <powertrain>。WizEngine の拡張。書式は
+    // vehicle/VehicleXml.h）。
+    if (b.hasVehicle || b.vehicle.hasPowertrain) vehicle::appendVehicleElements(body, b.vehicle);
     // 付いているプレハブ（<asset> の <prefab> を名前で参照）。
     if (!b.prefab.empty()) {
         xml::Element pf("prefab");
@@ -746,6 +747,7 @@ BodyDesc bodyFromXml(const xml::Element& e,
         b.fixed = false;
     }
     std::size_t geoms = 0;
+    bool legacyVehicle = false;
     for (const auto& c : e.children()) {
         if (c.name() == "geom") {
             ++geoms;
@@ -773,16 +775,22 @@ BodyDesc bodyFromXml(const xml::Element& e,
             } else {
                 b.prefab = name;
             }
+        } else if (c.name() == "wheel" || c.name() == "antiroll" || c.name() == "steering" ||
+                   c.name() == "powertrain") {
+            // 車輪の部品はループの後でまとめて読む（vehicleFromBody）。
         } else if (c.name() == "vehicle") {
-            // 車両。2 個目以降は警告して無視（1 体に 1 台）。
-            if (b.hasVehicle) {
-                warn("<body name=\"" + label +
-                     "\">: extra <vehicle> elements are ignored");
+            // 以前の書式（<axle> = 左右 2 輪の並び）。部品へ直して読む。2 個目以降は警告して
+            // 無視（1 体に 1 台）。
+            if (legacyVehicle) {
+                warn("<body name=\"" + label + "\">: extra <vehicle> elements are ignored");
             } else {
                 // 警告の上限は文書全体で 1 つ（子の Warn は親の一覧へ流す）。
                 Warn vw(warn, "<body name=\"" + label + "\"> ");
-                b.vehicle = vehicle::vehicleFromXml(c, vw);
-                b.hasVehicle = true;
+                vw("<vehicle> is the old format - read as <wheel> / <antiroll> / <steering> / "
+                   "<powertrain> parts (saving writes them; old prefab sockets "
+                   "\"wheel:<axle>:<L|R>\" still work)");
+                b.vehicle = vehicle::vehicleFromLegacyXml(c, vw);
+                legacyVehicle = true;
             }
         } else if (c.name() == "nodebeam") {
             // ノード＆ビーム構造の参照。2 個目以降は警告して無視（1 体に 1 つ）。
@@ -876,6 +884,17 @@ BodyDesc bodyFromXml(const xml::Element& e,
             warn("<body name=\"" + label + "\">: unsupported <" + c.name() +
                  "> - ignored");
         }
+    }
+    {
+        Warn vw(warn, "<body name=\"" + label + "\"> ");
+        vehicle::VehicleDesc parts;
+        if (vehicle::vehicleFromBody(e, parts, vw)) {
+            if (legacyVehicle) {
+                vw("has both <vehicle> and <wheel> / <powertrain> parts - the parts are used");
+            }
+            b.vehicle = parts;
+        }
+        b.hasVehicle = !b.vehicle.wheels.empty();
     }
     if (geoms > 1) {
         warn("<body name=\"" + label +
@@ -983,7 +1002,7 @@ BodyDesc bodyFromXml(const xml::Element& e,
     }
     if (!b.nodebeam.empty() && (b.hasVehicle || b.hasSoft)) {
         warn("<body name=\"" + label +
-             "\">: <nodebeam> cannot be combined with <vehicle> or <soft> - they are ignored");
+             "\">: <nodebeam> cannot be combined with <wheel> or <soft> - they are ignored");
     }
     if (softBody && b.nodebeam.empty() &&
         (b.shape == ShapeKind::Model || b.shape == ShapeKind::None)) {
@@ -2234,10 +2253,10 @@ PartDesc partFromXml(const xml::Element& e, const std::vector<MeshAssetDesc>& me
     p.material = getMaterial(e, p.material);
     p.socket = e.attr("socket");
     {
-        int axle = 0, side = 0;
-        if (!p.socket.empty() && !parseWheelSocket(p.socket, axle, side)) {
+        std::string wheel;
+        if (!p.socket.empty() && !parseWheelSocket(p.socket, wheel)) {
             warn(label + ": <part socket=\"" + p.socket +
-                 "\"> is unknown (use \"wheel:<axle>:<L|R>\") - fixed to the body");
+                 "\"> is unknown (use \"wheel:<wheel name>\") - fixed to the body");
             p.socket.clear();
         }
     }

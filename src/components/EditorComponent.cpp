@@ -984,34 +984,21 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
         return true;
     }
 
-    // ---- 車両（Inspector の「車両」節）--------------------------------------
-    // vehicle.enable: そのオブジェクトを車両にする / やめる。
-    // vehicle.tire: 軸（-1 = 全軸）のタイヤに計算式を付ける（空 = 組み込み）。
-    // 対象は index（省略時は選択中のオブジェクト）。
-    if (what == "vehicle.enable" || what == "vehicle.tire") {
+    // ---- 車輪の部品（Inspector の「車輪」節）--------------------------------
+    // vehicle.enable / vehicle.powertrain / vehicle.wheel.add / remove / set（中身は
+    // Scene::applyEdit の「車輪の部品」の節）。対象は index（省略時は選択中のオブジェクト）。
+    // 値は物理スレッドが型を信じない取り出し（jsonNumber など）で読むので、送られてきた
+    // キーをそのまま積む。
+    if (what == "vehicle.enable" || what == "vehicle.powertrain" || what == "vehicle.wheel.add" ||
+        what == "vehicle.wheel.remove" || what == "vehicle.wheel.set") {
         int index = ed::jsonInt(msg, "index", -2);
         if (index == -2) index = selectionOf(scene, camIndex);
         if (index < 0) return true;
         EditorState::Op op;
         op.kind = what;
-        op.args = {{"index", index}};
-        if (what == "vehicle.enable") {
-            op.args["on"] = msg.contains("on") && msg["on"].is_boolean()
-                                ? msg["on"].get<bool>()
-                                : true;
-        } else {
-            // 送られてきたキーだけ積む（Scene 側も同じ約束で部分更新）。
-            op.args["axle"] = ed::jsonInt(msg, "axle", -1);
-            if (msg.contains("soft") && msg["soft"].is_boolean()) {
-                op.args["soft"] = msg["soft"].get<bool>();
-            }
-            if (msg.contains("stiffness") && msg["stiffness"].is_number()) {
-                op.args["stiffness"] = msg["stiffness"].get<double>();
-            }
-            if (msg.contains("pressure") && msg["pressure"].is_number()) {
-                op.args["pressure"] = msg["pressure"].get<double>();
-            }
-        }
+        op.args = msg;
+        op.args.erase("cmd");
+        op.args["index"] = index;
         op.camera = camIndex;
         state.push(std::move(op));
         return true;

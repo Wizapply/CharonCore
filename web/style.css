@@ -1386,4 +1386,15 @@
 }
 .nbGrid .num { max-width: none; width: 100%; }
 .nbWheel { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; font-size: 11px; }
+/* Inspector の「車輪」節の車輪のカード（app.js の renderVehicleSection）。 */
+.whGrid {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 8px; align-items: center;
+  font-size: 11px; color: #9aa0aa;
+}
+.whGrid .num { max-width: none; width: 100%; min-width: 0; }
+.whGrid input[type="checkbox"] { justify-self: start; }
+.whXyz { display: flex; gap: 3px; min-width: 0; }
+.whXyz .num { padding-left: 3px; padding-right: 1px; font-size: 11px; -moz-appearance: textfield; }
+.whXyz .num::-webkit-inner-spin-button,
+.whXyz .num::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .nbWheel .num { max-width: 6em; }

@@ -432,7 +432,9 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
             e["name"] = d.prefab;
             e["objectName"] = d.name;
             e["vehicle"] = d.hasVehicle;
-            e["axles"] = int(d.hasVehicle ? d.vehicle.axles.size() : 0);
+            // ソケットに選べる車輪の名前（"wheel:<名前>"）。
+            e["wheels"] = nlohmann::json::array();
+            for (const auto& w : d.vehicle.wheels) e["wheels"].push_back(w.name);
             ed::PrefabDesc pd;
             if (editor_.prefabAsset(d.prefab, pd)) e["parts"] = ed::toJson(pd)["parts"];
             else e["parts"] = nlohmann::json::array();
@@ -557,18 +559,27 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
     if (sel < boxes_.size() && boxes_[sel].alive) {
         nlohmann::json d = ed::toJson(boxes_[sel].desc);
         d["index"] = int(sel);
-        // 車両なら軸ごとの要点（Inspector の車両節: ソフトタイヤと空気圧）。
-        if (boxes_[sel].desc.hasVehicle) {
-            nlohmann::json axles = nlohmann::json::array();
-            for (const auto& a : boxes_[sel].desc.vehicle.axles) {
-                axles.push_back({{"z", a.z},
-                                 {"steer", a.steerDeg},
-                                 {"driven", a.driven},
-                                 {"soft", a.tire.soft},
-                                 {"stiffness", a.tire.stiffness},
-                                 {"pressure", a.tire.pressure}});
+        // 車輪の部品（Inspector の「車輪」節）: 車輪ごとの要点と、駆動系の有無。
+        {
+            const auto& v = boxes_[sel].desc.vehicle;
+            nlohmann::json wheels = nlohmann::json::array();
+            for (const auto& w : v.wheels) {
+                wheels.push_back({{"name", w.name},
+                                  {"pos", {{"x", w.x}, {"y", w.y}, {"z", w.z}}},
+                                  {"steer", w.steerDeg},
+                                  {"driven", w.driven},
+                                  {"group", w.group},
+                                  {"brake", w.brakeTorque},
+                                  {"handbrake", w.handbrakeTorque},
+                                  {"radius", w.tire.radius},
+                                  {"width", w.tire.width},
+                                  {"soft", w.tire.soft},
+                                  {"stiffness", w.tire.stiffness},
+                                  {"pressure", w.tire.pressure}});
             }
-            d["vehicleAxles"] = axles;
+            d["vehicleWheels"] = wheels;
+            d["vehiclePowertrain"] = v.hasPowertrain;
+            d["vehicleAntiRolls"] = int(v.antiRolls.size());
         }
         // ソフトボディなら実際の粒子数・ばね数（Inspector の説明に出す）。
         if (boxes_[sel].lattice) {

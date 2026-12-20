@@ -2,6 +2,7 @@
 
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "vehicle/Powertrain.h"
@@ -10,9 +11,10 @@
 #include "vehicle/VehicleTypes.h"
 #include "vehicle/WheelController.h"
 
-// 1 台の車両（NWH の VehicleController に相当）。車体の状態を受け取り、
+// 1 つの物の車輪一式（NWH の VehicleController に相当）。車体の状態を受け取り、
 // パワートレインを N ティック回し、車輪ごとの WheelController から「車体へ
-// 掛ける力の一覧」を作る。Chrono を知らないので、単体で回してテストできる
+// 掛ける力の一覧」を作る。車輪は何本でもよく（<wheel>）、駆動系（<powertrain>）は
+// 無くてもよい（無ければ車輪は転がるだけ = トレーラー・台車）。Chrono を知らないので、単体で回してテストできる
 // （tests/vehicle/vehicle_test.cpp）。
 //
 // 1 ステップの流れ:
@@ -103,18 +105,20 @@ private:
     // 車輪のワールド姿勢（中心と回転。X = 車軸）。wheelPoses と SoftTire が使う。
     static Quat wheelRotation(const Quat& chassis, const WheelController& w);
 
-    // この軸の舵角（rad、左右別）。アッカーマンは後軸までの距離から。
-    double wheelSteer(const AxleDesc& axle, int side) const;
+    // この車輪の舵角（rad）。アッカーマンは舵を切らない一番後ろの車輪までの距離から。
+    double wheelSteer(const WheelDesc& wheel) const;
 
     VehicleDesc desc_;
     double airDensity_ = 1.225;  // kg/m³（setAir）
     Vec3 wind_;                  // m/s（setAir）
     Powertrain powertrain_;
-    std::vector<Wheel> wheels_;
+    std::vector<Wheel> wheels_;  // desc_.wheels と同じ並び
+    std::vector<std::pair<int, int>> antiRolls_;  // desc_.antiRolls の車輪の番号
     std::vector<std::string> diagnostics_;
     VehicleInput target_;
     VehicleInput smoothed_;
     double wheelbase_ = 2.6;
+    double rearMost_ = 0.0;  // 舵を切らない一番後ろの車輪の前向きの距離
     double speed_ = 0.0;    // 前向き速度（舵角の絞りに使う）
     double tcsCut_ = 0.0;   // トラクションコントロールが絞っている割合 0..1
     std::vector<ForceAtPoint> forces_;

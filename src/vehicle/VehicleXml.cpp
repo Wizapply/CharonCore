@@ -1,6 +1,7 @@
 #include "vehicle/VehicleXml.h"
 
 #include <cstddef>
+#include <string>
 
 namespace wizengine {
 namespace vehicle {
@@ -11,21 +12,26 @@ namespace {
 constexpr const char* kVehicleWarnPrefix = "<vehicle>: ";
 
 // ---- タイヤ / サス（書き出しと読み込みは隣り合わせ）-------------------------
+// 既定値（TireDesc{}）と同じ属性は書かない。
 xml::Element tireElement(const TireDesc& t) {
+    const TireDesc z;
     xml::Element e("tire");
-    e.setNumber("radius", t.radius);
-    e.setNumber("width", t.width);
-    e.setNumber("inertia", t.inertia);
-    e.setNumber("mu", t.mu);
-    e.setNumber("bx", t.bx);
-    e.setNumber("cx", t.cx);
-    e.setNumber("ex", t.ex);
-    e.setNumber("by", t.by);
-    e.setNumber("cy", t.cy);
-    e.setNumber("ey", t.ey);
-    e.setNumber("relax", t.relaxation);
-    e.setNumber("rolling", t.rollingResistance);
-    e.setInt("rays", t.rays);
+    auto num = [&](const char* key, double v, double def) {
+        if (v != def) e.setNumber(key, v);
+    };
+    num("radius", t.radius, z.radius);
+    num("width", t.width, z.width);
+    num("inertia", t.inertia, z.inertia);
+    num("mu", t.mu, z.mu);
+    num("bx", t.bx, z.bx);
+    num("cx", t.cx, z.cx);
+    num("ex", t.ex, z.ex);
+    num("by", t.by, z.by);
+    num("cy", t.cy, z.cy);
+    num("ey", t.ey, z.ey);
+    num("relax", t.relaxation, z.relaxation);
+    num("rolling", t.rollingResistance, z.rollingResistance);
+    if (t.rays != z.rays) e.setInt("rays", t.rays);
     // ソフトタイヤの一群は有効なときだけ書く（無効な軸に毎回並べない）。
     if (t.soft) {
         e.setBool("soft", true);
@@ -74,14 +80,15 @@ TireDesc tireFromXml(const xml::Element& e, const TireDesc& base) {
     return t;
 }
 
+// 既定値（SuspensionDesc{}）と同じ属性は書かない。
 xml::Element suspensionElement(const SuspensionDesc& s) {
+    const SuspensionDesc z;
     xml::Element e("suspension");
-    e.setNumber("rest", s.restLength);
-    e.setNumber("travel", s.travel);
-    e.setNumber("stiffness", s.stiffness);
-    e.setNumber("bump", s.bump);
-    e.setNumber("rebound", s.rebound);
-    e.setNumber("antiroll", s.antiRoll);
+    if (s.restLength != z.restLength) e.setNumber("rest", s.restLength);
+    if (s.travel != z.travel) e.setNumber("travel", s.travel);
+    if (s.stiffness != z.stiffness) e.setNumber("stiffness", s.stiffness);
+    if (s.bump != z.bump) e.setNumber("bump", s.bump);
+    if (s.rebound != z.rebound) e.setNumber("rebound", s.rebound);
     return e;
 }
 SuspensionDesc suspensionFromXml(const xml::Element& e, const SuspensionDesc& base) {
@@ -91,7 +98,6 @@ SuspensionDesc suspensionFromXml(const xml::Element& e, const SuspensionDesc& ba
     s.stiffness = e.number("stiffness", s.stiffness);
     s.bump = e.number("bump", s.bump);
     s.rebound = e.number("rebound", s.rebound);
-    s.antiRoll = e.number("antiroll", s.antiRoll);
     return s;
 }
 
@@ -121,17 +127,83 @@ DifferentialDesc diffFromXml(const xml::Element& e, const char* kindKey,
     return d;
 }
 
+
+void readEngine(const xml::Element& eng, EngineDesc& d, xml::Warn& warn) {
+    d.maxTorque = eng.number("torque", d.maxTorque);
+    d.idleRpm = eng.number("idle", d.idleRpm);
+    d.maxRpm = eng.number("max", d.maxRpm);
+    d.inertia = eng.number("inertia", d.inertia);
+    d.friction = eng.number("friction", d.friction);
+    d.frictionConst = eng.number("frictionConst", d.frictionConst);
+    if (eng.has("curve")) {
+        double flat[64];
+        const std::size_t n = eng.numbers("curve", flat, 64);
+        std::vector<CurvePoint> curve;
+        for (std::size_t i = 0; i + 1 < n; i += 2) curve.push_back({flat[i], flat[i + 1]});
+        bool sorted = true;
+        for (std::size_t i = 1; i < curve.size(); ++i) {
+            if (curve[i].x < curve[i - 1].x) sorted = false;
+        }
+        if (curve.size() < 2 || !sorted) {
+            warn("<engine curve>: needs \"rpm value\" pairs with rpm ascending - using the "
+                 "default curve");
+        } else {
+            d.torqueCurve = std::move(curve);
+        }
+    }
+}
+void readClutch(const xml::Element& cl, ClutchDesc& d) {
+    d.maxTorque = cl.number("torque", d.maxTorque);
+    d.engageRpm = cl.number("engage", d.engageRpm);
+    d.fullRpm = cl.number("full", d.fullRpm);
+}
+void readGearbox(const xml::Element& gb, GearboxDesc& d, xml::Warn& warn) {
+    if (gb.has("ratios")) {
+        double r[12];
+        const std::size_t n = gb.numbers("ratios", r, 12);
+        if (n == 0) {
+            warn("<gearbox ratios>: no ratios - keeping the default");
+        } else {
+            d.gears.assign(r, r + n);
+        }
+    }
+    d.reverse = gb.number("reverse", d.reverse);
+    d.finalDrive = gb.number("final", d.finalDrive);
+    d.efficiency = gb.number("efficiency", d.efficiency);
+    d.shiftUpRpm = gb.number("up", d.shiftUpRpm);
+    d.shiftDownRpm = gb.number("down", d.shiftDownRpm);
+    d.shiftTime = gb.number("time", d.shiftTime);
+    d.automatic = gb.boolean("automatic", d.automatic);
+}
+
+xml::Element wheelElement(const WheelDesc& w) {
+    const WheelDesc z;
+    xml::Element e("wheel");
+    e.set("name", w.name);
+    const double pos[3] = {w.x, w.y, w.z};
+    e.setNumbers("pos", pos, 3);
+    if (w.steerDeg != 0.0) e.setNumber("steer", w.steerDeg);
+    if (w.steerDeg != 0.0 && w.ackermann != z.ackermann) e.setNumber("ackermann", w.ackermann);
+    if (w.driven) e.setBool("driven", true);
+    if (!w.group.empty()) e.set("group", w.group);
+    if (w.brakeTorque != 0.0) e.setNumber("brake", w.brakeTorque);
+    if (w.handbrakeTorque != 0.0) e.setNumber("handbrake", w.handbrakeTorque);
+    xml::Element tire = tireElement(w.tire);
+    if (!tire.attributes().empty()) e.append(std::move(tire));
+    xml::Element sus = suspensionElement(w.suspension);
+    if (!sus.attributes().empty()) e.append(std::move(sus));
+    return e;
+}
+
 }  // namespace
 
-xml::Element vehicleElement(const VehicleDesc& d) {
-    xml::Element v("vehicle");
-    v.setInt("ticks", d.ticks);
-    v.setNumber("brake", d.brakeTorque);
-    v.setNumber("drag", d.dragArea);
-    v.setNumber("steerRate", d.steerRate);
-    v.setNumber("steerSpeed", d.steerSpeedRef);
-    v.setNumber("tcs", d.tractionControl);
-    v.setNumber("pedalRate", d.pedalRate);
+xml::Element powertrainElement(const PowertrainDesc& d) {
+    const PowertrainDesc z;
+    xml::Element v("powertrain");
+    if (d.tractionControl != z.tractionControl) v.setNumber("tcs", d.tractionControl);
+    if (d.pedalRate != z.pedalRate) v.setNumber("pedalrate", d.pedalRate);
+    if (d.ticks != z.ticks) v.setInt("ticks", d.ticks);
+    if (d.dragArea != z.dragArea) v.setNumber("drag", d.dragArea);
 
     xml::Element eng("engine");
     eng.setNumber("torque", d.engine.maxTorque);
@@ -167,40 +239,147 @@ xml::Element vehicleElement(const VehicleDesc& d) {
     gb.setBool("automatic", d.gearbox.automatic);
     v.append(std::move(gb));
 
+    for (const GroupDiffDesc& g : d.diffs) {
+        xml::Element de("diff");
+        de.set("group", g.group);
+        setDiff(de, "type", g.diff, /*withBias*/ false);
+        v.append(std::move(de));
+    }
     xml::Element center("center");
     setDiff(center, "type", d.center, /*withBias*/ true);
     v.append(std::move(center));
-
-    for (const AxleDesc& a : d.axles) {
-        xml::Element ax("axle");
-        ax.setNumber("z", a.z);
-        ax.setNumber("y", a.y);
-        ax.setNumber("track", a.halfTrack * 2.0);
-        ax.setNumber("steer", a.steerDeg);
-        ax.setNumber("ackermann", a.ackermann);
-        ax.setBool("driven", a.driven);
-        ax.setNumber("brake", a.brakeBias);
-        ax.setNumber("handbrake", a.handbrake);
-        setDiff(ax, "diff", a.diff, /*withBias*/ false);
-        ax.append(tireElement(a.tire));
-        ax.append(suspensionElement(a.suspension));
-        v.append(std::move(ax));
-    }
     return v;
 }
 
-VehicleDesc vehicleFromXml(const xml::Element& e,
-                           std::vector<std::string>* warnings) {
-    xml::Warn warn(warnings);
-    return vehicleFromXml(e, warn);
+PowertrainDesc powertrainFromXml(const xml::Element& e, const PowertrainDesc& base,
+                                 xml::Warn& warn) {
+    PowertrainDesc d = base;
+    xml::warnUnknownChildren(e, {"engine", "clutch", "gearbox", "diff", "center"},
+                             "<powertrain>", warn);
+    d.tractionControl = e.number("tcs", d.tractionControl);
+    d.pedalRate = e.number("pedalrate", d.pedalRate);
+    d.ticks = e.integer("ticks", d.ticks);
+    d.dragArea = e.number("drag", d.dragArea);
+    if (const xml::Element* eng = e.first("engine")) readEngine(*eng, d.engine, warn);
+    if (const xml::Element* cl = e.first("clutch")) readClutch(*cl, d.clutch);
+    if (const xml::Element* gb = e.first("gearbox")) readGearbox(*gb, d.gearbox, warn);
+    const auto diffs = e.all("diff");
+    if (!diffs.empty()) d.diffs.clear();
+    for (const xml::Element* de : diffs) {
+        GroupDiffDesc g;
+        g.group = de->attr("group");
+        if (g.group.empty()) {
+            warn("<powertrain><diff> needs group=\"<wheel group>\" - ignored");
+            continue;
+        }
+        g.diff = diffFromXml(*de, "type", g.diff, /*withBias*/ false, warn);
+        d.diffs.push_back(g);
+    }
+    if (const xml::Element* c = e.first("center")) {
+        d.center = diffFromXml(*c, "type", d.center, /*withBias*/ true, warn);
+    }
+    clampPowertrain(d);
+    return d;
 }
 
-VehicleDesc vehicleFromXml(const xml::Element& e, xml::Warn& warn) {
-    VehicleDesc d = defaultVehicleDesc();
+void appendVehicleElements(xml::Element& body, const VehicleDesc& d) {
+    for (const WheelDesc& w : d.wheels) body.append(wheelElement(w));
+    for (const AntiRollDesc& b : d.antiRolls) {
+        xml::Element e("antiroll");
+        e.set("wheels", b.a + " " + b.b);
+        e.setNumber("stiffness", b.stiffness);
+        body.append(std::move(e));
+    }
+    const SteeringDesc zs;
+    if (d.steerable() || d.steering.rate != zs.rate || d.steering.speedRef != zs.speedRef) {
+        xml::Element e("steering");
+        e.setNumber("rate", d.steering.rate);
+        e.setNumber("speed", d.steering.speedRef);
+        body.append(std::move(e));
+    }
+    if (d.hasPowertrain) body.append(powertrainElement(d.powertrain));
+}
+
+bool vehicleFromBody(const xml::Element& body, VehicleDesc& out, xml::Warn& warn) {
+    const auto wheels = body.all("wheel");
+    const auto bars = body.all("antiroll");
+    const xml::Element* steering = body.first("steering");
+    const xml::Element* powertrain = body.first("powertrain");
+    if (wheels.empty() && bars.empty() && !steering && !powertrain) return false;
+    VehicleDesc d;
+    for (const xml::Element* we : wheels) {
+        xml::warnUnknownChildren(*we, {"tire", "suspension"}, "<wheel>", warn);
+        WheelDesc w;
+        w.name = we->attr("name");
+        double pos[3] = {w.x, w.y, w.z};
+        we->numbers("pos", pos, 3);
+        w.x = pos[0];
+        w.y = pos[1];
+        w.z = pos[2];
+        w.steerDeg = we->number("steer", w.steerDeg);
+        w.ackermann = we->number("ackermann", w.ackermann);
+        w.driven = we->boolean("driven", w.driven);
+        w.group = we->attr("group");
+        w.brakeTorque = we->number("brake", w.brakeTorque);
+        w.handbrakeTorque = we->number("handbrake", w.handbrakeTorque);
+        if (const xml::Element* t = we->first("tire")) w.tire = tireFromXml(*t, w.tire);
+        if (const xml::Element* s = we->first("suspension")) {
+            if (s->has("antiroll")) {
+                warn("<wheel name=\"" + w.name + "\"><suspension antiroll>: anti-roll bars are "
+                     "<antiroll wheels=\"a b\"> now - ignored");
+            }
+            w.suspension = suspensionFromXml(*s, w.suspension);
+        }
+        d.wheels.push_back(w);
+    }
+    for (const xml::Element* be : bars) {
+        AntiRollDesc b;
+        const std::string names = be->attr("wheels");
+        const std::size_t sp = names.find(' ');
+        if (sp != std::string::npos) {
+            b.a = names.substr(0, sp);
+            std::size_t st = names.find_first_not_of(' ', sp);
+            b.b = st == std::string::npos ? std::string() : names.substr(st);
+        }
+        b.stiffness = be->number("stiffness", b.stiffness);
+        d.antiRolls.push_back(b);
+    }
+    if (steering) {
+        d.steering.rate = steering->number("rate", d.steering.rate);
+        d.steering.speedRef = steering->number("speed", d.steering.speedRef);
+    }
+    if (powertrain) {
+        d.hasPowertrain = true;
+        d.powertrain = powertrainFromXml(*powertrain, d.powertrain, warn);
+    }
+    std::vector<std::string> notes;
+    d = clampVehicle(d, &notes);
+    for (const std::string& n : notes) warn(n);
+    if (d.wheels.empty()) {
+        warn("<antiroll> / <steering> / <powertrain> without any <wheel> do nothing");
+    }
+    if (d.hasPowertrain) {
+        bool anyDriven = false;
+        for (const WheelDesc& w : d.wheels) anyDriven = anyDriven || w.driven;
+        if (!anyDriven && !d.wheels.empty()) {
+            warn("<powertrain>: no <wheel> has driven=\"true\" - it cannot move under power");
+        }
+        for (const GroupDiffDesc& g : d.powertrain.diffs) {
+            bool used = false;
+            for (const WheelDesc& w : d.wheels) used = used || w.group == g.group;
+            if (!used) {
+                warn("<powertrain><diff group=\"" + g.group + "\">: no <wheel> has this group");
+            }
+        }
+    }
+    out = d;
+    return true;
+}
+
+VehicleDesc vehicleFromLegacyXml(const xml::Element& e, xml::Warn& warn) {
     xml::warnUnknownChildren(e, {"engine", "clutch", "gearbox", "center", "tire",
                                  "suspension", "axle", "formula"},
                              "<vehicle>", warn, kVehicleWarnPrefix);
-
     // タイヤ / 空気圧をノード式で差し替える仕組みは廃止した（タイヤは組み込みの
     // Magic Formula、空気圧は等温変化）。古い文書の参照は警告して読み飛ばす。
     if (e.first("formula") != nullptr) {
@@ -212,8 +391,7 @@ VehicleDesc vehicleFromXml(const xml::Element& e, xml::Warn& warn) {
         for (const char* key : {"formula", "pressureFormula"}) {
             if (t.has(key)) {
                 warn(std::string("<tire ") + key + "=\"" + t.attr(key) +
-                     "\">: tire formulas were removed - the built-in "
-                     "model is used");
+                     "\">: tire formulas were removed - the built-in model is used");
             }
         }
     };
@@ -222,105 +400,113 @@ VehicleDesc vehicleFromXml(const xml::Element& e, xml::Warn& warn) {
         if (const xml::Element* t = ax->first("tire")) warnRemovedTireAttrs(*t);
     }
 
-    d.ticks = e.integer("ticks", d.ticks);
-    d.brakeTorque = e.number("brake", d.brakeTorque);
-    d.dragArea = e.number("drag", d.dragArea);
-    d.steerRate = e.number("steerRate", d.steerRate);
-    d.steerSpeedRef = e.number("steerSpeed", d.steerSpeedRef);
-    d.tractionControl = e.number("tcs", d.tractionControl);
-    d.pedalRate = e.number("pedalRate", d.pedalRate);
-
-    if (const xml::Element* eng = e.first("engine")) {
-        d.engine.maxTorque = eng->number("torque", d.engine.maxTorque);
-        d.engine.idleRpm = eng->number("idle", d.engine.idleRpm);
-        d.engine.maxRpm = eng->number("max", d.engine.maxRpm);
-        d.engine.inertia = eng->number("inertia", d.engine.inertia);
-        d.engine.friction = eng->number("friction", d.engine.friction);
-        d.engine.frictionConst = eng->number("frictionConst", d.engine.frictionConst);
-        if (eng->has("curve")) {
-            double flat[64];
-            const std::size_t n = eng->numbers("curve", flat, 64);
-            std::vector<CurvePoint> curve;
-            for (std::size_t i = 0; i + 1 < n; i += 2) {
-                curve.push_back({flat[i], flat[i + 1]});
-            }
-            bool sorted = true;
-            for (std::size_t i = 1; i < curve.size(); ++i) {
-                if (curve[i].x < curve[i - 1].x) sorted = false;
-            }
-            if (curve.size() < 2 || !sorted) {
-                warn("<vehicle><engine curve>: needs \"rpm value\" pairs "
-                     "with rpm ascending - using the default curve");
-            } else {
-                d.engine.torqueCurve = std::move(curve);
-            }
-        }
-    }
-    if (const xml::Element* cl = e.first("clutch")) {
-        d.clutch.maxTorque = cl->number("torque", d.clutch.maxTorque);
-        d.clutch.engageRpm = cl->number("engage", d.clutch.engageRpm);
-        d.clutch.fullRpm = cl->number("full", d.clutch.fullRpm);
-    }
-    if (const xml::Element* gb = e.first("gearbox")) {
-        if (gb->has("ratios")) {
-            double r[12];
-            const std::size_t n = gb->numbers("ratios", r, 12);
-            if (n == 0) {
-                warn("<vehicle><gearbox ratios>: no ratios - keeping the default");
-            } else {
-                d.gearbox.gears.assign(r, r + n);
-            }
-        }
-        d.gearbox.reverse = gb->number("reverse", d.gearbox.reverse);
-        d.gearbox.finalDrive = gb->number("final", d.gearbox.finalDrive);
-        d.gearbox.efficiency = gb->number("efficiency", d.gearbox.efficiency);
-        d.gearbox.shiftUpRpm = gb->number("up", d.gearbox.shiftUpRpm);
-        d.gearbox.shiftDownRpm = gb->number("down", d.gearbox.shiftDownRpm);
-        d.gearbox.shiftTime = gb->number("time", d.gearbox.shiftTime);
-        d.gearbox.automatic = gb->boolean("automatic", d.gearbox.automatic);
-    }
+    VehicleDesc d;
+    d.hasPowertrain = true;
+    PowertrainDesc& pt = d.powertrain;
+    pt.ticks = e.integer("ticks", pt.ticks);
+    const double brake = e.number("brake", 2500.0);
+    pt.dragArea = e.number("drag", pt.dragArea);
+    d.steering.rate = e.number("steerRate", d.steering.rate);
+    d.steering.speedRef = e.number("steerSpeed", d.steering.speedRef);
+    pt.tractionControl = e.number("tcs", pt.tractionControl);
+    pt.pedalRate = e.number("pedalRate", pt.pedalRate);
+    if (const xml::Element* eng = e.first("engine")) readEngine(*eng, pt.engine, warn);
+    if (const xml::Element* cl = e.first("clutch")) readClutch(*cl, pt.clutch);
+    if (const xml::Element* gb = e.first("gearbox")) readGearbox(*gb, pt.gearbox, warn);
     if (const xml::Element* c = e.first("center")) {
-        d.center = diffFromXml(*c, "type", d.center, /*withBias*/ true, warn);
+        pt.center = diffFromXml(*c, "type", pt.center, /*withBias*/ true, warn);
     }
-    if (const xml::Element* t = e.first("tire")) {
-        d.tireDefaults = tireFromXml(*t, d.tireDefaults);
-    }
+    TireDesc tireDefaults;
+    SuspensionDesc susDefaults;
+    double antiRollDefault = 6000.0;
+    if (const xml::Element* t = e.first("tire")) tireDefaults = tireFromXml(*t, tireDefaults);
     if (const xml::Element* s = e.first("suspension")) {
-        d.suspensionDefaults = suspensionFromXml(*s, d.suspensionDefaults);
+        susDefaults = suspensionFromXml(*s, susDefaults);
+        antiRollDefault = s->number("antiroll", antiRollDefault);
     }
 
-    const auto axles = e.all("axle");
-    if (!axles.empty()) {
-        d.axles.clear();
-        for (const xml::Element* ax : axles) {
-            xml::warnUnknownChildren(*ax, {"tire", "suspension"}, "<axle>", warn,
-                                     kVehicleWarnPrefix);
-            AxleDesc a;
-            a.tire = d.tireDefaults;
-            a.suspension = d.suspensionDefaults;
-            a.z = ax->number("z", a.z);
-            a.y = ax->number("y", a.y);
-            a.halfTrack = ax->number("track", a.halfTrack * 2.0) * 0.5;
-            a.steerDeg = ax->number("steer", 0.0);
-            a.ackermann = ax->number("ackermann", a.ackermann);
-            a.driven = ax->boolean("driven", false);
-            a.brakeBias = ax->number("brake", a.brakeBias);
-            a.handbrake = ax->number("handbrake", a.handbrake);
-            a.diff = diffFromXml(*ax, "diff", a.diff, /*withBias*/ false, warn);
-            if (const xml::Element* t = ax->first("tire")) a.tire = tireFromXml(*t, a.tire);
-            if (const xml::Element* s = ax->first("suspension")) {
-                a.suspension = suspensionFromXml(*s, a.suspension);
-            }
-            d.axles.push_back(a);
+    // 軸の既定（以前の defaultVehicleDesc: 前 z 1.3 操舵 32°・後 z -1.3 駆動）。
+    struct Axle {
+        double z = 1.3, y = -0.15, halfTrack = 0.8, steer = 0.0, ackermann = 1.0;
+        bool driven = false;
+        double brakeBias = 1.0, handbrake = 0.0, antiRoll = 6000.0;
+        DifferentialDesc diff;
+        TireDesc tire;
+        SuspensionDesc sus;
+    };
+    std::vector<Axle> axles;
+    const auto axleEls = e.all("axle");
+    if (axleEls.empty()) {
+        Axle front, rear;
+        front.steer = 32.0;
+        rear.z = -1.3;
+        rear.driven = true;
+        rear.brakeBias = 0.65;
+        rear.handbrake = 1.0;
+        for (Axle* a : {&front, &rear}) {
+            a->tire = tireDefaults;
+            a->sus = susDefaults;
+            a->antiRoll = antiRollDefault;
         }
-        bool anyDriven = false;
-        for (const AxleDesc& a : d.axles) anyDriven = anyDriven || a.driven;
-        if (!anyDriven) {
-            warn(std::string(kVehicleWarnPrefix) +
-                 "no axle has driven=\"true\" - the vehicle cannot move under power");
+        axles = {front, rear};
+    }
+    for (const xml::Element* ax : axleEls) {
+        xml::warnUnknownChildren(*ax, {"tire", "suspension"}, "<axle>", warn, kVehicleWarnPrefix);
+        Axle a;
+        a.tire = tireDefaults;
+        a.sus = susDefaults;
+        a.antiRoll = antiRollDefault;
+        a.z = ax->number("z", a.z);
+        a.y = ax->number("y", a.y);
+        a.halfTrack = ax->number("track", a.halfTrack * 2.0) * 0.5;
+        a.steer = ax->number("steer", 0.0);
+        a.ackermann = ax->number("ackermann", a.ackermann);
+        a.driven = ax->boolean("driven", false);
+        a.brakeBias = ax->number("brake", a.brakeBias);
+        a.handbrake = ax->number("handbrake", a.handbrake);
+        a.diff = diffFromXml(*ax, "diff", a.diff, /*withBias*/ false, warn);
+        if (const xml::Element* t = ax->first("tire")) a.tire = tireFromXml(*t, a.tire);
+        if (const xml::Element* s = ax->first("suspension")) {
+            a.sus = suspensionFromXml(*s, a.sus);
+            a.antiRoll = s->number("antiroll", a.antiRoll);
+        }
+        axles.push_back(a);
+    }
+    if (axles.size() > 8) axles.resize(8);
+    bool anyDriven = false;
+    for (std::size_t i = 0; i < axles.size(); ++i) {
+        const Axle& a = axles[i];
+        anyDriven = anyDriven || a.driven;
+        const std::string group = std::to_string(i);
+        for (int side = -1; side <= 1; side += 2) {
+            WheelDesc w;
+            w.name = group + (side < 0 ? "L" : "R");
+            w.x = a.halfTrack * side;
+            w.y = a.y;
+            w.z = -a.z;
+            w.steerDeg = a.steer < 0.0 ? 0.0 : a.steer;
+            w.ackermann = a.ackermann;
+            w.driven = a.driven;
+            w.group = group;
+            w.brakeTorque = brake * a.brakeBias;
+            w.handbrakeTorque = brake * a.handbrake;
+            w.tire = a.tire;
+            w.suspension = a.sus;
+            d.wheels.push_back(w);
+        }
+        d.antiRolls.push_back(AntiRollDesc{group + "L", group + "R", a.antiRoll});
+        if (a.driven && a.diff.kind != DiffKind::Open) {
+            pt.diffs.push_back(GroupDiffDesc{group, a.diff});
         }
     }
-    return clampVehicle(d);
+    if (!anyDriven) {
+        warn(std::string(kVehicleWarnPrefix) +
+             "no axle has driven=\"true\" - the vehicle cannot move under power");
+    }
+    std::vector<std::string> notes;
+    d = clampVehicle(d, &notes);
+    for (const std::string& n : notes) warn(std::string(kVehicleWarnPrefix) + n);
+    return d;
 }
 
 }  // namespace vehicle

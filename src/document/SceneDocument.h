@@ -126,7 +126,10 @@
 //               velocity="x y z" angvel="x y z"        ... 初速 (m/s, deg/s)
 //               force="x y z" torque="x y z"/>         ... 定常荷重 (N, N·m。ChLoad)
 //         <event name="blink"/>            ... このオブジェクトに付ける
-//         <vehicle ...>                    ... 車両（vehicle/VehicleXml.h）
+//         <wheel name pos steer driven group brake handbrake>  ... 車輪 1 本（何本でも）
+//         <antiroll wheels="a b"/> <steering/> <powertrain>    ... スタビ・舵・駆動系
+//                                          （書式は vehicle/VehicleXml.h。以前の <vehicle> は
+//                                              警告して部品へ読み替える）
 //         <prefab name="sedan"/>           ... 付けるプレハブ（見た目の部品）
 //         <nodebeam name="softcar" rgba="r g b a"/>
 //                                          ... 付けるノード＆ビーム構造（geom の無い固定の

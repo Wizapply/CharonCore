@@ -42,13 +42,13 @@ filament::math::mat4f rotationEuler(const ed::Vec3d& deg) {
     return toFilament(t);
 }
 
-// この部品がソフトタイヤとして描く車輪か（円柱 + 車輪ソケット + その軸の
-// <tire soft>）。そうなら axle / side を返す。
-bool softTirePart(const ed::BodyDesc& desc, const ed::PartDesc& p, int& axle, int& side) {
-    if (p.kind != ed::PartKind::Cylinder || !desc.hasVehicle) return false;
-    if (!ed::parseWheelSocket(p.socket, axle, side)) return false;
-    if (axle < 0 || std::size_t(axle) >= desc.vehicle.axles.size()) return false;
-    return desc.vehicle.axles[std::size_t(axle)].tire.soft;
+// この部品がソフトタイヤとして描く車輪か（円柱 + 車輪ソケット + その車輪の
+// <tire soft>）。そうなら車輪の番号を返す（違えば -1）。
+int softTirePart(const ed::BodyDesc& desc, const ed::PartDesc& p) {
+    if (p.kind != ed::PartKind::Cylinder) return -1;
+    const int w = ed::wheelSocketIndex(desc, p.socket);
+    if (w < 0 || !desc.vehicle.wheels[std::size_t(w)].tire.soft) return -1;
+    return w;
 }
 
 }  // namespace
@@ -112,18 +112,19 @@ void PrefabComponent::onRender(Scene& scene) {
             builtin = ed::vehicleWheelPrefab(desc);
             prefab = &builtin;
             // 軸数・タイヤの大きさが変わったら作り直す（部品の数・寸法が変わる）。
-            key = "wheels:" + std::to_string(desc.vehicle.axles.size());
-            for (const auto& a : desc.vehicle.axles) {
-                key += ";" + std::to_string(a.tire.radius) + "/" + std::to_string(a.tire.width);
+            key = "wheels:" + std::to_string(desc.vehicle.wheels.size());
+            for (const auto& w : desc.vehicle.wheels) {
+                key += ";" + w.name + "=" + std::to_string(w.tire.radius) + "/" +
+                       std::to_string(w.tire.width);
             }
         }
         // ソフトタイヤの有無と分割はスロットの種類（円柱 / 変形メッシュ）を
         // 決めるので、どちらのプレハブでもキーに含める。
         if (prefab && desc.hasVehicle) {
-            for (const auto& a : desc.vehicle.axles) {
-                key += a.tire.soft ? ";soft" + std::to_string(a.tire.segments) + "x" +
-                                         std::to_string(a.tire.rows)
-                                   : ";rigid";
+            for (const auto& w : desc.vehicle.wheels) {
+                key += ";" + w.name + (w.tire.soft ? ":soft" + std::to_string(w.tire.segments) +
+                                                         "x" + std::to_string(w.tire.rows)
+                                                   : ":rigid");
             }
         }
         auto it = instances_.find(i);
@@ -152,11 +153,10 @@ void PrefabComponent::onRender(Scene& scene) {
                     inst.slots.push_back(s);
                     continue;
                 }
-                int axle = 0, side = 0;
-                if (softTirePart(desc, p, axle, side)) {
+                if (const int sw = softTirePart(desc, p); sw >= 0) {
                     // ソフトタイヤ: 円柱の代わりに変形メッシュ。部品の寸法・位置は
                     // 使わず、タイヤの設計値（半径・幅・分割）と車輪の姿勢で描く。
-                    const veh::TireDesc& tire = desc.vehicle.axles[std::size_t(axle)].tire;
+                    const veh::TireDesc& tire = desc.vehicle.wheels[std::size_t(sw)].tire;
                     auto topo = std::make_shared<const veh::SoftTireTopology>(
                         veh::SoftTire::topology(tire));
                     s.id = r.addSoftShape(topo->vertexCount, topo->indices);
@@ -217,15 +217,10 @@ void PrefabComponent::onRender(Scene& scene) {
                 // 位置）から表面を組む。走らせていない（エディタ中・作った直後）
                 // ときは静止形状を車輪の姿勢に置いて描く。
                 const Slot& s = inst.slots[k];
-                int sAxle = 0, sSide = 0;
-                if (!ed::parseWheelSocket(p.socket, sAxle, sSide) || !s.topology) continue;
-                const std::size_t wi = std::size_t(sAxle) * 2 + (sSide > 0 ? 1 : 0);
-                if (wi >= wheels.size() ||
-                    std::size_t(sAxle) >= desc.vehicle.axles.size()) {
-                    continue;
-                }
-                const veh::WheelLocalPose& w = wheels[wi];
-                const veh::TireDesc& tire = desc.vehicle.axles[std::size_t(sAxle)].tire;
+                const int swi = ed::wheelSocketIndex(desc, p.socket);
+                if (swi < 0 || !s.topology || std::size_t(swi) >= wheels.size()) continue;
+                const veh::WheelLocalPose& w = wheels[std::size_t(swi)];
+                const veh::TireDesc& tire = desc.vehicle.wheels[std::size_t(swi)].tire;
                 const float* pts = nullptr;
                 double radius = s.softRadius;
                 if (w.softMesh && w.softMesh->size() == s.topology->vertexCount * 3) {
@@ -254,9 +249,8 @@ void PrefabComponent::onRender(Scene& scene) {
                 continue;
             }
             mat4f parent = chassis;
-            int axle = 0, side = 0;
-            if (ed::parseWheelSocket(p.socket, axle, side)) {
-                const std::size_t wi = std::size_t(axle) * 2 + (side > 0 ? 1 : 0);
+            if (const int wsi = ed::wheelSocketIndex(desc, p.socket); wsi >= 0) {
+                const std::size_t wi = std::size_t(wsi);
                 if (wi < wheels.size()) {
                     const veh::WheelLocalPose& w = wheels[wi];
                     parent = chassis *

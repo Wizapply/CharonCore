@@ -1,20 +1,26 @@
 #pragma once
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
 
-// 車両の設計値（VehicleDesc）と、実行時の入出力の型。
+// 車輪付きの物の設計値（VehicleDesc）と、実行時の入出力の型。
 //
 // NWH Vehicle Physics 2 の構成に倣った「グラフ型パワートレイン + 車輪ごとの
 // WheelController」の設計図で、値だけを持つ（Chrono / Filament / JSON のどれも
-// 出てこない）。シーン文書では <body> の中の <vehicle> 節に対応し
-// （VehicleXml.h）、BodyDesc が hasVehicle / vehicle として持つ。
+// 出てこない）。**部品に分けてある**: シーン文書では <body> の中に
+//   <wheel>      … 車輪 1 本（レイキャスト式のサス + タイヤ）。どの剛体にも何本でも付く
+//   <antiroll>   … 2 本の車輪の縮みの差に掛かるばね（スタビライザ）
+//   <steering>   … 舵の追従の速さと速度感応（舵を切れる車輪 = steer が 0 でない車輪）
+//   <powertrain> … エンジン → クラッチ → 変速機 → デフ（driven の車輪へ）。
+//                  ノード＆ビーム構造の資産の <powertrain> と同じ書式（VehicleXml.h）
+// を並べる（VehicleXml.h）。BodyDesc が vehicle として持ち、hasVehicle = 車輪が 1 本以上。
+// 以前の <vehicle>（軸 = 左右 2 輪の並び）は読み込みで部品へ直す。
 //
 // ---- 座標の約束 ------------------------------------------------------------
 //   車体ローカル: 前 = -Z、右 = +X、上 = +Y（右手系・Y up。Filament のカメラ
-//   が -Z を向くのと同じ向き）。軸（axle）の z は「前向きの距離」= ローカル
-//   -Z 方向に z だけ進んだ位置。左右の車輪は ±halfTrack（+X が右）。
+//   が -Z を向くのと同じ向き）。<wheel pos> は取り付け点の車体ローカルの位置。
 //   角度は度、回転数は rpm、それ以外は SI（m, kg, N, s）。
 //   舵角は +で左に切る（+Y まわりの正回転 = 上から見て反時計回り）。
 //
@@ -137,52 +143,95 @@ struct SuspensionDesc {
     double stiffness = 35000.0; // N/m
     double bump = 3500.0;       // N·s/m（縮み側のダンパ）
     double rebound = 4500.0;    // N·s/m（伸び側）
-    double antiRoll = 6000.0;   // N/m（左右の縮み差に掛かる）
 };
 
-// 1 本の軸 = 左右 2 輪。
-struct AxleDesc {
-    double z = 1.3;          // 前向きの距離 m（+ = 前）
-    double y = -0.15;        // 取り付け高さ（車体ローカル Y）
-    double halfTrack = 0.8;  // 左右の車輪までの距離 m
-    double steerDeg = 0.0;   // 最大舵角（0 = 操舵しない）
-    double ackermann = 1.0;  // 0 = 平行、1 = 完全アッカーマン
-    bool driven = false;     // 駆動軸か
-    double brakeBias = 1.0;  // ブレーキトルクの倍率
-    double handbrake = 0.0;  // ハンドブレーキの倍率（後輪に 1）
-    DifferentialDesc diff;   // 左右の分配
+// 車輪 1 本。
+struct WheelDesc {
+    std::string name;            // 一意な名前（ソケット wheel:<name>・<antiroll>・ログが引く）
+    double x = 0.0, y = -0.15, z = 0.0;  // 取り付け点（車体ローカル、m。前 = -Z）
+    double steerDeg = 0.0;       // 最大舵角（0 = 切らない。負 = 舵と逆に切る = 後輪操舵の逆相）
+    double ackermann = 1.0;      // 0 = 平行、1 = 完全アッカーマン
+    bool driven = false;         // 駆動輪か（<powertrain> があるときだけ意味を持つ）
+    std::string group;           // デフの単位（同じ group の駆動輪の間にデフ）。空 = この車輪だけ
+    double brakeTorque = 0.0;    // N·m（ブレーキペダル 1 のとき）
+    double handbrakeTorque = 0.0;  // N·m（ハンドブレーキ 1 のとき）
     TireDesc tire;
     SuspensionDesc suspension;
+    // 前向きの距離（+ = 前）。アッカーマンとセンターデフの「前」はこれで決める。
+    double forward() const { return -z; }
 };
 
-struct VehicleDesc {
-    std::vector<AxleDesc> axles;
+// 2 本の車輪の縮みの差に比例する荷重（a が縮めば a に足して b から引く）。
+struct AntiRollDesc {
+    std::string a, b;
+    double stiffness = 6000.0;  // N/m
+};
+
+// 舵（steer が 0 でない車輪に効く）。
+struct SteeringDesc {
+    double rate = 4.0;      // 舵の追従速度（1/s: フル舵まで 0.25 s）
+    // 速度感応ステアリング: 最大舵角を 1 / (1 + (v / speed)²) 倍に絞る（この速度で
+    // 半分）。キーボードのフル舵で高速に前輪が飽和して滑り出すのを防ぐ。0 = 絞らない。
+    double speedRef = 12.0;  // m/s
+};
+
+// group ごとのデフ（左右の分配）。書かない group は open。
+struct GroupDiffDesc {
+    std::string group;
+    DifferentialDesc diff;
+};
+
+// 駆動系（エンジン → クラッチ → 変速機 → センターデフ → group のデフ → driven の車輪）。
+struct PowertrainDesc {
     EngineDesc engine;
     ClutchDesc clutch;
     GearboxDesc gearbox;
-    DifferentialDesc center;   // 駆動軸が 2 本以上のときの前後分配
-    double brakeTorque = 2500.0;  // Nm（1 輪あたりの最大、× axle.brakeBias）
-    double dragArea = 0.7;        // Cd × A（m²）。空気抵抗 0.5 ρ CdA v²
-    double steerRate = 4.0;       // 舵の追従速度（1/s: フル舵まで 0.25 s）
-    // 速度感応ステアリング: 最大舵角を 1 / (1 + (v / steerSpeedRef)²) 倍に
-    // 絞る（この速度で半分）。キーボードのフル舵で高速に前輪が飽和して
-    // 滑り出すのを防ぐ。0 = 絞らない。
-    double steerSpeedRef = 12.0;  // m/s
-    // トラクションコントロール: 駆動輪のスリップ比がこれを超えたら
-    // スロットルを絞る。0 = 無効。
+    DifferentialDesc center;  // 駆動の group が 2 つ以上のときの前後分配（bias = 前の割合）
+    std::vector<GroupDiffDesc> diffs;
+    // トラクションコントロール: 駆動輪のスリップ比がこれを超えたらスロットルを絞る。
+    // 0 = 無効。
     double tractionControl = 0.25;
-    double pedalRate = 6.0;       // ペダルの追従速度（1/s）
-    int ticks = 10;               // 物理 1 ステップ内のパワートレイン反復数
-    // タイヤ / サスの既定値（<vehicle> 直下に書いた <tire>/<suspension>）。
-    // 各軸は自分の値を持つので、ここは文書の読み書きの都合だけ。
-    TireDesc tireDefaults;
-    SuspensionDesc suspensionDefaults;
+    double pedalRate = 6.0;   // ペダルの追従速度（1/s）
+    int ticks = 10;           // 物理 1 ステップ内のパワートレイン反復数
+    double dragArea = 0.7;    // 走る物の空気抵抗 Cd × A（m²）。0.5 ρ CdA v²
+    const DifferentialDesc* groupDiff(const std::string& group) const {
+        for (const GroupDiffDesc& d : diffs) {
+            if (d.group == group) return &d.diff;
+        }
+        return nullptr;
+    }
+};
+void clampPowertrain(PowertrainDesc& p);
+bool samePowertrain(const PowertrainDesc& a, const PowertrainDesc& b);
+
+// 1 つの物の車輪一式（BodyDesc::vehicle）。
+struct VehicleDesc {
+    std::vector<WheelDesc> wheels;
+    std::vector<AntiRollDesc> antiRolls;
+    SteeringDesc steering;
+    bool hasPowertrain = false;
+    PowertrainDesc powertrain;
+    int wheelIndex(const std::string& name) const {
+        for (std::size_t i = 0; i < wheels.size(); ++i) {
+            if (wheels[i].name == name) return int(i);
+        }
+        return -1;
+    }
+    // 舵を切れる車輪があるか。
+    bool steerable() const {
+        for (const WheelDesc& w : wheels) {
+            if (w.steerDeg != 0.0) return true;
+        }
+        return false;
+    }
 };
 
-// 乗用車 1 台ぶんの既定構成（前輪操舵・後輪駆動の 2 軸）。
+// 乗用車 1 台ぶんの既定構成（前輪操舵・後輪駆動の 4 輪 fl fr rl rr + 駆動系）。
 VehicleDesc defaultVehicleDesc();
-// 常識的な範囲に丸める（文書と /input は誰でも書けるので信じない）。
-VehicleDesc clampVehicle(VehicleDesc d);
+// 常識的な範囲に丸める（文書と /input は誰でも書けるので信じない）。車輪の名前は
+// 英数字と _ - に揃え、空・重なりは振り直す。消えた車輪を指す <antiroll> は落とす。
+// notes があれば直した内容を英文で入れる。
+VehicleDesc clampVehicle(VehicleDesc d, std::vector<std::string>* notes = nullptr);
 
 // ---- 実行時の入力 ------------------------------------------------------------
 // throttle = 前へ進むペダル、brake = 後ろ（減速）のペダル。自動モードでは

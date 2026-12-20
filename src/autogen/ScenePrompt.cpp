@@ -224,7 +224,7 @@ MODELS
 
     s += R"(
 DO NOT WRITE
-- <vehicle>, <nodebeam>, <terrain>, <soft>, <cable>, <prefab>, <emitter>, <cloth>, <water>, <fluid>, <audiosource>, <audiolistener>,
+- <wheel>, <antiroll>, <steering>, <powertrain>, <vehicle>, <nodebeam>, <terrain>, <soft>, <cable>, <prefab>, <emitter>, <cloth>, <water>, <fluid>, <audiosource>, <audiolistener>,
   <event>/<events>, <formula>, <control>,
   <include>, <default>, <site>, <tendon>, <actuator>, <sensor> or any element not shown above.
   (These exist in the engine but need data you cannot produce; in edit mode keep existing ones unchanged.)
@@ -259,7 +259,7 @@ std::string buildUserPrompt(GenMode mode, const std::string& request,
             return "Here is the CURRENT scene:\n\n" + currentXml + summary +
                    "\n\nModify it according to this request and return the COMPLETE updated "
                    "document. Keep everything the request does not mention exactly as it is "
-                   "(including <terrain>, <vehicle>, <event>, <formula>, <prefab> and any "
+                   "(including <terrain>, <wheel>, <powertrain>, <event>, <formula>, <prefab> and any "
                    "attributes you do not understand).\n\nREQUEST:\n" +
                    request;
         case GenMode::Append:
@@ -302,7 +302,7 @@ std::string buildReviewPrompt(const std::string& request, const std::string& cur
          " and nothing else.\n"
          "- Otherwise reply with the COMPLETE corrected document (same rules as before). Change "
          "only what is needed and keep every other element and attribute exactly as it is "
-         "(including <terrain>, <vehicle>, <event>, <formula>, <prefab> and attributes you do "
+         "(including <terrain>, <wheel>, <powertrain>, <event>, <formula>, <prefab> and attributes you do "
          "not understand).";
     return s;
 }

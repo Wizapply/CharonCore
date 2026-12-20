@@ -1584,13 +1584,11 @@
     if (sockSel !== document.activeElement) {
       let opts = '<option value=""' + (!part.socket ? ' selected' : '') + '>(車体に固定)</option>';
       let found = !part.socket;
-      for (let a = 0; a < (pe.axles || 0); ++a) {
-        for (const sd of ['L', 'R']) {
-          const v = 'wheel:' + a + ':' + sd;
-          if (v === part.socket) found = true;
-          opts += '<option value="' + v + '"' + (v === part.socket ? ' selected' : '') +
-                  '>車輪 軸' + a + ' ' + (sd === 'L' ? '左' : '右') + '</option>';
-        }
+      for (const wn of (pe.wheels || [])) {
+        const v = 'wheel:' + wn;
+        if (v === part.socket) found = true;
+        opts += '<option value="' + ndEsc(v) + '"' + (v === part.socket ? ' selected' : '') +
+                '>車輪 ' + ndEsc(wn) + '</option>';
       }
       if (!found) opts += '<option value="' + ndEsc(part.socket) + '" selected>? ' +
                           ndEsc(part.socket) + '</option>';
@@ -4203,64 +4201,95 @@
       '効きます。ジョイントは代表粒子（最初の 1 個）に付きます。';
   }
 
+  // ---- 車輪の部品（Inspector の「車輪」節）---------------------------------
+  // 車輪ごとのカード（位置・舵・駆動・ブレーキ・タイヤ）と駆動系の有無。送るのは
+  // edit.vehicle.*（サーバーの Scene::applyEdit の「車輪の部品」の節）。
   let vehicleSecKey = '';
-  function renderVehicleSection(sel) {
-    const axlesEl = document.getElementById('edVehicleAxles');
-    const hint = document.getElementById('edVehicleHint');
-    if (!axlesEl) return;
-    if (!sel) { axlesEl.innerHTML = ''; vehicleSecKey = ''; return; }
-    setField('edVehicleOn', !!sel.vehicle);
-    hint.hidden = !sel.vehicle;
-    const axles = sel.vehicleAxles || [];
-    const key = sel.index + '|' + (sel.vehicle ? 1 : 0) + '|' +
-      axles.map((a) => a.z + ':' + a.steer + ':' + a.driven +
-                       ':' + (a.soft ? 1 : 0) + ':' + a.stiffness + ':' + a.pressure).join(',');
-    if (key === vehicleSecKey) return;
-    if (axlesEl.contains(document.activeElement) &&
-        document.activeElement !== document.body) return;  // 選んでいる最中
-    vehicleSecKey = key;
-    if (!sel.vehicle) { axlesEl.innerHTML = ''; return; }
-    axlesEl.innerHTML = axles.map((a, i) => {
-      const what = (a.z >= 0 ? '前' : '後') + (a.steer > 0 ? '・操舵' : '') +
-                   (a.driven ? '・駆動' : '');
-      const pressure = (a.pressure !== undefined) ? Math.round(a.pressure) : 320000;
-      // ソフトタイヤ: 見た目が質点ばねの変形メッシュになり、物理では径方向
-      // ばね（サスと直列）が効く。剛性は潰れ = 荷重 / 剛性。
-      const stiff = (a.stiffness !== undefined) ? Math.round(a.stiffness) : 150000;
-      return '<div class="edRow"><span>軸 ' + i + '（' + what + '）ソフトタイヤ</span>' +
-        '<input type="checkbox"' + (a.soft ? ' checked' : '') +
-        ' title="タイヤを質点ばねの変形メッシュで描き、径方向ばねをサスと直列に効かせる"' +
-        ' onchange="applyVehicleSoft(' + i + ', this.checked)"></div>' +
-        (a.soft
-          ? '<div class="edRow" title="径方向剛性 (N/m)。潰れ = 荷重 / 剛性（上限は半径の 25%）">' +
-            '<span>軸 ' + i + ' タイヤ剛性 (N/m)</span>' +
-            '<input class="num" type="number" step="10000" min="1000" value="' + stiff + '"' +
-            ' onchange="applyVehicleTireStiffness(' + i + ', this.value)"></div>' +
-            // 空気圧: 閉じたメッシュの体積が減ると圧力が上がり、トレッドを
-            // 張り戻す（ゴムのように戻る）。0 で項ごと切る。
-            '<div class="edRow" title="基準の空気圧 (Pa、絶対圧)。潰れて体積が減ると圧力が上がる（等温変化）。0 = 空気圧なし">' +
-            '<span>軸 ' + i + ' 空気圧 (Pa)</span>' +
-            '<input class="num" type="number" step="10000" min="0" max="1000000" value="' + pressure + '"' +
-            ' onchange="applyVehiclePressure(' + i + ', this.value)"></div>'
-          : '');
-    }).join('');
-  }
-  function applyVehicleSoft(axle, on) {
+  function vehicleSend(cmd, args) {
     const sel = mySelectedDesc();
     if (!sel) return;
-    send('edit.vehicle.tire', { index: sel.index, axle: axle, soft: !!on });
+    send('edit.vehicle.' + cmd, Object.assign({ index: sel.index }, args || {}));
   }
-  function applyVehicleTireStiffness(axle, value) {
-    const sel = mySelectedDesc();
-    const v = parseFloat(value);
-    if (!sel || !Number.isFinite(v)) return;
-    send('edit.vehicle.tire', { index: sel.index, axle: axle, stiffness: v });
+  function applyVehiclePowertrain(on) { vehicleSend('powertrain', { on: !!on }); }
+  function applyWheel(name, key, value) {
+    const v = (typeof value === 'string' && key !== 'group' && key !== 'name')
+      ? parseFloat(value) : value;
+    if (typeof v === 'number' && !Number.isFinite(v)) return;
+    const args = { wheel: name };
+    args[key] = v;
+    vehicleSend('wheel.set', args);
   }
-  function applyVehiclePressure(axle, value) {
-    const sel = mySelectedDesc();
-    const v = parseFloat(value);
-    if (!sel || !Number.isFinite(v)) return;
-    send('edit.vehicle.tire', { index: sel.index, axle: axle, pressure: v });
+  function applyWheelPos(name, i) {
+    const n = (id) => parseFloat(document.getElementById(id + i).value);
+    const p = { x: n('edWhX'), y: n('edWhY'), z: n('edWhZ') };
+    if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z)) return;
+    vehicleSend('wheel.set', { wheel: name, pos: p });
+  }
+  async function removeWheel(name) {
+    if (!(await uiConfirm('車輪「' + name + '」を外しますか？', { danger: true, ok: '外す' }))) return;
+    vehicleSend('wheel.remove', { wheel: name });
+  }
+  function renderVehicleSection(sel) {
+    const box = document.getElementById('edVehicleWheels');
+    const hint = document.getElementById('edVehicleHint');
+    if (!box) return;
+    if (!sel) { box.innerHTML = ''; vehicleSecKey = ''; return; }
+    setField('edVehicleOn', !!sel.vehicle);
+    hint.hidden = !sel.vehicle;
+    const wheels = sel.vehicleWheels || [];
+    const key = sel.index + '|' + (sel.vehicle ? 1 : 0) + '|' + (sel.vehiclePowertrain ? 1 : 0) +
+      '|' + JSON.stringify(wheels);
+    if (key === vehicleSecKey) return;
+    // 欄に打っている最中は組み直さない（ボタン・チェックにフォーカスが残っていても組み直す）。
+    const act = document.activeElement;
+    if (act && box.contains(act) && act.tagName === 'INPUT' && act.type !== 'checkbox') return;
+    vehicleSecKey = key;
+    if (!sel.vehicle) { box.innerHTML = ''; return; }
+    const r2 = (v) => Math.round(v * 1000) / 1000;
+    const num = (id, v, onch, step, w) =>
+      '<input id="' + id + '" class="num" type="number" step="' + step + '" value="' + v + '"' +
+      (w ? ' style="max-width:' + w + '"' : '') + ' onchange="' + onch + '">';
+    let h = '<div class="edRow"><span>駆動系（エンジン・変速機・デフ）</span>' +
+      '<input type="checkbox"' + (sel.vehiclePowertrain ? ' checked' : '') +
+      ' title="駆動系のある物は driven の車輪を回し、ブラウザの運転（W/S/A/D）を受ける"' +
+      ' onchange="applyVehiclePowertrain(this.checked)"></div>';
+    wheels.forEach((w, i) => {
+      const nm = ndEsc(w.name);
+      const q = "'" + nm + "'";
+      h += '<div class="nbBeam">' +
+        '<div class="edRow"><span>🛞 ' + nm +
+        (w.steer ? ' ・舵' : '') + (w.driven ? ' ・駆動' : '') + '</span>' +
+        '<span class="nowrap"><button title="左右反対の位置に写した車輪を足す"' +
+        ' onclick="vehicleSend(\'wheel.add\', { from: ' + q + ' })">＋ 反対側</button> ' +
+        '<button class="danger" title="この車輪を外す" onclick="removeWheel(' + q + ')">🗑</button></span></div>' +
+        '<div class="whGrid">' +
+        '<span title="取り付け点（車体ローカル、前 = -Z・右 = +X）">位置 XYZ</span><span class="whXyz">' +
+        num('edWhX' + i, r2(w.pos.x), 'applyWheelPos(' + q + ', ' + i + ')', 0.05) +
+        num('edWhY' + i, r2(w.pos.y), 'applyWheelPos(' + q + ', ' + i + ')', 0.05) +
+        num('edWhZ' + i, r2(w.pos.z), 'applyWheelPos(' + q + ', ' + i + ')', 0.05) + '</span>' +
+        '<span>舵角 (°)</span>' + num('edWhS' + i, r2(w.steer), "applyWheel(" + q + ", 'steer', this.value)", 1) +
+        '<span>ブレーキ (N·m)</span>' + num('edWhB' + i, Math.round(w.brake), "applyWheel(" + q + ", 'brake', this.value)", 100) +
+        '<span>ハンド (N·m)</span>' + num('edWhH' + i, Math.round(w.handbrake), "applyWheel(" + q + ", 'handbrake', this.value)", 100) +
+        '<span>半径 (m)</span>' + num('edWhR' + i, r2(w.radius), "applyWheel(" + q + ", 'radius', this.value)", 0.01) +
+        '<span>幅 (m)</span>' + num('edWhW' + i, r2(w.width), "applyWheel(" + q + ", 'width', this.value)", 0.01) +
+        '<span>デフの組</span><input class="num" type="text" value="' + ndEsc(w.group || '') + '"' +
+        ' title="同じ組の駆動輪の間にデフが入る（空 = この車輪だけ）"' +
+        " onchange=\"applyWheel(" + q + ", 'group', this.value)\">" +
+        '<span>駆動輪</span><input type="checkbox"' + (w.driven ? ' checked' : '') +
+        " onchange=\"applyWheel(" + q + ", 'driven', this.checked)\">" +
+        '<span>ソフトタイヤ</span><input type="checkbox"' + (w.soft ? ' checked' : '') +
+        ' title="タイヤを質点ばねの変形メッシュで描き、径方向ばねをサスと直列に効かせる"' +
+        " onchange=\"applyWheel(" + q + ", 'soft', this.checked)\">" +
+        (w.soft
+          ? '<span title="径方向剛性 (N/m)。潰れ = 荷重 / 剛性（上限は半径の 25%）">剛性 (N/m)</span>' +
+            num('edWhK' + i, Math.round(w.stiffness), "applyWheel(" + q + ", 'stiffness', this.value)", 10000) +
+            '<span title="基準の空気圧 (Pa、絶対圧)。0 = 空気圧なし">空気圧 (Pa)</span>' +
+            num('edWhP' + i, Math.round(w.pressure), "applyWheel(" + q + ", 'pressure', this.value)", 10000)
+          : '') +
+        '</div></div>';
+    });
+    h += '<div class="edRow btnRow"><button onclick="vehicleSend(\'wheel.add\')">＋ 車輪を足す</button></div>';
+    box.innerHTML = h;
   }
   function currentAsset() {
     const list = eventAssets();

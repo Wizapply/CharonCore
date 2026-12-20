@@ -16,6 +16,8 @@ add_executable(gen_softcar
     SoftCarMesh.cpp
     ${CHARON_ROOT}/src/nodebeam/NodeBeamTypes.cpp
     ${CHARON_ROOT}/src/nodebeam/NodeBeamXml.cpp
+    ${CHARON_ROOT}/src/vehicle/VehicleTypes.cpp
+    ${CHARON_ROOT}/src/vehicle/VehicleXml.cpp
     ${CHARON_ROOT}/src/core/Xml.cpp)
 # "softcar/..." は samples/softcar/、それ以外はエンジンの src/ から引く。
 target_include_directories(gen_softcar PRIVATE ${CHARON_ROOT}/samples ${CHARON_ROOT}/src)

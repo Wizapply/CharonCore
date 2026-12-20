@@ -1186,13 +1186,19 @@ render/SplatRenderer（RENDER スレッド + ワーカー 1 本）
   （書き手も読み手も自作）・取込（アップロード）・OpenXR の目・AI のスクリーンショット・
   Window モード・数百万個の速さ。
 
-## 車両（`src/vehicle/` + `src/components/VehicleComponent.{h,cpp}`）
+## 車輪の部品（`<wheel>` / `<powertrain>`。`src/vehicle/` + `src/components/VehicleComponent.{h,cpp}`）
 
 NWH Vehicle Physics 2 の構成に倣った**グラフ型パワートレイン + 車輪ごとの
-WheelController**。`<body>` に `<vehicle>` 節を書いたオブジェクトが車体になり
-（`BodyDesc::hasVehicle` / `vehicle`）、シミュレート中に VehicleComponent が
-サス力・タイヤ力・空気抵抗を Chrono の車体へ「点に掛かる力」として積む
-（`PhysicsWorld::applyForceAtPoint`）。サンプルは `assets/scenes/vehicle.xml`。
+WheelController**。**部品に分けてある**（2026-12-20。以前の `<vehicle>` = 「軸 = 左右 2 輪」の
+一式から分解した）: `<body>` に `<wheel>`（車輪 1 本 = レイキャスト式のサス + タイヤ。何本でも =
+3 輪・6 輪・トレーラー・車輪付きのロボット）・`<antiroll wheels="a b">`（スタビ）・`<steering>`
+（舵の速さと速度感応）・`<powertrain>`（エンジン → クラッチ → 変速機 → センターデフ → group の
+デフ → driven の車輪。ノード＆ビーム構造の資産の `<powertrain>` と同じ書式・同じ読み手）を
+並べる。車輪のあるオブジェクト（`BodyDesc::hasVehicle` = 車輪が 1 本以上、`vehicle` =
+`vehicle::VehicleDesc`）はシミュレート中に VehicleComponent がサス力・タイヤ力・空気抵抗を
+Chrono の車体へ「点に掛かる力」として積む（`PhysicsWorld::applyForceAtPoint`）。サンプルは
+`assets/scenes/vehicle.xml`。**駆動系の無い車輪は転がるだけ**（ブラウザの運転の入力も受けない =
+トレーラー・台車。制御器の `vehicle:<名前>.brake / steer` は効く）。
 
 - **`src/vehicle/` は Chrono も Filament も知らない純粋な数値ライブラリ**
   （自前の `Vec3` / `Quat`）。境界の VehicleComponent だけが詰め替える。
@@ -1240,7 +1246,7 @@ WheelController**。`<body>` に `<vehicle>` 節を書いたオブジェクト�
   （`designWheelPoses`）。タイヤは Renderer の `ShapeMesh::Cylinder`
   （軸 X の単位円柱、車両のために追加）。`<tire width>` は見た目だけ。
 - **時計が 2 つ**（NWH と同じ）。接地とサス（`updateContact`）は物理 1 ステップに
-  1 回、パワートレインとタイヤ力の更新は `<vehicle ticks>`（既定 10）回の
+  1 回、パワートレインとタイヤ力の更新は `<powertrain ticks>`（既定 10）回の
   反復。エンジン・クラッチの慣性は小さくトルクは大きい硬い系なので、
   物理 60Hz で 1 回積分すると暴れる。`ticks` は SimSettings の substeps とは
   別（前者はパワートレインの硬さ、後者は接触の精度）。
@@ -1249,7 +1255,9 @@ WheelController**。`<body>` に `<vehicle>` 節を書いたオブジェクト�
   容量でクランプする。どんな剛性でも安定なので、Locked デフは k = 1e6 で
   「剛結」にできる。角速度は車輪 → エンジンへ戻し（駆動輪の平均 × 総減速比）、
   トルクはエンジン → 車輪へ流す（センターデフは bias、軸デフは半分ずつ +
-  ロック）。車輪の ω を積分するのは VehicleModel（タイヤの反作用を持つ側）。
+  ロック）。デフの単位は車輪の `group`（同じ group の駆動輪の間にデフ。空 = その車輪だけ）、
+  センターデフの「前」は group の車輪の前向きの距離の平均が大きい方。車輪の ω を積分するのは
+  VehicleModel（タイヤの反作用を持つ側）。
 - **タイヤは Pacejka の簡易 Magic Formula**（B, C, E。D = μ Fz）＋摩擦楕円＋
   緩和長（力の一次遅れ）。停車付近の振動は「滑りの向きに逆らわず、この
   ティックで滑り速度を反転させない」範囲（`fxLo..fxHi` / `fyLo..fyHi`）で
@@ -1257,10 +1265,11 @@ WheelController**。`<body>` に `<vehicle>` 節を書いたオブジェクト�
   停車後に押し戻す）。ブレーキと転がり抵抗は
   クーロン的に「止められるなら止める」クランプ（符号反転でばたつかせない）。
 - **滑りにくくする 3 点セット**: タイヤ既定は μ = 1.2・B = 12（ゲーム寄りに
-  高め）、**速度感応ステアリング**（`steerSpeed`、その速度で最大舵角が半分。
+  高め）、**速度感応ステアリング**（`<steering speed>`、その速度で最大舵角が半分。
   キーボードのフル舵で高速に前輪が飽和しないため）、**トラクション
-  コントロール**（`tcs`、駆動輪のスリップ比がこれを超えたらスロットルを絞る。
-  絞りは速く、戻しはゆっくり）。どれも `<vehicle>` の属性で、0 で無効。
+  コントロール**（`<powertrain tcs>`、駆動輪のスリップ比がこれを超えたらスロットルを絞る。
+  絞りは速く、戻しはゆっくり）。どちらも 0 で無効。アッカーマンは車輪ごと（`<wheel ackermann>`）
+  で、旋回中心は舵を切らない一番後ろの車輪の横の線の上（舵角は車輪の x と前後の距離から）。
 - **自動変速は駆動系の回転数で判断**（クラッチが滑っている間のエンジン回転は
   当てにならない）。変速中はトルクを切り、クラッチも切る。停車が 0.3 s
   続いた状態で S を踏み続けるとリバースに入り、その間は W / S の役割が
@@ -1279,19 +1288,33 @@ WheelController**。`<body>` に `<vehicle>` 節を書いたオブジェクト�
   1 回押すまでパッドを一覧に出さない。mapping が空の HID パッドは機種ごと
   に配置が違うので、同じ番号で読んだうえで第 2 軸の前後もペダルとして受ける
   （WebHID で生のレポートを読む口は未）。接続中はオーバーレイの「car」欄
-  にパッド名が出る。複数の車両があれば全部が同じ入力で走る。計測値は `/stats` の
-  `vehicle`（速度・rpm・ギア・クラッチ）でオーバーレイの「car」欄に出る。
-- **文書の `<vehicle>`**（`vehicle/VehicleXml.{h,cpp}`）: `<engine>` `<clutch>`
-  `<gearbox>` `<center>` と `<axle>`（左右 2 輪。`<tire>` / `<suspension>` は
-  軸ごと、`<vehicle>` 直下に書けば全軸の既定値）。座標は**前 = -Z、右 = +X**
-  で、axle の z は「前向きの距離」。読み込みは既定値付き、駆動軸が 1 本も無い・
-  未知の節は warnings。値の範囲は `clampVehicle`。Inspector の「車両」節で
-  できるのは「車両にする / やめる」と軸ごとのソフトタイヤ・剛性・空気圧
-  だけで、サス・エンジン・ギアの数値は 📄 XML で編集する。設計値を変えたら
-  `EditorState::bumpVehicleVersion()`（Inspector の edit.vehicle.* と読込）で
-  VehicleComponent が車両モデルを作り直す。**タイヤ式・空気圧式をノード式で
-  差し替える仕組みは廃止した**（タイヤは組み込みの Magic Formula、空気圧は
-  等温変化だけ）。古い文書の `<tire formula / pressureFormula>` と `<vehicle>`
+  にパッド名が出る。駆動系のある物が全部同じ入力で走る（駆動系の無い車輪は入力を受けない）。
+  計測値は `/stats` の `vehicle`（駆動系のある最初の物の速度・rpm・ギア・クラッチ）でオーバーレイの
+  「car」欄に出る。
+- **文書**（`vehicle/VehicleXml.{h,cpp}` の冒頭が正）: `<wheel name pos="x y z" steer ackermann
+  driven group brake handbrake>`（pos = 取り付け点の車体ローカル、座標は**前 = -Z、右 = +X**、
+  steer = 最大舵角の度（負 = 逆相 = 後輪操舵）、brake / handbrake = ペダル 1 のときのトルク N·m）と
+  子の `<tire>` / `<suspension>`、`<antiroll wheels="fl fr" stiffness>`、`<steering rate speed>`、
+  `<powertrain tcs pedalrate ticks drag>`（`<engine>` `<clutch>` `<gearbox>` `<diff group type
+  stiffness lock>` `<center type bias>`）。既定値と同じ属性・節は書かない。車輪の名前は英数字と
+  _ -（空・重なりは振り直して warnings）、無い車輪を指すスタビ・無い group の diff・駆動輪の無い
+  駆動系は warnings。値の範囲は `clampVehicle` / `clampPowertrain`。**以前の `<vehicle>`** は
+  警告 1 件で部品へ読み替える（`vehicleFromLegacyXml`: 軸 a の左右 = `<wheel name="aL">` /
+  `"aR"`、group = "a"、brake = `<vehicle brake>` × 軸の brake / handbrake の倍率、スタビは軸ごと
+  1 本）= プレハブの古いソケット `wheel:<軸>:<L|R>` は `wheel:aL` として引ける（`parseWheelSocket`）。
+  同梱の vehicle / terrain / forest は書き直した（車輪 fl fr rl rr、group front / rear）。
+  **Inspector の「車輪」節**（`renderVehicleSection`）: 車輪を付ける / 外す（`edit.vehicle.enable` =
+  箱の下面の四隅へ既定の 4 輪 + 駆動系）・駆動系の有無（`edit.vehicle.powertrain`）・車輪ごとの
+  カード（位置・舵角・ブレーキ・ハンド・半径・幅・デフの組・駆動輪・ソフトタイヤ・剛性・空気圧 =
+  `edit.vehicle.wheel.set {wheel, …}`、＋ 反対側 = `wheel.add {from}`、🗑 = `wheel.remove`）・
+  ＋ 車輪を足す。サス・エンジン・ギア・デフ・スタビの数値は 📄 XML。設計値を変えたら
+  `EditorState::bumpVehicleVersion()`（edit.vehicle.* と読込）で VehicleComponent が車輪の
+  モデルを作り直す。`/scene` の selected に `vehicleWheels`（車輪ごとの要点）・
+  `vehiclePowertrain`、プレハブ編集の `prefabEdit.wheels`（ソケットに選べる車輪の名前）。
+  **確認**: 部品に分けた後の vehicle.xml と、以前の `<vehicle>` のままの写しを 20 秒のバッチ
+  実行（加速・旋回・制動・後退）で回し、分ける前のビルドの CSV と一致。
+  **タイヤ式・空気圧式をノード式で差し替える仕組みは廃止した**（タイヤは組み込みの Magic
+  Formula、空気圧は等温変化だけ）。古い文書の `<tire formula / pressureFormula>` と `<vehicle>`
   内の `<formula>` は警告して読み飛ばす。
 - **実行状態はエディタに戻ると捨てる**（`onEditorStep`）。次のシミュレート
   開始で設計値から作り直すので、XML を適用すればそのまま効く。
@@ -1329,15 +1352,15 @@ WheelController**。`<body>` に `<vehicle>` 節を書いたオブジェクト�
   VehicleModel が step の末尾で各輪の `SoftTire::step`（中心・回転 =
   `wheelRotation`・接地面）を回し、`WheelLocalPose::softMesh`（粒子の
   ワールド位置、shared_ptr）と `deflection` で描画側へ渡す。**描画は
-  PrefabComponent**: 円柱 + 車輪ソケットの部品は、その軸の `<tire soft>`
+  PrefabComponent**: 円柱 + 車輪ソケットの部品は、その車輪の `<tire soft>`
   なら `Renderer::addSoftShape` の変形メッシュになり（部品の寸法・位置は
   使わず、タイヤの半径・幅・分割と車輪の姿勢で描く。色は部品の色）、毎
   フレーム `softlattice::buildSurfaceMesh`（任意の位相版）で頂点と法線を
   組む。走らせていないとき（softMesh が null）は `SoftTire::restParticles`
-  の静止形状を車輪の姿勢に置く。Inspector の「車両」節に軸ごとの
-  「ソフトタイヤ」チェックと「タイヤ剛性」があり、`edit.vehicle.tire` の
-  `soft` / `stiffness` キー（formula と同じく送られたキーだけ変える）。
-  サンプルの `assets/scenes/vehicle.xml` は両軸とも soft。テストは
+  の静止形状を車輪の姿勢に置く。Inspector の「車輪」節の車輪ごとのカードに
+  「ソフトタイヤ」「剛性」「空気圧」があり、`edit.vehicle.wheel.set` の
+  `soft` / `stiffness` / `pressure` キー（送られたキーだけ変える）。
+  サンプルの `assets/scenes/vehicle.xml` は 4 輪とも soft。テストは
   `vehicle_test` の 8（接地で底が地面に揃う・浮くと丸に戻る・直列ばねで
   潰れのぶん低く座る・XML 往復）。
 - **タイヤらしい形と路面への食いつき**（`TireDesc::rimRadius / rimWidth / sidewallRows / grip`、
@@ -1745,7 +1768,7 @@ Simulink の置き換えを目指す仕組みの第 1 段。**ノード式（�
   （rx ry rz = オイラー角は Y 軸まわり ±90°（車が ±X を向く）で特異点 = 姿勢から向きのベクトルを
   組むなら四元数 qw qx qy qz。関数ファイル lib/kinematics の `rotate_quat`）、
   `drive:throttle brake steer handbrake`（ブラウザ・ゲームパッド・窓のキーの運転の入力 = drive
-  コマンドの最後の値、`VehicleComponent::driveInput`。<vehicle> の無い車を運転する口）、
+  コマンドの最後の値、`VehicleComponent::driveInput`。<wheel> の無い車（ジョイントで組んだ車）を運転する口）、
   `joint:<名前>.angle rate pos vel force torque`、`vehicle:<名前>.speed rpm gear`、
   `trans:<名前>.<量>`（遊星歯車式 AT。下の「遊星歯車式 AT」の章）、
   `param:<名前>`（下のパラメータ）、`var:<名前>`（下の変数）、`table:<名前>.<列名>`
@@ -3935,7 +3958,7 @@ Chrono::Multicore の流体コンテナ（`ChFluidContainer`）が水を粒子�
     速度変化を |u| の半分まで。
   * **メッシュ**（collision = model / trimesh）は当たり判定の外接箱で受ける
     （`Scene::meshHalfExtents`、凸包か三角形から 1 回だけ。読めなければ球で、マグヌスは無し）。
-  * **車両の車体**は形からの力を受けず、`<vehicle drag>`（CdA）で**シーンの密度と風**を受ける
+  * **車輪のある物（駆動系あり）の車体**は形からの力を受けず、`<powertrain drag>`（CdA）で**シーンの密度と風**を受ける
     （`VehicleModel::setAir`、VehicleComponent が毎ステップ渡す）。シーンの密度が 0 なら従来の
     1.225 kg/m³・無風 = 古い文書の走りは変わらない。車の形（Cd 0.3 前後）は箱の Cd 1.05 ×
     箱の面積と合わない（4 倍近く強くなる）ので、CdA は車両側に残してある。
@@ -4049,8 +4072,11 @@ Scene（SceneNodeBeam.cpp）: edit.nodebeam.*・ギズモでノードを動か�
   `physics/MeshCollision.cpp` の 1 か所）。`NodeBeamTypes.{h,cpp}`（設計値・`clampNodeBeam`・
   `samePhysics`・`frameNodes`・`restBounds`）、`NodeBeamXml`、`NodeBeamSolver`、`FlexBody`、`NodeBeamEdit`。
 - **資産の書式**（`NodeBeamXml.h` の冒頭が正）: `<nodebeam name rate drag frame>` の中に
-  `<powertrain torque maxrpm final center diffs="open lsd">`（任意。vehicle::Powertrain = エンジン・自動
-  クラッチ・自動変速・デフを driven の車輪へ）・`<steering speed rate>`・`<node pos mass friction radius
+  `<powertrain>`（任意。**車輪付きの `<body>` と同じ書式・同じ読み手** = `vehicle::powertrainFromXml`、
+  `<engine>` `<clutch>` `<gearbox>` `<diff group>` `<center>`。デフの group は車輪の axle の番号の文字列
+  "0" "1" …。既定は最大トルク 280・最高 6800 rpm・前 0.4 = `defaultNodeBeamPowertrain`。以前の短い
+  書き方 `<powertrain torque maxrpm final center diffs="open lsd">` も読む。vehicle::Powertrain =
+  エンジン・自動クラッチ・自動変速・デフを driven の車輪へ）・`<steering speed rate>`・`<node pos mass friction radius
   collide group>`（**並び順が番号**）・`<beam a b k c rest deform strength role kind lo hi steer>`・
   `<wheel hubin hubout tread rows axle driven brake handbrake>`・`<flexbody mesh groups wheels tint>`。
   既定値と同じ属性は書かない。rest = 0 は静止位置の距離（予圧なし）、`kind="bounded"` は [lo, hi] の
@@ -4281,12 +4307,13 @@ collide 部品の外接箱、当たり判定は collide 部品だけ）が実体
 
 - **部品**は種類（box / sphere / cylinder / mesh）・親ローカルの位置と回転・
   大きさ（Box は各辺、Sphere は直径 x、Cylinder は長さ x と直径 y、Mesh は
-  倍率 x）・色・**socket**を持つ。socket は `wheel:<軸>:<L|R>` で、その部品は
-  車両のその車輪の姿勢（縮み・舵・回転）に付いていく。空 = 車体に固定。
+  倍率 x）・色・**socket**を持つ。socket は `wheel:<車輪の名前>`（以前の `wheel:<軸>:<L|R>` も
+  読める）で、その部品はその `<wheel>` の姿勢（縮み・舵・回転）に付いていく（番号は
+  `wheelSocketIndex`）。空 = 車体に固定。
 - **描画は PrefabComponent（RENDER）**。付いていない車両は
   `vehicleWheelPrefab()`（各輪のタイヤの円柱だけ = シミュレーションしている車輪
   そのもの。飾りではない）を**暗黙のプレハブ**として描く。車体の飾りは資産
-  （`assets/prefabs/car.xml`。上の「車両」の章）。車輪の姿勢は VehicleComponent の
+  （`assets/prefabs/car.xml`。上の「車輪の部品」の章）。車輪の姿勢は VehicleComponent の
   `wheelLocalPoses()` スナップショット。glTF の部品はシーンの `<mesh>`
   アセットを名前で使う（`Scene::meshModelId` が遅延読込）。
 - **プレハブ編集モード**（Unity のプレハブモード）: オブジェクトを**右クリック
@@ -5331,8 +5358,9 @@ tune=zerolatency ! rtph264pay ! udpsink host=127.0.0.1 port=5000` に置き換�
   配置も含め、シーンの中身はコードから文書へ全面移行。Scene.cpp の
   格子自動生成・kBoxModelPath プール・置物 kModelPath は廃止し、既定シーンは
   `assets/scenes/default.xml`）。
-- 済（試作）: 車両シミュレーション（グラフ型パワートレイン + レイキャスト式
-  車輪、車輪の描画、ソフトタイヤ、シーンの剛体への接地。上の「車両」の章）。
+- 済（試作）: 車輪の部品（`<wheel>` を何本でも + `<powertrain>` / `<antiroll>` / `<steering>`。
+  グラフ型パワートレイン + レイキャスト式の車輪、車輪の描画、ソフトタイヤ、シーンの剛体への接地。
+  以前の `<vehicle>` は読み替え。上の「車輪の部品」の章）。
 - 済（実機で確認）: 制御器（ブロック線図。ノード式に PID・遅延などの制御
   ブロックを足し、センサ / アクチュエータの信号名で Chrono とつなぐ。スコープと
   CSV。上の「制御器」の章）と、計算式の数式テキスト ⇄ ノードの変換・汎用の

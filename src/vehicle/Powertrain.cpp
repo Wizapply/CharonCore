@@ -25,16 +25,17 @@ constexpr double kShiftClutchMin = 0.9;
 constexpr double kShiftCooldown = 0.5;
 }  // namespace
 
-void Powertrain::configure(const VehicleDesc& desc,
-                           const std::vector<WheelSpec>& wheels) {
+void Powertrain::configure(const PowertrainDesc& desc, const std::vector<WheelSpec>& wheels,
+                           const std::vector<GroupSpec>& groups) {
     desc_ = desc;
     wheels_ = wheels;
-    drivenAxles_.clear();
+    groups_ = groups;
+    drivenGroups_.clear();
     for (const WheelSpec& w : wheels_) {
-        if (!w.driven) continue;
-        if (std::find(drivenAxles_.begin(), drivenAxles_.end(), w.axle) ==
-            drivenAxles_.end()) {
-            drivenAxles_.push_back(w.axle);
+        if (!w.driven || w.group < 0 || std::size_t(w.group) >= groups_.size()) continue;
+        if (std::find(drivenGroups_.begin(), drivenGroups_.end(), w.group) ==
+            drivenGroups_.end()) {
+            drivenGroups_.push_back(w.group);
         }
     }
     reset();
@@ -222,11 +223,11 @@ void Powertrain::tick(double dt, const std::vector<double>& wheelOmega,
         double torque = 0.0;
     };
     std::vector<AxleAgg> axles;
-    for (int a : drivenAxles_) {
+    for (int a : drivenGroups_) {
         AxleAgg agg;
         agg.axle = a;
         for (std::size_t i = 0; i < wheels_.size(); ++i) {
-            if (!wheels_[i].driven || wheels_[i].axle != a) continue;
+            if (!wheels_[i].driven || wheels_[i].group != a) continue;
             agg.omega += wheelOmega[i];
             agg.inertia += wheels_[i].inertia;
             ++agg.count;
@@ -238,14 +239,14 @@ void Powertrain::tick(double dt, const std::vector<double>& wheelOmega,
     if (axles.size() == 1) {
         axles[0].torque = outTorque;
     } else {
-        // 2 軸なら bias（前軸の割合。前 = z の大きい方）、3 軸以上は等分。
+        // 2 つなら bias（前の割合。前 = forward の大きい方）、3 つ以上は等分。
         double meanAxleOmega = 0.0;
         for (const AxleAgg& a : axles) meanAxleOmega += a.omega;
         meanAxleOmega /= double(axles.size());
         int frontIdx = 0;
         for (std::size_t i = 1; i < axles.size(); ++i) {
-            if (desc_.axles[std::size_t(axles[i].axle)].z >
-                desc_.axles[std::size_t(axles[frontIdx].axle)].z) {
+            if (groups_[std::size_t(axles[i].axle)].forward >
+                groups_[std::size_t(axles[frontIdx].axle)].forward) {
                 frontIdx = int(i);
             }
         }
@@ -262,9 +263,9 @@ void Powertrain::tick(double dt, const std::vector<double>& wheelOmega,
     }
 
     for (const AxleAgg& a : axles) {
-        const DifferentialDesc& diff = desc_.axles[std::size_t(a.axle)].diff;
+        const DifferentialDesc& diff = groups_[std::size_t(a.axle)].diff;
         for (std::size_t i = 0; i < wheels_.size(); ++i) {
-            if (!wheels_[i].driven || wheels_[i].axle != a.axle) continue;
+            if (!wheels_[i].driven || wheels_[i].group != a.axle) continue;
             const double share = a.count > 0 ? a.torque / a.count : 0.0;
             wheelDriveTorque[i] =
                 share + lockTorque(diff, a.omega - wheelOmega[i],

@@ -461,22 +461,23 @@
                     >＋ 付ける</button>
           </div>
           <button class="wide" onclick="openNodeEditor()">⚡&#xFE0E; ノードエディタを開く</button>
-          <!-- 車両。チェックで「車両として扱う」（既定の 2 軸構成が入る）。
-               軸ごとのソフトタイヤ・剛性・空気圧はここ、サスやエンジンの
-               数値は 📄 XML の <vehicle> で。 -->
+          <!-- 車輪の部品（<wheel> <antiroll> <steering> <powertrain>）。チェックで箱の下の四隅に
+               4 輪と駆動系が付く。車輪ごとの位置・舵・駆動・ブレーキ・タイヤはここ、サス・
+               エンジン・ギアの数値は 📄 XML で（renderVehicleSection）。 -->
           <div id="edVehicleBlock">
-          <div class="edLabel">車両</div>
+          <div class="edLabel">車輪</div>
           <div class="edRow">
-            <span>車両として扱う</span>
+            <span>車輪を付ける</span>
             <input id="edVehicleOn" type="checkbox"
-                   title="この箱を車体にして、シミュレート中に走らせる（W/S/A/D またはゲームパッド）"
+                   title="この物に車輪（レイキャスト式のサス + タイヤ）と駆動系を付ける。外すと全部の車輪が外れる"
                    onchange="applyVehicleEnable(this.checked)">
           </div>
-          <div id="edVehicleAxles"></div>
-          <div id="edVehicleHint" class="edHint" hidden>タイヤは組み込みの
-            Magic Formula、空気圧は等温変化です。サス・エンジン・ギアの数値は
-            📄 XML の &lt;vehicle&gt; で編集します。アクセルやハンドルを制御器
-            から動かすなら、計算式の出力に vehicle:名前.throttle などを書きます。</div>
+          <div id="edVehicleWheels"></div>
+          <div id="edVehicleHint" class="edHint" hidden>車輪は何本でも付けられます（トレーラー・6 輪・
+            3 輪）。駆動系のある物は W/S/A/D・Space・ゲームパッドで走り、無い物は転がるだけです。
+            タイヤは組み込みの Magic Formula、空気圧は等温変化。サス・エンジン・ギア・デフ・スタビの
+            数値は 📄 XML の &lt;wheel&gt; / &lt;powertrain&gt; / &lt;antiroll&gt; で編集します。
+            制御器からは vehicle:名前.throttle などで動かせます。</div>
           </div>
           <!-- ソフトボディ。チェックで箱 / 球が粒子の格子 + ばねになる
                （質点ばね方式）。数値を変えると粒子を作り直す。 -->

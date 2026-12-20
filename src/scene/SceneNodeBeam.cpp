@@ -211,10 +211,15 @@ bool Scene::applyNodeBeamOp(const EditorState::Op& op) {
             const nlohmann::json& p = a["powertrain"];
             nb::Powertrain& pt = d.powertrain;
             pt.enabled = ed::jsonBool(p, "enabled", pt.enabled);
-            pt.torque = ed::jsonNumber(p, "torque", pt.torque);
-            pt.maxRpm = ed::jsonNumber(p, "maxrpm", pt.maxRpm);
-            pt.finalDrive = ed::jsonNumber(p, "final", pt.finalDrive);
-            pt.centerBias = ed::jsonNumber(p, "center", pt.centerBias);
+            pt.desc.engine.maxTorque = ed::jsonNumber(p, "torque", pt.desc.engine.maxTorque);
+            if (p.contains("maxrpm")) {
+                pt.desc.engine.maxRpm = ed::jsonNumber(p, "maxrpm", pt.desc.engine.maxRpm);
+                // 変速の上げ線は最高回転の 400 rpm 下まで（以前の作りと同じ）。
+                pt.desc.gearbox.shiftUpRpm =
+                    std::min(pt.desc.gearbox.shiftUpRpm, pt.desc.engine.maxRpm - 400.0);
+            }
+            pt.desc.gearbox.finalDrive = ed::jsonNumber(p, "final", pt.desc.gearbox.finalDrive);
+            pt.desc.center.bias = ed::jsonNumber(p, "center", pt.desc.center.bias);
         }
         if (a.contains("steering") && a["steering"].is_object()) {
             d.steering.speed = ed::jsonNumber(a["steering"], "speed", d.steering.speed);
@@ -337,10 +342,10 @@ void Scene::nodeBeamJson(nlohmann::json& j) const {
     e["drag"] = d.dragArea;
     e["frame"] = d.frameGroups;
     e["powertrain"] = {{"enabled", d.powertrain.enabled},
-                       {"torque", d.powertrain.torque},
-                       {"maxrpm", d.powertrain.maxRpm},
-                       {"final", d.powertrain.finalDrive},
-                       {"center", d.powertrain.centerBias}};
+                       {"torque", d.powertrain.desc.engine.maxTorque},
+                       {"maxrpm", d.powertrain.desc.engine.maxRpm},
+                       {"final", d.powertrain.desc.gearbox.finalDrive},
+                       {"center", d.powertrain.desc.center.bias}};
     e["steering"] = {{"speed", d.steering.speed}, {"rate", d.steering.rate}};
     double mass = 0.0;
     for (const auto& n : d.nodes) mass += n.mass;

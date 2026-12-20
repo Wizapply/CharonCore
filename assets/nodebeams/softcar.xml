@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <nodebeam name="softcar" drag="0.7">
-  <powertrain torque="280" diffs="open lsd"/>
+  <powertrain>
+    <engine torque="280" idle="900" max="6800" inertia="0.25" friction="0.03" frictionConst="10"/>
+    <clutch torque="500" engage="1300" full="2200"/>
+    <gearbox ratios="3.6 2.1 1.4 1 0.8" reverse="3.4" final="3.9" efficiency="0.92" up="5800"
+             down="2300" time="0.25" automatic="true"/>
+    <diff group="1" type="lsd" stiffness="20" lock="300"/>
+    <center type="open" bias="0.4" stiffness="20" lock="300"/>
+  </powertrain>
   <node pos="-0.2625 0.32 -2.15" mass="25.29164" radius="0.03" group="shell"/>
   <node pos="0.2625 0.32 -2.15" mass="25.29164" radius="0.03" group="shell"/>
   <node pos="0.875 0.4 -2.15" mass="18.96873" radius="0.03" group="shell"/>

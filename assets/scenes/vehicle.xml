@@ -2,9 +2,9 @@
 <!-- 車両シミュレーションのサンプル。アセットパネルの保存済みシーンから
      読み込み（またはコピーして起動シーンに）、シミュレートを開始して
      W / S / A / D（前・後ろ / 左右）、Space（ハンドブレーキ）で運転する。
-     車体は箱 1 個で、車輪は剛体ではなくレイキャスト式（見た目は円柱 +
-     スポークを描画側で重ねる）。
-     <vehicle> の書式は src/vehicle/VehicleXml.h。 -->
+     車体は箱 1 個で、車輪は剛体ではなくレイキャスト式の <wheel>（4 本）。駆動系は
+     <powertrain>、スタビは <antiroll>、舵は <steering>（書式は src/vehicle/VehicleXml.h）。
+     見た目の円柱とスポークはグローバルのプレハブ car（socket = wheel:fl など）。 -->
 <wizengine model="vehicle" version="4">
   <asset>
     <event name="pickup">
@@ -91,30 +91,41 @@
       <geom type="box" size="0.7 0.25 2.1" mass="1400" rgba="0.85 0.2 0.15 1"/>
       <event name="follow_car"/>
       <prefab name="car"/>
-      <vehicle ticks="10" brake="2500" drag="0.7">
-        <engine torque="300" idle="900" max="6500" inertia="0.25"/>
+      <!-- 車輪の部品（書式は src/vehicle/VehicleXml.h）: <wheel> 4 本（pos = 取り付け点の車体
+           ローカル、前 = -Z・右 = +X）・スタビ 2 本・舵・駆動系（エンジン → クラッチ → 変速機 →
+           後ろの group の LSD）。タイヤは大きめで弾むソフトタイヤ（半径 0.42 m・幅 0.3 m、径方向
+           剛性 60 kN/m = 1 輪 3.4 kN で約 5.7 cm 潰れる、メッシュの減衰は低め、空気圧 320 kPa）。
+           剛タイヤに戻すなら soft から後ろを消す。 -->
+      <wheel name="fl" pos="-0.85 -0.15 -1.3" steer="32" group="front" brake="2500">
+        <tire radius="0.42" width="0.3" inertia="1.8" soft="true" stiffness="60000"
+              damping="0.2" segments="28" rows="4" pressure="320000"/>
+      </wheel>
+      <wheel name="fr" pos="0.85 -0.15 -1.3" steer="32" group="front" brake="2500">
+        <tire radius="0.42" width="0.3" inertia="1.8" soft="true" stiffness="60000"
+              damping="0.2" segments="28" rows="4" pressure="320000"/>
+      </wheel>
+      <wheel name="rl" pos="-0.85 -0.15 1.3" driven="true" group="rear" brake="1625"
+             handbrake="2500">
+        <tire radius="0.42" width="0.3" inertia="1.8" soft="true" stiffness="60000"
+              damping="0.2" segments="28" rows="4" pressure="320000"/>
+      </wheel>
+      <wheel name="rr" pos="0.85 -0.15 1.3" driven="true" group="rear" brake="1625"
+             handbrake="2500">
+        <tire radius="0.42" width="0.3" inertia="1.8" soft="true" stiffness="60000"
+              damping="0.2" segments="28" rows="4" pressure="320000"/>
+      </wheel>
+      <antiroll wheels="fl fr" stiffness="6000"/>
+      <antiroll wheels="rl rr" stiffness="6000"/>
+      <steering rate="4" speed="12"/>
+      <powertrain>
+        <engine torque="300" idle="900" max="6500" inertia="0.25" friction="0.03"
+                frictionConst="10"/>
         <clutch torque="500" engage="1300" full="2200"/>
-        <gearbox ratios="3.6 2.1 1.4 1 0.8" reverse="3.4" final="3.9" up="5800" down="2300"/>
-        <!-- soft="true" でタイヤが質点ばねの変形メッシュになり（接地面が潰れ、
-             転がりながら戻る）、物理では径方向ばね stiffness (N/m) がサスと
-             直列に効く（潰れ = 荷重 / stiffness。この車は 1 輪 3.4 kN で約 2.8 cm）。
-             segments / rows はメッシュの分割。剛タイヤに戻すなら soft を消す。 -->
-        <!-- 大きめで弾むタイヤ: 半径 0.42 m・幅 0.3 m、径方向剛性 60 kN/m
-             （1 輪 3.4 kN で約 5.7 cm 潰れる）、メッシュの減衰は低めで揺れが残る。
-             pressure は空気圧（ゲージ圧 Pa。320 kPa ≒ 乗用車の 3.2 bar）で、潰れて
-             体積が減ると pressureFormula の式が圧力を上げ、ゴムのように張り戻す。
-             0 なら空気圧の項は無し。 -->
-        <axle z="1.3" y="-0.15" track="1.7" steer="32" driven="false" brake="1">
-          <tire radius="0.42" width="0.3" inertia="1.8" soft="true"
-                stiffness="60000" damping="0.2" segments="28" rows="4"
-                pressure="320000"/>
-        </axle>
-        <axle z="-1.3" y="-0.15" track="1.7" driven="true" brake="0.65" handbrake="1" diff="lsd" lock="250">
-          <tire radius="0.42" width="0.3" inertia="1.8" soft="true"
-                stiffness="60000" damping="0.2" segments="28" rows="4"
-                pressure="320000"/>
-        </axle>
-      </vehicle>
+        <gearbox ratios="3.6 2.1 1.4 1 0.8" reverse="3.4" final="3.9" efficiency="0.92"
+                 up="5800" down="2300" time="0.25" automatic="true"/>
+        <diff group="rear" type="lsd" stiffness="20" lock="250"/>
+        <center type="open" bias="0.5" stiffness="20" lock="300"/>
+      </powertrain>
     </body>
     <!-- ぶつかる物 -->
     <body name="cone0" pos="0 0.3 -12">

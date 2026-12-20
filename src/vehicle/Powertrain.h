@@ -4,7 +4,7 @@
 
 #include "vehicle/VehicleTypes.h"
 
-// パワートレイン: エンジン → クラッチ → 変速機 → センターデフ → 軸デフ →
+// パワートレイン: エンジン → クラッチ → 変速機 → センターデフ → group のデフ →
 // 車輪、の 1 次元回転系（NWH の Powertrain に相当）。ここには位置も姿勢も
 // 無く、各ノードが持つのは慣性と角速度だけ。
 //
@@ -24,15 +24,21 @@ namespace vehicle {
 
 // 車輪の静的な情報（configure に渡す）。
 struct WheelSpec {
-    int axle = 0;         // VehicleDesc::axles の番号
-    int side = -1;        // -1 = 左、+1 = 右
+    int group = 0;        // デフの単位の番号（configure の groups の添字）
     double inertia = 1.2; // kg·m²
     bool driven = false;
+};
+// デフの単位（同じ group の駆動輪の間にデフ）。forward = 前向きの距離（+ = 前。
+// 駆動の group が 2 つのとき、前のほうへ center.bias を回す）。
+struct GroupSpec {
+    double forward = 0.0;
+    DifferentialDesc diff;
 };
 
 class Powertrain {
 public:
-    void configure(const VehicleDesc& desc, const std::vector<WheelSpec>& wheels);
+    void configure(const PowertrainDesc& desc, const std::vector<WheelSpec>& wheels,
+                   const std::vector<GroupSpec>& groups);
     void reset();
 
     // ステップに 1 回: 変速・方向の判断と、ペダルの役割の決定。
@@ -63,9 +69,10 @@ private:
     static double lockTorque(const DifferentialDesc& d, double dOmega,
                              double inertia, double dt);
 
-    VehicleDesc desc_;
+    PowertrainDesc desc_;
     std::vector<WheelSpec> wheels_;
-    std::vector<int> drivenAxles_;  // 駆動軸の番号（重複なし）
+    std::vector<GroupSpec> groups_;
+    std::vector<int> drivenGroups_;  // 駆動輪のある group の番号（重複なし、車輪の順）
 
     double engineOmega_ = 0.0;
     double clutch_ = 0.0;

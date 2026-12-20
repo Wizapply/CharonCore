@@ -232,11 +232,15 @@ nb::NodeBeamDesc toNodeBeam(const sc::SoftCarDesc& d, const sc::Structure& st,
         out.wheels.push_back(o);
     }
     out.powertrain.enabled = true;
-    out.powertrain.torque = d.maxTorque;
-    out.powertrain.maxRpm = d.maxRpm;
-    out.powertrain.finalDrive = d.finalDrive;
-    out.powertrain.centerBias = 0.4;
-    out.powertrain.diffs = {"open", "lsd"};
+    out.powertrain.desc.engine.maxTorque = d.maxTorque;
+    out.powertrain.desc.engine.maxRpm = d.maxRpm;
+    out.powertrain.desc.gearbox.finalDrive = d.finalDrive;
+    out.powertrain.desc.gearbox.shiftUpRpm =
+        std::min(out.powertrain.desc.gearbox.shiftUpRpm, d.maxRpm - 400.0);
+    out.powertrain.desc.center.bias = 0.4;
+    // 後輪（axle 1）は LSD、前輪（axle 0）は open。
+    out.powertrain.desc.diffs = {wizengine::vehicle::GroupDiffDesc{
+        "1", wizengine::vehicle::DifferentialDesc{wizengine::vehicle::DiffKind::Lsd}}};
     out.rate = d.rate;
     out.dragArea = d.dragArea;
     nb::Flexbody body;

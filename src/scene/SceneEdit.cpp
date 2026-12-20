@@ -1476,57 +1476,126 @@ void Scene::applyEditorOp(const EditorState::Op& op) {
         return;
     }
 
-    // ---- 車両 -----------------------------------------------------------------
-    if (op.kind == "vehicle.enable" || op.kind == "vehicle.tire") {
+    // ---- 車輪の部品（Inspector の「車輪」節）-----------------------------------
+    //   vehicle.enable    {index, on}       … on: 車輪が無ければ箱の大きさに合わせた 4 輪と駆動系を
+    //                                          付ける / off: 車輪・スタビ・舵・駆動系を全部外す
+    //   vehicle.powertrain {index, on}      … 駆動系を付ける / 外す
+    //   vehicle.wheel.add {index, from}     … 車輪を足す（from の車輪を左右反対へ写す。無ければ
+    //                                          最後の車輪の写し）
+    //   vehicle.wheel.remove {index, wheel} … 車輪を外す（その車輪を指すスタビも）
+    //   vehicle.wheel.set {index, wheel, …} … 車輪の値（送られたキーだけ。wheel が空 = 全部の車輪）:
+    //                                          pos {x,y,z}・steer・driven・group・brake・handbrake・
+    //                                          radius・width・soft・stiffness・pressure
+    if (op.kind.rfind("vehicle.", 0) == 0) {
         const int index = ed::jsonInt(a, "index", -1);
         if (index < 0 || std::size_t(index) >= boxes_.size() ||
             !boxes_[std::size_t(index)].alive) {
             return;
         }
         GameObject& obj = boxes_[std::size_t(index)];
+        const std::string who = "#" + std::to_string(index);
         std::string status;
         {
             std::lock_guard<std::mutex> lk(objectsMutex_);
+            wizengine::vehicle::VehicleDesc v = obj.desc.vehicle;
             if (op.kind == "vehicle.enable") {
-                const bool on = a.value("on", true);
-                obj.desc.hasVehicle = on;
-                if (on && obj.desc.vehicle.axles.empty()) {
-                    obj.desc.vehicle = wizengine::vehicle::defaultVehicleDesc();
-                }
-                status = on ? "#" + std::to_string(index) + " を車両にしました"
-                            : "#" + std::to_string(index) + " の車両を外しました";
-            } else {
-                // 軸（-1 = 全軸）のタイヤ設定。送られてきたキーだけ変える:
-                // soft（ソフトタイヤ）・stiffness（径方向剛性）・pressure（空気圧）。
-                const int axle = ed::jsonInt(a, "axle", -1);
-                const bool hasSoft = a.contains("soft") && a["soft"].is_boolean();
-                const bool hasStiffness = a.contains("stiffness") && a["stiffness"].is_number();
-                const bool hasPressure = a.contains("pressure") && a["pressure"].is_number();
-                if (!obj.desc.hasVehicle) {
-                    status = "#" + std::to_string(index) + " は車両ではありません";
-                } else {
-                    auto& axles = obj.desc.vehicle.axles;
-                    for (std::size_t i = 0; i < axles.size(); ++i) {
-                        if (axle >= 0 && std::size_t(axle) != i) continue;
-                        if (hasSoft) axles[i].tire.soft = a["soft"].get<bool>();
-                        if (hasStiffness) {
-                            axles[i].tire.stiffness = a["stiffness"].get<double>();
+                if (ed::jsonBool(a, "on", true)) {
+                    if (v.wheels.empty()) {
+                        // 既定の 4 輪を、箱の下面の四隅（少し内側）へ置く。
+                        v = wizengine::vehicle::defaultVehicleDesc();
+                        const ed::Vec3d& sz = obj.desc.size;
+                        const double hx = std::max(0.2, sz.x * 0.5);
+                        const double hz = std::max(0.3, sz.z * 0.31);
+                        const double y = -std::max(0.05, sz.y * 0.3);
+                        for (auto& w : v.wheels) {
+                            w.x = w.x < 0.0 ? -hx : hx;
+                            w.z = w.z < 0.0 ? -hz : hz;
+                            w.y = y;
                         }
-                        if (hasPressure) axles[i].tire.pressure = a["pressure"].get<double>();
                     }
-                    obj.desc.vehicle = wizengine::vehicle::clampVehicle(obj.desc.vehicle);
-                    if (hasPressure) {
-                        status = "#" + std::to_string(index) + " の空気圧を更新";
-                    } else if (hasSoft) {
-                        status = "#" + std::to_string(index) + " のタイヤ: " +
-                                 (a["soft"].get<bool>() ? "ソフト（変形メッシュ）" : "剛");
-                    } else {
-                        status = "#" + std::to_string(index) + " のタイヤ剛性を更新";
+                    status = who + " に車輪と駆動系を付けました";
+                } else {
+                    v = wizengine::vehicle::VehicleDesc{};
+                    status = who + " の車輪を外しました";
+                }
+            } else if (op.kind == "vehicle.powertrain") {
+                v.hasPowertrain = ed::jsonBool(a, "on", true);
+                status = who + (v.hasPowertrain ? " に駆動系を付けました" : " の駆動系を外しました");
+            } else if (op.kind == "vehicle.wheel.add") {
+                wizengine::vehicle::WheelDesc w;
+                const int from = v.wheelIndex(ed::jsonString(a, "from", ""));
+                if (from >= 0) {
+                    w = v.wheels[std::size_t(from)];
+                    w.x = -w.x;  // 左右反対の位置
+                } else if (!v.wheels.empty()) {
+                    w = v.wheels.back();
+                    w.z += 1.0;
+                }
+                w.name = ed::jsonString(a, "name", "");
+                if (w.name.empty()) {
+                    for (int n = int(v.wheels.size()) + 1; n < 1000; ++n) {
+                        const std::string cand = "w" + std::to_string(n);
+                        if (v.wheelIndex(cand) < 0) {
+                            w.name = cand;
+                            break;
+                        }
                     }
                 }
+                v.wheels.push_back(w);
+                status = who + " に車輪 " + w.name + " を足しました";
+            } else if (op.kind == "vehicle.wheel.remove") {
+                const std::string name = ed::jsonString(a, "wheel", "");
+                const int wi = v.wheelIndex(name);
+                if (wi < 0) {
+                    status = "車輪が見つかりません: " + name;
+                } else {
+                    v.wheels.erase(v.wheels.begin() + wi);
+                    status = who + " の車輪 " + name + " を外しました";
+                }
+            } else if (op.kind == "vehicle.wheel.set") {
+                const std::string name = ed::jsonString(a, "wheel", "");
+                const int only = v.wheelIndex(name);
+                if (!name.empty() && only < 0) {
+                    status = "車輪が見つかりません: " + name;
+                } else {
+                    for (std::size_t i = 0; i < v.wheels.size(); ++i) {
+                        if (only >= 0 && int(i) != only) continue;
+                        wizengine::vehicle::WheelDesc& w = v.wheels[i];
+                        if (a.contains("pos") && a["pos"].is_object()) {
+                            w.x = ed::jsonNumber(a["pos"], "x", w.x);
+                            w.y = ed::jsonNumber(a["pos"], "y", w.y);
+                            w.z = ed::jsonNumber(a["pos"], "z", w.z);
+                        }
+                        if (a.contains("name") && only >= 0) {
+                            // 名前を変えたら、その車輪を指すスタビも新しい名前を指す。
+                            const std::string to = ed::jsonString(a, "name", w.name);
+                            for (auto& bar : v.antiRolls) {
+                                if (bar.a == w.name) bar.a = to;
+                                if (bar.b == w.name) bar.b = to;
+                            }
+                            w.name = to;
+                        }
+                        w.steerDeg = ed::jsonNumber(a, "steer", w.steerDeg);
+                        w.driven = ed::jsonBool(a, "driven", w.driven);
+                        if (a.contains("group")) w.group = ed::jsonString(a, "group", w.group);
+                        w.brakeTorque = ed::jsonNumber(a, "brake", w.brakeTorque);
+                        w.handbrakeTorque = ed::jsonNumber(a, "handbrake", w.handbrakeTorque);
+                        w.tire.radius = ed::jsonNumber(a, "radius", w.tire.radius);
+                        w.tire.width = ed::jsonNumber(a, "width", w.tire.width);
+                        w.tire.soft = ed::jsonBool(a, "soft", w.tire.soft);
+                        w.tire.stiffness = ed::jsonNumber(a, "stiffness", w.tire.stiffness);
+                        w.tire.pressure = ed::jsonNumber(a, "pressure", w.tire.pressure);
+                    }
+                    status = who + (name.empty() ? " の車輪を更新" : " の車輪 " + name + " を更新");
+                }
+            } else {
+                return;
             }
+            v = wizengine::vehicle::clampVehicle(v);
+            obj.desc.vehicle = v;
+            obj.desc.hasVehicle = !v.wheels.empty();
         }
-        editor_.bumpVehicleVersion();  // 車両モデルを作り直させる
+        editor_.bumpVehicleVersion();  // 車輪の物理を作り直させる
         editor_.setStatus(status);
         return;
     }

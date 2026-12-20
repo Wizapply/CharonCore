@@ -1,7 +1,11 @@
 #include "nodebeam/NodeBeamXml.h"
 
+#include <algorithm>
 #include <cmath>
+#include <string>
 #include <vector>
+
+#include "vehicle/VehicleXml.h"
 
 namespace wizengine {
 namespace nodebeam {
@@ -77,21 +81,8 @@ xml::Element nodeBeamElement(const NodeBeamDesc& d, bool withContents) {
     if (d.dragArea != def.dragArea) e.setNumber("drag", d.dragArea);
     if (!d.frameGroups.empty()) e.set("frame", d.frameGroups);
 
-    if (d.powertrain.enabled) {
-        const Powertrain& p = d.powertrain;
-        const Powertrain dp;
-        xml::Element pe("powertrain");
-        pe.setNumber("torque", p.torque);
-        if (p.maxRpm != dp.maxRpm) pe.setNumber("maxrpm", p.maxRpm);
-        if (p.finalDrive != dp.finalDrive) pe.setNumber("final", p.finalDrive);
-        if (p.centerBias != dp.centerBias) pe.setNumber("center", p.centerBias);
-        if (!p.diffs.empty()) {
-            std::string s;
-            for (const auto& x : p.diffs) s += (s.empty() ? "" : " ") + x;
-            pe.set("diffs", s);
-        }
-        e.append(std::move(pe));
-    }
+    // 駆動系は車輪付きの <body> と同じ書式（vehicle::powertrainElement）。
+    if (d.powertrain.enabled) e.append(vehicle::powertrainElement(d.powertrain.desc));
     if (d.steering.speed != def.steering.speed || d.steering.rate != def.steering.rate) {
         xml::Element se("steering");
         se.setNumber("speed", d.steering.speed);
@@ -167,22 +158,34 @@ void nodeBeamFromXml(const xml::Element& e, NodeBeamDesc& d, xml::Warn& warn) {
     if (const xml::Element* pe = e.first("powertrain")) {
         Powertrain& p = d.powertrain;
         p.enabled = true;
-        p.torque = pe->number("torque", p.torque);
-        p.maxRpm = pe->number("maxrpm", p.maxRpm);
-        p.finalDrive = pe->number("final", p.finalDrive);
-        p.centerBias = pe->number("center", p.centerBias);
+        // 車輪付きの <body> と同じ書式。以前の短い書き方（torque maxrpm final center diffs の
+        // 属性）も読む（デフは車輪の axle の番号を group にする）。
+        p.desc = vehicle::powertrainFromXml(*pe, defaultNodeBeamPowertrain(), warn);
+        p.desc.engine.maxTorque = pe->number("torque", p.desc.engine.maxTorque);
+        if (pe->has("maxrpm")) {
+            p.desc.engine.maxRpm = pe->number("maxrpm", p.desc.engine.maxRpm);
+            p.desc.gearbox.shiftUpRpm =
+                std::min(p.desc.gearbox.shiftUpRpm, p.desc.engine.maxRpm - 400.0);
+        }
+        p.desc.gearbox.finalDrive = pe->number("final", p.desc.gearbox.finalDrive);
+        p.desc.center.bias = pe->number("center", p.desc.center.bias);
         if (pe->has("diffs")) {
-            p.diffs.clear();
+            p.desc.diffs.clear();
             std::string cur;
             const std::string s = pe->attr("diffs") + " ";
+            int axle = 0;
             for (char c : s) {
                 if (c == ' ' || c == ',') {
                     if (!cur.empty()) {
-                        if (cur != "open" && cur != "lsd" && cur != "locked") {
+                        vehicle::GroupDiffDesc g;
+                        g.group = std::to_string(axle++);
+                        g.diff.kind = vehicle::diffKindFromName(cur, vehicle::DiffKind::Open);
+                        if (vehicle::diffKindFromName(cur, vehicle::DiffKind::Open) !=
+                            vehicle::diffKindFromName(cur, vehicle::DiffKind::Lsd)) {
                             warn("<powertrain diffs> \"" + cur +
                                  "\" is not open / lsd / locked - open is used");
                         }
-                        p.diffs.push_back(cur);
+                        if (g.diff.kind != vehicle::DiffKind::Open) p.desc.diffs.push_back(g);
                     }
                     cur.clear();
                 } else {
@@ -190,7 +193,10 @@ void nodeBeamFromXml(const xml::Element& e, NodeBeamDesc& d, xml::Warn& warn) {
                 }
             }
         }
-        warnUnknownAttrs(*pe, {"torque", "maxrpm", "final", "center", "diffs"}, warn, badAttrs);
+        vehicle::clampPowertrain(p.desc);
+        warnUnknownAttrs(*pe, {"tcs", "pedalrate", "ticks", "drag", "torque", "maxrpm", "final",
+                               "center", "diffs"},
+                         warn, badAttrs);
     }
     if (const xml::Element* se = e.first("steering")) {
         d.steering.speed = se->number("speed", d.steering.speed);

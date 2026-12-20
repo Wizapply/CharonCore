@@ -6,6 +6,14 @@
 namespace wizengine {
 namespace nodebeam {
 
+vehicle::PowertrainDesc defaultNodeBeamPowertrain() {
+    vehicle::PowertrainDesc p;
+    p.engine.maxTorque = 280.0;
+    p.engine.maxRpm = 6800.0;
+    p.center.bias = 0.4;
+    return p;
+}
+
 namespace {
 double cl(double v, double lo, double hi, double fb) {
     if (!std::isfinite(v)) return fb;
@@ -120,15 +128,7 @@ void clampNodeBeam(NodeBeamDesc& d, std::vector<std::string>* warnings) {
         f.groups = sanitizeGroupList(f.groups);
         f.tint = sanitizeGroupList(f.tint);
     }
-    Powertrain& p = d.powertrain;
-    p.torque = cl(p.torque, 0.0, 20000.0, 280.0);
-    p.maxRpm = cl(p.maxRpm, 2000.0, 20000.0, 6800.0);
-    p.finalDrive = cl(p.finalDrive, 0.5, 20.0, 3.9);
-    p.centerBias = cl(p.centerBias, 0.0, 1.0, 0.4);
-    if (p.diffs.size() > 8) p.diffs.resize(8);
-    for (std::string& s : p.diffs) {
-        if (s != "open" && s != "lsd" && s != "locked") s = "open";
-    }
+    vehicle::clampPowertrain(d.powertrain.desc);
     d.steering.speed = cl(d.steering.speed, 0.0, 1000.0, 18.0);
     d.steering.rate = cl(d.steering.rate, 0.1, 100.0, 3.5);
     d.rate = std::max(200, std::min(6000, d.rate));
@@ -174,8 +174,7 @@ bool samePhysics(const NodeBeamDesc& a, const NodeBeamDesc& b) {
     }
     const Powertrain& p = a.powertrain;
     const Powertrain& q = b.powertrain;
-    return p.enabled == q.enabled && p.torque == q.torque && p.maxRpm == q.maxRpm &&
-           p.finalDrive == q.finalDrive && p.centerBias == q.centerBias && p.diffs == q.diffs &&
+    return p.enabled == q.enabled && vehicle::samePowertrain(p.desc, q.desc) &&
            a.steering.speed == b.steering.speed && a.steering.rate == b.steering.rate &&
            a.rate == b.rate && a.dragArea == b.dragArea && a.frameGroups == b.frameGroups;
 }

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "vehicle/VehicleMath.h"
+#include "vehicle/VehicleTypes.h"
 
 // ノード＆ビーム構造（汎用のソフトボディ。BeamNG の jbeam に相当する資産）の設計値。
 //
@@ -110,14 +111,14 @@ struct Wheel {
     double handbrake = 0.0;     // ハンドブレーキの制動トルクの上限 (N·m)
 };
 
-// 駆動系（任意。enabled = false なら車輪は転がるだけ = 制動だけ効く）。
+// 駆動系（任意。enabled = false なら車輪は転がるだけ = 制動だけ効く）。中身は車輪付きの
+// <body> と同じ vehicle::PowertrainDesc（書式も同じ <powertrain>）。デフの group は車輪の
+// axle の番号の文字列（"0" "1" …）。tcs / pedalrate / ticks / drag は使わない（網の空気抵抗は
+// <nodebeam drag>）。
+vehicle::PowertrainDesc defaultNodeBeamPowertrain();  // 最大トルク 280・最高 6800 rpm・前 0.4
 struct Powertrain {
     bool enabled = false;
-    double torque = 280.0;      // 最大トルク (N·m)
-    double maxRpm = 6800.0;
-    double finalDrive = 3.9;
-    double centerBias = 0.4;    // センターデフの前軸への配分（軸が 2 本以上のとき）
-    std::vector<std::string> diffs;  // 軸ごとのデフ（open / lsd / locked。足りない軸は open）
+    vehicle::PowertrainDesc desc = defaultNodeBeamPowertrain();
 };
 
 // 舵の入力のなまし（drive の steer を -1..1 の舵へ）。
