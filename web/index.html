@@ -2113,15 +2113,23 @@
              種類が増えるほど読めなくなるので、置く場所で決まる操作は
              置きたい場所で選ぶ。 -->
         <span class="ndPalette">
-          <span class="ndHeadHint">キャンバスを右クリックでノードを追加</span>
+          <span class="ndHeadHint" title="右クリック = ノードを追加 ／ ホイール = カーソルの位置を中心に拡縮 ／ 中ボタンか何もない所のドラッグ = 移動 ／ 何もない所のダブルクリック = 全体を表示">右クリックで追加・ホイールで拡縮・中ドラッグで移動</span>
         </span>
+        <button id="ndZoomBtn" class="ndZoomBtn" onclick="ndZoomReset()"
+                title="表示の倍率（ホイールで拡縮・中ボタンのドラッグで移動）。クリックで 100% に戻す（何もない所のダブルクリックで全体を表示）">100%</button>
         <button id="ndClose" onclick="closeNodeEditor()" title="閉じる">✕</button>
       </div>
       <!-- 関数（def）を使った計算式の階層（全体 › 呼び出し › …。web/formulaview.js）。 -->
       <div id="fvCrumbs" class="fvCrumbs" hidden></div>
+      <!-- キャンバス（スクロールバーの無い作業面）。#ndZoom が中身を transform で平行移動 +
+           拡縮する（app.js の ndApplyView）。ノードと線の座標は拡縮前の値。中ボタン（か何も
+           ない所の左ボタン）のドラッグで移動、ホイールでカーソルの位置を中心に拡縮、何もない
+           所のダブルクリックで全体を表示。 -->
       <div id="ndCanvas">
-        <svg id="ndWires"></svg>
-        <div id="ndNodes"></div>
+        <div id="ndZoom">
+          <svg id="ndWires"></svg>
+          <div id="ndNodes"></div>
+        </div>
       </div>
       <!-- 数式のテキストで書いた計算式（テキストが正、ノードは表示）のときの注意。 -->
       <div class="ndHint ndTextNote" id="ndTextNote" hidden>📝 この計算式は<b>数式のテキストが正</b>で、

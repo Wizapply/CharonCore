@@ -4978,11 +4978,72 @@
     ndSetCanvasSize(w, h);
   }
   function ndSetCanvasSize(w, h) {
-    for (const id of ['ndNodes', 'ndWires']) {
+    ndCanvasW = Math.ceil(w);
+    ndCanvasH = Math.ceil(h);
+    ndApplyView();
+  }
+  // ---- 拡縮と移動（ホイールで拡縮・中ボタンのドラッグで移動）-------------------
+  // キャンバスはスクロールバーの無い作業面で、中身（#ndZoom = ノードと線）を
+  // transform: translate(移動) scale(倍率) で動かす（スクロールでは左上より先へ動かせず、
+  // 縮めたときにカーソルの下の点が左上へ逃げたため）。ノードと線の座標は拡縮前の値のまま
+  // （サーバーへ送る位置も同じ）で、画面の点からキャンバスの座標への換算は canvasPos の
+  // 1 か所。ドットの下地はキャンバス自身に描き、大きさと位置を合わせる。倍率と移動は
+  // このページだけの表示の状態（どの計算式・イベントでも同じ見え方のまま）。
+  const ND_SCALE_MIN = 0.05, ND_SCALE_MAX = 3;
+  let ndScale = 1, ndPanX = 0, ndPanY = 0;
+  let ndCanvasW = ND_MIN_W, ndCanvasH = ND_MIN_H;   // ノードの範囲から決めた広さ（拡縮前）
+  function ndApplyView() {
+    for (const id of ['ndNodes', 'ndWires', 'ndZoom']) {
       const el = document.getElementById(id);
-      el.style.width = Math.ceil(w) + 'px';
-      el.style.height = Math.ceil(h) + 'px';
+      el.style.width = ndCanvasW + 'px';
+      el.style.height = ndCanvasH + 'px';
     }
+    document.getElementById('ndZoom').style.transform =
+      'translate(' + ndPanX + 'px,' + ndPanY + 'px) scale(' + ndScale + ')';
+    const canvas = document.getElementById('ndCanvas');
+    const dot = 22 * ndScale;
+    canvas.style.backgroundSize = dot + 'px ' + dot + 'px';
+    canvas.style.backgroundPosition = ndPanX + 'px ' + ndPanY + 'px';
+    document.getElementById('ndZoomBtn').textContent = Math.round(ndScale * 100) + '%';
+  }
+  // 倍率を変える。clientX / clientY（画面の点）がキャンバスの同じ所を指したままになるように
+  // 移動を合わせる（省略 = 見えている所の中央）。
+  function ndSetScale(scale, clientX, clientY) {
+    const canvas = document.getElementById('ndCanvas');
+    const r = canvas.getBoundingClientRect();
+    const mx = clientX == null ? canvas.clientWidth / 2 : clientX - r.left;
+    const my = clientY == null ? canvas.clientHeight / 2 : clientY - r.top;
+    const px = (mx - ndPanX) / ndScale, py = (my - ndPanY) / ndScale;
+    ndScale = Math.min(ND_SCALE_MAX, Math.max(ND_SCALE_MIN, scale));
+    if (Math.abs(ndScale - 1) < 0.02) ndScale = 1;   // 100% の近くは 100% に揃える
+    ndPanX = mx - px * ndScale;
+    ndPanY = my - py * ndScale;
+    ndApplyView();
+  }
+  // キャンバスの点 (x, y) を見えている所の左上に置く（倍率はそのまま）。
+  function ndPanTo(x, y) {
+    ndPanX = -x * ndScale;
+    ndPanY = -y * ndScale;
+    ndApplyView();
+  }
+  function ndZoomReset() { ndSetScale(1); }
+  // 全体を表示: 今あるノードが全部入る倍率（100% まで）と位置にする。
+  function ndFitView() {
+    const canvas = document.getElementById('ndCanvas');
+    const els = document.querySelectorAll('#ndNodes .ndNode');
+    if (!els.length) { ndScale = 1; ndPanTo(0, 0); return; }
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const el of els) {
+      const x = parseFloat(el.style.left) || 0, y = parseFloat(el.style.top) || 0;
+      x0 = Math.min(x0, x); y0 = Math.min(y0, y);
+      x1 = Math.max(x1, x + el.offsetWidth); y1 = Math.max(y1, y + el.offsetHeight);
+    }
+    const pad = 40;
+    const cw = Math.max(1, canvas.clientWidth - 2 * pad), ch = Math.max(1, canvas.clientHeight - 2 * pad);
+    ndScale = Math.min(1, Math.max(ND_SCALE_MIN, Math.min(cw / (x1 - x0), ch / (y1 - y0))));
+    ndPanX = pad + (cw - (x1 - x0) * ndScale) / 2 - x0 * ndScale;
+    ndPanY = pad + (ch - (y1 - y0) * ndScale) / 2 - y0 * ndScale;
+    ndApplyView();
   }
   // ドラッグで端へ寄せたら広げる（縮めるのは次の組み直しのとき）。
   function ndGrowCanvas(x, y) {
@@ -5465,13 +5526,66 @@
   {
     const canvas = document.getElementById('ndCanvas');
     const nodesEl = document.getElementById('ndNodes');
+    // 画面の点 → キャンバスの座標（拡縮前。ノードの x / y と同じ物差し）。
     const canvasPos = (e) => {
       const r = canvas.getBoundingClientRect();
-      return { x: e.clientX - r.left + canvas.scrollLeft,
-               y: e.clientY - r.top + canvas.scrollTop };
+      return { x: (e.clientX - r.left - ndPanX) / ndScale,
+               y: (e.clientY - r.top - ndPanY) / ndScale };
     };
+
+    // ホイール = カーソルの位置を中心に拡縮（ノードの上でも。1 刻み ≈ 14%）。
+    // タッチパッドのピンチ（Ctrl 付きの細かいホイール）も同じ。
+    canvas.addEventListener('wheel', (e) => {
+      if (!nodeEdOpen) return;
+      e.preventDefault();
+      let d = e.deltaY;
+      if (e.deltaMode === 1) d *= 16;                       // 行単位
+      else if (e.deltaMode === 2) d *= canvas.clientHeight; // ページ単位
+      const k = e.ctrlKey ? 0.01 : 0.0015;
+      ndSetScale(ndScale * Math.exp(-Math.max(-300, Math.min(300, d)) * k), e.clientX, e.clientY);
+    }, { passive: false });
+
+    // 移動 = 中ボタンのドラッグ（どこでも）か、何もない所の左ボタンのドラッグ。
+    // 掴んだ所がカーソルに付いてくる。
+    let ndPan = null;
+    canvas.addEventListener('pointerdown', (e) => {
+      if (ndDrag || ndWireDrag) return;
+      const onItem = e.target.closest && e.target.closest('.ndNode, path.wireHit');
+      if (!(e.button === 1 || (e.button === 0 && !onItem))) return;
+      ndPan = { id: e.pointerId, x: e.clientX, y: e.clientY, px: ndPanX, py: ndPanY };
+      canvas.setPointerCapture(e.pointerId);
+      canvas.classList.add('panning');
+      e.preventDefault();
+      // preventDefault で焦点が動かなくなるので、ノードの欄に入ったままの焦点はここで外す
+      // （入ったままだと組み直しが止まる = renderFormulaEditor の約束）。
+      const a = document.activeElement;
+      if (a && a !== document.body && canvas.contains(a) && typeof a.blur === 'function') a.blur();
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!ndPan || e.pointerId !== ndPan.id) return;
+      ndPanX = ndPan.px + (e.clientX - ndPan.x);
+      ndPanY = ndPan.py + (e.clientY - ndPan.y);
+      ndApplyView();
+    });
+    const endPan = (e) => {
+      if (!ndPan || e.pointerId !== ndPan.id) return;
+      ndPan = null;
+      canvas.classList.remove('panning');
+    };
+    canvas.addEventListener('pointerup', endPan);
+    canvas.addEventListener('pointercancel', endPan);
+    // 中ボタンの既定の動き（Windows の自動スクロール・Linux の貼り付け）を止める。
+    canvas.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
+    canvas.addEventListener('auxclick', (e) => { if (e.button === 1) e.preventDefault(); });
+    // 何もない所のダブルクリック = 全体を表示。
+    canvas.addEventListener('dblclick', (e) => {
+      if (e.target.closest && e.target.closest('.ndNode, path.wireHit')) return;
+      ndFitView();
+    });
+
     nodesEl.addEventListener('pointerdown', (e) => {
       if (!owner) return;
+      if (e.button !== 0) return;   // ノードの移動・線を引くのは左ボタンだけ（中ボタンは移動）
       const fout = e.target.closest('[data-fout]');
       // 階層で見せている計算式（テキストが正）は線を引いて直さない（📝 数式で直す）。
       if (fout && ndKind === 'formula' && fvActive()) return;

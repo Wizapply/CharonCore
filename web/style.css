@@ -967,23 +967,32 @@
   .ndNode.fvShared { opacity: 0.75; border-style: dashed; }
   /* キャンバス。スクロール領域の広さは #ndNodes / #ndWires の固定サイズが
      決める（作業机。足りなければ数字を増やすだけ）。 */
+  /* スクロールバーは無い（移動と拡縮は app.js の ndApplyView が #ndZoom の transform で）。
+     ドットの下地はここに描き、大きさと位置を拡縮・移動に合わせる（中身の外でも作業面が続く）。 */
   #ndCanvas {
-    flex: 1 1 auto; position: relative; overflow: auto;
-    scrollbar-width: thin; scrollbar-color: #3a3d45 transparent;
-    overscroll-behavior: contain;
-  }
-  #ndNodes {
-    position: relative; width: 2000px; height: 1400px;
-    /* 半透明の下地でも見える程度のドット（rgba: ぼかした背景に馴染ませる）。 */
-    background-image: radial-gradient(circle, rgba(154,164,181,.22) 1px,
-                                      transparent 1px);
+    flex: 1 1 auto; position: relative; overflow: hidden;
+    overscroll-behavior: contain; touch-action: none;
+    background-image: radial-gradient(circle, rgba(154,164,181,.22) 1px, transparent 1px);
     background-size: 22px 22px;
   }
+  #ndZoom {
+    position: absolute; left: 0; top: 0; width: 2000px; height: 1400px;
+    transform-origin: 0 0;
+  }
+  #ndCanvas.panning, #ndCanvas.panning * { cursor: grabbing !important; }
+  /* 見出しの倍率（クリックで 100%）。並びは .ndPalette の右、✕ の左。 */
+  .ndZoomBtn {
+    margin: 0; padding: 3px 8px; min-width: 52px;
+    font: 11px ui-monospace, Consolas, monospace;
+    background: #2a2d34; color: #b8bcc4; border: 1px solid #3a3d45; border-radius: 4px;
+  }
+  .ndZoomBtn:hover { background: #343841; }
+  #ndNodes { position: relative; width: 2000px; height: 1400px; }
   /* 線はノードの下のレイヤ。線そのものには当たりを付けず、太い透明の
      .wireHit だけがクリック（切断）を受ける。 */
   #ndWires {
     position: absolute; left: 0; top: 0; width: 2000px; height: 1400px;
-    z-index: 1; pointer-events: none;
+    z-index: 1; pointer-events: none; overflow: visible;
   }
   #ndWires path.wire { fill: none; stroke: #9aa4b5; stroke-width: 2; }
   #ndWires path.wire.drag { stroke: #d0913f; stroke-dasharray: 6 4; }

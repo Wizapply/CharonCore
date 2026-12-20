@@ -45,7 +45,7 @@ function fvGo(level) {
   ndGraphKey = '';
   fvViewKey = '';
   renderFormulaEditor(true);
-  document.getElementById('ndCanvas').scrollTo(0, 0);
+  ndPanTo(0, 0);   // 階層の左上から見せる（倍率はそのまま）
 }
 
 const FV_SHARED = new Set(['in', 'const', 'time', 'dt']);
