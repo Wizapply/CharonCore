@@ -97,8 +97,8 @@
     audioPreviewStop();
     audioLoadClip(clip).then((buf) => {
       if (!buf) {
-        alert('クリップを読めませんでした: ' + clip +
-              '\n（試聴はブラウザが復号します。シミュレート中の音はサーバーが復号します）');
+        uiAlert('クリップを読めませんでした: ' + clip +
+                '\n（試聴はブラウザが復号します。シミュレート中の音はサーバーが復号します）');
         return;
       }
       const g = ctx.createGain();
@@ -144,8 +144,9 @@
     const clips = audioData().clips || [];
     send('edit.audio.add', { body: body, clip: clips[0] || '', name: body >= 0 ? 'sound' : 'bgm' });
   }
-  function audioRemoveSource(index, name) {
-    if (!confirm('オーディオソース「' + (name || index) + '」を削除しますか？')) return;
+  async function audioRemoveSource(index, name) {
+    if (!(await uiConfirm('オーディオソース「' + (name || index) + '」を削除しますか？',
+                          { title: 'オーディオソースの削除', ok: '削除', danger: true }))) return;
     send('edit.audio.remove', { index: index });
   }
   function audioPreviewSource(index) {

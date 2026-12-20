@@ -155,36 +155,39 @@
   }
   // ごみ箱へ移す（OK のときだけ送る）。一覧はサーバーのキャッシュから
   // 次のポーリングで消える。
-  function deleteTerrain(name) {
-    if (!confirm('テレイン「' + name + '」をごみ箱へ移しますか？\n' +
-                 'このテレインを使っているシーンは、開くとテレインが表示されなく' +
-                 'なります（ファイルを戻せば元に戻ります。ローカルのドライブなら、' +
-                 'ごみ箱から戻せます）')) {
+  async function deleteTerrain(name) {
+    if (!(await uiConfirm('テレイン「' + name + '」をごみ箱へ移しますか？\n' +
+                          'このテレインを使っているシーンは、開くとテレインが表示されなく' +
+                          'なります（ファイルを戻せば元に戻ります。ローカルのドライブなら、' +
+                          'ごみ箱から戻せます）',
+                          { title: 'テレインの削除', ok: 'ごみ箱へ', danger: true }))) {
       return;
     }
     send('edit.terrain', { delete: name });
   }
-  // 取り替える前の確認。戻り値は送るキーに足すもの（null = やめる）。
+  // 取り替える前の確認。答え（Promise）は送るキーに足すもの（null = やめる）。
   // OK を受けたときだけ discard:true を付ける: サーバーは未保存の変更があれば
   // discard 無しの open / new を断るので、ここの dirty 表示が古くても（生成の
   // 直後など）黙って失われない（断られたら次のポーリングの後にここで聞く）。
-  function confirmReplaceTerrain(action) {
+  async function confirmReplaceTerrain(action) {
     if (!terrainUnsaved()) return {};
-    if (!confirm('テレイン「' + currentTerrain().name +
-                 '」の保存していない変更を捨てて、' + action + '。')) {
+    if (!(await uiConfirm('テレイン「' + currentTerrain().name +
+                          '」の保存していない変更を捨てて、' + action + '。',
+                          { title: 'テレイン', ok: '変更を捨てる', danger: true }))) {
       return null;
     }
     return { discard: true };
   }
   // 新しいテレイン（平ら、既定の大きさ）。今のテレインがあれば取り替える
   // （古いファイルは消えない）。名前が既にあればサーバーが _2 などを付ける。
-  function newTerrain() {
-    const name = prompt('新しいテレインの名前（英数字と _ -）',
-                        (sceneData && sceneData.sceneFile) || 'terrain');
+  async function newTerrain() {
+    const name = await uiPrompt('新しいテレインの名前（英数字と _ -）',
+                                (sceneData && sceneData.sceneFile) || 'terrain',
+                                { title: '新しいテレイン' });
     const clean = name === null ? '' : cleanAssetName(name);
     if (name !== null && !clean) showAssetStatus(TERRAIN_NAME_RULE);
     const extra = clean
-      ? confirmReplaceTerrain('新しいテレイン「' + clean + '」を作ります') : null;
+      ? await confirmReplaceTerrain('新しいテレイン「' + clean + '」を作ります') : null;
     if (!extra) return;
     discardTerrain();
     // 作ったテレインはサーバーが選択にする（Inspector に欄が出る）。
@@ -192,11 +195,12 @@
   }
   // シーンから外す（.terrain ファイルは残る）。保存していない変更があれば
   // 捨てる確認を出す（サーバーは外すときに未保存の変更を捨てる）。
-  function removeTerrainFromScene() {
+  async function removeTerrainFromScene() {
     const cur = currentTerrain();
     if (terrainUnsaved()) {
-      if (!confirm('テレイン「' + cur.name + '」の保存していない変更を捨てて、' +
-                   'シーンから外します（ファイルは残ります）。')) {
+      if (!(await uiConfirm('テレイン「' + cur.name + '」の保存していない変更を捨てて、' +
+                            'シーンから外します（ファイルは残ります）。',
+                            { title: 'テレイン', ok: '変更を捨てる', danger: true }))) {
         return;
       }
     }
@@ -204,20 +208,20 @@
     send('edit.terrain', { enabled: false });
   }
   // 開く（確認は confirmReplaceTerrain、最後の守りはサーバー）。
-  function openTerrain(name) {
+  async function openTerrain(name) {
     if (!name || terrainRenameActive()) return;
     // 開いている（Missing なら開き直す）: シーンのテレインを選ぶだけ。
     if (isOpenTerrain(name)) { selectTerrain(); return; }
-    const extra = confirmReplaceTerrain('「' + name + '」を開きます');
+    const extra = await confirmReplaceTerrain('「' + name + '」を開きます');
     if (!extra) return;
     discardTerrain();
     send('edit.terrain', Object.assign({ open: name }, extra));
   }
   // 複製して開く（新しい名前 _2 などと背番号はサーバーが決める。確認は
   // confirmReplaceTerrain、最後の守りはサーバー）。
-  function duplicateTerrain(name) {
+  async function duplicateTerrain(name) {
     if (!name || terrainRenameActive()) return;
-    const extra = confirmReplaceTerrain('「' + name + '」を複製して開きます');
+    const extra = await confirmReplaceTerrain('「' + name + '」を複製して開きます');
     if (!extra) return;
     discardTerrain();
     send('edit.terrain', Object.assign({ duplicate: name }, extra));

@@ -131,20 +131,23 @@
     send('edit.ui.element.add', { canvas: canvas, kind: kind, parent: parent });
   }
   // Canvas（element = -1）か要素を消す。中身ごと消えるもの（Canvas・子のある要素）は確かめる。
-  function uiRemove(canvas, element) {
+  async function uiRemove(canvas, element) {
     const u = uiData();
     const c = u && (u.canvases || []).find((x) => x.index === canvas);
     if (!c) return;
     if (element < 0) {
       const n = c.ui ? 0 : (c.elements || []).length;
-      if (n > 0 && !confirm(c.label + ' を中の要素 ' + n + ' 個ごと削除しますか？')) return;
+      if (n > 0 && !(await uiConfirm(c.label + ' を中の要素 ' + n + ' 個ごと削除しますか？',
+                                     { title: 'Canvas の削除', ok: '削除', danger: true }))) return;
       send('edit.ui.remove', { canvas: canvas });
       return;
     }
     const hasChild = (c.elements || []).some((e) => e.parent === element);
-    if (c.ui && !confirm('共用 UI（' + c.ui + '）の中の要素です。これを使う全部の Canvas から' +
-                         '消えます。削除しますか？')) return;
-    if (hasChild && !confirm('この要素を中の要素ごと削除しますか？')) return;
+    if (c.ui && !(await uiConfirm('共用 UI（' + c.ui + '）の中の要素です。これを使う全部の Canvas から' +
+                                  '消えます。削除しますか？',
+                                  { title: 'UI 要素の削除', ok: '削除', danger: true }))) return;
+    if (hasChild && !(await uiConfirm('この要素を中の要素ごと削除しますか？',
+                                      { title: 'UI 要素の削除', ok: '削除', danger: true }))) return;
     send('edit.ui.element.remove', { canvas: canvas, element: element });
   }
   // Delete / Backspace キー（app.js の deleteSelection から）: 選んでいる UI を消す。
@@ -181,9 +184,9 @@
   // 自分の中身の Canvas を共用 UI にする（名前の既定は Canvas の名前）。名前はサーバーと
   // 同じ規則で正規化してから、上書きの確認（shareLibraryAsset）に渡す。正規化で全部落ちた
   // 名前は打った字のまま送る（断る理由の文はサーバーの 1 か所 = libstatus::unusableName）。
-  function uiShareCanvas(c) {
-    const name = prompt('共用 UI の名前（英数字と _ -。assets/' + LIB_DIR.ui +
-                        '/<名前>.xml に書きます）', c.name || 'ui');
+  async function uiShareCanvas(c) {
+    const name = await uiPrompt('共用 UI の名前（英数字と _ -。assets/' + LIB_DIR.ui +
+                                '/<名前>.xml に書きます）', c.name || 'ui', { title: '共用 UI にする' });
     if (name === null) return;
     const clean = cleanAssetName(name);
     shareLibraryAsset('ui', clean || name, { canvas: c.index });

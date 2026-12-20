@@ -1905,7 +1905,8 @@ Simulink の置き換えを目指す仕組みの第 1 段。**ノード式（�
   評価回数（`statusJson`）、`formulas.controllers` は文書の値、
   `formulas.sensors / actuators` は候補を組むための量の一覧。
 - **UI**: 制御器の操作の口は**制御盤の窓**（`web/panel.js`。有効と周期は
-  エディタカメラのページならいつでも、付け外し・「＋ 新しい計算式」（雛形から。
+  エディタカメラのページならいつでも、付け外し・「＋ 新しい計算式」（名前だけ聞いて
+  空の計算式を作る = 雛形は選ばせない。雛形の中身は 📝 数式エディタの差し込みから。
   `newFormulaAsset(panel.win)` でダイアログを窓の側に出す）・「📝 数式で書く」は
   窓の「✎ 編集」の中）と 🧮 タイルの右クリックだけ（World タブにあった「制御器」
   節は廃止 - 制御盤と二重になるため）。`web/control.js` は映像の
@@ -4987,6 +4988,16 @@ third_parties/   サブモジュール（Chrono, Eigen, Blaze, Thrust, LuaJIT, j
   `assets/web/` にコピーし、HttpServer がそこから配信する（リロードで反映、
   再ビルド不要）。`<video>`＋WHEP クライアント（`/whep` に SDP offer を POST）、
   操作は `/input` に JSON POST。フロントはブラウザのみ。
+  **ダイアログはブラウザ標準の alert / confirm / prompt を使わない**: `web/dialog.js`
+  （index.html と panel.html が app.js / panel-host.js より先に読む）の `uiAlert(文)` /
+  `uiConfirm(文)` / `uiPrompt(文, 既定値)` がページの中央に自前の窓を出す。答えは Promise
+  （confirm = true / false、prompt = 文字列 / キャンセルで null = 標準と同じ形）なので、呼び手は
+  async にして await する（標準のものと違い処理は止まらない。戻り値で答えを返していた
+  `fEditAllowed` / テレインの `confirmReplaceTerrain` も Promise を返す）。opts は `title`・
+  `ok`（ボタンの文字）・`danger`（赤いボタン = 取り消せない操作）・`win`（制御盤の別窓の中に
+  出す = `panel.win`。スタイルはその窓の文書へ入れる）。同時に 2 つは出さず順に出す、開いて
+  いる間のキー・マウスは窓の根で止めて下（運転・Delete・Esc で閉じる窓）へ流さない、Enter =
+  OK・Esc = キャンセル、外側のクリックでは閉じない。
 - `src/scene/MathBridge.h` — Chrono → Filament の姿勢変換（四元数から回転行列を手計算）。
 - `src/scene/RenderBridge.h` — 文書の値 → レンダラの語彙（材質 `MaterialDesc`
   → `ShapeMaterial`、描画設定 `RenderDesc` → `RenderSettings`）。Scene と

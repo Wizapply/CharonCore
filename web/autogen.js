@@ -86,7 +86,7 @@
                   at: Date.now() };
   }
 
-  function aiGenerate() {
+  async function aiGenerate() {
     const ta = document.getElementById('aiPrompt');
     const prompt = ta.value.trim();
     if (!prompt) { ta.focus(); return; }
@@ -116,7 +116,8 @@
     }
     // 置き換えるモードは確認する（📄 XML の適用と同じく今の配置が消える）。
     if (mode !== 'append' &&
-        !confirm('生成したシーンで現在のシーンを置き換えます（未保存の変更は失われます）。よろしいですか？')) {
+        !(await uiConfirm('生成したシーンで現在のシーンを置き換えます（未保存の変更は失われます）。よろしいですか？',
+                          { title: 'AI でシーンを作る', ok: '置き換える' }))) {
       return;
     }
     // テレインの未保存の筆を捨てる確認（XML の適用と同じ扱い）。
@@ -480,10 +481,11 @@
     }
     if (atBottom || aiPending || ai.busy) chat.scrollTop = chat.scrollHeight;
   }
-  function aiHistoryClear(ev) {
+  async function aiHistoryClear(ev) {
     if (ev) { ev.preventDefault(); ev.stopPropagation(); }
     const what = aiSim() ? 'シミュレートの AI の会話' : 'AI の会話（これまでの流れ）';
-    if (!confirm('このシーンの' + what + 'を消します。LLM にも渡さなくなります。よろしいですか？')) return;
+    if (!(await uiConfirm('このシーンの' + what + 'を消します。LLM にも渡さなくなります。よろしいですか？',
+                          { title: '会話を消す', ok: '消す', danger: true }))) return;
     if (aiSim()) opPending = null;
     else aiPending = null;
     send('ai.history.clear');

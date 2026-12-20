@@ -161,10 +161,11 @@
   // 書き出し先が既にあれば（/scene の heightmapFiles）上書きを確かめ、OK なら
   // overwrite を付ける（サーバーは overwrite の無い上書きを断る）。確かめた
   // テレインの名前も添える（その間に開き替え・改名されたらサーバーが断る）。
-  function exportTerrainHeightmap(fmt) {
+  async function exportTerrainHeightmap(fmt) {
     const name = currentTerrain().name;
     const exists = !!((sceneData && sceneData.heightmapFiles) || {})[fmt];
-    if (exists && !confirm(name + '.' + fmt + ' は既にあります。上書きしますか？')) return;
+    if (exists && !(await uiConfirm(name + '.' + fmt + ' は既にあります。上書きしますか？',
+                                    { title: 'ハイトマップの書き出し', ok: '上書き' }))) return;
     sendAfterTerrainPatch({ export: fmt, terrain: name, overwrite: exists });
   }
   (function restoreTerrainHeightmap() {

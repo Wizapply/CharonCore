@@ -146,8 +146,8 @@
     }
     let name = v;
     if (v === '+') {
-      const n = prompt('新しい関数ファイルの名前（英数字と _ -。assets/formulas/lib/<名前>.fml になり、' +
-                       '式からは use "lib/<名前>" で読む）', 'mylib');
+      const n = await uiPrompt('新しい関数ファイルの名前（英数字と _ -。assets/formulas/lib/<名前>.fml になり、' +
+                               '式からは use "lib/<名前>" で読む）', 'mylib', { title: '新しい関数ファイル' });
       if (!n) return;
       name = 'lib/' + n.trim().replace(/\.fml$/, '');
     }
@@ -339,13 +339,15 @@
     document.getElementById('fxStatus').textContent = '送信中…';
     send('edit.formula.text', { name: name, text: document.getElementById('fxText').value });
   }
-  function insertFormulaTemplate(id) {
+  async function insertFormulaTemplate(id) {
     const sel = document.getElementById('fxTemplate');
     const t = formulaTemplates().find((x) => x.id === id);
     sel.value = '';
     if (!t) return;
     const ta = document.getElementById('fxText');
-    if (ta.value.trim() && !confirm('いまのテキストを雛形「' + t.label + '」で置き換えます。')) return;
+    if (ta.value.trim() &&
+        !(await uiConfirm('いまのテキストを雛形「' + t.label + '」で置き換えます。',
+                          { title: '雛形の差し込み', ok: '置き換える' }))) return;
     const who = templateTarget(t.needs) || (t.needs === 'joint' ? 'hinge' : 'box');
     ta.value = t.text.split('{joint}').join(who).split('{body}').join(who);
   }

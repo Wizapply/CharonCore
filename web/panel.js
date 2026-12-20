@@ -185,7 +185,7 @@
     if (panel.win && !panel.win.closed) { panel.win.focus(); return; }
     const w = window.open('', 'charonControlPanel', 'width=1000,height=780,resizable=yes,scrollbars=yes');
     if (!w) {
-      alert('ポップアップがブロックされました。このサイトのポップアップを許可してください。');
+      uiAlert('ポップアップがブロックされました。このサイトのポップアップを許可してください。');
       return;
     }
     w.document.open();
@@ -441,10 +441,11 @@
     return !panel.standalone && isEditorCam() && !!sceneData && sceneData.mode !== 'simulate';
   }
   function panelEditing() { return panel.edit && panelCanEdit(); }
-  function panelSave() {
+  async function panelSave() {
     let name = (sceneData && sceneData.sceneFile) || '';
     if (!name) {
-      name = panel.win.prompt('シーンの名前（英数字と _ -）', 'my_scene');
+      name = await uiPrompt('シーンの名前（英数字と _ -）', 'my_scene',
+                            { win: panel.win, title: 'シーンの保存' });
       if (!name) return;
     }
     send('edit.save', { name: name.trim() });
@@ -512,8 +513,9 @@
         q('.sc').addEventListener('click', () => panelToMain(() => openScope(c.formula)));
       }
       if (editing) {
-        q('.rm').addEventListener('click', () => {
-          if (!panel.win.confirm('制御器「' + c.formula + '」を外します（計算式は残ります）。')) return;
+        q('.rm').addEventListener('click', async () => {
+          if (!(await uiConfirm('制御器「' + c.formula + '」を外します（計算式は残ります）。',
+                                { win: panel.win, title: '制御器を外す', ok: '外す', danger: true }))) return;
           controlRemove(c.formula);
         });
       }
@@ -699,9 +701,10 @@
     });
     q('.ml').addEventListener('click', () => set({ move: -1 }));
     q('.mr').addEventListener('click', () => set({ move: 1 }));
-    q('.del').addEventListener('click', () => {
-      if (!panel.win.confirm('パラメータ「' + (p.label || p.name) + '」を削除します。式の param:' +
-                             p.name + ' は 0 を読むようになります。')) return;
+    q('.del').addEventListener('click', async () => {
+      if (!(await uiConfirm('パラメータ「' + (p.label || p.name) + '」を削除します。式の param:' +
+                            p.name + ' は 0 を読むようになります。',
+                            { win: panel.win, title: 'パラメータの削除', ok: '削除', danger: true }))) return;
       send('edit.param.remove', { name: p.name });
     });
     return ed;
@@ -724,11 +727,11 @@
     q('.ok').addEventListener('click', () => {
       const name = q('.an').value.trim();
       if (!/^[A-Za-z0-9_-]+$/.test(name)) {
-        panel.win.alert('名前は英数字と _ - で付けてください（式からは param:名前 で読みます）。');
+        uiAlert('名前は英数字と _ - で付けてください（式からは param:名前 で読みます）。', { win: panel.win });
         return;
       }
       if (controlParams().some((p) => p.name === name)) {
-        panel.win.alert('同じ名前のパラメータがあります: ' + name);
+        uiAlert('同じ名前のパラメータがあります: ' + name, { win: panel.win });
         return;
       }
       const msg = { name: name, label: q('.al').value };
@@ -833,7 +836,7 @@
     box.innerHTML = '';
     const sendMsg = (name) => {
       if (!/^[A-Za-z0-9_-]+$/.test(name)) {
-        panel.win.alert('メッセージの名前は英数字と _ - で書いてください。');
+        uiAlert('メッセージの名前は英数字と _ - で書いてください。', { win: panel.win });
         return;
       }
       send('event.send', { name: name });
@@ -862,8 +865,8 @@
   }
 
   // ---- グラフ -------------------------------------------------------------------
-  function panelAddChart() {
-    const title = panel.win.prompt('グラフの名前', 'グラフ');
+  async function panelAddChart() {
+    const title = await uiPrompt('グラフの名前', 'グラフ', { win: panel.win, title: 'グラフの追加' });
     if (title === null) return;
     panel.editing = panelCharts().length;  // 届いたら編集を開く
     send('edit.chart.add', { title: title, signals: [], span: 10 });
@@ -899,8 +902,9 @@
       act('left', () => send('edit.chart.set', { index: i, move: -1 }));
       act('right', () => send('edit.chart.set', { index: i, move: 1 }));
       act('edit', () => { panel.editing = panel.editing === i ? -1 : i; panel.chartsKey = ''; });
-      act('del', () => {
-        if (!panel.win.confirm('グラフ「' + (c.title || '') + '」を削除します。')) return;
+      act('del', async () => {
+        if (!(await uiConfirm('グラフ「' + (c.title || '') + '」を削除します。',
+                              { win: panel.win, title: 'グラフの削除', ok: '削除', danger: true }))) return;
         if (panel.editing === i) panel.editing = -1;
         send('edit.chart.remove', { index: i });
       });

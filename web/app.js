@@ -122,13 +122,13 @@
   }
   // 一時停止して物理を n ステップだけ進める / 今の走行の始めから t 秒まで最速で回して止める。
   function stepPhysics(n) { send('step', { count: n || 1 }); }
-  function runToTime() {
+  async function runToTime() {
     const cur = document.getElementById('simTime').textContent.replace(/[^0-9.]/g, '');
-    const t = prompt('何秒まで進めて一時停止しますか？（今の走行の始めからの時刻）',
-                     String(Math.ceil((+cur || 0) + 10)));
+    const t = await uiPrompt('何秒まで進めて一時停止しますか？（今の走行の始めからの時刻）',
+                             String(Math.ceil((+cur || 0) + 10)), { title: '時刻まで進める' });
     if (t === null) return;
     const v = +t;
-    if (!(v >= 0)) { alert('0 以上の数を入れてください'); return; }
+    if (!(v >= 0)) { await uiAlert('0 以上の数を入れてください'); return; }
     send('runto', { time: v });
   }
   function togglePause() {
@@ -2219,9 +2219,9 @@
   function applyCamRot() {
     applyCamEdit({ rotation: { x: num('cmRX', 0), y: num('cmRY', 0), z: 0 } });
   }
-  function removeCameraAt(index) {
-    if (!confirm(cameraName(index) +
-                 ' を一覧から削除します。よろしいですか？')) return;
+  async function removeCameraAt(index) {
+    if (!(await uiConfirm(cameraName(index) + ' を一覧から削除します。よろしいですか？',
+                          { title: 'カメラの削除', ok: '削除', danger: true }))) return;
     send('edit.camera.remove', { index: index });
   }
   function removeCamera() {  // Inspector の削除ボタン（選択中のカメラ）
@@ -2271,8 +2271,8 @@
     const w = window.open(camPath(index) + '?popup=1', 'wizcam' + index,
                           'popup=yes,width=880,height=560');
     if (!w) {
-      alert('ポップアップがブロックされました。このサイトのポップアップを' +
-            '許可してください。');
+      uiAlert('ポップアップがブロックされました。このサイトのポップアップを' +
+              '許可してください。');
       return;
     }
     camPopups.set(index, w);
@@ -2587,8 +2587,9 @@
       return null;
     }
     if (res.status === 409 && reply.exists && !overwrite) {
-      if (!confirm('assets/' + reply.file + ' は既にあります。上書きしますか？\n' +
-                   '（読み込み済みのモデル・画像は再起動まで前の中身のままです）')) {
+      if (!(await uiConfirm('assets/' + reply.file + ' は既にあります。上書きしますか？\n' +
+                            '（読み込み済みのモデル・画像は再起動まで前の中身のままです）',
+                            { title: 'アセットの取込', ok: '上書き' }))) {
         showAssetStatus('取込: ' + file.name + ' は取り込みませんでした');
         return null;
       }
@@ -2717,9 +2718,10 @@
     });
   }
   // 地面を削除（見える地面も物理の床も外す。XML には enabled="false"）。
-  function removeGround() {
-    if (!confirm('地面を削除します（見える地面と物理の床が無くなります）。\n' +
-                 'アセットパネルの Ground で戻せます。')) {
+  async function removeGround() {
+    if (!(await uiConfirm('地面を削除します（見える地面と物理の床が無くなります）。\n' +
+                          'アセットパネルの Ground で戻せます。',
+                          { title: '地面の削除', ok: '削除', danger: true }))) {
       return;
     }
     send('edit.ground', { enabled: false });
@@ -2923,15 +2925,16 @@
   function cleanSceneName(s) {
     return String(s || '').trim().replace(/[^A-Za-z0-9_-]/g, '');
   }
-  function saveScene() {
+  async function saveScene() {
     let name = (sceneData && sceneData.sceneFile) || '';
     if (!name) {
-      const raw = prompt('シーンの名前（英数字と _ -）', 'my_scene');
+      const raw = await uiPrompt('シーンの名前（英数字と _ -）', 'my_scene', { title: 'シーンの保存' });
       if (raw === null) return;
       name = cleanSceneName(raw);
       if (!name) return;
       if (sceneFileExists(name) &&
-          !confirm('シーン「' + name + '」は既にあります。上書きしますか？')) {
+          !(await uiConfirm('シーン「' + name + '」は既にあります。上書きしますか？',
+                            { title: 'シーンの保存', ok: '上書き' }))) {
         return;
       }
     }
@@ -2941,17 +2944,19 @@
     return ((sceneData && sceneData.files) || []).includes(name);
   }
   // 新規シーン: 名前を決めて空のシーンから始める（ファイルは 💾 保存で書く）。
-  function newScene() {
-    const raw = prompt('新しいシーンの名前（英数字と _ -）。今のシーンは閉じます' +
-                       '（保存していない変更は失われます）。', 'new_scene');
+  async function newScene() {
+    const raw = await uiPrompt('新しいシーンの名前（英数字と _ -）。今のシーンは閉じます' +
+                               '（保存していない変更は失われます）。', 'new_scene',
+                               { title: '新規シーン' });
     if (raw === null) return;
     const name = cleanSceneName(raw);
     if (!name) {
-      alert('名前は英数字と _ - で付けてください。');
+      await uiAlert('名前は英数字と _ - で付けてください。');
       return;
     }
     if (sceneFileExists(name) &&
-        !confirm('シーン「' + name + '」は既にあります。このまま保存すると上書きします。続けますか？')) {
+        !(await uiConfirm('シーン「' + name + '」は既にあります。このまま保存すると上書きします。続けますか？',
+                          { title: '新規シーン', ok: '続ける' }))) {
       return;
     }
     discardTerrain();
@@ -3716,7 +3721,7 @@
   function attachPrefabTile(name) {
     const sel = sceneData && sceneData.selected;
     if (!sel) {
-      alert('プレハブ「' + name + '」を付けるオブジェクトを先に選択してください。');
+      uiAlert('プレハブ「' + name + '」を付けるオブジェクトを先に選択してください。');
       return;
     }
     send('edit.prefab.attach', { index: sel.index, name: name });
@@ -3730,9 +3735,9 @@
     }
     t.classList.add('pick');
   });
-  function assetLoad(name) {
-    if (!confirm('シーン「' + name +
-                 '」を読み込みます。現在の配置は置き換わります。')) {
+  async function assetLoad(name) {
+    if (!(await uiConfirm('シーン「' + name + '」を読み込みます。現在の配置は置き換わります。',
+                          { title: 'シーンの読込', ok: '読み込む' }))) {
       return;
     }
     discardTerrain();
@@ -3807,9 +3812,12 @@
         { label: '🧩 新しい（空の）プレハブ…', onClick: newPrefabAsset },
         { label: pfile ? '🗑 このシーンから外す' : '🗑 このプレハブを削除', danger: true,
           hint: pfile ? 'グローバルのファイルは残ります' : '',
-          onClick: () => { if (confirm('プレハブ「' + pname + '」を' + (pfile ? 'このシーンから外します' : '削除します') +
-                                       '。付けてある物は元の見た目に戻ります。')) {
-                             send('edit.prefab.remove', { name: pname }); } } },
+          onClick: async () => {
+            if (await uiConfirm('プレハブ「' + pname + '」を' + (pfile ? 'このシーンから外します' : '削除します') +
+                                '。付けてある物は元の見た目に戻ります。',
+                                { title: 'プレハブ', ok: pfile ? '外す' : '削除', danger: true })) {
+              send('edit.prefab.remove', { name: pname });
+            } } },
       ]);
       return;
     }
@@ -4078,46 +4086,36 @@
     ndGraphKey = '';
     openNodeEditor();
   }
-  // 新しい計算式: 雛形（サーバーの control/ControlTemplates.cpp）を番号で
-  // 選ぶ。雛形が指す相手（ジョイント / 物）は選択中・既定のものから決める。
+  // 新しい計算式: 名前だけ聞いて空の計算式を作る（雛形は選ばせない = 新規は
+  // いつも空。雛形の中身が要るときは 📝 数式エディタの「雛形の差し込み」から）。
   // host = ダイアログを出す窓（制御盤の窓から呼ぶとき。省略 = このページ）。
-  function newFormulaAsset(host) {
-    const W = host && typeof host.prompt === 'function' ? host : window;
-    const tpls = formulaTemplates();
-    const name = W.prompt('新しい計算式の名前（英数字と _ -）', 'formula');
+  async function newFormulaAsset(host) {
+    const W = host && host.document ? host : window;
+    const name = await uiPrompt('新しい計算式の名前（英数字と _ -）', 'formula',
+                                { title: '新しい計算式', win: W });
     if (name === null) return;
     const clean = cleanAssetName(name);
     if (!clean) return;
-    let list = '最初の中身を選んでください（雛形は制御器として付き、シミュレート中に回ります）:\n';
-    tpls.forEach((t, i) => { list += '  ' + i + ' = ' + t.label + '（' + t.hint + '）\n'; });
-    list += '  t = 数式のテキストで書く';
-    const pick = W.prompt(list, '0');
-    if (pick === null) return;
-    if (String(pick).trim().toLowerCase() === 't') {
-      if (typeof openFormulaText === 'function') openFormulaText(clean, true);
-      return;
-    }
-    const t = tpls[parseInt(pick, 10)] || tpls[0];
-    const msg = { name: clean, template: t ? t.id : 'empty' };
-    if (t && t.needs && typeof templateTarget === 'function') msg.target = templateTarget(t.needs);
     ndKind = 'formula';
     ndFormula = clean;
     ndGraphKey = '';
-    send('edit.formula.add', msg);
+    send('edit.formula.add', { name: clean, template: 'empty' });
   }
-  function removeFormulaAsset(name) {
+  async function removeFormulaAsset(name) {
     const target = name || ndFormula;
     if (!target) return;
-    if (!confirm('計算式「' + target + '」を削除します。' +
-                 '制御器として付いていれば外れます。')) {
+    if (!(await uiConfirm('計算式「' + target + '」を削除します。' +
+                          '制御器として付いていれば外れます。',
+                          { title: '計算式の削除', ok: '削除', danger: true }))) {
       return;
     }
     send('edit.formula.remove', { name: target });
     if (target === ndFormula) ndFormula = '';
     ndGraphKey = '';
   }
-  function newPrefabAsset() {
-    const name = prompt('新しいプレハブの名前（英数字と _ -）', 'prefab');
+  async function newPrefabAsset() {
+    const name = await uiPrompt('新しいプレハブの名前（英数字と _ -）', 'prefab',
+                                { title: '新しいプレハブ' });
     if (name === null) return;
     const clean = cleanAssetName(name);
     if (!clean) return;
@@ -4350,16 +4348,16 @@
   // shared = 共通イベント（イベントライブラリ assets/events/<名前>.xml に作る。
   // 全シーンで使える）。false = このシーン専用（シーンの XML に埋め込む）。
   // ノードエディタの見出しなど引数の無い呼び出しは共通で作る。
-  function newEventAsset(shared) {
+  async function newEventAsset(shared) {
     const isShared = shared !== false;
-    const name = prompt((isShared ? '新しい共通イベント' : '新しいイベント（このシーン専用）') +
-                        'の名前（英数字と _ -）', 'event');
+    const name = await uiPrompt((isShared ? '新しい共通イベント' : '新しいイベント（このシーン専用）') +
+                                'の名前（英数字と _ -）', 'event', { title: '新しいイベント' });
     if (name === null) return;
     const clean = cleanAssetName(name);
     if (!clean) return;
     if (isShared && eventLibrary().includes(clean)) {
-      alert('ライブラリに「' + clean + '」があります。読み込むならアセットパネルの' +
-            'そのタイルをクリックしてください。');
+      await uiAlert('ライブラリに「' + clean + '」があります。読み込むならアセットパネルの' +
+                    'そのタイルをダブルクリックしてください。');
       return;
     }
     ndAsset = clean;   // 作られたら次のポーリングでこれが選ばれる
@@ -4371,12 +4369,12 @@
     return (sceneData && sceneData.events && sceneData.events.library) || [];
   }
   // 共通化。ライブラリに同じ名前があれば上書きの確認（サーバーも確認無しは断る）。
-  function shareEventAsset(name) {
+  async function shareEventAsset(name) {
     const msg = { name: name };
     if (eventLibrary().includes(name)) {
-      if (!confirm('ライブラリに同じ名前のイベント「' + name + '」があります。\n' +
-                   'このシーンの中身で上書きしますか？（それを使っている他のシーンも' +
-                   '変わります）')) {
+      if (!(await uiConfirm('ライブラリに同じ名前のイベント「' + name + '」があります。\n' +
+                            'このシーンの中身で上書きしますか？（それを使っている他のシーンも' +
+                            '変わります）', { title: 'グローバルにする', ok: '上書き' }))) {
         return;
       }
       msg.overwrite = true;
@@ -4406,12 +4404,13 @@
     send('edit.lib.import', { kind: kind, name: name });
   }
   // extra = 種類ごとの追加の引数（UI の Canvas から作るときの {canvas} など）。
-  function shareLibraryAsset(kind, name, extra) {
+  async function shareLibraryAsset(kind, name, extra) {
     if (kind === 'event') { shareEventAsset(name); return; }
     const msg = Object.assign({ kind: kind, name: name }, extra || {});
     if (libraryList(kind).includes(name)) {
-      if (!confirm('グローバルに同じ名前の' + LIB_LABEL[kind] + '「' + name + '」があります。\n' +
-                   'このシーンの中身で上書きしますか？（それを使っている他のシーンも変わります）')) {
+      if (!(await uiConfirm('グローバルに同じ名前の' + LIB_LABEL[kind] + '「' + name + '」があります。\n' +
+                            'このシーンの中身で上書きしますか？（それを使っている他のシーンも変わります）',
+                            { title: 'グローバルにする', ok: '上書き' }))) {
         return;
       }
       msg.overwrite = true;
@@ -4421,11 +4420,12 @@
   function unshareLibraryAsset(kind, name) {
     send('edit.lib.unshare', { kind: kind, name: name });
   }
-  function deleteLibraryAsset(kind, name) {
+  async function deleteLibraryAsset(kind, name) {
     if (kind === 'event') { deleteLibraryEvent(name); return; }
-    if (!confirm('グローバルの' + LIB_LABEL[kind] + '「' + name + '」をごみ箱へ移しますか？\n' +
-                 'これを使っているシーンは、開くとこの' + LIB_LABEL[kind] + 'が空になります' +
-                 '（ファイルを戻せば元に戻ります）')) {
+    if (!(await uiConfirm('グローバルの' + LIB_LABEL[kind] + '「' + name + '」をごみ箱へ移しますか？\n' +
+                          'これを使っているシーンは、開くとこの' + LIB_LABEL[kind] + 'が空になります' +
+                          '（ファイルを戻せば元に戻ります）',
+                          { title: 'グローバルから削除', ok: 'ごみ箱へ', danger: true }))) {
       return;
     }
     send('edit.lib.delete', { kind: kind, name: name });
@@ -4455,22 +4455,24 @@
       : [{ label: '🌐 グローバルにする（全シーン共通）', hint: 'assets/' + LIB_DIR[kind] + '/' + name + '.xml',
            onClick: () => shareLibraryAsset(kind, name) }];
   }
-  function deleteLibraryEvent(name) {
-    if (!confirm('共通イベント「' + name + '」をごみ箱へ移しますか？\n' +
-                 'これを使っているシーンは、開くとこのイベントが空になります' +
-                 '（ファイルを戻せば元に戻ります）')) {
+  async function deleteLibraryEvent(name) {
+    if (!(await uiConfirm('共通イベント「' + name + '」をごみ箱へ移しますか？\n' +
+                          'これを使っているシーンは、開くとこのイベントが空になります' +
+                          '（ファイルを戻せば元に戻ります）',
+                          { title: 'グローバルから削除', ok: 'ごみ箱へ', danger: true }))) {
       return;
     }
     send('edit.event.libdelete', { name: name });
   }
   // 名前を省くと今編集しているアセット。
-  function removeEventAsset(name) {
+  async function removeEventAsset(name) {
     const target = name || (currentAsset() ? currentAsset().name : '');
     if (!target) return;
     const ea = eventAssets().find((x) => x.name === target);
-    if (!confirm('イベント「' + target +
-                 '」をこのシーンから削除します。付けてある先からも外れます。' +
-                 (ea && ea.file ? '\n（共通イベントなのでライブラリのファイルは残ります）' : ''))) {
+    if (!(await uiConfirm('イベント「' + target +
+                          '」をこのシーンから削除します。付けてある先からも外れます。' +
+                          (ea && ea.file ? '\n（共通イベントなのでライブラリのファイルは残ります）' : ''),
+                          { title: 'イベントの削除', ok: '削除', danger: true }))) {
       return;
     }
     send('edit.event.remove', { name: target });
@@ -4682,9 +4684,9 @@
     if (ndKind === 'formula') { fPatch(id, patch); return; }
     send('edit.node.set', ndArgs(Object.assign({ id: id }, patch)));
   }
-  function ndRemoveNode(id) {
+  async function ndRemoveNode(id) {
     if (ndKind === 'formula') {
-      if (!fEditAllowed()) return;
+      if (!(await fEditAllowed())) return;
       send('edit.fnode.remove', { asset: ndFormula, id: id });
       return;
     }
@@ -4787,28 +4789,30 @@
   // 数式のテキストで書いた計算式（fromText）はテキストが正で、ノードは表示。ノードを
   // 直すとテキスト（コメント・名前付きの定数・関数）が捨てられるので、最初に聞く。
   // 断られたら false（変更を送らない）。位置だけの移動は聞かない（保存されない）。
+  // 答えは Promise（ページの中のダイアログで聞くため）= 呼び手は await する。
   const fNodeEditOk = new Set();   // ノードで直すと決めた計算式の名前
-  function fEditAllowed() {
+  async function fEditAllowed() {
     const f = currentFormula();
     if (!f || !f.fromText || fNodeEditOk.has(f.name)) return true;
-    if (!confirm('計算式「' + f.name + '」は数式のテキストで書かれています（テキストが正で、' +
-                 'ノードは表示です）。\nノードで直すと、数式のテキスト（コメント・名前付きの定数）は' +
-                 '捨てられ、ノードから起こし直したテキストになります。\n\nノードで直しますか？' +
-                 '（ふだんは見出しの「📝 数式で編集」で直してください）')) {
+    if (!(await uiConfirm('計算式「' + f.name + '」は数式のテキストで書かれています（テキストが正で、' +
+                          'ノードは表示です）。\nノードで直すと、数式のテキスト（コメント・名前付きの定数）は' +
+                          '捨てられ、ノードから起こし直したテキストになります。\n\nノードで直しますか？' +
+                          '（ふだんは見出しの「📝 数式で編集」で直してください）',
+                          { title: 'ノードで直す', ok: 'ノードで直す' }))) {
       ndGraphKey = '';
       return false;
     }
     fNodeEditOk.add(f.name);
     return true;
   }
-  function fPatch(id, patch) {
+  async function fPatch(id, patch) {
     const moveOnly = Object.keys(patch).every((k) => k === 'x' || k === 'y');
-    if (!moveOnly && !fEditAllowed()) return;
+    if (!moveOnly && !(await fEditAllowed())) return;
     send('edit.fnode.set', fArgs(Object.assign({ id: id }, patch)));
   }
-  function fAddNodeAt(type, x, y, name) {
+  async function fAddNodeAt(type, x, y, name) {
     if (!currentFormula()) { newFormulaAsset(); return; }
-    if (!fEditAllowed()) return;
+    if (!(await fEditAllowed())) return;
     const extra = { type: type, x: Math.max(0, Math.round(x)), y: Math.max(0, Math.round(y)) };
     // 入出力ノードは最初の名前を入れておく（空のままだと 0 を出す）。
     if (type === 'in') extra.name = name || 'time';
@@ -4817,8 +4821,8 @@
     if (type === 'curve') extra.params = [0, 0, 1, 1];
     send('edit.fnode.add', fArgs(extra));
   }
-  function fRemoveWire(from, fromPort, to, port) {
-    if (!fEditAllowed()) return;
+  async function fRemoveWire(from, fromPort, to, port) {
+    if (!(await fEditAllowed())) return;
     send('edit.fwire.remove', fArgs({ from: from, fromPort: fromPort, to: to, port: port }));
   }
   // 変数（var:<名前>）のノード。中身は in / out ノード（名前が var:…）で、制御器の
@@ -4837,24 +4841,24 @@
     if (live) Object.keys(live).forEach((k) => set.add(k));
     return Array.from(set).filter((s) => s).sort();
   }
-  function fAddVarNode(write, x, y) {
+  async function fAddVarNode(write, x, y) {
     const have = fVarNames();
-    const name = prompt((write ? '書く' : '読む') + '変数の名前（英数字と _ -。どの計算式からも同じ名前で読み書きできる）' +
-                        (have.length ? '\n今ある変数: ' + have.join(', ') : ''),
-                        have[0] || 'x');
+    const name = await uiPrompt((write ? '書く' : '読む') + '変数の名前（英数字と _ -。どの計算式からも同じ名前で読み書きできる）' +
+                                (have.length ? '\n今ある変数: ' + have.join(', ') : ''),
+                                have[0] || 'x', { title: write ? '変数に書く' : '変数を読む' });
     if (name === null) return;
     const clean = String(name).trim().replace(/[^A-Za-z0-9_-]/g, '');
     if (!clean) return;
     fAddNodeAt(write ? 'out' : 'in', x, y, 'var:' + clean);
   }
-  function fAddParamWriteNode(x, y) {
+  async function fAddParamWriteNode(x, y) {
     const params = typeof controlParams === 'function' ? controlParams() : [];
     if (!params.length) {
-      alert('パラメータがありません。制御盤の「✎ 編集」でパラメータを足してから使ってください。');
+      await uiAlert('パラメータがありません。制御盤の「✎ 編集」でパラメータを足してから使ってください。');
       return;
     }
-    const name = prompt('書き換えるパラメータの名前（' + params.map((p) => p.name).join(', ') + '）',
-                        params[0].name);
+    const name = await uiPrompt('書き換えるパラメータの名前（' + params.map((p) => p.name).join(', ') + '）',
+                                params[0].name, { title: 'パラメータを書き換える' });
     if (name === null || !params.some((p) => p.name === name.trim())) return;
     fAddNodeAt('out', x, y, 'param:' + name.trim());
   }
@@ -5357,7 +5361,7 @@
   // メッセージを送る（イベントの「メッセージを受けたら」へ。シミュレート中だけ効く）。
   function sendEventMessage(name) {
     if (!sceneData || sceneData.mode === 'editor') {
-      alert('メッセージはシミュレート中だけ送れます');
+      uiAlert('メッセージはシミュレート中だけ送れます');
       return;
     }
     send('event.send', { name: name });
@@ -5573,9 +5577,11 @@
             }
           }
         }
-        if (to !== null && to !== ndWireDrag.from && fEditAllowed()) {
-          send('edit.fwire.add', fArgs({ from: ndWireDrag.from, fromPort: ndWireDrag.fromPort,
-                                         to: to, port: port }));
+        if (to !== null && to !== ndWireDrag.from) {
+          // 答えを待つ間に ndWireDrag は空になるので、送る中身を先に作っておく。
+          const wire = fArgs({ from: ndWireDrag.from, fromPort: ndWireDrag.fromPort,
+                               to: to, port: port });
+          fEditAllowed().then((ok) => { if (ok) send('edit.fwire.add', wire); });
         }
         ndWireDrag = null;
         ndGraphKey = '';
