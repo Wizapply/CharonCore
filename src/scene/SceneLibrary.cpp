@@ -26,6 +26,7 @@
 #include "scene/SharedAssetFile.h"
 #include "scene/UiFiles.h"
 #include "scene/UiLibraryOps.h"
+#include "nodebeam/NodeBeamXml.h"
 
 #include <filesystem>
 #include <functional>
@@ -39,6 +40,7 @@ using wizengine::LibraryKind;
 // 種類の名前（edit.lib.* の kind・ログ・覚えのキー）。UI は uifiles::kUiLibraryKind。
 constexpr const char* kFormulaKind = "formula";
 constexpr const char* kPrefabKind = "prefab";
+constexpr const char* kNodeBeamKind = "nodebeam";
 
 }  // namespace
 
@@ -107,6 +109,48 @@ bool Scene::readLibraryPrefab(ed::PrefabDesc& d, std::string& reason) {
     return true;
 }
 
+bool Scene::readLibraryNodeBeam(wizengine::nodebeam::NodeBeamDesc& d, std::string& reason) {
+    const std::string name = d.name, file = d.file;
+    auto fail = [this, &name]() {
+        libBaseline_.forget(kNodeBeamKind, name);
+        return false;
+    };
+    std::string text;
+    if (!wizengine::sharedasset::readAssetText(file, text, reason)) return fail();
+    wizengine::nodebeam::NodeBeamDesc got;
+    std::string error;
+    std::vector<std::string> warnings;
+    if (!wizengine::nodebeam::parseNodeBeamLibraryXml(text, got, error, &warnings)) {
+        reason = file + ": " + error;
+        return fail();
+    }
+    for (const auto& w : warnings) {
+        LOGW("scene", "nodebeam file '%s': %s", file.c_str(), w.c_str());
+    }
+    got.name = name;  // 参照名はシーンの側が正（<body> がこの名前で指している）
+    got.file = file;
+    d = std::move(got);
+    libBaseline_.remember(kNodeBeamKind, name, wizengine::nodebeam::nodeBeamToLibraryXmlText(d));
+    return true;
+}
+
+void Scene::resolveNodeBeamAssets(std::vector<wizengine::nodebeam::NodeBeamDesc>& list,
+                                  std::size_t& missing) {
+    for (auto& d : list) {
+        if (d.file.empty()) continue;
+        std::string reason;
+        if (!readLibraryNodeBeam(d, reason)) {
+            LOGW("scene", "global nodebeam '%s': %s - it is empty until the file is back",
+                 d.name.c_str(), reason.c_str());
+            d.nodes.clear();
+            d.beams.clear();
+            d.wheels.clear();
+            d.flexbodies.clear();
+            ++missing;
+        }
+    }
+}
+
 std::vector<ed::MeshAssetDesc> Scene::meshDescs() {
     std::lock_guard<std::mutex> lk(objectsMutex_);
     std::vector<ed::MeshAssetDesc> out;
@@ -169,6 +213,13 @@ bool Scene::saveLibraryAssets(const ed::SceneDocument& doc, std::string& written
             return false;
         }
     }
+    for (const auto& d : doc.nodebeams) {
+        if (d.file.empty()) continue;
+        if (!writeChanged(kNodeBeamKind, d.name, d.file,
+                          wizengine::nodebeam::nodeBeamToLibraryXmlText(d))) {
+            return false;
+        }
+    }
     for (const auto& u : doc.uiAssets) {
         if (u.file.empty()) continue;
         if (!writeChanged(wizengine::uifiles::kUiLibraryKind, u.name, u.file,
@@ -210,6 +261,8 @@ bool Scene::applyLibraryOp(const EditorState::Op& op) {
         k = formulaLibraryKind();
     } else if (kind == kPrefabKind) {
         k = prefabLibraryKind();
+    } else if (kind == kNodeBeamKind) {
+        k = nodeBeamLibraryKind();
     } else if (kind == wizengine::uifiles::kUiLibraryKind) {
         k = wizengine::uilibrary::libraryKind(ui_, a, libBaseline_);
     } else {
@@ -264,6 +317,29 @@ LibraryKind Scene::prefabLibraryKind() {
         d.name = n;
         d.file = file;
         return readLibraryPrefab(d, reason) && editor_.addPrefabAsset(d);
+    };
+    return k;
+}
+
+LibraryKind Scene::nodeBeamLibraryKind() {
+    LibraryKind k;
+    k.id = kNodeBeamKind;
+    k.label = "ノード＆ビーム構造";
+    k.importHint = "ダブルクリックで置けます";
+    k.libraryFile = &EditorState::nodeBeamLibraryFile;
+    wizengine::bindListKind<wizengine::nodebeam::NodeBeamDesc>(
+        k, [this] { return editor_.nodeBeamAssets(); },
+        [this](std::vector<wizengine::nodebeam::NodeBeamDesc> v) {
+            editor_.setNodeBeamAssets(std::move(v));
+        },
+        [](const wizengine::nodebeam::NodeBeamDesc& d) {
+            return wizengine::nodebeam::nodeBeamToLibraryXmlText(d);
+        });
+    k.import = [this](const std::string& n, const std::string& file, std::string& reason) {
+        wizengine::nodebeam::NodeBeamDesc d;
+        d.name = n;
+        d.file = file;
+        return readLibraryNodeBeam(d, reason) && editor_.addNodeBeamAsset(std::move(d));
     };
     return k;
 }

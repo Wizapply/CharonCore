@@ -11,7 +11,7 @@
 //     イベントアセットの grabPull（SceneEvents.cpp。手から来た掴みは向きも合わせる）。
 //
 // Chrono には触らない（RENDER スレッドなので）。掴める物の判定も設計値（固定でない・
-// ソフトボディ車でない）で見る - 走行中にイベントで固定された物は grabPull が動かさない。
+// ノード＆ビーム構造でない）で見る - 走行中にイベントで固定された物は grabPull が動かさない。
 #include "scene/SceneInternal.h"
 
 
@@ -106,12 +106,12 @@ void Scene::updateXrHands(std::size_t camera, const wxr::HandInput hands[2],
     CameraObject& cam = *cameras_[camera];
     const bool walking = cam.isXr() && cam.xrDesign().body < 0;
 
-    // 掴める物か（生きている・設計で固定でない・掴めない印が無い・ソフトボディ車の代理でない）。
+    // 掴める物か（生きている・設計で固定でない・掴めない印が無い・ノード＆ビーム構造の代理でない）。
     auto grabbable = [&](std::size_t i) {
         if (i >= boxes_.size() || i >= poses.size()) return false;
         const GameObject& o = boxes_[i];
         return o.alive && o.physId != GameObject::kInvalidId && !o.desc.fixed &&
-               o.desc.grabbable && !o.desc.hasSoftCar;
+               o.desc.grabbable && o.desc.nodebeam.empty();
     };
 
     std::vector<PickVolume> volumes;

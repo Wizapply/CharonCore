@@ -25,7 +25,6 @@
 #include "core/Utf8.h"
 #include "core/Vec3d.h"
 #include "formula/Formula.h"
-#include "softcar/SoftCarTypes.h"
 #include "vehicle/VehicleTypes.h"
 #include "xr/XrTypes.h"
 
@@ -271,7 +270,7 @@ struct MeshAssetDesc {
 // collide を立てた部品（箱 / 球、車体に固定のものだけ）は、付け先のボディの
 // 当たり形状に**足される**（Chrono の複合形状 = 1 ボディに複数の形）。
 // 質量・慣性は元の <geom> のまま。階段のように「固定の箱を並べた物」を
-// 1 つのオブジェクトにする用途（builtinStairsPrefab）。
+// 1 つのオブジェクトにする用途（グローバルのプレハブ assets/prefabs/stairs.xml）。
 enum class PartKind { Box, Sphere, Cylinder, Mesh };
 
 inline const char* partKindName(PartKind k) {
@@ -683,14 +682,13 @@ struct BodyDesc {
     // 格子の外形、mass は全粒子の合計。
     bool hasSoft = false;
     SoftDesc soft;
-    // ソフトボディ車（<body> の中の <softcar> 節。BeamNG 風のノード＆ビームの車）。
-    // hasSoftCar のオブジェクトは geom を持たない固定のフレーム（代理）になり、
-    // 実際の車はシミュレート中に SoftCarComponent の独自ソルバが動かす（代理の
-    // 姿勢は毎ステップ車体のノードに当てはめた姿勢へ置き直す = カメラの追従・
-    // 制御器のセンサ・選択がそのまま効く）。設計値は softcar/SoftCarTypes.h。
-    // 車体の塗装の色は color。
-    bool hasSoftCar = false;
-    wizengine::softcar::SoftCarDesc softcar;
+    // ノード＆ビーム構造（<body> の中の <nodebeam name/>。<asset> の <nodebeam> を名前で
+    // 参照する。空 = 無し）。付いたオブジェクトは geom を持たない固定のフレーム（代理）に
+    // なり、網そのものはシミュレート中に NodeBeamComponent の独自ソルバが動かす（代理の
+    // 姿勢は毎ステップ網の構造のノードに当てはめた姿勢へ置き直す = カメラの追従・
+    // 制御器のセンサ・選択がそのまま効く）。設計値は nodebeam/NodeBeamTypes.h。
+    // flexbody の tint の材質は color と material で塗る。
+    std::string nodebeam;
     // 車輪の剛体のソフトタイヤ（<body> の中の <softtire>、上の SoftTireDesc）。見た目だけ。
     bool hasSoftTire = false;
     SoftTireDesc softTire;
@@ -1972,96 +1970,6 @@ inline SoftDesc softFromJson(const nlohmann::json& j, const SoftDesc& base) {
     return clampSoft(s);
 }
 
-// ソフトボディ車の設定。キーは XML の属性名と同じ（softcar/SoftCarXml.h）。
-// enabled = BodyDesc::hasSoftCar を同居させる（SoftDesc と同じ流儀）。
-inline nlohmann::json toJson(const wizengine::softcar::SoftCarDesc& s, bool enabled) {
-    nlohmann::json j;
-    j["enabled"] = enabled;
-    j["length"] = s.length;
-    j["width"] = s.width;
-    j["height"] = s.height;
-    j["floor"] = s.floor;
-    j["beltline"] = s.beltline;
-    j["cabin"] = {s.cabinFront, s.cabinRear};
-    j["sections"] = s.sections;
-    j["mass"] = s.bodyMass;
-    j["stiffness"] = s.stiffness;
-    j["damping"] = s.damping;
-    j["deform"] = s.deform;
-    j["strength"] = s.strength;
-    j["friction"] = s.bodyFriction;
-    j["wheelbase"] = s.wheelbase;
-    j["track"] = s.track;
-    j["wheelradius"] = s.wheelRadius;
-    j["wheelwidth"] = s.wheelWidth;
-    j["treadnodes"] = s.treadNodes;
-    j["wheelmass"] = s.wheelMass;
-    j["tirestiffness"] = s.tireStiffness;
-    j["tiredamping"] = s.tireDamping;
-    j["tirefriction"] = s.tireFriction;
-    j["suspstiffness"] = s.suspStiffness;
-    j["suspdamping"] = s.suspDamping;
-    j["travel"] = s.suspTravel;
-    j["steer"] = s.steerDeg;
-    j["drive"] = wizengine::softcar::driveName(s.drive);
-    j["torque"] = s.maxTorque;
-    j["maxrpm"] = s.maxRpm;
-    j["final"] = s.finalDrive;
-    j["brake"] = s.brakeTorque;
-    j["drag"] = s.dragArea;
-    j["rate"] = s.rate;
-    j["beams"] = s.showBeams;
-    return j;
-}
-// 送られてきたキーだけ上書き（部分更新）。enabled は呼び出し側が受け取る。
-inline wizengine::softcar::SoftCarDesc softCarFromJson(const nlohmann::json& j,
-                                                       const wizengine::softcar::SoftCarDesc& base) {
-    wizengine::softcar::SoftCarDesc s = base;
-    if (!j.is_object()) return s;
-    s.length = jsonNumber(j, "length", s.length);
-    s.width = jsonNumber(j, "width", s.width);
-    s.height = jsonNumber(j, "height", s.height);
-    s.floor = jsonNumber(j, "floor", s.floor);
-    s.beltline = jsonNumber(j, "beltline", s.beltline);
-    if (j.contains("cabin") && j["cabin"].is_array() && j["cabin"].size() == 2 &&
-        j["cabin"][0].is_number() && j["cabin"][1].is_number()) {
-        s.cabinFront = j["cabin"][0].get<double>();
-        s.cabinRear = j["cabin"][1].get<double>();
-    }
-    s.sections = jsonInt(j, "sections", s.sections);
-    s.bodyMass = jsonNumber(j, "mass", s.bodyMass);
-    s.stiffness = jsonNumber(j, "stiffness", s.stiffness);
-    s.damping = jsonNumber(j, "damping", s.damping);
-    s.deform = jsonNumber(j, "deform", s.deform);
-    s.strength = jsonNumber(j, "strength", s.strength);
-    s.bodyFriction = jsonNumber(j, "friction", s.bodyFriction);
-    s.wheelbase = jsonNumber(j, "wheelbase", s.wheelbase);
-    s.track = jsonNumber(j, "track", s.track);
-    s.wheelRadius = jsonNumber(j, "wheelradius", s.wheelRadius);
-    s.wheelWidth = jsonNumber(j, "wheelwidth", s.wheelWidth);
-    s.treadNodes = jsonInt(j, "treadnodes", s.treadNodes);
-    s.wheelMass = jsonNumber(j, "wheelmass", s.wheelMass);
-    s.tireStiffness = jsonNumber(j, "tirestiffness", s.tireStiffness);
-    s.tireDamping = jsonNumber(j, "tiredamping", s.tireDamping);
-    s.tireFriction = jsonNumber(j, "tirefriction", s.tireFriction);
-    s.suspStiffness = jsonNumber(j, "suspstiffness", s.suspStiffness);
-    s.suspDamping = jsonNumber(j, "suspdamping", s.suspDamping);
-    s.suspTravel = jsonNumber(j, "travel", s.suspTravel);
-    s.steerDeg = jsonNumber(j, "steer", s.steerDeg);
-    if (j.contains("drive") && j["drive"].is_string()) {
-        const std::string name = j["drive"].get<std::string>();
-        wizengine::softcar::driveFromName(name.c_str(), s.drive);
-    }
-    s.maxTorque = jsonNumber(j, "torque", s.maxTorque);
-    s.maxRpm = jsonNumber(j, "maxrpm", s.maxRpm);
-    s.finalDrive = jsonNumber(j, "final", s.finalDrive);
-    s.brakeTorque = jsonNumber(j, "brake", s.brakeTorque);
-    s.dragArea = jsonNumber(j, "drag", s.dragArea);
-    s.rate = jsonInt(j, "rate", s.rate);
-    if (j.contains("beams") && j["beams"].is_boolean()) s.showBeams = j["beams"].get<bool>();
-    return wizengine::softcar::clampSoftCar(s);
-}
-
 // 材質（PBR）。キーは XML の属性名と同じ。ブラウザの Inspector と
 // <geom> / <part> の両方がこの名前を使う。
 inline nlohmann::json toJson(const MaterialDesc& m) {
@@ -2111,7 +2019,7 @@ inline nlohmann::json toJson(const BodyDesc& b) {
     j["vehicle"] = b.hasVehicle;  // 車両か（中身の編集は XML で）
     j["prefab"] = b.prefab;
     j["soft"] = toJson(b.soft, b.hasSoft);  // ソフトボディ（Inspector で編集）
-    j["softcar"] = toJson(b.softcar, b.hasSoftCar);  // ソフトボディ車（Inspector で編集）
+    j["nodebeam"] = b.nodebeam;  // ノード＆ビーム構造の資産の名前（空 = 無し）
     // 接触の物性・衝突レイヤ・重力・初速（Inspector の「物性」節）。
     j["surface"] = {{"friction", b.surface.friction},
                     {"restitution", b.surface.restitution},
@@ -2209,7 +2117,7 @@ inline BodyDesc bodyFromJson(const nlohmann::json& j, const BodyDesc& base) {
     if (j.contains("material")) {
         b.material = materialFromJson(j["material"], b.material);
     }
-    // 付けるプレハブ（名前）。置いた時点で付ける用途（🪜 Stairs など）。
+    // 付けるプレハブ（名前）。置いた時点で付ける用途（プレハブのタイルで置く geom の無い物）。
     if (j.contains("prefab") && j["prefab"].is_string()) {
         b.prefab = sanitizeEventName(j["prefab"].get<std::string>());
     }
@@ -2229,16 +2137,9 @@ inline BodyDesc bodyFromJson(const nlohmann::json& j, const BodyDesc& base) {
             b.soft = softFromJson(s, b.soft);
         }
     }
-    // ソフトボディ車。`"softcar": true` の短縮形（有効化だけ）も受ける。
-    if (j.contains("softcar")) {
-        const nlohmann::json& s = j["softcar"];
-        if (s.is_boolean()) {
-            b.hasSoftCar = s.get<bool>();
-        } else if (s.is_object()) {
-            const auto en = s.find("enabled");
-            if (en != s.end() && en->is_boolean()) b.hasSoftCar = en->get<bool>();
-            b.softcar = softCarFromJson(s, b.softcar);
-        }
+    // ノード＆ビーム構造の資産の名前（空 = 外す）。
+    if (j.contains("nodebeam") && j["nodebeam"].is_string()) {
+        b.nodebeam = sanitizeEventName(j["nodebeam"].get<std::string>());
     }
     if (j.contains("surface")) b.surface = surfaceFromJson(j["surface"], b.surface);
     b.layer = jsonInt(j, "layer", b.layer);
@@ -3413,10 +3314,10 @@ inline BodyDesc clampBody(BodyDesc b) {
     b.position.y = cl(b.position.y, -500.0, 500.0, d.position.y);
     b.position.z = cl(b.position.z, -500.0, 500.0, d.position.z);
     b.soft = clampSoft(b.soft);
-    // キネマティックは固定より勝つ（両方書かれたら固定を外す）。ソフトボディ・ソフトボディ車は
+    // キネマティックは固定より勝つ（両方書かれたら固定を外す）。ソフトボディ・ノード＆ビームは
     // 粒子 / 代理を別の仕組みが動かすので持たない。
     if (b.kinematic) b.fixed = false;
-    if (b.hasSoft || b.hasSoftCar) b.kinematic = false;
+    if (b.hasSoft || !b.nodebeam.empty()) b.kinematic = false;
     b.material = clampMaterial(b.material);
     b.surface = clampSurface(b.surface);
     b.layer = int(cl(double(b.layer), 0.0, double(kCollisionLayers - 1), double(d.layer)));
@@ -3472,17 +3373,17 @@ inline BodyDesc clampBody(BodyDesc b) {
         b.shape = ShapeKind::Box;
         b.collision = ShapeKind::Box;
     }
-    // ソフトボディ車: 代理は geom の無い固定のフレーム（車そのものは SoftCarComponent の
+    // ノード＆ビーム構造: 代理は geom の無い固定のフレーム（網そのものは NodeBeamComponent の
     // ソルバが動かす。代理が落ちたり当たったりしない）。剛体の車両・粒子のソフトボディとは
     // 併用しない（同じ物を 2 つの仕組みが動かすことになる）。
-    if (b.hasSoftCar) {
+    b.nodebeam = sanitizeEventName(b.nodebeam);
+    if (!b.nodebeam.empty()) {
         b.shape = ShapeKind::None;
         b.collision = ShapeKind::None;
         b.fixed = true;
         b.hasVehicle = false;
         b.hasSoft = false;
         b.mesh.clear();
-        b.softcar = wizengine::softcar::clampSoftCar(b.softcar);
     }
     // 車輪の剛体のソフトタイヤ: 形の範囲・車軸の向き・変数の名前。
     if (b.hasSoftTire) {

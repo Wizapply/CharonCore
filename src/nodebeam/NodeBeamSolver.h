@@ -5,12 +5,12 @@
 #include <string>
 #include <vector>
 
-#include "softcar/SoftCarStructure.h"
-#include "softcar/SoftCarTypes.h"
+#include "nodebeam/NodeBeamTypes.h"
 #include "vehicle/Powertrain.h"
 #include "vehicle/VehicleTypes.h"
 
-// ノード＆ビームの車を積分するソルバ（BeamNG の物理と同じ考え方の最小版）。
+// ノード＆ビーム構造を積分するソルバ（BeamNG の物理と同じ考え方の最小版）。
+// 網の形は資産（NodeBeamDesc）が決める = このソルバは何の形かを知らない。
 //
 // ---- 1 サブステップ（既定 2000 Hz。物理 1 ステップを等分する）--------------------
 //   1. 力: 重力・ビーム（ばね + ダンパ、Bounded は範囲の外だけ）・空気抵抗・
@@ -27,12 +27,13 @@
 //      止まっている車は坂でも滑らない）。動く形状（tag >= 0）には同じ力積を逆向きに
 //      返す（reactions = Chrono の剛体を押す）。質量のある形とは換算質量で分け合う。
 //
-// パワートレイン（エンジン・クラッチ・変速機・デフ）は vehicle::Powertrain を
-// そのまま使う。車輪の角速度はトレッドのノードの速度から測る（剛体の車輪は無い）。
+// 駆動系（資産の <powertrain> = エンジン・クラッチ・変速機・デフ）は vehicle::Powertrain を
+// そのまま使う（無ければ車輪は転がるだけで、制動だけ効く）。車輪の角速度はトレッドの
+// ノードの速度から測る（剛体の車輪は無い）。
 namespace wizengine {
-namespace softcar {
+namespace nodebeam {
 
-// ノードが当たる形（ワールド座標）。component が物理 1 ステップに 1 回、車の
+// ノードが当たる形（ワールド座標）。component が物理 1 ステップに 1 回、構造の
 // 近くの物だけを渡す。動く形はサブステップの間、速度で平行移動させて見る。
 struct Collider {
     enum class Type : std::uint8_t { Plane, Box, Sphere };
@@ -76,15 +77,15 @@ struct Telemetry {
     int brokenBeams = 0;
     int deformedBeams = 0;  // 自然長が 2% 以上動いたビーム
     double damage = 0.0;    // 0..1（車体のビームのうち、へこんだ / ちぎれた割合）
-    int wheelsAttached = 0; // サスのアームが 1 本でも残っている車輪
+    int wheelsAttached = 0; // 付け根（arm）が 1 本でも残っている車輪（arm の無い車輪も数える）
+    int wheels = 0;
     std::vector<double> wheelOmega;  // rad/s（前へ転がる向きが +）
 };
 
 class Solver {
 public:
     // 構造を置いた姿勢でワールドへ写して、静止から始める。
-    void init(const Structure& structure, const SoftCarDesc& desc, const Vec3& position,
-              const Quat& rotation, double gravity = 9.81);
+    void init(const NodeBeamDesc& desc, const Vec3& position, const Quat& rotation);
     bool ready() const { return !nodes_.empty(); }
 
     void setInput(const vehicle::VehicleInput& in) { input_ = in; }
@@ -111,7 +112,7 @@ public:
         const double s = beams_[i].scale;
         return s > 1.0 ? s - 1.0 : 1.0 - s;
     }
-    const Structure& structure() const { return structure_; }
+    const NodeBeamDesc& desc() const { return desc_; }
 
     // ビームを切る（テスト用。物理の外からの破断 = 事故の再現）。
     void breakBeam(std::size_t i) {
@@ -157,8 +158,11 @@ private:
     void updateTelemetry();
     void addReaction(int tag, const Vec3& point, const Vec3& impulse);
 
-    Structure structure_;
-    SoftCarDesc desc_;
+    NodeBeamDesc desc_;
+    std::vector<int> bodyNodes_;     // 姿勢の当てはめ・空気抵抗・反トルクの相手（frameNodes）
+    std::vector<int> steerBeams_;    // 舵で長さが変わるビーム
+    std::vector<double> restLen_;    // ビームの設計の自然長（rest = 0 なら静止位置の距離）
+    std::vector<int> wheelSide_;     // -1 = ハブの外側が -X（左）、+1 = +X（右）
     std::vector<NodeState> nodes_;
     std::vector<BeamState> beams_;
     std::vector<Vec3> restBody_;   // 車体のノードの静止位置（重心からの差）
@@ -170,6 +174,7 @@ private:
     std::vector<bool> wheelDetached_;
 
     vehicle::Powertrain powertrain_;
+    bool hasPowertrain_ = false;  // 資産に <powertrain> があり、車輪がある
     vehicle::VehicleInput input_;
     double throttle_ = 0.0, brake_ = 0.0, steer_ = 0.0, handbrake_ = 0.0;
     std::vector<double> wheelOmega_, wheelInertia_, driveTorque_;
@@ -188,5 +193,5 @@ private:
     std::vector<std::string> diag_;
 };
 
-}  // namespace softcar
+}  // namespace nodebeam
 }  // namespace wizengine

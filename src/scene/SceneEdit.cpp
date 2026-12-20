@@ -21,10 +21,10 @@ using namespace scene_detail;
 // clampPart が collide を落としているので来ない）。
 std::vector<PhysicsWorld::ExtraShape> Scene::collisionShapes(const ed::BodyDesc& desc) const {
     std::vector<PhysicsWorld::ExtraShape> out;
-    // ソフトボディ車の代理には当たり判定の部品を付けない: 代理は固定のフレームなので部品は
+    // ノード＆ビーム構造の代理には当たり判定の部品を付けない: 代理は固定のフレームなので部品は
     // 別の固定ボディになり、代理を毎ステップ置き直しても部品は設計の場所に残る（見えない壁）。
     // プレハブは見た目の飾りとしてだけ代理の姿勢に付いていく。
-    if (desc.prefab.empty() || desc.hasSoft || desc.hasSoftCar) return out;
+    if (desc.prefab.empty() || desc.hasSoft || !desc.nodebeam.empty()) return out;
     for (const ed::PrefabDesc& p : editor_.prefabAssets()) {
         if (p.name != desc.prefab) continue;
         for (const ed::PartDesc& part : p.parts) {
@@ -228,6 +228,10 @@ void Scene::destroyObject(std::size_t index) {
     if (editor_.prefabEditObject() == int(index)) {
         editor_.setPrefabEditObject(-1);
         if (editor_.selKind() == EditorState::SelKind::Part) editor_.clearSel();
+    }
+    if (editor_.nodeBeamEditObject() == int(index)) {
+        editor_.setNodeBeamEditObject(-1);
+        if (editor_.selKind() == EditorState::SelKind::Node) editor_.clearSel();
     }
 
     // 消えたオブジェクトを参照するジョイントも一緒に落とす。残すと次の
@@ -708,6 +712,21 @@ void Scene::applyEditorOp(const EditorState::Op& op) {
 
     if (op.kind == "add") {
         ed::BodyDesc d = ed::bodyFromJson(a, ed::BodyDesc{});
+        // プレハブだけの物（EditorComponent のプレハブのタイル）: 一番低い部品が
+        // 置いた点の高さ（地面）に着くように持ち上げ、外接箱を表示用の大きさにする。
+        ed::PrefabDesc placed;
+        if (ed::jsonBool(a, "groundPrefab", false) && !d.prefab.empty() &&
+            editor_.prefabAsset(d.prefab, placed)) {
+            ed::Vec3d lo, hi;
+            if (ed::prefabLocalBounds(placed, lo, hi)) {
+                d.position.y -= lo.y;  // 回転は Y 軸まわりだけなので高さは変わらない
+                d.size = {std::max(0.01, hi.x - lo.x), std::max(0.01, hi.y - lo.y),
+                          std::max(0.01, hi.z - lo.z)};
+                d = ed::clampBody(d);
+            }
+        } else if (ed::jsonBool(a, "groundPrefab", false) && !d.prefab.empty()) {
+            editor_.setStatus("プレハブが見つかりません: " + d.prefab);
+        }
         const std::size_t index = createObject(d);
         // 置いたものをそのカメラの選択にしておく（すぐ動かせる）。
         if (op.camera < controllers_.size()) {
@@ -1039,6 +1058,7 @@ void Scene::applyEditorOp(const EditorState::Op& op) {
 
     if (applySharedEventOp(op)) return;
     if (applyLibraryOp(op)) return;
+    if (applyNodeBeamOp(op)) return;
 
     if (op.kind == "event.remove") {
         const std::string name = a.value("name", "");
@@ -1324,19 +1344,20 @@ void Scene::applyEditorOp(const EditorState::Op& op) {
         }
         GameObject& obj = boxes_[std::size_t(index)];
         if (obj.desc.prefab.empty()) {
-            // まだプレハブが無ければ、いま見えている組み込みの見た目から作る
-            // （Unity の「プレハブ化」）。名前はオブジェクト名から。
+            // まだプレハブが無ければ、いま見えている暗黙の見た目（車両なら車輪の円柱、
+            // それ以外は空）から作る（Unity の「プレハブ化」）。名前はオブジェクト名から。
             std::string base = ed::sanitizeEventName(obj.desc.name);
             if (base.empty()) base = "object" + std::to_string(index);
             std::string name = base + "_prefab";
             for (int n = 2; editor_.hasPrefabAsset(name) && n < 1000; ++n) {
                 name = base + "_prefab" + std::to_string(n);
             }
-            ed::PrefabDesc d = ed::builtinCarPrefab(obj.desc, name);
+            ed::PrefabDesc d = ed::vehicleWheelPrefab(obj.desc, name);
             editor_.addPrefabAsset(d);
             std::lock_guard<std::mutex> lk(objectsMutex_);
             obj.desc.prefab = name;
         }
+        editor_.setNodeBeamEditObject(-1);  // 構造編集モードとは排他
         editor_.setPrefabEditObject(index);
         for (auto& c : controllers_) c->setSelected(BoxController::kNone);
         editor_.clearSel();
@@ -1381,7 +1402,7 @@ void Scene::applyEditorOp(const EditorState::Op& op) {
         const std::string name = a.value("name", "");
         ed::PrefabDesc d;
         d.name = name;
-        // 中身付きで作る口（🪜 Stairs = builtinStairsPrefab）。省略時は空。
+        // 中身付きで作る口（parts の配列）。省略時は空。
         if (a.contains("parts") && a["parts"].is_array()) {
             for (const auto& pj : a["parts"]) {
                 if (d.parts.size() >= 256) break;
@@ -1797,11 +1818,13 @@ void Scene::applyEditorOp(const EditorState::Op& op) {
         editor_.setTables({});
         editor_.setTransmissions({});
         editor_.setPrefabAssets({});
+        editor_.setNodeBeamAssets({});
         ui_.clear();  // UI（Canvas・共用 UI・フォント）もシーンの一部
         // 共用のファイルの覚えも捨てる（残すと、全消しの後に同じ名前を作って保存したとき、
         // 前のシーンの覚えと比べてファイルを上書きしうる）。
         libBaseline_.clear();
         editor_.setPrefabEditObject(-1);
+        editor_.setNodeBeamEditObject(-1);
         editor_.clearSel();
         // edit.new は名前付きの空のシーン（保存先がその名前になる）。
         const std::string newName =

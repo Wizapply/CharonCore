@@ -2,26 +2,25 @@
 
 #include "document/EditorTypes.h"
 
-// 組み込みの「クルマらしい見た目」をプレハブとして組む。
+// プレハブの既定の中身と、プレハブの形から出す値。
 //
-// 箱の車体（BodyDesc::size）に対する比率でキャビン・傾いたフロントガラス・
-// ヘッドライト・テールライトを置き、車両の各輪にはタイヤ（円柱）とスポーク
-// （板 2 枚）を socket 付きで置く。プレハブを付けていない車両はこれを
-// **暗黙のプレハブ**として描く（PrefabComponent）。「プレハブを編集」で
-// これを実体のアセットにしてオブジェクトへ付けると、部品を個別に動かせる。
+// 用途の決まった見た目（車のキャビン・階段など）はここに持たない = グローバルの
+// プレハブ資産（assets/prefabs/car.xml・stairs.xml）が持つ。エンジンが自分で組むのは、
+// プレハブを付けていない車両の**車輪そのもの**（シミュレーションしている物 = <tire>
+// の半径と幅の円柱）だけ。箱の geom を箱で描くのと同じで、飾りではない。
 namespace wizengine {
 namespace editor {
 
-PrefabDesc builtinCarPrefab(const BodyDesc& body, const std::string& name = "");
+// 車両の各輪のタイヤ（軸 X の円柱、socket = "wheel:<軸>:<L|R>"）だけのプレハブ。
+// プレハブを付けていない車両はこれを**暗黙のプレハブ**として描く（PrefabComponent）。
+// 「プレハブを編集」でこれを実体のアセットにしてオブジェクトへ付けると、部品を
+// 足したり動かしたりできる。車両でなければ空。
+PrefabDesc vehicleWheelPrefab(const BodyDesc& body, const std::string& name = "");
 
-// 階段。全段を collide 付きの箱の部品として並べたプレハブで、原点は
-// **全体が収まる箱の中心**（幅 width、高さ rise*steps、奥行き run*steps。
-// ローカル +Z へ上る）。付け先は geom を持たないボディ（ShapeKind::None、
-// 中心を床から rise*steps/2 の高さに置く）。各段は床から段の高さまでの中実の
-// 箱 = 横から見ても隙間が無い。専用のオブジェクトは持たない: 置いたあとは
-// 普通のプレハブとして段を動かせる（アセットパネルの 🪜 Stairs）。
-PrefabDesc builtinStairsPrefab(const std::string& name, int steps, double rise, double run,
-                               double width, const Color3& color);
+// プレハブの部品が占める範囲（プレハブのローカル、部品の回転込みの外接箱）。
+// 箱 = 各辺、球 = 直径 x、円柱 = 長さ x と直径 y。ソケット付きの部品と glTF の部品
+// （大きさがモデル次第）は数えない。数えた部品が無ければ false。
+bool prefabLocalBounds(const PrefabDesc& prefab, Vec3d& lo, Vec3d& hi);
 
 }  // namespace editor
 }  // namespace wizengine

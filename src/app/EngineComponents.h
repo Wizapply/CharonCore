@@ -16,7 +16,7 @@ class VehicleComponent;
 class ControlComponent;
 class ClothComponent;
 class SoftTireComponent;
-class SoftCarComponent;
+class NodeBeamComponent;
 class SharedMemoryComponent;
 
 // 呼び手が /stats などへ計測値を出すための生ポインタ（所有は Scene）。
@@ -25,7 +25,7 @@ struct EngineComponents {
     ControlComponent* control = nullptr;
     ClothComponent* cloth = nullptr;
     SoftTireComponent* softTire = nullptr;
-    SoftCarComponent* softCar = nullptr;
+    NodeBeamComponent* nodeBeam = nullptr;
     SharedMemoryComponent* shm = nullptr;  // 共有メモリ（無効なら null）
 };
 

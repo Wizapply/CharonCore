@@ -169,6 +169,14 @@
           Delete（Mac は Backspace）か右クリックの「🗑 削除」で消せます。</div>
       </section>
 
+      <!-- 構造編集モード（ノード＆ビーム構造）のとき、他の節の代わりに出る。中身は
+           nodebeam.js の renderNodeBeamEditor()（資産の数値・役割ごとの倍率・車輪・
+           選んだノードとつながったビーム）。 -->
+      <section class="sbSec" id="secNodeBeam" hidden>
+        <div class="sbSecHead">🕸 ノード＆ビーム構造</div>
+        <div id="nbBody"></div>
+      </section>
+
       <!-- プレハブ編集モードのとき、他の節の代わりに出る。部品の一覧（クリックで
            選択 = ギズモの対象）と、選択中の部品の数値。中身は app.js の
            renderPrefabEditor()。 -->
@@ -514,76 +522,16 @@
             <div id="edSoftHint" class="edHint"></div>
           </div>
           </div>
-          <!-- ソフトボディ車（BeamNG 風のノード＆ビーム）。主な数値だけここで、
-               寸法・タイヤ・サスの残りは 📄 XML の <softcar>。 -->
-          <div id="edSoftCar">
-          <div class="edLabel">ソフトボディ車</div>
-          <div class="edRow">
-            <span>ソフトボディ車にする</span>
-            <input id="edScOn" type="checkbox"
-                   title="ノード（質点）とビーム（ばね）の網でできた車にする。ぶつけるとへこみ、壊れれば車輪が外れる"
-                   onchange="applySoftCar('enabled')">
-          </div>
-          <div id="edScProps" hidden>
-            <div class="edRow" title="駆動輪">
-              <span>駆動</span>
-              <select id="edScDrive" onchange="applySoftCar('drive')">
-                <option value="rwd">後輪 (RWD)</option>
-                <option value="fwd">前輪 (FWD)</option>
-                <option value="awd">四輪 (AWD)</option>
-              </select>
+          <!-- ノード＆ビーム構造（汎用のソフトボディの網。資産は <asset> の <nodebeam>）。
+               付いているときだけ、名前と「🕸 構造を編集」を出す（中身は構造編集モードで直す）。
+               中身は nodebeam.js の renderNodeBeamObject()。 -->
+          <div id="edNodeBeamObj" hidden>
+            <div class="edLabel">ノード＆ビーム構造</div>
+            <div class="edRow">
+              <span id="edNbObjName">-</span>
+              <button onclick="openNodeBeamEdit()" title="ノードを選んでギズモで動かし、ビームと数値を直す">🕸 構造を編集</button>
             </div>
-            <div class="edRow" title="車体のノードの質量の合計 (kg)。車輪は別">
-              <span>車体の質量 (kg)</span>
-              <input id="edScMass" class="num" type="number" step="50" min="50"
-                     onchange="applySoftCar('edScMass')">
-            </div>
-            <div class="edRow" title="エンジンの最大トルク (Nm)">
-              <span>トルク (Nm)</span>
-              <input id="edScTorque" class="num" type="number" step="10" min="0"
-                     onchange="applySoftCar('edScTorque')">
-            </div>
-            <div class="edRow" title="車体のビームのばね定数 (N/m、0.5 m の棒の値)。上げると硬く、積分の刻みも細かくなる">
-              <span>車体の剛性</span>
-              <input id="edScStiff" class="num" type="number" step="100000" min="1000"
-                     onchange="applySoftCar('edScStiff')">
-            </div>
-            <div class="edRow" title="塑性の始まるひずみ。小さいほど軽くぶつけただけでへこむ">
-              <span>へこみやすさ</span>
-              <input id="edScDeform" class="num" type="number" step="0.005" min="0.001" max="1"
-                     onchange="applySoftCar('edScDeform')">
-            </div>
-            <div class="edRow" title="破断のひずみ（元の長さからこの割合を超えて伸びたビームはちぎれる）。0 = 切れない">
-              <span>ちぎれにくさ</span>
-              <input id="edScStrength" class="num" type="number" step="0.01" min="0" max="5"
-                     onchange="applySoftCar('edScStrength')">
-            </div>
-            <div class="edRow" title="1 輪あたりのサスのばね (N/m)">
-              <span>サスのばね (N/m)</span>
-              <input id="edScSusp" class="num" type="number" step="1000" min="1000"
-                     onchange="applySoftCar('edScSusp')">
-            </div>
-            <div class="edRow" title="1 輪あたりのサスの減衰 (N·s/m)">
-              <span>サスの減衰</span>
-              <input id="edScSuspDamp" class="num" type="number" step="100" min="0"
-                     onchange="applySoftCar('edScSuspDamp')">
-            </div>
-            <div class="edRow" title="トレッドのノードの摩擦係数（路面との組み合わせで効く）">
-              <span>タイヤの摩擦</span>
-              <input id="edScTireFric" class="num" type="number" step="0.05" min="0" max="3"
-                     onchange="applySoftCar('edScTireFric')">
-            </div>
-            <div class="edRow" title="最大舵角（度、内輪）">
-              <span>舵角 (°)</span>
-              <input id="edScSteer" class="num" type="number" step="1" min="0" max="60"
-                     onchange="applySoftCar('edScSteer')">
-            </div>
-            <div class="edRow" title="車体の外板を隠して、ビームの網をエディタカメラのビューに線で出す（灰 = 無傷、橙 = へこんだ）">
-              <span>ビームを表示</span>
-              <input id="edScBeams" type="checkbox" onchange="applySoftCar('beams')">
-            </div>
-            <div id="edScHint" class="edHint"></div>
-          </div>
+            <div id="edNbObjHint" class="edHint"></div>
           </div>
         </div>
       </section>
@@ -1979,6 +1927,10 @@
     <span id="vhCam" class="vhCam"></span>
     <!-- プレハブ編集モード（Unity のプレハブモード）。オブジェクトの右クリック
          「プレハブを編集」で入り、◀ 戻る で出る。中は app.js が入れる。 -->
+    <span id="vhNodeBeam" class="vhPrefab" hidden>
+      <button onclick="closeNodeBeamEdit()" title="構造の編集を終了してシーンへ戻る">◀ 戻る</button>
+      <span id="vhNodeBeamName">🕸 構造</span>
+    </span>
     <span id="vhPrefab" class="vhPrefab" hidden>
       <button onclick="closePrefabEdit()" title="プレハブの編集を終了してシーンへ戻る">◀ 戻る</button>
       <span id="vhPrefabName">🧩 プレハブ</span>
@@ -2375,6 +2327,7 @@
 <script src="dialog.js"></script>
 <script src="app.js"></script>
 <script src="formulaview.js"></script>
+<script src="nodebeam.js"></script>
 <script src="ui.js"></script>
 <script src="ui-inspector.js"></script>
 <script src="terrain.js"></script>

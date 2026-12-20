@@ -1,0 +1,12 @@
+<!-- 階段（グローバルのプレハブ）。6 段・段の高さ 0.12 m・踏み面 0.4 m・幅 2 m。
+     原点は全体が収まる箱（幅 2 × 高さ 0.72 × 奥行き 2.4 m）の中心で、ローカル +Z へ上る。
+     各段は床から段の高さまでの中実の箱で、collide="true" なので当たり判定を持つ。
+     geom の無い固定のボディに付けて使う（アセットパネルのダブルクリックで置ける）。 -->
+<prefab name="stairs">
+  <part name="step1" type="box" pos="0 -0.3 -1" size="2 0.12 0.4" rgba="0.62 0.64 0.68 1" collide="true"/>
+  <part name="step2" type="box" pos="0 -0.24 -0.6" size="2 0.24 0.4" rgba="0.62 0.64 0.68 1" collide="true"/>
+  <part name="step3" type="box" pos="0 -0.18 -0.2" size="2 0.36 0.4" rgba="0.62 0.64 0.68 1" collide="true"/>
+  <part name="step4" type="box" pos="0 -0.12 0.2" size="2 0.48 0.4" rgba="0.62 0.64 0.68 1" collide="true"/>
+  <part name="step5" type="box" pos="0 -0.06 0.6" size="2 0.6 0.4" rgba="0.62 0.64 0.68 1" collide="true"/>
+  <part name="step6" type="box" pos="0 0 1" size="2 0.72 0.4" rgba="0.62 0.64 0.68 1" collide="true"/>
+</prefab>

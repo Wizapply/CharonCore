@@ -1,4 +1,4 @@
-#include "softcar/SoftCarSolver.h"
+#include "nodebeam/NodeBeamSolver.h"
 
 #include <algorithm>
 #include <cmath>
@@ -7,7 +7,7 @@
 #include "core/Clamp.h"
 
 namespace wizengine {
-namespace softcar {
+namespace nodebeam {
 
 namespace {
 
@@ -35,25 +35,25 @@ Mat3 quatToMat(const Quat& q) {
     return m;
 }
 
-// 舵の値（-1..1）で hydro の自然長を引く。
-double hydroLength(const Hydro& h, double s) {
-    if (s >= 0.0) return h.len[1] + (h.len[2] - h.len[1]) * s;
-    return h.len[1] + (h.len[1] - h.len[0]) * s;
+// 舵の値（-1..1）で hydro の自然長を引く（rest = 舵 0、len = 舵 -1 / +1。0 なら rest）。
+double hydroLength(const Beam& b, double rest, double s) {
+    const double neg = b.steerLen[0] > 0.0 ? b.steerLen[0] : rest;
+    const double pos = b.steerLen[1] > 0.0 ? b.steerLen[1] : rest;
+    if (s >= 0.0) return rest + (pos - rest) * s;
+    return rest + (rest - neg) * s;
 }
 
 }  // namespace
 
-void Solver::init(const Structure& structure, const SoftCarDesc& descIn, const Vec3& position,
-                  const Quat& rotation, double gravity) {
-    (void)gravity;
-    structure_ = structure;
-    desc_ = clampSoftCar(descIn);
+void Solver::init(const NodeBeamDesc& descIn, const Vec3& position, const Quat& rotation) {
+    desc_ = descIn;
+    clampNodeBeam(desc_);
     failed_ = false;
     diag_.clear();
     nodes_.clear();
     beams_.clear();
-    nodes_.reserve(structure_.nodes.size());
-    for (const Node& n : structure_.nodes) {
+    nodes_.reserve(desc_.nodes.size());
+    for (const Node& n : desc_.nodes) {
         NodeState s;
         s.x = position + rotation.rotate(n.pos);
         s.mass = n.mass;
@@ -63,14 +63,22 @@ void Solver::init(const Structure& structure, const SoftCarDesc& descIn, const V
         s.collides = n.collides;
         nodes_.push_back(s);
     }
-    beams_.reserve(structure_.beams.size());
-    for (const Beam& b : structure_.beams) {
+    beams_.reserve(desc_.beams.size());
+    restLen_.clear();
+    steerBeams_.clear();
+    for (std::size_t i = 0; i < desc_.beams.size(); ++i) {
+        const Beam& b = desc_.beams[i];
+        const double dist = (desc_.nodes[std::size_t(b.b)].pos - desc_.nodes[std::size_t(b.a)].pos)
+                                .length();
+        const double rest = b.rest > 0.0 ? b.rest : std::max(dist, 1e-6);
+        restLen_.push_back(rest);
+        if (b.steer) steerBeams_.push_back(int(i));
         BeamState s;
         s.a = b.a;
         s.b = b.b;
         s.k = b.k;
         s.c = b.c;
-        s.nominal = b.rest;
+        s.nominal = rest;
         s.deform = b.deform;
         s.strength = b.strength;
         s.kind = b.kind;
@@ -78,6 +86,11 @@ void Solver::init(const Structure& structure, const SoftCarDesc& descIn, const V
         s.lo = b.lo;
         s.hi = b.hi;
         beams_.push_back(s);
+    }
+    if (nodes_.empty()) {
+        failed_ = true;
+        diag_.emplace_back("the structure has no nodes");
+        return;
     }
 
     // 安定な刻みの見積もり: 網の剛性と減衰の最大固有値（M⁻¹K と M⁻¹C の最大固有値 λk, λc）を
@@ -138,75 +151,111 @@ void Solver::init(const Structure& structure, const SoftCarDesc& descIn, const V
         diag_.emplace_back(buf);
         if (stableRate_ > kMaxRate) {
             diag_.emplace_back("the beams are too stiff for 6000 Hz - lower stiffness or raise "
-                               "node masses, or the car may explode");
+                               "node masses, or the structure may explode");
         }
     }
 
-    // 姿勢の当てはめ: 車体のノードの静止位置（重心からの差）。
+    // 姿勢の当てはめ: 構造のノード（車輪以外）の静止位置（重心からの差）。
+    bodyNodes_ = frameNodes(desc_);
     restCentroid_ = Vec3{};
     bodyMass_ = 0.0;
-    for (int id : structure_.bodyNodes) {
-        const Node& n = structure_.nodes[std::size_t(id)];
+    for (int id : bodyNodes_) {
+        const Node& n = desc_.nodes[std::size_t(id)];
         restCentroid_ += n.pos * n.mass;
         bodyMass_ += n.mass;
     }
     restCentroid_ = restCentroid_ / std::max(bodyMass_, 1e-9);
     restBody_.clear();
-    for (int id : structure_.bodyNodes) {
-        restBody_.push_back(structure_.nodes[std::size_t(id)].pos - restCentroid_);
+    for (int id : bodyNodes_) {
+        restBody_.push_back(desc_.nodes[std::size_t(id)].pos - restCentroid_);
     }
     frameRot_ = rotation;
     framePos_ = position;
     bodyVel_ = Vec3{};
 
-    // 車輪ごとのアーム（外れたかの判定）と、ばね・バンプストップ（アームが全部切れたら一緒に
-    // 切る = 車輪が外れる。残すと車輪がばねで車体につながれたまま引きずられる）。
-    armBeamsOfWheel_.assign(structure_.wheels.size(), {});
-    springBeamsOfWheel_.assign(structure_.wheels.size(), {});
-    wheelDetached_.assign(structure_.wheels.size(), false);
+    // 車輪ごとの付け根（arm。外れたかの判定）と、ばね・バンプストップ（付け根が全部切れたら
+    // 一緒に切る = 車輪が外れる。残すと車輪がばねで構造につながれたまま引きずられる）。
+    // どの車輪のものかは、両端のどちらかが車輪の部品（Node::wheel）であることで決まる。
+    const std::size_t W = desc_.wheels.size();
+    armBeamsOfWheel_.assign(W, {});
+    springBeamsOfWheel_.assign(W, {});
+    wheelDetached_.assign(W, false);
     for (std::size_t i = 0; i < beams_.size(); ++i) {
         const BeamRole role = beams_[i].role;
         if (role != BeamRole::Arm && role != BeamRole::Spring && role != BeamRole::Bump) continue;
-        const int wheel = structure_.nodes[std::size_t(beams_[i].a)].wheel;
+        int wheel = desc_.nodes[std::size_t(beams_[i].a)].wheel;
+        if (wheel < 0) wheel = desc_.nodes[std::size_t(beams_[i].b)].wheel;
         if (wheel < 0) continue;
         (role == BeamRole::Arm ? armBeamsOfWheel_ : springBeamsOfWheel_)[std::size_t(wheel)]
             .push_back(int(i));
     }
 
-    // パワートレイン: vehicle::Powertrain の設計図を組む（前 = 軸 0）。
-    vehicle::VehicleDesc vd = vehicle::defaultVehicleDesc();
-    vd.axles.resize(2);
-    vd.axles[0].z = desc_.wheelbase * 0.5;
-    vd.axles[1].z = -desc_.wheelbase * 0.5;
-    vd.axles[0].driven = desc_.drive != DriveKind::Rear;
-    vd.axles[1].driven = desc_.drive != DriveKind::Front;
-    vd.axles[0].diff.kind = vehicle::DiffKind::Open;
-    vd.axles[1].diff.kind = vehicle::DiffKind::Lsd;
-    vd.center.bias = 0.4;
-    vd.engine.maxTorque = desc_.maxTorque;
-    vd.engine.maxRpm = desc_.maxRpm;
-    vd.gearbox.finalDrive = desc_.finalDrive;
-    vd.gearbox.shiftUpRpm = std::min(vd.gearbox.shiftUpRpm, desc_.maxRpm - 400.0);
-    std::vector<vehicle::WheelSpec> specs;
-    wheelInertia_.assign(structure_.wheels.size(), 1.0);
-    for (std::size_t w = 0; w < structure_.wheels.size(); ++w) {
-        const Wheel& wh = structure_.wheels[w];
+    // 車輪の向き（ハブの外側が左か右か）と慣性の初期値。
+    wheelSide_.assign(W, -1);
+    wheelInertia_.assign(W, 1.0);
+    int axleCount = 1;
+    for (std::size_t w = 0; w < W; ++w) {
+        const Wheel& wh = desc_.wheels[w];
+        const Vec3 hi = desc_.nodes[std::size_t(wh.hubIn)].pos;
+        const Vec3 ho = desc_.nodes[std::size_t(wh.hubOut)].pos;
+        wheelSide_[w] = ho.x > hi.x ? 1 : -1;
+        const Vec3 axis = (ho - hi).normalized();
         double I = 0.0;
-        for (int id : wh.tread) I += structure_.nodes[std::size_t(id)].mass * wh.radius * wh.radius;
+        for (int id : wh.tread) {
+            Vec3 r = desc_.nodes[std::size_t(id)].pos - hi;
+            r -= axis * r.dot(axis);
+            I += desc_.nodes[std::size_t(id)].mass * r.dot(r);
+        }
         wheelInertia_[w] = std::max(I, 0.05);
-        vehicle::WheelSpec s;
-        s.axle = wh.axle;
-        s.side = wh.side;
-        s.inertia = wheelInertia_[w];
-        s.driven = wh.driven;
-        specs.push_back(s);
+        axleCount = std::max(axleCount, wh.axle + 1);
     }
-    powertrain_.configure(vd, specs);
-    wheelOmega_.assign(structure_.wheels.size(), 0.0);
-    wheelAngle_.assign(structure_.wheels.size(), 0.0);
-    wheelLockAngle_.assign(structure_.wheels.size(), 0.0);
-    wheelLocked_.assign(structure_.wheels.size(), false);
-    driveTorque_.assign(structure_.wheels.size(), 0.0);
+
+    // 駆動系: vehicle::Powertrain の設計図を組む（軸の前後の位置 = その軸の車輪のハブの
+    // 平均。前 = -Z なので z の符号を返す）。
+    hasPowertrain_ = desc_.powertrain.enabled && W > 0;
+    if (hasPowertrain_) {
+        const Powertrain& pt = desc_.powertrain;
+        vehicle::VehicleDesc vd = vehicle::defaultVehicleDesc();
+        vd.axles.resize(std::size_t(axleCount));
+        for (int a = 0; a < axleCount; ++a) {
+            double z = 0.0;
+            int count = 0;
+            bool driven = false;
+            for (const Wheel& wh : desc_.wheels) {
+                if (wh.axle != a) continue;
+                z += desc_.nodes[std::size_t(wh.hubIn)].pos.z;
+                ++count;
+                driven = driven || wh.driven;
+            }
+            vd.axles[std::size_t(a)].z = count > 0 ? -z / count : 0.0;
+            vd.axles[std::size_t(a)].driven = driven;
+            const std::string diff =
+                std::size_t(a) < pt.diffs.size() ? pt.diffs[std::size_t(a)] : "open";
+            vd.axles[std::size_t(a)].diff.kind =
+                vehicle::diffKindFromName(diff, vehicle::DiffKind::Open);
+        }
+        vd.center.bias = pt.centerBias;
+        vd.engine.maxTorque = pt.torque;
+        vd.engine.maxRpm = pt.maxRpm;
+        vd.gearbox.finalDrive = pt.finalDrive;
+        vd.gearbox.shiftUpRpm = std::min(vd.gearbox.shiftUpRpm, pt.maxRpm - 400.0);
+        std::vector<vehicle::WheelSpec> specs;
+        for (std::size_t w = 0; w < W; ++w) {
+            const Wheel& wh = desc_.wheels[w];
+            vehicle::WheelSpec s;
+            s.axle = wh.axle;
+            s.side = wheelSide_[w];
+            s.inertia = wheelInertia_[w];
+            s.driven = wh.driven;
+            specs.push_back(s);
+        }
+        powertrain_.configure(vd, specs);
+    }
+    wheelOmega_.assign(W, 0.0);
+    wheelAngle_.assign(W, 0.0);
+    wheelLockAngle_.assign(W, 0.0);
+    wheelLocked_.assign(W, false);
+    driveTorque_.assign(W, 0.0);
     throttle_ = brake_ = steer_ = handbrake_ = 0.0;
     reactions_.clear();
     telemetry_ = Telemetry{};
@@ -238,24 +287,28 @@ void Solver::step(double dt, const Vec3& gravity, const std::vector<Collider>& c
     brake_ = approach(brake_, clamp01(input_.brake), 6.0, dt);
     handbrake_ = approach(handbrake_, clamp01(input_.handbrake), 8.0, dt);
     const double v = std::fabs(telemetry_.speed);
-    const double steerLimit = 1.0 / (1.0 + (v / 18.0) * (v / 18.0));
+    const double vs = desc_.steering.speed;
+    const double steerLimit = vs > 0.0 ? 1.0 / (1.0 + (v / vs) * (v / vs)) : 1.0;
     const double steerIn = std::max(-1.0, std::min(1.0, input_.steer)) * steerLimit;
-    steer_ = approach(steer_, steerIn, 3.5, dt);
+    steer_ = approach(steer_, steerIn, desc_.steering.rate, dt);
 
     // 変速の判断（物理 1 ステップに 1 回）。
     double driveOmega = 0.0;
     int drivenCount = 0;
-    for (std::size_t w = 0; w < structure_.wheels.size(); ++w) {
-        if (!structure_.wheels[w].driven) continue;
+    for (std::size_t w = 0; w < desc_.wheels.size(); ++w) {
+        if (!desc_.wheels[w].driven) continue;
         driveOmega += wheelOmega_[w];
         ++drivenCount;
     }
     if (drivenCount > 0) driveOmega /= drivenCount;
-    powertrain_.updateShifting(dt, telemetry_.speed, throttle_, brake_, driveOmega);
+    if (hasPowertrain_) {
+        powertrain_.updateShifting(dt, telemetry_.speed, throttle_, brake_, driveOmega);
+    }
 
     // 舵: hydro の自然長。
-    for (const Hydro& h : structure_.hydros) {
-        beams_[std::size_t(h.beam)].nominal = hydroLength(h, steer_);
+    for (int bi : steerBeams_) {
+        beams_[std::size_t(bi)].nominal =
+            hydroLength(desc_.beams[std::size_t(bi)], restLen_[std::size_t(bi)], steer_);
     }
 
     int n = int(std::ceil(dt * double(rate_) - 1e-9));
@@ -324,7 +377,7 @@ void Solver::substep(double h, const Vec3& gravity, std::vector<Collider>& colli
         const double s = rel.length();
         if (s > 0.1) {
             const Vec3 accel = rel * (-0.5 * airDensity * desc_.dragArea * s / bodyMass_);
-            for (int id : structure_.bodyNodes) {
+            for (int id : bodyNodes_) {
                 NodeState& nd = nodes_[std::size_t(id)];
                 nd.f += accel * nd.mass;
             }
@@ -354,21 +407,21 @@ void Solver::substep(double h, const Vec3& gravity, std::vector<Collider>& colli
     }
 
     // 壊れた積分は止める（component が作り直す）。
-    const NodeState& probe = nodes_[std::size_t(structure_.bodyNodes.empty() ? 0 : structure_.bodyNodes[0])];
+    const NodeState& probe = nodes_[std::size_t(bodyNodes_.empty() ? 0 : bodyNodes_[0])];
     if (!finite(probe.x) || !finite(probe.v)) {
         failed_ = true;
-        diag_.emplace_back("integration failed (NaN) - the car will be rebuilt");
+        diag_.emplace_back("integration failed (NaN) - the structure will be rebuilt");
     }
 }
 
 void Solver::applyWheelTorques(double h) {
-    const std::size_t W = structure_.wheels.size();
+    const std::size_t W = desc_.wheels.size();
     // 角速度（前へ転がる向きが +）: トレッドの速度のハブ軸まわりの成分。
     for (std::size_t w = 0; w < W; ++w) {
-        const Wheel& wh = structure_.wheels[w];
+        const Wheel& wh = desc_.wheels[w];
         const NodeState& hi = nodes_[std::size_t(wh.hubIn)];
         const NodeState& ho = nodes_[std::size_t(wh.hubOut)];
-        const Vec3 axis = ((hi.x - ho.x) * double(wh.side)).normalized();  // 車の左向き
+        const Vec3 axis = ((hi.x - ho.x) * double(wheelSide_[w])).normalized();  // 車の左向き
         const Vec3 c = (hi.x + ho.x) * 0.5;
         const Vec3 vc = (hi.v + ho.v) * 0.5;
         double num = 0.0, I = 0.0;
@@ -383,25 +436,27 @@ void Solver::applyWheelTorques(double h) {
         wheelInertia_[w] = std::max(I, 1e-3);
     }
 
-    powertrain_.tick(h, wheelOmega_, driveTorque_);
-    const double brakeIn = powertrain_.brake();
+    double brakeIn = brake_;
+    if (hasPowertrain_) {
+        powertrain_.tick(h, wheelOmega_, driveTorque_);
+        brakeIn = powertrain_.brake();  // リバース中はペダルの役割が入れ替わる
+    }
 
     Vec3 reactionTorque;  // 車体へ返す反トルクの合計
     for (std::size_t w = 0; w < W; ++w) {
-        const Wheel& wh = structure_.wheels[w];
+        const Wheel& wh = desc_.wheels[w];
         NodeState& hi = nodes_[std::size_t(wh.hubIn)];
         NodeState& ho = nodes_[std::size_t(wh.hubOut)];
-        const Vec3 axis = ((hi.x - ho.x) * double(wh.side)).normalized();
+        const Vec3 axis = ((hi.x - ho.x) * double(wheelSide_[w])).normalized();
         const Vec3 c = (hi.x + ho.x) * 0.5;
         const double I = wheelInertia_[w];
-        const double drive = wh.driven ? driveTorque_[w] : 0.0;
+        const double drive = hasPowertrain_ && wh.driven ? driveTorque_[w] : 0.0;
         // 制動: 止められるなら止める（クーロン的。符号を反転させない）。
         // 「この刻みで ω を 0 にするトルク」だけだと粘性のブレーキ（係数 I / h）に
         // なって、坂で止めた車が ω = T h / I の速さで転がり続ける。そこで止まりかけたら
         // 車輪の回転角（ハブに対する ω の積分）を覚えて、そこへ戻すばね（静止摩擦の
         // 代わり）を足す。容量を超えたら滑っている = 覚えた角度を捨てる。
-        double brakeMax = brakeIn * desc_.brakeTorque;
-        if (wh.axle == 1) brakeMax += handbrake_ * desc_.brakeTorque * 1.5;
+        const double brakeMax = brakeIn * wh.brake + handbrake_ * wh.handbrake;
         const double bearing = -wheelOmega_[w] * 0.4;  // 軸受の粘性
         wheelAngle_[w] += wheelOmega_[w] * h;
         double brakeT = 0.0;
@@ -428,9 +483,9 @@ void Solver::applyWheelTorques(double h) {
             r -= axis * r.dot(axis);
             t.f += axis.cross(r) * (T * t.mass / I);
         }
-        // 反トルク −T axis は車体全体へ（下でまとめて配る）。アームが切れて車輪が外れて
-        // いれば返さない。
-        bool attached = false;
+        // 反トルク −T axis は構造全体へ（下でまとめて配る）。付け根が切れて車輪が外れて
+        // いれば返さない（付け根の無い車輪 = 構造と一体なら返す）。
+        bool attached = armBeamsOfWheel_[w].empty();
         for (int bi : armBeamsOfWheel_[w]) attached = attached || !beams_[std::size_t(bi)].broken;
         if (attached) reactionTorque += axis * (-T);
     }
@@ -444,7 +499,7 @@ void Solver::applyWheelTorques(double h) {
     const Vec3 ax = reactionTorque / tl;
     Vec3 cg;
     double m = 0.0;
-    for (int id : structure_.bodyNodes) {
+    for (int id : bodyNodes_) {
         const NodeState& nd = nodes_[std::size_t(id)];
         cg += nd.x * nd.mass;
         m += nd.mass;
@@ -452,14 +507,14 @@ void Solver::applyWheelTorques(double h) {
     if (m <= 0.0) return;
     cg = cg / m;
     double I = 0.0;
-    for (int id : structure_.bodyNodes) {
+    for (int id : bodyNodes_) {
         const NodeState& nd = nodes_[std::size_t(id)];
         Vec3 r = nd.x - cg;
         r -= ax * r.dot(ax);
         I += nd.mass * r.dot(r);
     }
     if (I < 1e-9) return;
-    for (int id : structure_.bodyNodes) {
+    for (int id : bodyNodes_) {
         NodeState& nd = nodes_[std::size_t(id)];
         Vec3 r = nd.x - cg;
         r -= ax * r.dot(ax);
@@ -612,7 +667,7 @@ void Solver::fitFrame() {
     // 重心と速度。
     Vec3 c, vel;
     double m = 0.0;
-    for (int id : structure_.bodyNodes) {
+    for (int id : bodyNodes_) {
         const NodeState& n = nodes_[std::size_t(id)];
         c += n.x * n.mass;
         vel += n.v * n.mass;
@@ -625,7 +680,7 @@ void Solver::fitFrame() {
     // Extended Position Based Dynamics」の反復。前の回転から温めるので数回で収束）。
     Mat3 A;
     for (std::size_t i = 0; i < restBody_.size(); ++i) {
-        const NodeState& n = nodes_[std::size_t(structure_.bodyNodes[i])];
+        const NodeState& n = nodes_[std::size_t(bodyNodes_[i])];
         const Vec3 p = (n.x - c) * n.mass;
         const Vec3& r = restBody_[i];
         A.c[0] += p * r.x;
@@ -654,9 +709,11 @@ void Solver::updateTelemetry() {
     Telemetry& t = telemetry_;
     const Vec3 fwd = frameRot_.rotate(Vec3{0.0, 0.0, -1.0});
     t.speed = bodyVel_.dot(fwd);
-    t.rpm = powertrain_.engineRpm();
-    t.gear = powertrain_.gear();
-    t.clutch = powertrain_.clutchEngagement();
+    if (hasPowertrain_) {
+        t.rpm = powertrain_.engineRpm();
+        t.gear = powertrain_.gear();
+        t.clutch = powertrain_.clutchEngagement();
+    }
     t.steer = steer_;
     t.wheelOmega = wheelOmega_;
     int broken = 0, deformed = 0, bodyBeams = 0, bodyDamaged = 0;
@@ -674,11 +731,12 @@ void Solver::updateTelemetry() {
     t.damage = bodyBeams > 0 ? double(bodyDamaged) / double(bodyBeams) : 0.0;
     int attached = 0;
     for (const auto& arms : armBeamsOfWheel_) {
-        bool any = false;
+        bool any = arms.empty();
         for (int bi : arms) any = any || !beams_[std::size_t(bi)].broken;
         if (any) ++attached;
     }
     t.wheelsAttached = attached;
+    t.wheels = int(desc_.wheels.size());
 }
 
 void Solver::positions(std::vector<float>& out) const {
@@ -690,5 +748,5 @@ void Solver::positions(std::vector<float>& out) const {
     }
 }
 
-}  // namespace softcar
+}  // namespace nodebeam
 }  // namespace wizengine

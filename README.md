@@ -60,8 +60,8 @@ Also runs in local windows and on OpenXR headsets. Internal codename
 | 領域 | 内容 |
 |---|---|
 | エディタ | ブラウザ上で箱・球・glTF モデル・ガウシアンスプラッティング（3DGS の .ply）・ライト・カメラ・地面・テレインを置き、Unity 風のギズモで移動 / 回転 / 拡縮。物理を止めた「エディタ」と走らせる「シミュレート」を切り替え、止めれば配置は元に戻る |
-| 物理 | Project Chrono 9。15 種のジョイント（可動範囲・モータ・ばね・破断・遊び・柔らかさ）、ボディごとの材質・衝突レイヤ・初速・定常荷重、FEA ケーブル、ソフトボディ（質点ばね）、布（FEA シェル）、URDF / OpenSim / ADAMS の取込。Core / Multicore をシーンの中身で自動選択、外部物理プラグイン（DLL / .so）にも差し替え可 |
-| 車両 | レイキャスト式の車両（グラフ型パワートレイン・ソフトタイヤ）、BeamNG 風のソフトボディ車（へこむ・ちぎれる）、遊星歯車式 AT（JATCO JR913E 相当、Chrono の 1D シャフト） |
+| 物理 | Project Chrono 9。15 種のジョイント（可動範囲・モータ・ばね・破断・遊び・柔らかさ）、ボディごとの材質・衝突レイヤ・初速・定常荷重、FEA ケーブル、ソフトボディ（質点ばね）、BeamNG 風のノード＆ビーム構造（汎用の資産。へこむ・ちぎれる、エディタで節点・ビームを編集）、布（FEA シェル）、URDF / OpenSim / ADAMS の取込。Core / Multicore をシーンの中身で自動選択、外部物理プラグイン（DLL / .so）にも差し替え可 |
+| 車両 | レイキャスト式の車両（グラフ型パワートレイン・ソフトタイヤ）、ソフトボディ車（ノード＆ビーム構造の雛形資産 `assets/nodebeams/softcar.xml`）、遊星歯車式 AT（JATCO JR913E 相当、Chrono の 1D シャフト） |
 | 流体 | 水面（浮力・抗力・Gerstner 波の海）と流体粒子（Chrono::Multicore） |
 | 制御 | ノード式 / 数式テキストの計算式（LuaJIT で実行）をブロック線図として回す制御器、PID などの制御ブロック、スコープ・CSV、制御盤（パラメータのスライダーとグラフ）、CSV の時系列（地震波形など） |
 | イベント | Node-RED 風のノードエディタで「衝突したら音を鳴らす」「ボタンを押したらシーンを切り替える」などを設計。名前付きアセットとしてオブジェクトに付け回せる |
@@ -106,7 +106,7 @@ src/
   document/      シーン文書の型と XML の読み書き（エンジン非依存）
   scene/         Scene（実体管理）、EditorState、SceneConfig.h（エンジンの既定値）
   components/    エディタ・ギズモ・車両・制御器・プレハブ・流体・音・UI などの係
-  vehicle/ softcar/ fluid/ transmission/ formula/ control/ terrain/ ui/ splat/ audio/ xr/
+  vehicle/ nodebeam/ fluid/ transmission/ formula/ control/ terrain/ ui/ splat/ audio/ xr/
                  純粋な計算（Chrono も Filament も知らない）
   openxr/        OpenXR モード（HMD）
   autogen/       AI によるシーン構築と操作 AI
@@ -279,7 +279,7 @@ cd build
 | Scene タブ | 再生 / Reset / 速さ、Cameras・Lights・Objects の一覧（Editor Camera のページではクリック = 選択、右クリック = メニュー）、🎛 制御盤 |
 | Inspector タブ | 選択している物の内容だけ（Transform・質量・材質・物性・ジョイント・ケーブル・ソフトボディ・車両・プレハブ・イベント・音源…） |
 | World タブ | シーン全体: 重力・ソルバ・レート・空気・環境光・描画（`<visual>`）・流体・オーディオ・配信設定・About |
-| Assets パネル（ビューの下） | 🧱 作成（Box / 球 / Soft / Stairs / ライト / Ground / Terrain / Water / Fluid / Soft Car …）、📍 ローカル（このシーンの物）、🌐 グローバル（assets/ の共用の物）。**タイルの操作はダブルクリック**、右クリックでメニュー |
+| Assets パネル（ビューの下） | 🧱 作成（Box / 球 / Soft / ライト / Ground / Terrain / Water / Fluid …）、📍 ローカル（このシーンの物）、🌐 グローバル（assets/ の共用の物）。**タイルの操作はダブルクリック**、右クリックでメニュー |
 | Assets の操作列 | ✨ 新規シーン・💾 保存・📄 XML（いまのシーンをその場で編集して適用）・📥 アセットを取込（ドラッグ & ドロップも可） |
 | 右サイドバー（🤖 AI） | AI アシスタント（下の「AI によるシーン構築」） |
 
@@ -333,7 +333,7 @@ cd build
 | `sample_joints.xml` / `mechanisms.xml` | ジョイント・モータ・可動範囲・ばね・歯車・破断・材質・衝突レイヤ |
 | `flexible.xml` | FEA ケーブル・ブッシュ・定常荷重（Core 専用機能） |
 | `softbody.xml` / `cloth.xml` | ソフトボディ / 布 |
-| `vehicle.xml` / `softcar.xml` / `terrain.xml` / `forest.xml` | 車両 / ソフトボディ車 / テレインを走る |
+| `vehicle.xml` / `softcar.xml` / `terrain.xml` / `forest.xml` | 車両 / ソフトボディ車（ノード＆ビーム構造）/ テレインを走る |
 | `v6_engine.xml` / `at_jr913e.xml` | V6 エンジンのダイナモ試験 / 9 速 AT と車両 |
 | `planetary_gear.xml` / `double_wishbone.xml` / `control_arm.xml` | 遊星歯車 / サスペンションの加振試験 / PID の腕 |
 | `water.xml` / `ocean.xml` / `fluid.xml` | 水面の浮力 / 風浪の海 / 流体粒子のダム崩壊 |
@@ -408,7 +408,7 @@ LLM との往復は `assets/generated/last_chat.txt` に残るので、「なぜ
 - 機能を足した・挙動を変えたら CLAUDE.md の該当の章も直す（何を確認したか /
   していないかも書く）。
 - ビルドは **Release**。単体テスト（`tests/vehicle` `tests/softbody`
-  `tests/softcar` `tests/document` …）は Chrono / Filament 無しで回せるので、
+  `tests/document` …）は Chrono / Filament 無しで回せるので、
   該当の計算を触ったら回す（`tests/` はリポジトリに入っていない手元の物）。
 - **購入アセットを外部へ送らない**: `ConfidentialAssets/`・`assets/confidential/`・
   `assets/scenes/earthquake.xml` はライセンス品です。エージェントが読むと中身が
@@ -448,8 +448,8 @@ claude
 
 頼み方の例:
 
-- 「`softcar.xml` で車が壁に当たったときの潰れ方を見直して。網を触ったら
-  softcar_test を回して」
+- 「`softcar.xml` で車が壁に当たったときの潰れ方を見直して。雛形の網を作り直すなら
+  samples/softcar の gen_softcar で」
 - 「ビルドして web モードを別ポート（`web 8090 --scene audio`）で起動し、
   ブラウザで音源の Inspector が動くか確かめて。確かめたら止めて」
 - 「この変更を CLAUDE.md の該当の章に反映して、日本語でコミットして」
@@ -538,7 +538,7 @@ qwen
 
 ### エージェントに頼みやすい作業の単位
 
-- **純粋な計算の層**（`src/vehicle/` `src/softcar/` `src/fluid/` `src/formula/`
+- **純粋な計算の層**（`src/vehicle/` `src/nodebeam/` `src/fluid/` `src/formula/`
   `src/document/` `src/ui/` など）は Chrono も Filament も知らないので、単体
   テストだけで確かめられます。エージェントに任せやすい部分です。
 - **シーン文書・見本シーン**は XML なので、作って `/scene.xml` と起動ログの

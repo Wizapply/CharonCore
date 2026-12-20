@@ -98,8 +98,8 @@ PhysicsWorld.step(dt)
   2.7 → 5.0 ms と比例して重くなった（いまはボディ 7・0.3 ms・3.2 ms のまま）。描画の実体は
   物理スレッドから消せないので `retiredShapes_` / `retiredLights_` に預け、RENDER の
   `syncRenderables` / `syncLights` が片付ける。**番号をキーに実行状態を持つ係**は、物理スレッドの
-  `SceneComponent::onObjectsCleared`（車両・ソフトボディ車の実行状態と車輪 / 網の写し）と、
-  RENDER での `Scene::objectsEpoch()` の変化（プレハブの部品・ソフトボディ車の描画の実体）で
+  `SceneComponent::onObjectsCleared`（車両・ノード＆ビーム構造の実行状態と車輪 / 網の写し）と、
+  RENDER での `Scene::objectsEpoch()` の変化（プレハブの部品・ノード＆ビーム構造の描画の実体）で
   全部捨てる - 残すと同じ番号の新しい物が前の物の続きになる。番号で物を覚える係を足したら
   ここに入れる。シミュレート中の読込は流体粒子も作り直す（前のシーンの粒子は系と一緒に消える）。
 - **形・大きさ・質量の変更は剛体の作り直しが要る**（Chrono は形を後から変えられ
@@ -512,7 +512,7 @@ OpenXR の HMD（`server.mode="xr"`、下の「OpenXR モード」の項）が�
     （握りの中心から物の表面まで 6 cm 以内、中に入っていれば中心の近い物）、無ければ
     **指す向きのレイの先（10 m まで）**の物を選ぶ（当たりの形は `scene_detail::pickVolumes`
     = マウスのクリック `pickBoxAt` と同じ 1 か所。姿勢は latestPoses_、掴める物 = 生きている・
-    設計で固定でない・ソフトボディ車でない）。掴んだときの手との位置関係（手のローカルの
+    設計で固定でない・ノード＆ビーム構造でない）。掴んだときの手との位置関係（手のローカルの
     位置と向き）を覚え、離すまで「手 × その関係」の目標を `xrGrabs_`（`xrGrabMutex_` =
     末端のロック、0.5 s より古い目標は捨てる）へ書く。PHYSICS の `runEventGraph` が
     `collectXrGrabs` で OnGrab の候補に足し、文脈（`GraphContext::hand`）に目標の向きと手の
@@ -618,7 +618,7 @@ PC 無しで HMD の上で動かすための殻。2 つの版がある:
   1 秒に数万回まわってドライバのスレッドが追いつかず、PC で 1〜3 fps になった（待つと 165 fps）。
 - **物理なしの版**（`CHARON_XRVIEWER_ENGINE=OFF`、または Chrono が見つからないとき）:
   シーン文書を設計の姿勢のまま Renderer に置き（`ViewerScene`。ボディの形・プレハブの部品・
-  地面・ライト・環境光・`<visual>`。テレイン・水・流体・布・ソフトボディ・車両の組み込みの見た目・
+  地面・ライト・環境光・`<visual>`。テレイン・水・流体・布・ソフトボディ・車両の暗黙の車輪・
   ケーブル・パーティクル・UI・音は描かずログに件数）、OpenXR のループ（`XrViewerApp`）で
   両目を描く。Scene も Chrono も使わないので、`scene/SceneMath.h`（PhysicsWorld.h を引く）の式は
   Filament の行列で書き直してある。どちらの版も入口の口は同じ `xrviewer::run(Options)`
@@ -727,16 +727,26 @@ PC 無しで HMD の上で動かすための殻。2 つの版がある:
 `ondblclick=` に、説明の「クリック」を「ダブルクリック」に直す 1 か所（ui.js の UI の
 タイルも同じ `tile()` を通る。テレインとシーンは元からダブルクリック）。**プレハブ（🧩）の
 ダブルクリックは選択中のオブジェクトに付ける**（`attachPrefabTile` = 右クリックの
-「＋ 選択オブジェクトに付ける」と同じ `edit.prefab.attach`。未選択なら断る）。右クリックの
-メニューは従来どおり。
+「＋ 選択オブジェクトに付ける」と同じ `edit.prefab.attach`）。**未選択ならプレハブだけの物として
+カメラ正面に置く**（`placePrefab` = `edit.add {prefab}`。geom の無い固定のボディ・ローカル +Z を
+カメラの前向きへ・一番低い部品が地面に着く高さ = 物理スレッドの add が `prefabLocalBounds` で
+持ち上げる。右クリックの「📍 カメラ正面に置く」も同じ）。薄いグローバルのプレハブのタイルは
+`edit.lib.import` を送り終えてから同じ動き（`useLibraryPrefab`）。**ノード＆ビーム構造（🕸）のダブルクリックはカメラ正面に置く**
+（`edit.add {nodebeam}`。薄いグローバルのタイルは `edit.lib.import` を送り終えてから置く。
+下の「ノード＆ビーム構造」の章）。
 
-- **🧱 作成** … 組み込み（Box・球・Soft・Stairs・ライト・Ground・Terrain）。ダブルクリックで置く。
+- **🧱 作成** … 組み込み（Box・球・Soft・ライト・Ground・Terrain）。ダブルクリックで置く。
+  特定の用途の物は組み込みにせず、グローバルの雛形資産として出す（以前の 🚙 Soft Car = ノード＆
+  ビーム構造 `softcar`、以前の 🪜 Stairs = プレハブ `stairs`、以前エンジンが描いていた車の飾り =
+  プレハブ `car`）。
 - **📍 ローカル** … このシーンだけの物。中身がシーンの XML に入る: 宣言したメッシュ
-  （`<asset><mesh>`）・イベント / 計算式 / プレハブのうち file の無いもの。
+  （`<asset><mesh>`）・イベント / 計算式 / プレハブ / ノード＆ビーム構造のうち file の無いもの。
 - **🌐 グローバル** … 全シーン共通の物。中身が assets/ のファイル:
-  イベント（`assets/events/`）・計算式（`assets/formulas/`）・プレハブ（`assets/prefabs/`）・
+  イベント（`assets/events/`）・計算式（`assets/formulas/`）・プレハブ（`assets/prefabs/`。同梱 =
+  階段 `stairs`・箱の車体の車 `car`）・
+  ノード＆ビーム構造（`assets/nodebeams/`。同梱の雛形 = ソフトボディ車 `softcar`）・
   モデル（assets/ 以下の .glb / .gltf と、ガウシアンスプラッティングの .ply = 💠 のタイル。
-  web / scenes / events / formulas / prefabs /
+  web / scenes / events / formulas / prefabs / nodebeams /
   terrains / materials は見ない、2000 件まで）・テレイン・シーン。**このシーンで使って
   いる物は濃く（🌐 の印）、まだ使っていない物は薄く**（ダブルクリック = このシーンで使う =
   `edit.lib.import`。モデルはこのシーンに宣言して置く = `edit.mesh.add` を送り終えて
@@ -771,7 +781,9 @@ World タブの欄にパスを書く）。Chrono::Parsers の無いビルドで�
 上書き / 他のカメラ 403 / 種類違い 400 / Parsers 無しの URDF 400）、ブラウザで .glb を
 上げて置かれる・同名で上書きを聞く・パネルへのドロップ。
 
-**グローバルの計算式・プレハブはイベントの共通化と同じ流儀**（`src/scene/SceneLibrary.cpp`）:
+**グローバルの計算式・プレハブ・ノード＆ビーム構造はイベントの共通化と同じ流儀**（`src/scene/SceneLibrary.cpp`。
+ノード＆ビーム構造は `<nodebeam name file="nodebeams/x.xml"/>`・`readLibraryNodeBeam` /
+`resolveNodeBeamAssets`・`nodeBeamLibraryKind`）:
 シーンの XML は `<formula name file="formulas/x.xml"/>` / `<prefab name
 file="prefabs/x.xml"/>` の参照だけを書き（`FormulaGraphDesc::file` / `PrefabDesc::file`。
 子要素を書いても警告して読まない）、ファイルはルートがその要素の同じ書式
@@ -784,11 +796,11 @@ file="prefabs/x.xml"/>` の参照だけを書き（`FormulaGraphDesc::file` / `P
 （触っていないものは書き戻さない = 他のシーンの編集を巻き戻さない。読めなかった
 ものは覚えが無いので書かない = 空で上書きしない）。数式で書き直しても file は残る
 （`EditorState::replaceFormulaAsset`）。操作は `edit.lib.share / unshare / import /
-delete / refresh {kind: event|formula|prefab, name, overwrite}`（event は従来の
+delete / refresh {kind: event|formula|prefab|nodebeam|ui, name, overwrite}`（event は従来の
 `edit.event.*` へ回す）と `edit.mesh.add {file, name, scale}`（同じファイルの宣言が
 あれば何もしない。名前はファイル名、重なれば `_2` …）。一覧は
 `EditorState::refreshLibraries`（起動・共通化・削除・保存・ブラウザのタブに戻ったとき）、
-`/scene` の `library {events, formulas, prefabs, meshes}`、計算式とプレハブの JSON に
+`/scene` の `library {events, formulas, prefabs, nodebeams, meshes, ui}`、計算式とプレハブの JSON に
 `file`。UI はタイルの右クリックに「🌐 グローバルにする / 📍 ローカルにする」、薄い
 タイルに「このシーンで使う / グローバルから削除（ごみ箱。今のシーンが使っているものは
 断る）」。**注意**: XML の適用（📄 XML）とシーンの読込はグローバルのものをファイル
@@ -1208,14 +1220,18 @@ WheelController**。`<body>` に `<vehicle>` 節を書いたオブジェクト�
   段差向き）。**プレハブの collide 部品にも当てる**（下の「プレハブ」の章。
   物理の複合形状と同じ形なので、レイと接触で段の位置が食い違わない。
   一覧は `prefabVersion` が変わったときだけコピー）。**階段は専用の
-  オブジェクトではなくプレハブ**: アセットパネルの **🪜 Stairs**（`edit.add`
-  の `shape="stairs"`）は、プレハブ `stairs`（`builtinStairsPrefab` = 全段を
-  `collide="true"` の箱の部品として並べたもの。原点は**全体が収まる箱の
-  中心**、各段は床から段の高さまでの中実の箱）が無ければ `prefab.add`
-  （`parts` 付き）で作り、それを付けた **geom の無い固定ボディ**
-  （`ShapeKind::None`、下記）を `add` する（`BodyDesc::prefab` を JSON でも
-  受けるようにした）。置いたあとは「プレハブを編集」で段を動かせる。
-- **車輪と車体の飾りの描画はプレハブ**（下の「プレハブ」の章）。
+  オブジェクトでも組み込みでもなく、グローバルのプレハブ `assets/prefabs/stairs.xml`**
+  （全段を `collide="true"` の箱の部品として並べたもの。原点は**全体が収まる箱の
+  中心**、各段は床から段の高さまでの中実の箱）: アセットパネルの 🧩 stairs の
+  タイルを何も選ばずにダブルクリックすると、それを付けた **geom の無い固定ボディ**
+  （`ShapeKind::None`、下記）がカメラ正面に置かれる（上の「ローカルとグローバルの
+  アセット」の章）。置いたあとは「プレハブを編集」で段を動かせる。
+- **車輪と車体の飾りの描画はプレハブ**（下の「プレハブ」の章）。**エンジンが自分で描くのは
+  プレハブを付けていない車両の車輪（`<tire radius width>` の円柱）だけ**（`vehicleWheelPrefab`）。
+  キャビン・フロントガラス・ライト・スポークはグローバルのプレハブ `assets/prefabs/car.xml`
+  （寸法 1.4 × 0.5 × 4.2 m・2 軸・タイヤ半径 0.42 m の箱の車に合わせた部品。vehicle / terrain /
+  forest の車が付けている）で、以前 C++ の `builtinCarPrefab` が車体の寸法比で組んでいたものを
+  資産に出した（寸法の違う車は部品を動かすか写しを作って直す）。
   VehicleComponent は車輪の**車体ローカル**の姿勢（`VehicleModel::
   wheelLocalPoses`: 取り付け点・下がり・舵・回転角）を `visMutex_` 越しに
   渡す（`wheelLocalPoses()`）だけで、PrefabComponent が `Scene::latestPose`
@@ -1758,7 +1774,7 @@ Simulink の置き換えを目指す仕組みの第 1 段。**ノード式（�
   受け渡しは `Scene::postKey` / `takeKeyPresses`（モードの世代をまたいだ物は捨てる）、回数は
   ControlComponent の `keys_`（世代で空）。HMD のコントローラのボタンは未。
   **`scene:freeze`**（アクチュエータ）= 0.5 より大きい間、動く物（設計で固定・キネマティック・
-  ソフトボディ車でない物）を全部その場で固定する（`Scene::freezeDynamicBodies` → `setBodyFixed`、
+  ノード＆ビーム構造でない物）を全部その場で固定する（`Scene::freezeDynamicBodies` → `setBodyFixed`、
   速度 0）。0.5 をまたいだときだけ切り替え、戻すと設計の固定状態へ。イベントの SetFixed と同じ記録
   （`fixedTouched`）なので開始・停止・Reset でも戻る。積み重なった物は Core / NSC の反復ソルバの
   解き残しで細かく震え続ける（地震の部屋で 99 体中 34 体が 0.05〜0.14 m/s、位置は 1 mm 未満。反復
@@ -2230,8 +2246,14 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
   向きなので、そのまま使うと符号が逆で、全開の上げをコースト扱いにして同期しなかった）。
   油圧は充填（fill 秒は力が出ない）+ 一次遅れ。ロックアップは 2 速以上・18 km/h 以上、
   アイドル + 250 rpm を割ったら素早く開ける。
-- **文書は `<control>` の `<transmission>`**（`AtXml.h` の冒頭に全体）。`preset="jr913e"` で
-  JR913E の値から始めて書いた節だけ上書き。保存は常に全部を書く。読み込みは `clampAt` で
+- **文書は `<control>` の `<transmission>`**（`AtXml.h` の冒頭に全体）。**`preset="名前"` は資産
+  `assets/transmissions/<名前>.xml`**（同じ書式の `<transmission>` がルートのファイル。同梱 =
+  JATCO JR913E の `jr913e.xml`）の値から始めて、書いた節・属性だけを上書きする。ファイル自身も
+  preset を書ける（4 段まで・輪は断る）、読めない / 不正な名前は警告して既定値から。読み手は
+  `setAtPresetResolver` で差し替えられる（テスト用、既定 = `atPresetPath` を読む）。**特定の AT の
+  値は C++ に持たない**（以前の `jr913eDesc()` は資産に出した。資産経由で読んだ値は以前の関数と
+  書き出しが一致、at_jr913e の 8 秒のバッチ実行の CSV もバイト単位で一致）。同梱のシーンは中身を
+  全部書いているので preset を使っていない。保存は常に全部を書く。読み込みは `clampAt` で
   丸め、AtKinematics で構造を解いてつなぎ先の打ち間違い・段の拘束の過不足・等配できない
   歯数を warnings に出す。本体は `EditorState::transmissions()`（`transmissionVersion()`）。
   数値の編集は 📄 XML。網を作るのは開始・Reset・定義の変更・系の作り直し・つないだ剛体の
@@ -2540,7 +2562,7 @@ ControlComponent         … 制御器の shm:<名前>（センサ = 読む、�
   `buildSurface` で「操作できる物と今の様子」（パラメータと選択肢・メッセージの名前 =
   付いているイベントアセットの OnMessage・ボタン・車両の有無・時刻 / 一時停止 / 速さ・
   車の計測値・制御器の出力・変数・名前付きの物の位置、英文）を組む。計測値は main が
-  渡す `setRuntimeProbe`（PerfStats・PhysicsTuning・車両 / ソフトボディ車 / 制御器の
+  渡す `setRuntimeProbe`（PerfStats・PhysicsTuning・車両 / ノード＆ビーム構造 / 制御器の
   係から JSON）。実行は SceneOperator の切り離したスレッドで、コマンドは
   `Scene::postCommand`（キュー、INPUT スレッドが毎周 `takePostedCommands` で
   `dispatchCommand` へ流す = ブラウザから来たのと同じ道を通る）、メッセージは
@@ -3999,194 +4021,184 @@ Box / Soft Ball** タイルと Inspector の「ソフトボディ」節（チェ
 - **未**: 部分的な固定（上面だけ留める等）、粒子以外の当たり形状、
   破断・塑性、他のソフトボディへのジョイント、四面体メッシュ。
 
-## ソフトボディ車（BeamNG 風のノード＆ビーム。`src/softcar/` + `components/SoftCarComponent`）
+## ノード＆ビーム構造（汎用のソフトボディ。`src/nodebeam/` + `components/NodeBeamComponent` + `scene/SceneNodeBeam.cpp`）
 
-車全体を**ノード（質点）とビーム（ばね + ダンパ + 塑性 + 破断）の網**で作り、独自の
-ソルバで積分する車（BeamNG の jbeam と同じ考え方）。`<body>` に `<softcar/>` を書いた
-オブジェクト（`BodyDesc::hasSoftCar` / `softcar` = `softcar::SoftCarDesc`）が対象で、
-ぶつければ前が潰れたまま残り、強く当てればビームがちぎれ、サスのアームが切れれば
-車輪が外れる - どれも作り込んだ壊れ方ではなく網の結果。見本は
-`assets/scenes/softcar.xml`（ジャンプ台・箱の山・固定の壁・追従カメラ）、UI は
-アセットパネルの **🚙 Soft Car** タイル（`edit.add {shape:"none", softcar:{enabled:true}}`、
-カメラ正面の地面に置く）と Inspector の「ソフトボディ車」節。剛体の車両
-（上の「車両」の章 = レイキャスト式）とは別物で、併用はしない（`clampBody` が
-hasVehicle / hasSoft を落とす）。
+質点（ノード）を、ばね + ダンパ + 塑性 + 破断を持つビームで結んだ網を独自のソルバで積分する
+**汎用のソフトボディ**（BeamNG の jbeam と同じ考え方）。**エンジンは何の形かを知らない**: 網の形・
+質量の配り方・剛性は全部**資産**（`<nodebeam>`。プレハブと同じ流儀の名前付きアセット、グローバルなら
+`assets/nodebeams/<名前>.xml`）が持ち、`<body>` の `<nodebeam name/>` で付けた物がシミュレート中に
+へこみ・ちぎれ・車輪が外れる - どれも作り込んだ壊れ方ではなく網の結果。**ソフトボディ車はこの資産の
+1 つ**（下の「ソフトボディ車の雛形」）。以前はエンジンに組み込みの `<softcar>` 節（寸法から網を毎回
+作る・Inspector の専用節）だったが、汎用の網 + 編集できる資産に置き換えた（2026-12-20）。
 
 ```
-SoftCarDesc（寸法・硬さ・サス・タイヤ・エンジン）
-  -> softcar::buildCar        （SoftCarBuilder.cpp: 網を組む。純粋）
-  -> softcar::Solver          （SoftCarSolver.cpp: 2000 Hz 以上で積分。純粋）
-       力: 重力・ビーム・空気抵抗・駆動 / 制動トルク
-       接触: 地面の面・テレイン・シーンの剛体（箱・球・プレハブの collide 部品）
-  -> SoftCarComponent（PHYSICS）: 剛体へ反力・代理のボディを当てはめた姿勢へ置き直す
-  -> SoftCarComponent（RENDER）: 塗装・ガラス・タイヤを変形メッシュで描く
+資産 <nodebeam>（NodeBeamDesc = ノード・ビーム・車輪・<powertrain>・<steering>・<flexbody>）
+  ├ nodebeam/NodeBeamXml   … 文書（シーンの <asset> とライブラリのファイルが同じ書式）
+  ├ nodebeam/NodeBeamSolver… 2000 Hz 以上で積分（純粋）
+  │     力: 重力・ビーム・空気抵抗・駆動 / 制動トルク
+  │     接触: 地面の面・テレイン・シーンの剛体（箱・球・プレハブの collide 部品）
+  ├ nodebeam/FlexBody      … glTF の頂点を網に結び付ける見た目（読み込みは FlexMeshFile = cgltf）
+  └ nodebeam/NodeBeamEdit  … 構造編集（ノード / ビームの追加・削除と番号の付け替え・役割ごとの倍率）
+NodeBeamComponent（PHYSICS）: 積分・剛体へ反力・代理のボディを当てはめた姿勢へ置き直す
+NodeBeamComponent（RENDER）: flexbody を変形メッシュで描く・構造編集モードの線と印
+Scene（SceneNodeBeam.cpp）: edit.nodebeam.*・ギズモでノードを動かす・/scene の JSON
 ```
 
-- **`src/softcar/` は Chrono も Filament も知らない**（`vehicle::Vec3 / Quat` を使う。
-  vehicle/ と同じ方針）。`SoftCarTypes.h`（設計値・`clampSoftCar`・`operator==`）、
-  `SoftCarStructure.h`（網: Node / Beam / Hydro / Wheel / Tri）、`SoftCarBuilder`、
-  `SoftCarSolver`、`SoftCarXml.h`（ヘッダだけ = 文書層のテストに .cpp を足さない）。
-  パワートレインは `vehicle::Powertrain` をそのまま使う（エンジン・自動クラッチ・
-  自動変速・リバース・デフ）。
+- **`src/nodebeam/` は Chrono も Filament も知らない**（`vehicle::Vec3 / Quat` を使う。flexbody の
+  glTF の読み込み `FlexMeshFile.cpp` だけ cgltf = `core/CgltfPrefix.h` の wiz_ 付きの名前で、実装は
+  `physics/MeshCollision.cpp` の 1 か所）。`NodeBeamTypes.{h,cpp}`（設計値・`clampNodeBeam`・
+  `samePhysics`・`frameNodes`・`restBounds`）、`NodeBeamXml`、`NodeBeamSolver`、`FlexBody`、`NodeBeamEdit`。
+- **資産の書式**（`NodeBeamXml.h` の冒頭が正）: `<nodebeam name rate drag frame>` の中に
+  `<powertrain torque maxrpm final center diffs="open lsd">`（任意。vehicle::Powertrain = エンジン・自動
+  クラッチ・自動変速・デフを driven の車輪へ）・`<steering speed rate>`・`<node pos mass friction radius
+  collide group>`（**並び順が番号**）・`<beam a b k c rest deform strength role kind lo hi steer>`・
+  `<wheel hubin hubout tread rows axle driven brake handbrake>`・`<flexbody mesh groups wheels tint>`。
+  既定値と同じ属性は書かない。rest = 0 は静止位置の距離（予圧なし）、`kind="bounded"` は [lo, hi] の
+  外だけ効く（バンプストップ）、`steer="舵 -1 の長さ 舵 +1 の長さ"` のビームは舵で自然長が変わる
+  （hydro）。`role` は body / tire / arm / spring / bump / axle（損傷の数え方・車輪の付け根の判定・
+  一括の倍率の単位）。**車輪の部品**（`Node::wheel`、文書には書かない）はハブとトレッドと、そこから
+  axle のビームで（何段でも）つながったノード（= ナックル）を `clampNodeBeam` が付け直す。arm の
+  ビームのうち車輪の部品につながるものが全部切れたら、その車輪の spring / bump も切る（車輪が外れる）。
+  上限 2 万ノード・10 万ビーム・32 輪・flexbody 16。壊れた参照（範囲外・同じノード 2 回）のビーム・
+  車輪は落として warnings。シーンの文書では `<asset>` に `<nodebeam name file/>`（グローバル = 参照
+  だけ）か中身ごと（ローカル）、`<body>` に `<nodebeam name rgba/>`（rgba = flexbody の tint の色）。
+  **旧書式の `<softcar>`** は警告して `<nodebeam name="softcar"/>` に読み替え、宣言が無ければ
+  `<nodebeam name="softcar" file="nodebeams/softcar.xml"/>` を足す（寸法などの属性は使わない）。
+- **代理のボディ**: 付けたオブジェクトは **geom の無い固定のフレーム**（`clampBody` が shape /
+  collision = None・fixed = true に揃え、車両・粒子のソフトボディとは併用しない）。係が毎ステップ
+  `placeBody` で**構造のノードに当てはめた姿勢**（重心 + Müller らの反復による最小二乗の回転。前の回転
+  から温める）へ置き直すので、Chrono 側から見れば普通のオブジェクト: イベントのカメラ追従
+  （`follow_car`）・制御器の `body:<名前>.x`・選択（`Scene::pickBoxAt` が資産の静止位置の外接箱で
+  当てる = `pickVolumes` の nodeBeamBounds）・ギズモ・階層一覧（🕸）・保存の番号の詰め。当てはめる
+  ノードは車輪以外（`frame` の群があればその群 = `frameNodes`）。原点は資産のローカルの原点。
+  速度は 0 のまま（固定の物）なのでセンサの vx などは読めない（未）。マウスの掴みも効かない（未）。
+- **1 サブステップ**（`NodeBeamSolver.h` の冒頭が正）: 力（重力・ビーム・空気・車輪の
+  トルク）→ 速度 → **接触（速度の段階）** → 位置。陽解法（半陰的オイラー）なので刻みは網の硬さで
+  決まる: `init` が M⁻¹K と M⁻¹C の最大固有値（べき乗法、80 回）から dt² λk + 2 dt λc ≤ 3 になる
+  刻みを見積もり、資産の `rate`（既定 2000 Hz）より細かくする必要があれば自動で上げる（上限 6000 Hz）。
+  - **塑性**: ひずみが `deform` を超えたら自然長をその分だけ動かす（`scale` = 自然長の倍率。hydro は
+    設計の長さ × scale なので、曲がったアームは舵を切っても曲がったまま）。
+  - **破断**: 設計の自然長から `strength` を超えて**伸びた**ビームは切れる（縮みでは切れない = 潰れる）。
+  - **接触は速度の段階で解く**: いまの位置でめり込んでいたら外へ戻る法線速度を足し（Baumgarte:
+    1 サブステップにめり込みの 20%、上限 2 m/s）、めり込んでいなければこの速度で進んだ先がめり込まない
+    分だけ法線の速度を足し、接線の速度を μ dvn まで止める（速度レベルのクーロン摩擦 = 止めた物は坂でも
+    滑らない）。動く剛体（`Collider::tag >= 0`）には同じ力積を逆向きに返し、**質量のある動く形とは換算
+    質量で分け合う**（無いと 25 kg のノード 1 個が 20 kg の箱を自分より速く押し出した）。
+  - **車輪の角速度はトレッドの速度から測る**（ハブ軸まわりの角運動量 ÷ 慣性）。駆動 / 制動トルクは
+    トレッドのノードへ接線方向の力として掛け、反トルクは構造のノード全体へ剛体を回す形で返す（付け根の
+    arm が全部切れた車輪は返さない、arm の無い車輪 = 構造と一体なら返す）。制動の上限は車輪ごとの
+    `brake` × ブレーキ + `handbrake` × ハンドブレーキ、止まりかけたら回転角を覚えて戻すばね（静止摩擦の
+    代わり）。車輪の左右（ハブの外側が ±X）は静止位置から決める。
+  - 駆動系（`<powertrain>` があるときだけ）: 軸の数 = 車輪の `axle` の最大 + 1、軸の前後の位置 = その
+    軸のハブの平均（前 = -Z）、デフは `diffs` の軸ごと。無ければ車輪は転がるだけで、ブレーキは入力を
+    そのまま使う。舵は `<steering>`（速度 `speed` で上限が半分、`rate` で動く速さ）。
+  - 速度 300 m/s で丸める安全弁、NaN は `failed()` = 係が設計の姿勢から作り直す。
+- **作り直しの合図**: シミュレートの開始・Reset（`runGeneration`）・**網に効く**資産の変更
+  （`samePhysics` = ノード・ビーム・車輪・駆動系・舵・刻み。flexbody は比べない）・積分の失敗。係は
+  資産の写しを `EditorState::nodeBeamVersion()` が変わったときだけ取り直す。エディタに戻ると実行状態を
+  捨てる。描画へ渡す写しには世代と作り直しの番号を付け、今の世代でない写しは描かない・番号が違う
+  写しどうしは補間しない。
+- **当たる相手**（物理 1 ステップに 1 回、外接球 + 進む距離 + 1 m の内側だけ集める）: 地面の面
+  （置き場所の面と広さ、`groundEnabled` のときだけ）・テレイン（当たり判定があるときだけ）・シーンの
+  剛体（箱 = 向き付きの箱、球、凸包と三角メッシュ = `Scene::meshHalfExtents` の外接箱、プレハブの
+  collide 部品）。動く剛体には質量を渡してサブステップの間も受けた力積で速度を上げ、反力は力 + 力の対で
+  `applyForceAtPoint`。**見ないもの（未）**: 粒子のソフトボディ・他のノード＆ビームの物・自己衝突・
+  ケーブル・水面 / 流体。
+- **見た目は flexbody**（`FlexBody.h` の冒頭が正。BeamNG の flexbody）: 網は粗いので、見た目は glTF の
+  メッシュにして各頂点を網に結び付ける。既定は**近くのノード 3 つの斜交座標**（p = n0 + a e1 + b e2 +
+  c ê3、候補は `groups` の群 = 空なら車輪以外の全ノード、組の最小の間隔 = 候補の最近接距離の中央値の
+  3 割、一直線に近い組は避ける）、`wheels="true"` は**一番近い車輪**のハブの軸の点とトレッドの隣り合う
+  列の弦の点を半径の倍率で結ぶ（半径はトレッドの節点の半径を補間 = 丸いまま回る。行は hubIn → hubOut を
+  rows − 1 等分）。結び付けは静止位置で解く = 網を剛体のまま動かせば頂点もそのまま付いてくる（誤差 1 µm
+  未満）。**描画**（RENDER の onRender、オブジェクト一覧のロックの中）: プリミティブごとに
+  `Renderer::addSoftShape`（滑らかな法線）、色と材質は glTF の材質（baseColorFactor・metallic・
+  roughness・emissiveFactor × KHR_materials_emissive_strength）、**`tint` の名前の材質は置いた物の
+  色・材質**（Inspector の色・イベントの SetColor が効く）。ノードの静止位置・群・車輪・flexbody が
+  変わったら結び付け直す（ビームだけの変更では結び付け直さない。構造編集で見た目を隠している間は
+  結び付けを遅らせる）。読めない glTF は LOGW を 1 回で描かない。シミュレート中は物理パスの間を
+  補間したノード、エディタは設計の網を代理の姿勢へ置いたもの。
+- **構造編集モード**（プレハブ編集モードと同じ作り。プレハブ編集とは排他）: オブジェクトの右クリック
+  →「🕸 構造を編集」（Inspector のオブジェクトの「🕸 構造を編集」も）= `edit.nodebeam.open`。状態は
+  `EditorState::nodeBeamEditObject()`、映像ヘッダーに「◀ 戻る」（Esc でも）。その間は見た目を隠し
+  （`edit.nodebeam.skin` で出せる）、**ビームの線（青）・選んだノードのビーム（水色）・ノードの印（橙の
+  十字）・選んだノード（黄）**を細線セットでエディタカメラのビューに重ねる。**ビューのクリックは
+  ノードだけを選ぶ**（GizmoComponent の `pickNode` = 投影した距離、選択は `SelKind::Node`）、ギズモの
+  対象の種類 7 = ノード（移動だけ。回転・拡縮は移動に丸める）で、ドラッグは `Scene::moveNodeBeamNode` が
+  設計の姿勢で資産のローカルへ直す。Inspector（`secNodeBeam`、`web/nodebeam.js`）: 資産の情報・
+  「＋ ノード」（選んだノードの写しを隣に）・「⧉ 複製して改造」（このシーン専用の写しを作って付け
+  替える = 雛形を壊さない）・選んだノードの位置 / 質量 / 摩擦 / 当たりの半径 / 当たる / 群・
+  「⟷ ビームを張る…」（次に選んだノードとの間に張る。硬さは隣のビームから写し、ばね定数は長さに反比例）・
+  つながったビームの k / c / へこみ / 破断 / 役割（相手のノードをクリックで選び直す）・役割ごとの倍率
+  （k / c / へこみやすさ / ちぎれにくさ）・駆動系と舵の数値・車輪ごとの駆動 / ブレーキ / ハンドブレーキ・
+  刻みと空気抵抗。Delete で選んだノードを消す（つながったビーム、ハブ・トレッドなら車輪ごと消えて番号が
+  詰まる）。flexbody・群の残りは 📄 XML。シミュレートに入る・物が消える・資産が消えると抜ける。
+- **コマンド**（EditorComponent が Op へ積み、`Scene::applyNodeBeamOp` が物理スレッドで実行。編集は
+  `EditorState::replaceNodeBeamAsset` で資産ごと差し替える）: `edit.nodebeam.open {index} / close /
+  skin {on}`、`add {name, from}`（from = 複製元、無ければ空の資産）・`remove {name}`・`attach {index, name}`・
+  `detach {index}`、`set {asset, rate, drag, frame, powertrain{enabled torque maxrpm final center},
+  steering{speed rate}, wheel{index driven brake handbrake axle}}`、`node.add {asset, index, pos}`・
+  `node.set {asset, index, pos mass friction radius collide group}`・`node.remove`、`beam.add {asset, a, b}`・
+  `beam.set {asset, index, k c rest deform strength role bounded lo hi}`・`beam.remove`、`role {asset, role,
+  k c deform strength}`（asset を省くと編集中の資産）と `select.node {index}`。`edit.add {shape:"none",
+  nodebeam:"名前"}` がカメラ正面の地面に置く。グローバル / ローカルはライブラリの共通の口
+  `edit.lib.share / unshare / import / delete {kind:"nodebeam"}`（`Scene::nodeBeamLibraryKind`、保存は
+  変わったものだけ書く）。`/scene` の `nodebeams`（資産の一覧）・`library.nodebeams`・`nodebeamEdit`
+  （構造編集の中身 = 役割ごとの本数・車輪・flexbody・選んだノードとつながったビーム 64 本まで）・
+  objects / selected の `nodebeam`（名前）。
+- **UI**: アセットパネルの 🕸 タイル（ローカル / グローバル。ダブルクリック = カメラ正面に置く、薄い
+  グローバルのタイルはこのシーンで使ってから置く。右クリック = 置く・選択オブジェクトに付ける・複製・
+  グローバル / ローカル・削除）、何もない所の右クリックに「🕸 新しい（空の）ノード＆ビーム構造…」、
+  オブジェクトの右クリックに「🕸 構造を編集 / ノード＆ビーム構造を外す」、Inspector のオブジェクトに
+  付いている構造の名前と案内（剛体の車両・粒子のソフトボディの欄は隠す）。
+- **入力は剛体の車両と同じ `drive` コマンド**（W / S / A / D・Space・ゲームパッド）。係は `drive` を
+  **消費しない**ので、剛体の車両とノード＆ビームの物が同じ入力で走る。計測値は `/stats` の `nodebeam`
+  （速度・rpm・ギア・損傷・へこんだ / 切れたビームの数・付いている車輪 / 車輪の数・駆動系の有無・
+  ノード / ビーム数・刻み・計算時間）で、駆動系があって剛体の車両が無ければ `vehicle` にも同じ値を
+  入れる（オーバーレイの「car」欄に damage が出る）。
+- **確認（2026-12-20、Windows・Release）**: スクラッチの単体テスト（雛形の XML の往復が文字列まで一致、
+  静置で 1.07 cm 沈んで釣り合う・全開で 0→93 km/h 10.1 s・105 km/h から 41 m で止まる = 組み込みだった
+  頃の数字と同じ、flexbody を網と一緒に剛体のまま動かして頂点のずれ 1 µm 未満）。web モード（softcar.xml）:
+  警告 0 件で読める・flexbody の見た目で描ける・8 秒の全開で 82 km/h（実時間 1.00 倍・1 ステップ
+  1.3 ms）・箱の山に当たってへこむ・地面の外で落ちる、構造編集モード（右クリックで入る・網とノードの
+  線・ノードのクリックで選んでギズモの Y で 0.32 m 動かす・Inspector・Esc で抜ける）、複製して改造
+  （このシーン専用の写しに付け替わり、/scene.xml に中身ごと入る）、ノードの追加 / 削除・ビームを張る /
+  変える / 消す・役割ごとの倍率・駆動系の数値を変えて走らせる、旧書式の `<softcar>` を警告 1 件で
+  読み替える。**未確認**: グローバルにする / ローカルにする / ライブラリから使うの往復（共通の口なので
+  プレハブと同じ）、XR ビューア（エンジン版）のビルド。
+- **未**: ノード＆ビームの物どうし・自己衝突、粒子のソフトボディとの接触、ちぎれたパネルの分離
+  （三角形は残って伸びる）、タイヤのパンク・空気圧、ABS / TCS、制御器との接続（センサ・
+  アクチュエータ）、マウスの掴み、複数スレッドでの積分、構造編集での複数選択・範囲選択・ノードの
+  複製の一括・車輪 / flexbody の追加の UI（いまは 📄 XML）、シミュレート中のビームの損傷の表示
+  （以前の「ビームを表示」は構造編集モードに置き換えた）。
+
+### ソフトボディ車の雛形（`assets/nodebeams/softcar.xml` + `samples/softcar/`）
+
+見本は `assets/scenes/softcar.xml`（ジャンプ台・箱の山・固定の壁・追従カメラ）。雛形の資産
+（256 ノード・1480 ビーム・4 輪・`<powertrain>`・舵で伸縮するタイロッド）と見た目
+（`assets/models/softcar/body.glb` = 塗装 `paint`・窓・樹脂・ライト、`wheels.glb` = タイヤと
+ホイール）は **`samples/softcar/` の道具 `gen_softcar`** が寸法と硬さから書き出したもの（エンジンの
+ビルドには入らない。手順は同じフォルダの README）。中身は以前エンジンに組み込みだった生成器:
 - **網の作り**（`SoftCarBuilder.h` の冒頭の図が正）: 車体は前後に `sections` 個（既定 12）の断面を
-  並べ、各断面は 8 ノードの輪（フレーム 2・シル 2・ベルトライン 2・屋根 / ボンネット 2）。
-  断面の中は全ノードの組、隣の断面とは同じ番号と隣の番号（せん断）、1 つおきとは
-  同じ番号（曲げ）。ばね定数は**長さに反比例**（0.5 m の棒が `stiffness`）。質量は
-  前 30% を 1.6 倍、断面の中は床ほど重く屋根ほど軽く配る（一様だと重心が 0.7 m と
-  高すぎて、ハンドブレーキ旋回で横転した。いまは約 0.55 m）。
-  車輪 = ハブ 2 点 + トレッドの輪 2 列（`treadNodes` 個ずつ）で、トレッドは両方の
-  ハブへスポーク（空気圧の代わりの径方向ばね）で結ぶ = 輪はハブの軸まわりに自由に
-  回る（軸受）。周方向のビームはスポークの 24 倍硬い（`kHoop` = スチールベルト。回る
-  トレッドの遠心力を輪の張力で受け、車軸へ流さない）。車輪の質量は車軸の 2 点に 20% ずつ・
-  ナックルの残り 3 点に 15%・トレッドに 45%。
-  **サスはダブルウィッシュボーン**（`SoftCarBuilder.cpp` の「ナックル」「ダブルウィッシュ
-  ボーン」の注記が正）: ナックル = 車軸の 2 点 + キングピンの上の点 + 後ろのナックルアーム +
-  前の点の**固い 5 点**（全組を `kArm × 2.5` のビームで結んだアップライト）。下のアーム =
-  内側のハブ → 床のフレームの前後 2 点、上のアーム = キングピンの上 → 車体の内側の
-  サスタワー（前後 2 点、下より短い = バンプでネガティブキャンバー）、タイロッド =
-  ナックルアーム → 内側のラックの点（横向き）。アームは `max(2.4e6, stiffness × 3.6)`。
-  タワーとラックは車体のノード（姿勢の当てはめに入る）だが外板ではない（`shellNodes`
-  に入れない = 見た目のメッシュは結び付けない）。ナックルの内側の 3 点とタワー・ラックは
-  **当たり判定なし**（`Node::collides`。車輪や車体の内側に隠れる部品）。
-  **「タイヤの回転軸が違う」の正体**だった以前の形: 「ハブ 2 点 → フレーム 2 点」の
-  スイングアームは 4 本がほぼ同じ高さの面に並び、車軸の傾きが 2 次でしか止まらず走ると
-  キャンバーが 20〜30° 付いた。タイロッドを車軸の線上の外側のハブにつないだ版は、外輪を
-  切った所で長さが極大になって舵が効かず、無負荷では車輪が裏返った。駆動の反トルクを
-  サスの付け根 2 点の力の対で返していた版は床がたわんで後輪のトーが 4〜6° 振れた。
-  いまはキャンバー 1° 以下・全開加速中のトー 1.5° 以下・据え切り 24° 以上（`softcar_test`
-  の 5b が見張る）。
-  コイルばねとバンプストップ（`BeamKind::Bounded` = [lo, hi] の外だけ効く）は内側の
-  ハブ ⇄ ベルトライン。**ばねの予圧は設計の姿勢が 1G の釣り合いになるように**、機構
-  （ナックルの 5 点・拘束 14 本 = 剛体 9 + アーム 4 + タイロッド）を 1 次で解いたモーション
-  比（ばねの縮み ÷ 車輪の上下）と仮想仕事から出す（ばね定数は `suspStiffness / 比²` =
-  文書の値は車輪で見た剛性）。前輪のタイロッドは **hydro**（舵で自然長が変わるビーム。
-  舵 −1 / 0 / +1 の長さを持ち間は直線）で、長さはナックルをキングピン（内側のハブ → 上の
-  点）のまわりに回したときのナックルアームとラックの距離（アッカーマン付き）。
-- **1 サブステップ**（`SoftCarSolver.h` の冒頭が正）: 力（重力・ビーム・空気・車輪の
-  トルク）→ 速度 → **接触（速度の段階）** → 位置。陽解法（半陰的オイラー）なので刻みは
-  網の硬さで決まる: `init` が M⁻¹K と M⁻¹C の最大固有値（べき乗法、80 回）から
-  dt² λk + 2 dt λc ≤ 3 になる刻みを見積もり、`rate`（既定 2000 Hz）より細かくする必要が
-  あれば自動で上げる（上限 6000 Hz。以前の Gershgorin の上界は実際の 1.5〜2 倍で刻みを
-  細かくしすぎた。既定の車 = 断面 12・256 ノード・1480 ビームで約 4700 Hz・1 台 1.5〜
-  1.7 ms / 物理ステップ）。
-  - **塑性**: ひずみが `deform` を超えたら自然長をその分だけ動かす（`scale` = 自然長の
-    倍率。hydro は設計の長さ × scale なので、曲がったアームは舵を切っても曲がったまま）。
-  - **破断**: 設計の自然長から `strength` を超えて**伸びた**ビームは切れる（縮みでは
-    切れない = 潰れる）。アームは deform 0.05・strength 0.3、車軸は 0.08・0.5。
-  - **接触は速度の段階で解く**: いまの位置でめり込んでいたら外へ戻る法線速度を足し
-    （Baumgarte: 1 サブステップにめり込みの 20%、上限 2 m/s。位置をその場で押し出すと
-    押し出したぶんビームが縮んで跳ね返り、エネルギーが増えた）、めり込んでいなければ
-    この速度で進んだ先がめり込まない分だけ法線の速度を足し（dvn）、接線の速度を μ dvn
-    まで止める（速度レベルのクーロン摩擦）。**位置を先に進めてから速度を消すと、接線の
-    変位 F_t h² / m が毎サブステップ残って、止めた車が坂をじわじわ滑った**（15° で
-    0.43 m/s。初版で踏んだ）。動く剛体（`Collider::tag >= 0`）には同じ力積を逆向きに
-    返す（`reactions`）。**質量のある動く形とは換算質量で分け合う**（ノードの速度の変化を
-    M / (m + M) 倍、残りは形の速度へ）。めり込みの予測も相対速度で見る。どちらも無いと
-    25 kg の前端のノード 1 個が 20 kg の箱を自分より速く押し出し、次のノードが逃げていく
-    箱に同じ力積をもう一度渡して、50 km/h で当てた箱が 33 m/s で飛んだ。
-  - **車輪の角速度はトレッドの速度から測る**（ハブ軸まわりの角運動量 ÷ 慣性）。駆動 /
-    制動トルクはトレッドのノードへ接線方向の力（m_k (a × r_k) T / I = 輪が一様に回る形）
-    として掛け、反トルクは車体のノード全体へ剛体を回す形（f = m (τ × r) / I）で返す
-    （付け根 2 点の力の対では床がたわんでトーがずれた。アームが全部切れた車輪は返さない）。
-  - **制動に静止摩擦の項**: 「この刻みで ω を 0 にするトルク」だけでは係数 I / h の
-    粘性ブレーキになり、坂で止めた車が ω = T h / I で転がり続けた（2.8 cm/s）。止まり
-    かけたら（|ω| < 1 rad/s）車輪のハブに対する回転角（ω の積分）を覚え、そこへ戻す
-    ばね（I × 3e4、固有角振動数 ≈ 170 rad/s）を足す。容量を超えたら滑っている = 捨てる。
-  - 入力のなまし（ペダル 6/s・舵 3.5/s）と速度感応の舵（18 m/s で半分）。速度 300 m/s で
-    丸める安全弁、NaN は `failed()` = 係が設計の姿勢から作り直す。
-- **代理のボディ**: ソフトボディ車のオブジェクトは **geom の無い固定のフレーム**
-  （`clampBody` が shape / collision = None・fixed = true に揃える）。係が毎ステップ
-  `placeBody` で**車体のノードに当てはめた姿勢**（重心 + Müller らの反復による最小二乗の
-  回転。前の回転から温める）へ置き直すので、Chrono 側から見れば普通のオブジェクト:
-  イベントのカメラ追従（`follow_car` がそのまま効く）・制御器の `body:<名前>.x`・選択
-  （`Scene::pickBoxAt` が外形の箱で当てる）・ギズモ・階層一覧（🚙）・保存の番号の詰め。
-  原点は**床の中心の真下の地面**（y = 0 に置けば立つ）。速度は 0 のまま（固定の物は
-  `setBodyVelocity` が何もしない）なので、センサの vx などは読めない（未）。
-  マウスの掴み（pickup）は固定の物なので効かない（未）。
-- **作り直しの合図**: シミュレートの開始・Reset（`runGeneration`）・**網に効く**設計値の
-  変更（`SoftCarDesc::samePhysics` で比べる = 走行中に Inspector で質量や剛性を触るとその車は
-  設計の姿勢から作り直し、へこみも直る）・積分の失敗。**色とビームの表示は見た目だけ**なので
-  比べない（以前は `operator==` で比べていて、ぶつけた後に「ビームを表示」を入れるとへこみが
-  消えた）。エディタに戻ると実行状態を捨てる。描画へ渡す写しには世代（`runGeneration`）と
-  作り直しの番号を付け、今の世代でない写しは描かない（一時停止中の Reset で、物理が進まない
-  まま前の走行の潰れた車が残っていた）・番号が違う写しどうしは補間しない。
-- **車輪が外れる**: 車輪の最後のアームが切れたら、その車輪のばねとバンプストップも切る
-  （ばねは破断しない作りなので、残すと車輪がばねで車体につながれたまま引きずられた）。
-- **当たる相手**（物理 1 ステップに 1 回、車の外接球 + 進む距離 + 1 m の内側だけ集める）:
-  地面の面（置き場所の面、`groundEnabled` のときだけ）・テレイン（当たり判定があるとき
-  だけ = 剛体と同じ条件。格子のローカルで `heightAt` / `normalAt`）・シーンの剛体
-  （箱 = 向き付きの箱、球 = 球、凸包と三角メッシュ = `Scene::meshHalfExtents` の外接箱
-  （取れなければ当てない。以前は原点の球にしていて、三角メッシュの坂を素通りした）、
-  プレハブの collide 部品）。**ソフトボディ車の代理には当たり判定の部品を付けない**
-  （`Scene::collisionShapes` が空を返す。固定の代理の部品は別の固定ボディになり、代理を
-  置き直しても設計の場所に見えない壁として残るため。プレハブは見た目の飾りとしてだけ付く）。動く剛体は速度と角速度で
-  サブステップの間だけ平行移動させて見て、反力は**力 + 力の対**で `applyForceAtPoint`
-  （PhysicsWorld にトルクの口が無いため。制御器の `torqueAsCouple` と同じ作り）。
-  **動く剛体には質量を渡す**（`Collider::mass`）: サブステップの間も受けた力積で形の速度を
-  上げて進める。これが無いと物理 1 ステップ（約 37 サブステップ）の間は形が「無限に重い
-  壁」になって、20 kg の箱が車より速く 100 m 以上飛んだ（実機の見本で踏んだ）。
-  **地面の面は物理の床と同じ広さ**（`Collider::extent` = `Scene::groundHalf`）で、外では
-  車も落ちる（無限の面にしていたら、箱は床の外へ落ちるのに車は宙を走った）。
-  **見ないもの（未）**: 粒子のソフトボディ・他のソフトボディ車（車どうしの衝突）・
-  自分自身（自己衝突。BeamNG は三角形で持つ）・ケーブル・水面 / 流体。
-- **見た目は網とは別の細かいメッシュ**（`SoftCarMesh.{h,cpp}` = BeamNG の flexbody）。
-  網は 8 ノードの輪を並べただけで、そのまま三角形にすると箱に見えたので、寸法から車の
-  形を曲線で作る: 屋根の線（鼻先・ボンネット・フロントガラスの傾斜・屋根・リアガラス・
-  トランク・尻。単調 3 次エルミート補間 = 波打たない）、平面の角の丸み、断面 22 点
-  （床・シル・ドアのふくらみ・肩・窓のタンブルホーム・屋根の丸み）、ホイールアーチ
-  （車輪の上の裾を円弧で持ち上げる）、前後の面（横の帯の格子で、面の高さに対する割合で
-  バンパー・グリル・前照灯・尾灯を割り当てる）。車体の頂点は**近くの車体ノード 3 つの
-  斜交座標**（p = n0 + a e1 + b e2 + c ê3、ê3 = 面の法線 × √(|e1||e2|)）で結び付けて
-  あるので、網がへこめば見た目も同じだけへこむ。タイヤはトレッドのノードの輪を角度で
-  補間した点とハブの軸を半径の倍率で結ぶ（断面のプロファイル = サイドウォールの丸み・
-  リム・ホイールの円盤。半径は節点の半径を補間して円に戻す = 多角形に見えない）。
-  既定の車で約 9100 三角形・6700 頂点、群は 7 つ（塗装・ガラス・樹脂・前照灯・尾灯・
-  タイヤ・ホイール）。法線は滑らか（隣の三角形の面積の重み付き）。面積 0 で捨てた三角形の
-  頂点は最後に詰める。粗い外皮（`Structure::tris`）は描画には使っていない。
-- **描画は RENDER スレッドの onRender**（オブジェクト一覧のロックの中）: 網と見た目の
-  メッシュを設計値から組み直し（`buildCar` + `buildCarMesh`、物理と同じ重力 9.81 で組む =
-  同じ網）、群ごとに `Renderer::addSoftShape` のスロットを 1 つ。シミュレート中は物理
-  パスの区切り（`onPhysicsPassEnd`）の前回 / 今回を `renderAlpha` で補間したノード、
-  エディタは設計の網を代理の姿勢へ置いたもの。塗装の色は `BodyDesc::color`（文書では
-  `<softcar rgba>`）、材質は `<body>` の材質（イベントの SetColor も効く）、ガラスと
-  タイヤは `glassrgba` / `tirergba`、樹脂・ライト・ホイールは固定の色と材質（ライトは
-  自己発光）。`<softcar beams="true">`（Inspector の「ビームを表示」）でビームの線
-  （無傷 = 灰・へこんだ = 橙、切れたものは描かない）を細線セット（エディタ専用レイヤ =
-  エディタカメラのビューだけ）で出し、その間は車体の外板を隠す（網は外板の内側にあり、
-  不透明な外板に隠れて線が見えなかった。頂点を 1 点に潰すだけ = 外せばすぐ戻る）。細線セットは消す口が無いので、外した車のぶんは
-  預けて次の車が使い回す。
-- **文書**（`SoftCarXml.h` の冒頭が正）: `<softcar length width height floor beltline
-  cabin="前 後" sections mass stiffness damping deform strength friction wheelbase track
-  wheelradius wheelwidth treadnodes wheelmass tirestiffness tiredamping tirefriction
-  suspstiffness suspdamping travel steer drive="rwd|fwd|awd" torque maxrpm final brake drag
-  rate tirergba glassrgba beams rgba/>`。全部既定値付き（`<softcar/>` だけで 1 台）、
-  書き出しは既定値と同じ属性を省く。知らない属性・drive の打ち間違い・範囲外・geom との
-  併用・`<vehicle>` / `<soft>` との併用は warnings。JSON（/scene の selected、edit.set）は
-  `softcar {enabled, 同じキー…}` の部分更新（`softCarFromJson`。色は送らない）。
-- **入力は剛体の車両と同じ `drive` コマンド**（W / S / A / D・Space・ゲームパッド）。係は
-  `drive` を**消費しない**（false を返す）ので、剛体の車両とソフトボディ車が同じ入力で
-  走る。制御器の `vehicle:<名前>.throttle` などはソフトボディ車には効かない（未）。
-  計測値は `/stats` の `softcar`（速度・rpm・ギア・損傷・へこんだ / 切れたビームの数・
-  付いている車輪・ノード / ビーム数・刻み・計算時間）で、剛体の車両が無ければ `vehicle`
-  にも同じ値を入れる（オーバーレイの「car」欄に damage が出る）。
-- **確認**: 単体テスト `tests/softcar/`（Chrono / Filament 不要。`cmake -S tests/softcar -B
-  build-softcar-test && cmake --build build-softcar-test && ./build-softcar-test/softcar_test`。
-  **網・ソルバ・見た目のメッシュ・既定値を触ったら必ず回す**）: 網の整合性・質量、見た目の
-  メッシュが外形に収まり法線が外向き・網を剛体移動させると誤差 2 µm で付いてくる、静置で
-  1.1 cm 沈んで釣り合う、全開で 0→93 km/h 約 10 s、全制動で 92 km/h から約 32 m、15° の
-  坂でハンドブレーキだけで止まる（4 s で 0.006 mm）、高速スラローム・ハンドブレーキ旋回で
-  横転しない、**タイヤの回転軸がキャンバー 2° / トー 2.5° 以内（静置と全開加速）・据え切りで
-  前輪が 20〜45°**、固定の壁に当てると全長 4.30 → 3.30 m（車体のビームの 22% がへこむ）、動く
-  箱に反力が返る・50 km/h で当てた 20 kg の箱が受ける速さは 15 m/s（車速程度）、傾けて 3 m から落としても有限、
-  `<softcar>` の XML 往復と打ち間違いの警告、アームを全部切った車輪が外れる。文書層は同梱の全シーンが警告 0 件、XML / JSON
-  の往復。**エンジン本体も Linux（Chrono 9.0.0 Core・Filament 1.74・CPU の Vulkan = lavapipe・
-  GStreamer 1.24）でビルドして実行**: 見本で走る（実時間 1.00 倍、1 ステップ 0.7〜1.2 ms）、
-  箱の山を崩す、壁で前が潰れて見た目も一緒にへこむ、地面の外で落ちる、追従カメラ・ブラウザの
-  WebRTC 映像・`/stats` の softcar。Windows（MSVC）での実機確認は未。
-- **未**: 車どうし・自己衝突、粒子のソフトボディとの接触、jbeam のような手書きのノード /
-  ビームの定義（いまは寸法からの生成だけ）、ちぎれたパネルの分離（三角形は残って伸びる）、
-  タイヤのパンク・空気圧、ABS / TCS、制御器との接続（センサ・アクチュエータ）、
-  マウスの掴み、複数スレッドでの積分（1 台 1.4 ms なので台数が増えると物理が遅れる）。
+  並べ、各断面は 8 ノードの輪（フレーム 2・シル 2・ベルトライン 2・屋根 / ボンネット 2）。断面の中は
+  全ノードの組、隣の断面とは同じ番号と隣の番号（せん断）、1 つおきとは同じ番号（曲げ）。ばね定数は
+  長さに反比例。質量は前 30% を 1.6 倍、断面の中は床ほど重く屋根ほど軽く（重心 約 0.55 m）。
+  車輪 = ハブ 2 点 + トレッドの輪 2 列（`treadNodes` 個ずつ）、トレッドは両方のハブへスポーク（空気圧の
+  代わりの径方向ばね）、周方向のビームはスポークの 24 倍硬い（`kHoop`）。
+  **サスはダブルウィッシュボーン**: ナックル = 車軸の 2 点 + キングピンの上 + ナックルアーム + 前の点の
+  固い 5 点（axle のビーム）、下のアーム = 内側のハブ → 床のフレームの前後、上のアーム = キングピンの上
+  → サスタワー（下より短い = バンプでネガティブキャンバー）、タイロッド = ナックルアーム → ラック
+  （前輪は舵で長さが変わる = キングピンまわりに回したときの距離、アッカーマン付き）。ばねの予圧は設計の
+  姿勢が 1G の釣り合いになるように、機構を 1 次で解いたモーション比と仮想仕事から出す。以前の
+  スイングアーム・車軸の線上のタイロッドの形で起きた不具合（キャンバー 20〜30°・舵が効かない・トーの
+  振れ）は直してある。
+- **見た目**（`SoftCarMesh`）: 屋根の線（単調 3 次エルミート補間）・平面の角の丸み・断面 22 点・
+  ホイールアーチ・前後の面（バンパー・グリル・前照灯・尾灯）を寸法から作り、静止位置で評価した頂点を
+  GLB に書く（約 9100 三角形）。エンジンの flexbody が読むときに網へ結び付け直す。
+- **書き出しの約束**: ノードの群は外板 `shell`・サスタワーとラック `body`・ハブとナックル `hub`・
+  トレッド `tread`、flexbody は body.glb（`groups="shell" tint="paint"`）と wheels.glb（`wheels="true"`）、
+  ブレーキは車輪ごと 1800 N·m・後輪のハンドブレーキ 2700 N·m、デフは前 open・後 lsd。
+- 別の寸法の雛形も作れる（`gen_softcar truck --length 6 ...`）。書き出した後の改造はエンジンの中で
+  （構造編集モード・📄 XML）= 道具は「最初の形」を作るだけ。
 
 ## UI（Canvas。`src/ui/` + `scene/UiState` + `components/UiInputComponent` / `UiRenderComponent`）
 
@@ -4250,7 +4262,9 @@ Unity の Canvas に相当する UI。**書き方（属性・要素・ノード�
 
 ## プレハブ（`src/components/PrefabComponent.{h,cpp}` + `scene/PrefabDefaults` + `scene/PrefabFrame.h`）
 
-Unity の prefab に相当する**見た目の部品の集合**。`EditorTypes.h` の
+Unity の prefab に相当する**見た目の部品の集合**（変形する網 = ソフトボディの雛形はプレハブでは
+なくノード＆ビーム構造の資産。プレハブの部品は剛体の付け先に固定された箱・球・メッシュで、網の
+ノードとは別物なので流用しない = 上の「ノード＆ビーム構造」の章）。`EditorTypes.h` の
 `PrefabDesc`（名前 + `PartDesc` の配列）で、文書では `<asset>` の
 `<prefab name>` と `<body>` の `<prefab name/>`（付け先）。部品は
 **物理ボディではない**（質量は元の `<geom>` のまま。当たり判定は既定で無く、
@@ -4262,7 +4276,7 @@ Multicore の制約にも MJCF の入れ子 body の姿勢合成にも触れな�
 collide 部品の外接箱、当たり判定は collide 部品だけ）が実体で、原点は好きな
 場所（階段は全体が収まる箱の中心）に置ける。ソフトにはできない（clampBody
 が箱へ倒す）。**ビューのクリック（`Scene::pickBoxAt`）は部品にも当たる**
-（車体に固定の箱 / 球 / 円柱。付いていない車両は組み込みの見た目）ので、
+（車体に固定の箱 / 球 / 円柱。付いていない車両の暗黙の車輪はソケット付きなので当たらない）ので、
 段やキャビンをクリックしても持ち主が選べる。
 
 - **部品**は種類（box / sphere / cylinder / mesh）・親ローカルの位置と回転・
@@ -4270,14 +4284,14 @@ collide 部品の外接箱、当たり判定は collide 部品だけ）が実体
   倍率 x）・色・**socket**を持つ。socket は `wheel:<軸>:<L|R>` で、その部品は
   車両のその車輪の姿勢（縮み・舵・回転）に付いていく。空 = 車体に固定。
 - **描画は PrefabComponent（RENDER）**。付いていない車両は
-  `builtinCarPrefab()`（キャビン・フロントガラス・ライト・タイヤとスポーク、
-  寸法比）を**暗黙のプレハブ**として描く - 以前 VehicleComponent が直接
-  描いていた飾りはこれに移した。車輪の姿勢は VehicleComponent の
+  `vehicleWheelPrefab()`（各輪のタイヤの円柱だけ = シミュレーションしている車輪
+  そのもの。飾りではない）を**暗黙のプレハブ**として描く。車体の飾りは資産
+  （`assets/prefabs/car.xml`。上の「車両」の章）。車輪の姿勢は VehicleComponent の
   `wheelLocalPoses()` スナップショット。glTF の部品はシーンの `<mesh>`
   アセットを名前で使う（`Scene::meshModelId` が遅延読込）。
 - **プレハブ編集モード**（Unity のプレハブモード）: オブジェクトを**右クリック
   →「🧩 プレハブを編集」**（階層一覧の行でもビューでも）。プレハブが無ければ
-  いま見えている組み込みの見た目から作って付ける（`edit.prefab.open`、名前は
+  いま見えている暗黙の見た目（車両なら車輪の円柱、他は空）から作って付ける（`edit.prefab.open`、名前は
   `<オブジェクト名>_prefab`）。状態は `EditorState::prefabEditObject()`
   （-1 = 通常）で、その間は **ビューでそのオブジェクトの部品だけが選べ**
   （GizmoComponent の pick が部品の中心を投影して拾う。外の物は選べない）、
@@ -4309,12 +4323,15 @@ collide 部品の外接箱、当たり判定は collide 部品だけ）が実体
   プレハブの削除は持ち主を `physDirty`（`markPrefabUsersDirty`。エディタ中は
   シミュレート開始でまとめて、シミュレート中は即 `rebuildBody`）。車輪の
   レイ（VehicleComponent）も同じ部品に当たる。`prefab.add` は `parts` 付きで
-  中身ごと作れる（🪜 Stairs が使う）。
+  中身ごと作れる。
 - コマンド: edit.prefab.open / close / attach / detach / add / remove、
   edit.part.add / set / remove（prefab 省略時は編集中のもの）、select.part。
   すべて EditorComponent → Op → 物理スレッド（イベントと同じ配管）。
-  アセットパネルの **🧩 タイル**は右クリックで「選択オブジェクトに付ける /
-  付けて編集 / 削除」。
+  アセットパネルの **🧩 タイル**は右クリックで「カメラ正面に置く / 選択オブジェクトに付ける /
+  付けて編集 / 削除」、ダブルクリックは選択があれば付ける・無ければ置く。
+  **用途の決まった見た目は C++ に持たない**（以前の `builtinCarPrefab` / `builtinStairsPrefab` は
+  `assets/prefabs/car.xml` / `stairs.xml` に出した。`PrefabDefaults` に残るのは暗黙の車輪と、
+  部品の範囲 `prefabLocalBounds`）。
 - **円柱の部品も当たる**（`ChCollisionShapeCylinder`。軸は部品のローカル X =
   `size.x` が長さ・`size.y` が直径で、Chrono の形は Z 軸が軸なので
   `attachExtraShapes` が「Z を X へ」の回転を重ねる。ヘッダの無い Chrono は
@@ -4758,7 +4775,7 @@ src/
                  ClothComponent（布をワーカースレッドで解いて描く）,
                  SharedMemoryComponent（共有メモリを作り、物の状態を毎パス公開する）,
                  AtDriveline（AT を Chrono のシャフト網として組む係）,
-                 SoftCarComponent（ソフトボディ車の積分・反力・描画）,
+                 NodeBeamComponent（ノード＆ビーム構造の積分・反力・flexbody と構造編集の描画）,
                  SoftTireComponent（車輪の剛体のソフトタイヤ = 車両のソフトタイヤを剛体の車輪に付けて
                  ワーカースレッドで解いて描く）,
                  FluidComponent（水面の浮力・抗力と、水面・流体粒子の描画）,
@@ -4771,7 +4788,8 @@ src/
                  配置の後始末と、シミュレート中の操作 AI = SceneOperator。Chrono も
                  Filament も知らない）
   vehicle/       車両モデル（純粋な数値ライブラリ。tests/vehicle が使う）
-  softcar/       ソフトボディ車（BeamNG 風のノード＆ビームの網の生成と積分。純粋）
+  nodebeam/      ノード＆ビーム構造（汎用のソフトボディの網の型・XML・積分・flexbody・編集。純粋 =
+                 flexbody の glTF の読み込みだけ cgltf）
   fluid/         流体の純粋な計算（水面の浮力・抗力・Gerstner 波と海のスペクトル = WaterForces、流体粒子の配置と
                  玉のメッシュ = FluidSeed、粒子をつないだ水の表面 = FluidSurface。
                  Chrono も Filament も知らない）
@@ -4786,7 +4804,7 @@ src/
   ui/            UI（Canvas）の文書の形・性質の表・矩形の解き方・四角形の組み立て・字のアトラス
                  （UiTypes / UiProps / UiValue / UiKinds / UiLayout / UiMesh / UiText / UiSdf /
                  FontAtlas / UiXml。純粋）
-tests/           単体テスト（vehicle / softbody / softcar / document / terrain / ui。.gitignore 済みで
+tests/           単体テスト（vehicle / softbody / document / terrain / ui。.gitignore 済みで
                  リポジトリには入っていない。置いてあれば -DWIZ_BUILD_TESTS=ON で本体からも回せる）
 cmake/           LuaJIT.cmake（LuaJIT の検出・ビルド）、CharonSources.cmake（ソースの一覧 = 本体と XR
                  ビューアが include する。ファイルを足したらここに 1 行）
@@ -5360,8 +5378,9 @@ tune=zerolatency ! rtph264pay ! udpsink host=127.0.0.1 port=5000` に置き換�
 - 済（Windows 実機の web モードで確認）: 車輪の剛体のソフトタイヤ（`<softtire>`。車両のソフトタイヤに
   タイヤらしい断面と路面への食いつき・接地面のずれを足し、ジョイントで組んだ車の車輪に付ける見た目。
   上の「車輪の剛体のソフトタイヤ」の章）。
-- 済（Linux で実行を確認・Windows 実機待ち）: ソフトボディ車（BeamNG 風のノード＆ビームの車。衝突でへこみ・
-  ちぎれ・車輪が外れる。上の「ソフトボディ車」の章）。
+- 済（Windows 実機の web モードで確認）: ノード＆ビーム構造（汎用のソフトボディの網の資産と構造編集モード。
+  ソフトボディ車はその雛形資産 = 衝突でへこみ・
+  ちぎれ・車輪が外れる。上の「ノード＆ビーム構造」の章）。
 - 済: ステップ3（姿勢反映）〜6（UDP配信）。
 - 未: ステップ7（クライアント→サーバーの入力・制御チャネル。カメラ操作を
   UDP/TCP で受けて `Renderer` にカメラ更新 API を追加）。

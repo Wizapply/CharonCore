@@ -115,6 +115,7 @@ set(WIZ_SCENE_SOURCES
     ${CHARON_ROOT}/src/scene/SceneAudio.cpp
     ${CHARON_ROOT}/src/scene/SceneSwitch.cpp
     ${CHARON_ROOT}/src/scene/SceneLibrary.cpp
+    ${CHARON_ROOT}/src/scene/SceneNodeBeam.cpp
     ${CHARON_ROOT}/src/scene/SceneSerialize.cpp
     ${CHARON_ROOT}/src/scene/SceneTerrain.cpp
     ${CHARON_ROOT}/src/scene/SceneTerrainEdit.cpp
@@ -155,7 +156,7 @@ set(WIZ_COMPONENT_SOURCES
     ${CHARON_ROOT}/src/components/UiPointerInput.cpp
     ${CHARON_ROOT}/src/components/UiRenderComponent.cpp
     ${CHARON_ROOT}/src/components/UiSelectionFrame.cpp
-    ${CHARON_ROOT}/src/components/SoftCarComponent.cpp
+    ${CHARON_ROOT}/src/components/NodeBeamComponent.cpp
     ${CHARON_ROOT}/src/components/VehicleComponent.cpp)
 set(WIZ_FORMULA_SOURCES
     ${CHARON_ROOT}/src/formula/Formula.cpp
@@ -182,11 +183,15 @@ set(WIZ_VEHICLE_SOURCES
     ${CHARON_ROOT}/src/vehicle/VehicleTypes.cpp
     ${CHARON_ROOT}/src/vehicle/VehicleXml.cpp
     ${CHARON_ROOT}/src/vehicle/WheelController.cpp)
-# ソフトボディ車（ノード＆ビームの網の生成と積分。純粋な計算 = Chrono も Filament も知らない）。
-set(WIZ_SOFTCAR_SOURCES
-    ${CHARON_ROOT}/src/softcar/SoftCarBuilder.cpp
-    ${CHARON_ROOT}/src/softcar/SoftCarMesh.cpp
-    ${CHARON_ROOT}/src/softcar/SoftCarSolver.cpp)
+# ノード＆ビーム構造（汎用のソフトボディの網の型・XML・積分・flexbody・編集。Chrono も
+# Filament も知らない。flexbody の glTF の読み込みだけ cgltf = physics/MeshCollision と同じ実装）。
+set(WIZ_NODEBEAM_SOURCES
+    ${CHARON_ROOT}/src/nodebeam/NodeBeamTypes.cpp
+    ${CHARON_ROOT}/src/nodebeam/NodeBeamXml.cpp
+    ${CHARON_ROOT}/src/nodebeam/NodeBeamSolver.cpp
+    ${CHARON_ROOT}/src/nodebeam/NodeBeamEdit.cpp
+    ${CHARON_ROOT}/src/nodebeam/FlexBody.cpp
+    ${CHARON_ROOT}/src/nodebeam/FlexMeshFile.cpp)
 # XR カメラ（一人称のリグと移動の計算。純粋 = Chrono も Filament も知らない）。
 set(WIZ_XR_SOURCES
     ${CHARON_ROOT}/src/xr/XrRig.cpp)

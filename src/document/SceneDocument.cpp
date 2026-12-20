@@ -9,7 +9,7 @@
 #include "ui/UiValue.h"
 #include "ui/UiXml.h"
 #include "transmission/AtXml.h"
-#include "softcar/SoftCarXml.h"
+#include "nodebeam/NodeBeamXml.h"
 #include "vehicle/VehicleXml.h"
 
 #include <algorithm>
@@ -618,12 +618,13 @@ void appendBodyChildren(xml::Element& body, const BodyDesc& b) {
         pf.set("name", b.prefab);
         body.append(std::move(pf));
     }
-    // ソフトボディ車（WizEngine の拡張。書式は softcar/SoftCarXml.h）。車体の色は
-    // geom が無いのでここ（rgba）に持つ。
-    if (b.hasSoftCar) {
-        xml::Element sc = softcar::softCarElement(b.softcar);
-        setColor(sc, "rgba", b.color);
-        body.append(std::move(sc));
+    // 付いているノード＆ビーム構造（<asset> の <nodebeam> を名前で参照。WizEngine の拡張）。
+    // geom が無いので、flexbody の tint の材質を塗る色はここ（rgba）に持つ。
+    if (!b.nodebeam.empty()) {
+        xml::Element nb("nodebeam");
+        nb.set("name", b.nodebeam);
+        setColor(nb, "rgba", b.color);
+        body.append(std::move(nb));
     }
     // 車輪の剛体のソフトタイヤ（WizEngine の拡張。EditorTypes.h の SoftTireDesc）。形の 3 つ
     // （radius width rimradius）はいつも、他は既定値と違うときだけ書く。
@@ -783,15 +784,31 @@ BodyDesc bodyFromXml(const xml::Element& e,
                 b.vehicle = vehicle::vehicleFromXml(c, vw);
                 b.hasVehicle = true;
             }
-        } else if (c.name() == "softcar") {
-            // ソフトボディ車。2 個目以降は警告して無視（1 体に 1 台）。
-            if (b.hasSoftCar) {
-                warn("<body name=\"" + label + "\">: extra <softcar> elements are ignored");
+        } else if (c.name() == "nodebeam") {
+            // ノード＆ビーム構造の参照。2 個目以降は警告して無視（1 体に 1 つ）。
+            const std::string name = sanitizeEventName(c.attr("name"));
+            if (name.empty()) {
+                warn("<body name=\"" + label + "\">: <nodebeam> needs name=\"...\" - ignored");
+            } else if (!b.nodebeam.empty()) {
+                warn("<body name=\"" + label + "\">: extra <nodebeam> elements are ignored");
             } else {
-                Warn sw(warn, "<body name=\"" + label + "\"> ");
-                b.softcar = softcar::softCarFromXml(c, sw);
+                b.nodebeam = name;
                 b.color = getColor(c, "rgba", b.color);
-                b.hasSoftCar = true;
+            }
+        } else if (c.name() == "softcar") {
+            // 旧書式のソフトボディ車（以前はエンジンに組み込みの機能だった）。同梱の雛形
+            // 資産 nodebeams/softcar.xml を参照する形に読み替える（寸法などの属性は使わない。
+            // 雛形の中身はエディタの「🕸 構造を編集」か 📄 XML で直す）。参照の宣言は文書の
+            // 終わりで足す（「ノード＆ビーム構造の参照」の項）。
+            if (b.nodebeam.empty()) {
+                b.nodebeam = "softcar";
+                b.color = getColor(c, "rgba", b.color);
+                bool custom = false;
+                for (const auto& kv : c.attributes()) custom = custom || kv.first != "rgba";
+                warn("<body name=\"" + label +
+                     "\">: <softcar> is replaced by the template node-and-beam asset "
+                     "nodebeams/softcar.xml (<nodebeam name=\"softcar\"/>)" +
+                     std::string(custom ? " - its other attributes are ignored" : ""));
             }
         } else if (c.name() == "softtire") {
             // 車輪の剛体のソフトタイヤ。属性は全部既定値付き。
@@ -954,21 +971,21 @@ BodyDesc bodyFromXml(const xml::Element& e,
         b.collision = ShapeKind::None;
         b.mass = e.number("mass", b.mass);
         getSurfaceAttrs(e, b, label, warn);
-        if (b.prefab.empty() && !b.hasSoftCar) {
+        if (b.prefab.empty() && b.nodebeam.empty()) {
             warn("<body name=\"" + label +
                  "\"> has no <geom> and no <prefab> - an invisible frame");
         }
     }
-    if (b.hasSoftCar && geoms > 0) {
+    if (!b.nodebeam.empty() && geoms > 0) {
         warn("<body name=\"" + label +
-             "\">: a <softcar> body has no <geom> (the car is its nodes and beams) - "
+             "\">: a <nodebeam> body has no <geom> (the object is its nodes and beams) - "
              "the geom is ignored");
     }
-    if (b.hasSoftCar && (b.hasVehicle || b.hasSoft)) {
+    if (!b.nodebeam.empty() && (b.hasVehicle || b.hasSoft)) {
         warn("<body name=\"" + label +
-             "\">: <softcar> cannot be combined with <vehicle> or <soft> - they are ignored");
+             "\">: <nodebeam> cannot be combined with <vehicle> or <soft> - they are ignored");
     }
-    if (softBody && !b.hasSoftCar &&
+    if (softBody && b.nodebeam.empty() &&
         (b.shape == ShapeKind::Model || b.shape == ShapeKind::None)) {
         warn("<body name=\"" + label +
              "\">: <soft> needs a box or sphere geom - drawn as a soft box of "
@@ -2394,7 +2411,8 @@ xml::Element toXml(const SceneDocument& doc) {
     // <asset>: メッシュ（glTF）とイベントアセット（ノードの中身）。どちらも
     // 「名前で参照される素材」なので MJCF と同じくこの節にまとめる。
     if (!doc.meshes.empty() || !doc.eventAssets.empty() || !doc.formulas.empty() ||
-        !doc.prefabs.empty() || !doc.fonts.empty() || !doc.uiAssets.empty()) {
+        !doc.prefabs.empty() || !doc.nodebeams.empty() || !doc.fonts.empty() ||
+        !doc.uiAssets.empty()) {
         xml::Element asset("asset");
         for (const auto& m : doc.meshes) {
             xml::Element e("mesh");
@@ -2408,6 +2426,10 @@ xml::Element toXml(const SceneDocument& doc) {
         }
         for (const auto& f : doc.formulas) asset.append(formula::formulaElement(f));
         for (const auto& pf : doc.prefabs) asset.append(prefabElement(pf));
+        // ノード＆ビーム構造: グローバル（file あり）は参照だけ、ローカルは中身ごと。
+        for (const auto& nb : doc.nodebeams) {
+            asset.append(nodebeam::nodeBeamElement(nb, nb.file.empty()));
+        }
         for (const auto& f : doc.fonts) asset.append(ui::fontElement(f));
         for (const auto& u : doc.uiAssets) asset.append(ui::uiAssetElement(u));
         root.append(std::move(asset));
@@ -2571,7 +2593,7 @@ SceneDocument fromXml(const xml::Element& root,
         // worldbody を読んだあとで取り込む（ノードの対象番号をオブジェクト
         // 一覧と突き合わせて検証するため）。
         warnUnknownChildren(*asset,
-                            {"mesh", "event", "formula", "prefab", ui::kFontTag,
+                            {"mesh", "event", "formula", "prefab", "nodebeam", ui::kFontTag,
                              ui::kUiAssetTag},
                             "<asset>", warn);
         // UI のフォントと UI アセット（ui/UiXml.h。フォントを先に読む）。
@@ -2669,6 +2691,40 @@ SceneDocument fromXml(const xml::Element& root,
                 d.parts.push_back(partFromXml(*part, doc.meshes, label, warn));
             }
             doc.prefabs.push_back(std::move(d));
+        }
+        // ノード＆ビーム構造（nodebeam/NodeBeamXml.h）。名前の規則はプレハブと同じ。
+        for (const xml::Element* ne : asset->all("nodebeam")) {
+            const std::string name = sanitizeEventName(ne->attr("name"));
+            if (name.empty()) {
+                warn("<asset>: <nodebeam> needs name=\"...\" (letters, digits, "
+                     "_ and - only) - ignored");
+                continue;
+            }
+            bool dup = false;
+            for (const auto& prev : doc.nodebeams) dup = dup || prev.name == name;
+            if (dup) {
+                warn("<asset>: <nodebeam name=\"" + name + "\"> duplicates an earlier one - ignored");
+                continue;
+            }
+            nodebeam::NodeBeamDesc d;
+            d.name = name;
+            // 参照（グローバルの資産）。中身はファイルから入れる（Scene）。
+            if (ne->has("file")) {
+                d.file = ne->attr("file");
+                if (!assetFileAllowed(d.file)) {
+                    warn("<asset>: <nodebeam name=\"" + name + "\"> file=\"" + d.file +
+                         "\" is not allowed (assets-relative paths only) - ignored");
+                    continue;
+                }
+                if (!ne->children().empty()) {
+                    warn("<asset>: <nodebeam name=\"" + name + "\"> file=\"" + d.file +
+                         "\" - the contents written here are ignored (the file holds them)");
+                }
+                doc.nodebeams.push_back(std::move(d));
+                continue;
+            }
+            nodebeam::nodeBeamFromXml(*ne, d, warn);
+            doc.nodebeams.push_back(std::move(d));
         }
     }
 
@@ -2846,6 +2902,27 @@ SceneDocument fromXml(const xml::Element& root,
                  "\">: <prefab name=\"" + b.prefab +
                  "\"> is not declared in <asset> - ignored");
             b.prefab.clear();
+        }
+    }
+
+    // ---- ノード＆ビーム構造の参照 ------------------------------------------
+    // 旧書式の <softcar>（と宣言の無い softcar）は同梱の雛形を参照する宣言を足す。
+    for (auto& b : doc.bodies) {
+        if (b.nodebeam.empty()) continue;
+        bool found = false;
+        for (const auto& nb : doc.nodebeams) found = found || nb.name == b.nodebeam;
+        if (!found && b.nodebeam == "softcar") {
+            nodebeam::NodeBeamDesc d;
+            d.name = "softcar";
+            d.file = "nodebeams/softcar.xml";
+            doc.nodebeams.push_back(std::move(d));
+            found = true;
+        }
+        if (!found) {
+            warn("<body name=\"" + (b.name.empty() ? std::string("(unnamed)") : b.name) +
+                 "\">: <nodebeam name=\"" + b.nodebeam +
+                 "\"> is not declared in <asset> - ignored");
+            b.nodebeam.clear();
         }
     }
 

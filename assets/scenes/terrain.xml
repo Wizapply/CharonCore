@@ -79,6 +79,9 @@
          assets/events/follow_car.xml を参照する（vehicle.xml と同じ追従）。
          下の車体に付けてある。 -->
     <event name="follow_car" file="events/follow_car.xml"/>
+    <!-- 車の見た目（キャビン・ライト・タイヤとスポーク）はグローバルのプレハブ
+         assets/prefabs/car.xml。付けなければ車輪の円柱だけが出る。 -->
+    <prefab name="car" file="prefabs/car.xml"/>
     <!-- ダンベル（下の body "dumbbell" が使う）: 直径 0.6 m の球 2 個を
          長さ 1.3 m の棒でつないだもの。部品はボディのローカル座標で、棒の
          向き（円柱の軸）はローカル X。球の部品は collide="true" で当たり
@@ -126,6 +129,7 @@
     <body name="car" pos="-25 4.1 -28" euler="0 0 0">
       <geom type="box" size="0.7 0.25 2.1" mass="1400" rgba="0.85 0.2 0.15 1"/>
       <event name="follow_car"/>
+      <prefab name="car"/>
       <vehicle ticks="10" brake="2500" drag="0.7">
         <engine torque="300" idle="900" max="6500" inertia="0.25"/>
         <clutch torque="500" engage="1300" full="2200"/>

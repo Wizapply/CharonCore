@@ -429,7 +429,7 @@ void buildCameraIcon(Sink out, std::size_t batch, const CameraObject& cam,
 struct Target {
     bool valid = false;
     // 0=オブジェクト 1=ライト 2=カメラ 3=プレハブの部品 4=地面 5=テレイン
-    // 6=UI の Canvas（world の板）
+    // 6=UI の Canvas（world の板） 7=ノード＆ビーム構造のノード（移動だけ）
     int type = 0;
     std::size_t index = 0;
     ed::Vec3d pos, rot, size;
@@ -443,6 +443,7 @@ struct Target {
 // （Unity も非対応の対象ではツールが効かないが、何も出ないより移動できる
 // ほうが手が止まらない）。
 ed::GizmoMode effectiveMode(const Target& t, ed::GizmoMode mode) {
+    if (t.type == 7) return ed::GizmoMode::Translate;  // ノードは点（向きも大きさも無い）
     if (!t.supportsScale() && mode == ed::GizmoMode::Scale) {
         return ed::GizmoMode::Translate;
     }
@@ -461,6 +462,24 @@ void setCanvasPosition(Scene& scene, std::size_t canvas, const Vec3& worldPos) {
 }
 void setCanvasRotation(Scene& scene, std::size_t canvas, const scenemath::Quat& worldRot) {
     scene.placeCanvasWorld(int(canvas), nullptr, &worldRot);
+}
+
+// 構造編集モードのノードのワールド位置（設計の姿勢 = desc の位置と回転）。オブジェクト
+// 一覧のロックは呼び手が持つ（INPUT は lockObjects、PHYSICS / RENDER は要らない）。
+bool nodeWorld(Scene& scene, int node, Vec3& out) {
+    const int obj = scene.editor().nodeBeamEditObject();
+    if (obj < 0 || std::size_t(obj) >= scene.objectCount() || !scene.objectAlive(std::size_t(obj))) {
+        return false;
+    }
+    const ed::BodyDesc& body = scene.object(std::size_t(obj)).desc;
+    wizengine::nodebeam::NodeBeamDesc d;
+    if (body.nodebeam.empty() || !scene.editor().nodeBeamAsset(body.nodebeam, d)) return false;
+    if (node < 0 || std::size_t(node) >= d.nodes.size()) return false;
+    const auto& p = d.nodes[std::size_t(node)].pos;
+    const scenemath::Quat q =
+        scenemath::quatFromEulerDegrees(body.rotation.x, body.rotation.y, body.rotation.z);
+    out = Vec3(body.position.x, body.position.y, body.position.z) + q * Vec3(p.x, p.y, p.z);
+    return true;
 }
 
 // 現在の対象の設計値を読む。lockLists は INPUT スレッドからだけ true
@@ -495,6 +514,19 @@ Target currentTarget(Scene& scene, std::size_t camIndex, bool lockLists) {
                 t.size = part.size;
                 t.uniformScale = part.kind != ed::PartKind::Box;
             }
+        }
+        return t;
+    }
+    if (selKind == EditorState::SelKind::Node) {
+        // 構造編集モードのノード。ワールドの位置は設計の姿勢から組む（ギズモの軸は
+        // ワールドの向き）。
+        Vec3 wp;
+        if (nodeWorld(scene, selIndex, wp)) {
+            t.valid = true;
+            t.type = 7;
+            t.index = std::size_t(selIndex);
+            t.pos = {wp.x(), wp.y(), wp.z()};
+            t.rot = {0.0, 0.0, 0.0};
         }
         return t;
     }
@@ -740,6 +772,32 @@ int pickPart(Scene& scene, const Projector& pr, double px, double py) {
     return best;
 }
 
+// 構造編集モード: ノードを投影して一番近いものを拾う（-1 = 無し）。INPUT スレッド専用。
+int pickNode(Scene& scene, const Projector& pr, double px, double py) {
+    int best = -1;
+    double bestDistance = kIconPick;
+    auto lk = scene.lockObjects();
+    const int obj = scene.editor().nodeBeamEditObject();
+    if (obj < 0 || std::size_t(obj) >= scene.objectCount() || !scene.objectAlive(std::size_t(obj))) {
+        return -1;
+    }
+    const ed::BodyDesc& body = scene.object(std::size_t(obj)).desc;
+    wizengine::nodebeam::NodeBeamDesc d;
+    if (body.nodebeam.empty() || !scene.editor().nodeBeamAsset(body.nodebeam, d)) return -1;
+    const scenemath::Quat q =
+        scenemath::quatFromEulerDegrees(body.rotation.x, body.rotation.y, body.rotation.z);
+    const Vec3 origin(body.position.x, body.position.y, body.position.z);
+    for (std::size_t i = 0; i < d.nodes.size(); ++i) {
+        const auto& p = d.nodes[i].pos;
+        const double dist = pointDistance(pr, origin + q * Vec3(p.x, p.y, p.z), px, py);
+        if (dist < bestDistance) {
+            bestDistance = dist;
+            best = int(i);
+        }
+    }
+    return best;
+}
+
 // 部品の輪郭（ワイヤーの箱）。選択中の部品がどれか見えるように。
 void buildPartOutline(const Sink& out, std::size_t batch, const Target& t,
                       const scenemath::Basis& basis) {
@@ -891,6 +949,16 @@ bool GizmoComponent::onCommand(Scene& scene, std::size_t camIndex,
                 startDrag(handle);
                 return true;
             }
+        }
+
+        // 2') 構造編集モード: ノードだけが選べる。当たらなければ選択を解除して消費。
+        if (scene.editor().nodeBeamEditObject() >= 0) {
+            const int node = pickNode(scene, pr, px, py);
+            scene.boxController(camIndex).setSelected(BoxController::kNone);
+            if (node >= 0) scene.editor().setSel(EditorState::SelKind::Node, node);
+            else scene.editor().clearSel();
+            scene.boxController(camIndex).clearPointer();
+            return true;
         }
 
         // 2) プレハブ編集モード: 部品だけが選べる（Unity のプレハブモードと
@@ -1093,6 +1161,8 @@ void GizmoComponent::onEditorStep(Scene& scene, double dt) {
                 scene.moveTerrain(nx, ny, nz);
             } else if (t.type == 6) {
                 setCanvasPosition(scene, t.index, Vec3(nx, ny, nz));
+            } else if (t.type == 7) {
+                scene.moveNodeBeamNode(int(t.index), nx, ny, nz);
             } else {
                 scene.moveObject(t.index, nx, ny, nz);
             }
@@ -1144,6 +1214,8 @@ void GizmoComponent::onEditorStep(Scene& scene, double dt) {
                 scene.rotateTerrain(euler.x(), euler.y(), euler.z());
             } else if (t.type == 6) {
                 setCanvasRotation(scene, t.index, world);
+            } else if (t.type == 7) {
+                // ノードは回さない（effectiveMode が移動に丸める）
             } else {
                 scene.rotateObject(t.index, euler.x(), euler.y(), euler.z());
             }

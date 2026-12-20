@@ -108,13 +108,11 @@ void PrefabComponent::onRender(Scene& scene) {
             }
             if (prefab) key = "asset:" + desc.prefab + "#" + std::to_string(ver);
         } else if (desc.hasVehicle) {
-            builtin = ed::builtinCarPrefab(desc);
+            // プレハブを付けていない車両は車輪（タイヤの円柱）だけを描く。
+            builtin = ed::vehicleWheelPrefab(desc);
             prefab = &builtin;
-            // 寸法や軸数が変わったら作り直す（部品の数・種類が変わる）。
-            key = "builtin:" + std::to_string(desc.size.x) + "," +
-                  std::to_string(desc.size.y) + "," + std::to_string(desc.size.z) + "," +
-                  std::to_string(desc.vehicle.axles.size()) + "," +
-                  ed::shapeName(desc.shape);
+            // 軸数・タイヤの大きさが変わったら作り直す（部品の数・寸法が変わる）。
+            key = "wheels:" + std::to_string(desc.vehicle.axles.size());
             for (const auto& a : desc.vehicle.axles) {
                 key += ";" + std::to_string(a.tire.radius) + "/" + std::to_string(a.tire.width);
             }

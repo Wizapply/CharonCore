@@ -11,6 +11,7 @@
 #include "document/FluidTypes.h"
 #include "document/AudioTypes.h"
 #include "document/ClothTypes.h"
+#include "nodebeam/NodeBeamTypes.h"
 #include "transmission/AtTypes.h"
 #include "ui/UiTypes.h"
 #include "ui/UiValue.h"  // NodeFieldValues
@@ -77,6 +78,12 @@
 //                                        PrefabDesc）。<body> の <prefab name/> で付ける。
 //                                        collide="true" の部品（箱 / 球）は付け先の
 //                                        当たり形状に足される（階段など）。
+//       <nodebeam name="softcar" file="nodebeams/softcar.xml"/>
+//                                    ... ノード＆ビーム構造（汎用のソフトボディの網。
+//                                        nodebeam/NodeBeamXml.h）。file があれば
+//                                        グローバル（中身は assets/ のファイル）、無ければ
+//                                        <node> <beam> <wheel> <powertrain> <flexbody> を
+//                                        ここに書く。<body> の <nodebeam name/> で付ける
 //                                        visible="false" の部品は描かない（当たり
 //                                        判定だけの箱。プレハブの編集中だけ見える）
 //       <font name="jp" file="fonts/NotoSansJP-Regular.otf"/>
@@ -121,6 +128,11 @@
 //         <event name="blink"/>            ... このオブジェクトに付ける
 //         <vehicle ...>                    ... 車両（vehicle/VehicleXml.h）
 //         <prefab name="sedan"/>           ... 付けるプレハブ（見た目の部品）
+//         <nodebeam name="softcar" rgba="r g b a"/>
+//                                          ... 付けるノード＆ビーム構造（geom の無い固定の
+//                                              代理になる。rgba = flexbody の tint の色）。
+//                                              旧書式の <softcar> は警告して
+//                                              <nodebeam name="softcar"/> へ読み替える
 //         <soft res="4" stiffness="4000" damping="0.3" shear="1" bend="0.5"
 //               iterations="2"/>           ... ソフトボディ（粒子の格子 +
 //                                              ばね。EditorTypes.h の SoftDesc）
@@ -386,6 +398,9 @@ struct SceneDocument {
     // プレハブ（<asset> の <prefab>）。<body> の <prefab name/> が名前で参照する。
     // 部品の size は BodyDesc と同じ「全長」（geom の半寸法とは違う）。
     std::vector<PrefabDesc> prefabs;
+    // ノード＆ビーム構造（<asset> の <nodebeam>。nodebeam/NodeBeamTypes.h）。<body> の
+    // <nodebeam name/> が名前で参照する。file があればグローバル（assets/nodebeams/）。
+    std::vector<wizengine::nodebeam::NodeBeamDesc> nodebeams;
     // 制御器（ルートの <control> の <controller>）。計算式アセットを名前で
     // 参照し、シミュレート中に回す（control/ControlSignals.h の信号名）。
     std::vector<ControllerDesc> controllers;

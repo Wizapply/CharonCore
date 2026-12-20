@@ -21,6 +21,9 @@
          assets/events/follow_car.xml を参照する（中身はそのファイル。terrain.xml
          と共用）。下の車体に付けてある。 -->
     <event name="follow_car" file="events/follow_car.xml"/>
+    <!-- 車の見た目（キャビン・ライト・タイヤとスポーク）はグローバルのプレハブ
+         assets/prefabs/car.xml。付けなければ車輪の円柱だけが出る。 -->
+    <prefab name="car" file="prefabs/car.xml"/>
     <!-- プレハブ（🧩）: 階段の全段。付け先（geom の無いボディ）のローカル座標で、
          原点は全体が収まる箱（幅 3 × 高さ 0.72 × 奥行き 9 m）の中心。+Z 側から
          -Z へ 0.5 m ごとに 0.12 m ずつ上り、踊り場（3 m）を挟んで下る。各段は
@@ -87,6 +90,7 @@
     <body name="car" pos="0 0.77 0" euler="0 0 0">
       <geom type="box" size="0.7 0.25 2.1" mass="1400" rgba="0.85 0.2 0.15 1"/>
       <event name="follow_car"/>
+      <prefab name="car"/>
       <vehicle ticks="10" brake="2500" drag="0.7">
         <engine torque="300" idle="900" max="6500" inertia="0.25"/>
         <clutch torque="500" engage="1300" full="2200"/>

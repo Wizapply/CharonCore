@@ -189,6 +189,7 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
         s["kind"] = selKind == EditorState::SelKind::Light    ? "light"
                     : selKind == EditorState::SelKind::Camera ? "camera"
                     : selKind == EditorState::SelKind::Part   ? "part"
+                    : selKind == EditorState::SelKind::Node   ? "node"
                     : groundSel                               ? "ground"
                     : terrainSel                              ? "terrain"
                     : canvasSel                               ? "canvas"
@@ -405,6 +406,7 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
         j["library"] = {{"events", editor_.eventLibrary()},
                         {"formulas", editor_.formulaLibrary()},
                         {"prefabs", editor_.prefabLibrary()},
+                        {"nodebeams", editor_.nodeBeamLibrary()},
                         {"meshes", editor_.meshLibrary()},
                         {"ui", editor_.uiLibrary()}};
         j["events"] = ev;
@@ -437,6 +439,8 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
             j["prefabEdit"] = e;
         }
     }
+    // ノード＆ビーム構造（アセットパネルの 🕸 タイル）と、構造編集モードの中身。
+    nodeBeamJson(j);
     // 計算式アセット（ASSETS パネルの 🧮 タイル・ノードエディタ・式エディタが
     // 使う）。text は同じグラフを数式のテキストに起こしたもの（FormulaText.h。
     // 📝 式エディタの初期値）。
@@ -543,7 +547,7 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
         if (!boxes_[i].desc.prefab.empty()) e["prefab"] = boxes_[i].desc.prefab;
         if (boxes_[i].desc.hasVehicle) e["vehicle"] = true;
         if (boxes_[i].desc.hasSoft) e["soft"] = true;  // 階層一覧の 🫧
-        if (boxes_[i].desc.hasSoftCar) e["softcar"] = true;  // 階層一覧の 🚙
+        if (!boxes_[i].desc.nodebeam.empty()) e["nodebeam"] = boxes_[i].desc.nodebeam;  // 🕸
         j["objects"].push_back(e);
     }
     j["aliveCount"] = alive;
@@ -766,6 +770,7 @@ ed::SceneDocument Scene::document() {
     }
     doc.formulas = editor_.formulaAssets();
     doc.prefabs = editor_.prefabAssets();
+    doc.nodebeams = editor_.nodeBeamAssets();
     doc.controllers = editor_.controllers();
     doc.params = editor_.params();
     doc.charts = editor_.charts();
@@ -885,14 +890,17 @@ void Scene::loadDocument(const ed::SceneDocument& doc, bool keepSameTerrain) {
         // 使う = 保存していない編集を失わない（目印は restoreSwitchedScene が入れ直す）。
         auto formulas = doc.formulas;
         auto prefabs = doc.prefabs;
+        auto nodebeams = doc.nodebeams;
         std::size_t missing = 0;
         if (!loadKeepsLibraries_) {
             libBaseline_.clear();
             resolveLibraryAssets(formulas, prefabs, missing);
+            resolveNodeBeamAssets(nodebeams, missing);
         }
-        loadCaveat_ += unreadableFilesCaveat("グローバルの計算式 / プレハブ", missing);
+        loadCaveat_ += unreadableFilesCaveat("グローバルの計算式 / プレハブ / ノード＆ビーム", missing);
         editor_.setFormulaAssets(std::move(formulas));
         editor_.setPrefabAssets(std::move(prefabs));
+        editor_.setNodeBeamAssets(std::move(nodebeams));
     }
     editor_.setControllers(doc.controllers);
     editor_.setParams(doc.params);
@@ -900,6 +908,7 @@ void Scene::loadDocument(const ed::SceneDocument& doc, bool keepSameTerrain) {
     editor_.setTables(doc.tables);
     editor_.setTransmissions(doc.transmissions);
     editor_.setPrefabEditObject(-1);
+    editor_.setNodeBeamEditObject(-1);
     for (const auto& bIn : doc.bodies) createObject(ed::clampBody(bIn));
     editor_.bumpVehicleVersion();  // 走っている車両モデルは作り直す
 
@@ -1078,6 +1087,16 @@ std::string Scene::appendDocument(const ed::SceneDocument& doc) {
     }
     prefabs.insert(prefabs.end(), docPrefabs.begin(), docPrefabs.end());
     editor_.setPrefabAssets(std::move(prefabs));
+    {
+        auto nodebeams = editor_.nodeBeamAssets();
+        auto docNodeBeams = newNamesOnly(doc.nodebeams, nodebeams, false);
+        if (!docNodeBeams.empty()) {
+            std::size_t missing = 0;
+            resolveNodeBeamAssets(docNodeBeams, missing);
+            nodebeams.insert(nodebeams.end(), docNodeBeams.begin(), docNodeBeams.end());
+            editor_.setNodeBeamAssets(std::move(nodebeams));
+        }
+    }
     if (!docFormulas.empty()) {
         formulas.insert(formulas.end(), docFormulas.begin(), docFormulas.end());
         editor_.setFormulaAssets(std::move(formulas));

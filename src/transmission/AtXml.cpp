@@ -1,9 +1,13 @@
 #include "transmission/AtXml.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <sstream>
+#include <utility>
 
+#include "core/FileBytes.h"
+#include "core/SafeName.h"
 #include "transmission/AtKinematics.h"
 
 namespace wizengine {
@@ -188,19 +192,71 @@ xml::Element transmissionElement(const AtDesc& d) {
     return root;
 }
 
-AtDesc transmissionFromXml(const xml::Element& root, xml::Warn& parent) {
-    xml::Warn warn(parent, std::string(kPrefix));
+namespace {
+
+AtPresetResolver& presetResolver() {
+    static AtPresetResolver r;
+    return r;
+}
+
+// 既定の読み手: assets/transmissions/<名前>.xml（実行フォルダの assets/）。
+bool readPresetFile(const std::string& name, std::string& text, std::string& reason) {
+    std::vector<std::uint8_t> bytes;
+    if (!readFileBytes(utf8Path(atPresetPath(name)), 4u * 1024u * 1024u, bytes, reason)) {
+        return false;
+    }
+    text.assign(bytes.begin(), bytes.end());
+    return true;
+}
+
+AtDesc readInto(const xml::Element& root, AtDesc d, xml::Warn& warn);
+
+// preset="名前" の中身（そのファイルを読んで、ファイル自身の preset もたどる）。読めなければ
+// 既定値から（警告）。chain = たどってきた名前（輪と深すぎる入れ子を断る）。
+AtDesc presetBase(const std::string& preset, xml::Warn& warn, std::vector<std::string>& chain) {
+    if (preset.empty()) return AtDesc{};
+    if (!isSafeName(preset)) {
+        warn("preset=\"" + preset + "\" is not a valid name (letters, digits, _ -) - starting "
+             "from the defaults");
+        return AtDesc{};
+    }
+    if (std::find(chain.begin(), chain.end(), preset) != chain.end() || chain.size() >= 4) {
+        warn("preset \"" + preset + "\" refers back to itself or is nested too deep - starting "
+             "from the defaults");
+        return AtDesc{};
+    }
+    std::string text, reason;
+    const AtPresetResolver& r = presetResolver();
+    if (!(r ? r(preset, text, reason) : readPresetFile(preset, text, reason))) {
+        warn("preset \"" + preset + "\": cannot read " + atPresetPath(preset) + " (" + reason +
+             ") - starting from the defaults");
+        return AtDesc{};
+    }
+    xml::Element file;
+    std::string error;
+    if (!xml::parse(text, file, error)) {
+        warn("preset \"" + preset + "\": " + atPresetPath(preset) + " is broken (" + error +
+             ") - starting from the defaults");
+        return AtDesc{};
+    }
+    xml::Warn inner(warn, "preset " + preset + ": ");
+    if (file.name() != "transmission") {
+        inner("the root element is <" + file.name() + ">, expected <transmission> - reading it "
+              "anyway");
+    }
+    chain.push_back(preset);
+    AtDesc base = presetBase(file.attr("preset"), inner, chain);
+    chain.pop_back();
+    if (!file.has("name")) base.name = preset;
+    return readInto(file, std::move(base), inner);
+}
+
+// 書いてある節・属性だけを d に上書きする（丸めと構造の検査はしない）。
+AtDesc readInto(const xml::Element& root, AtDesc d, xml::Warn& warn) {
     xml::warnUnknownChildren(root,
                              {"engine", "converter", "lockup", "pump", "shift", "output", "shaft",
                               "gearset", "element", "gear", "neutral"},
                              "<transmission>", warn);
-    const std::string preset = root.attr("preset");
-    AtDesc d;
-    if (preset == "jr913e") {
-        d = jr913eDesc();
-    } else if (!preset.empty()) {
-        warn("preset \"" + preset + "\" is unknown (jr913e) - starting from the defaults");
-    }
     d.name = root.attr("name", d.name.c_str());
     const std::string im = root.attr("input", inputModeName(d.input));
     if (xml::unknownName(inputModeFromName, im, InputMode::Torque, InputMode::Speed)) {
@@ -349,6 +405,21 @@ AtDesc transmissionFromXml(const xml::Element& root, xml::Warn& parent) {
         }
     }
     if (const xml::Element* e = root.first("neutral")) d.neutral = splitNames(e->attr("elements"));
+    return d;
+}
+
+}  // namespace
+
+std::string atPresetPath(const std::string& name) {
+    return "assets/transmissions/" + name + ".xml";
+}
+
+void setAtPresetResolver(AtPresetResolver resolver) { presetResolver() = std::move(resolver); }
+
+AtDesc transmissionFromXml(const xml::Element& root, xml::Warn& parent) {
+    xml::Warn warn(parent, std::string(kPrefix));
+    std::vector<std::string> chain;
+    AtDesc d = readInto(root, presetBase(root.attr("preset"), warn, chain), warn);
 
     std::vector<std::string> notes;
     d = clampAt(d, &notes);

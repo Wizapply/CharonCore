@@ -437,7 +437,7 @@ std::string describeScene(const ed::SceneDocument& doc, const DigestOptions& opt
         line += b.fixed ? ", FIXED" : ", " + fmt(b.mass, 2) + " kg";
         if (b.hasVehicle) line += ", vehicle";
         if (b.hasSoft) line += ", soft body";
-        if (b.hasSoftCar) line += ", soft-body car (nodes and beams; it deforms on impact)";
+        if (!b.nodebeam.empty()) line += ", node-and-beam soft body '" + b.nodebeam + "' (it deforms on impact)";
         if (!b.prefab.empty() && b.shape != ed::ShapeKind::None) {
             line += ", decorated by prefab \"" + b.prefab + "\"";
         }

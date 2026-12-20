@@ -596,6 +596,8 @@ public:
     // 回転はワールドの四元数（w, x, y, z）で受ける。
     void rotatePartWorld(int part, double qw, double qx, double qy, double qz);
     void resizePart(int part, double sx, double sy, double sz);
+    // 構造編集モードのノードをワールド座標の点へ（PHYSICS、ギズモから。SceneNodeBeam.cpp）。
+    void moveNodeBeamNode(int node, double x, double y, double z);
 
     // このフレームに描くオブジェクトの姿勢（RENDER スレッド専用。onRender の
     // 中で車輪など「オブジェクトに付いた見た目」を、描かれる車体と同じ姿勢
@@ -833,6 +835,12 @@ private:
     std::size_t createObject(const wizengine::editor::BodyDesc& desc);
     // プレハブ編集モードのオブジェクトに付いているプレハブ名（無ければ空）。
     std::string editingPrefabName() const;
+    // 構造編集モードのオブジェクトに付いているノード＆ビーム構造の名前（無ければ空）。
+    std::string editingNodeBeamName() const;
+    // edit.nodebeam.*（SceneNodeBeam.cpp）。扱ったら true。
+    bool applyNodeBeamOp(const EditorState::Op& op);
+    // /scene の nodebeams と nodebeamEdit（HTTP thread、オブジェクト一覧のロックの中）。
+    void nodeBeamJson(nlohmann::json& j) const;
 
     // メッシュの凸包（最初に使うときに読み込む）。nullptr = 読めない。
     const std::vector<chrono::ChVector3d>* meshHull(int meshIndex);
@@ -1029,6 +1037,11 @@ private:
     // scene/LibraryFlow に渡す。UI の組は uilibrary::libraryKind）。
     wizengine::LibraryKind formulaLibraryKind();
     wizengine::LibraryKind prefabLibraryKind();
+    wizengine::LibraryKind nodeBeamLibraryKind();
+    // グローバルのノード＆ビーム構造（assets/nodebeams/<名前>.xml）を読む・中身を入れる。
+    bool readLibraryNodeBeam(wizengine::nodebeam::NodeBeamDesc& d, std::string& reason);
+    void resolveNodeBeamAssets(std::vector<wizengine::nodebeam::NodeBeamDesc>& list,
+                               std::size_t& missing);
     void addMeshDeclaration(const nlohmann::json& args);
     std::vector<wizengine::editor::MeshAssetDesc> meshDescs();
     // 実行状態（タイマー・接触の記憶・発火カウント）と、アクションが加えた

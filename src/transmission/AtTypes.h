@@ -23,8 +23,9 @@
 //   出力軸（outputShaft）─ 終減速 + プロペラ / ドライブシャフトのねじり ─ 車輪 + 車両
 //
 // 歯車列の形はすべてデータ（軸の名前・遊星の 3 部材・要素のつなぎ先・段ごとの
-// 締結表）なので、別の AT（6 速の Lepelletier など）も同じ口で書ける。既定値の
-// jr913eDesc() は JATCO JR913E（FR 用 9 速、ギア比 5.425 … 0.597 / R 4.799）。
+// 締結表）なので、別の AT（6 速の Lepelletier など）も同じ口で書ける。特定の AT の
+// 値は C++ に持たない = 資産 assets/transmissions/<名前>.xml（同梱 = JATCO JR913E、FR 用
+// 9 速、ギア比 5.425 … 0.597 / R 4.799）を文書の preset が読む（AtXml.h）。
 namespace wizengine {
 namespace transmission {
 
@@ -199,11 +200,6 @@ struct AtDesc {
     std::vector<GearDesc> gears;
     std::vector<std::string> neutral;  // N / P で締結しておく要素（D / R へすぐ入れる）
 };
-
-// JATCO JR913E（FR 9 速）。歯車列の形は 9G-TRONIC 系の 4 遊星 + 6 要素
-// （ブレーキ A B C、クラッチ D E F。1 段 3 要素で、隣の段とは 1 要素の掛け替え）、
-// 歯数は公表のギア比 10 個を小数 3 桁まで再現する組（README / CLAUDE.md）。
-AtDesc jr913eDesc();
 
 const char* inputModeName(InputMode m);
 const char* loadModeName(LoadMode m);

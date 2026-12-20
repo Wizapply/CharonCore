@@ -13,7 +13,7 @@
 #include "components/SoftTireComponent.h"
 #include "components/ScatterComponent.h"
 #include "components/SharedMemoryComponent.h"
-#include "components/SoftCarComponent.h"
+#include "components/NodeBeamComponent.h"
 #include "components/TerrainComponent.h"
 #include "components/VehicleComponent.h"
 #include "physics/PhysicsTuning.h"
@@ -66,12 +66,12 @@ EngineComponents addEngineComponents(Scene& scene, PhysicsTuning& tuning,
     auto softTireOwner = std::make_unique<SoftTireComponent>(out.control);
     out.softTire = softTireOwner.get();
     scene.addComponent(std::move(softTireOwner));
-    // ソフトボディ車（<softcar> を持つオブジェクト = BeamNG 風のノード＆ビームの車）。
+    // ノード＆ビーム構造（<nodebeam> を付けたオブジェクト = 汎用のソフトボディの網）。
     // "drive" は消費しないので VehicleComponent より前でも後でもよいが、空気の上書き
     // （制御器）を読むので制御器より後に置く。/stats へ計測値を出すため生ポインタも持つ。
-    auto softCarOwner = std::make_unique<SoftCarComponent>();
-    out.softCar = softCarOwner.get();
-    scene.addComponent(std::move(softCarOwner));
+    auto nodeBeamOwner = std::make_unique<NodeBeamComponent>();
+    out.nodeBeam = nodeBeamOwner.get();
+    scene.addComponent(std::move(nodeBeamOwner));
     scene.addComponent(std::move(vehicleOwner));
     // プレハブ（見た目の部品）の描画。車両の車輪姿勢は VehicleComponent から。
     scene.addComponent(std::make_unique<PrefabComponent>(out.vehicle));

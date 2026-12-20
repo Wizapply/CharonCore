@@ -13,6 +13,7 @@
 
 #include "document/EditorTypes.h"
 #include "document/ClothTypes.h"
+#include "nodebeam/NodeBeamTypes.h"
 #include "document/FluidTypes.h"
 #include "document/AudioTypes.h"
 #include "transmission/AtTypes.h"
@@ -95,8 +96,11 @@ public:
     // Canvas は UI（index = Canvas の番号、sub = 要素の id。-1 = Canvas そのもの）。
     // 立てるのは UiInputComponent（select.ui）。sub を使うのは Canvas だけで、他の
     // 種類は -1。
+    // Node は構造編集モード中のノード＆ビーム構造の「ノード」（index = ノード番号。どの
+    // 資産かは nodeBeamEditObject() のオブジェクトに付いているもの）。
     enum class SelKind : int {
-        None = 0, Light = 1, Camera = 2, Part = 3, Ground = 4, Terrain = 5, Canvas = 6
+        None = 0, Light = 1, Camera = 2, Part = 3, Ground = 4, Terrain = 5, Canvas = 6,
+        Node = 7
     };
     // 選択の組（kind / index / sub を 1 回で読んだ物 = 別々に読むと間で選び直されたときに
     // 別の選択の値が混ざる。selection() で読む）。
@@ -225,6 +229,8 @@ public:
     // タブに戻ったとき）。
     std::vector<std::string> formulaLibrary() const;
     std::vector<std::string> prefabLibrary() const;
+    // ノード＆ビーム構造（assets/nodebeams/<名前>.xml）。
+    std::vector<std::string> nodeBeamLibrary() const;
     std::vector<std::string> meshLibrary() const;
     // 共用 UI（assets/ui/<名前>.xml の名前。置き場は scene/UiFiles）。
     std::vector<std::string> uiLibrary() const;
@@ -232,6 +238,7 @@ public:
     // ライブラリのファイル（assets/ 相対）。名前が不正なら空。
     static std::string formulaLibraryFile(const std::string& name);
     static std::string prefabLibraryFile(const std::string& name);
+    static std::string nodeBeamLibraryFile(const std::string& name);
     // シーン全体に付いているアセット名。
     std::vector<std::string> worldEvents() const;
     bool attachWorldEvent(const std::string& name);
@@ -376,6 +383,26 @@ public:
     int prefabEditObject() const { return prefabEdit_.load(); }
     void setPrefabEditObject(int index) { prefabEdit_.store(index); }
 
+    // ---- ノード＆ビーム構造（汎用のソフトボディの網。nodebeam/NodeBeamTypes.h）----
+    // プレハブと同じ流儀のアセット（名前で参照、グローバルなら file）。書くのは物理スレッド
+    // （Op とギズモのドラッグ）、読むのは HTTP（JSON）・RENDER（描画）・PHYSICS（ソルバ。
+    // nodeBeamVersion で写しを取り直す）・INPUT（ギズモのピック）。
+    std::vector<wizengine::nodebeam::NodeBeamDesc> nodeBeamAssets() const;
+    bool hasNodeBeamAsset(const std::string& name) const;
+    bool nodeBeamAsset(const std::string& name, wizengine::nodebeam::NodeBeamDesc& out) const;
+    void setNodeBeamAssets(std::vector<wizengine::nodebeam::NodeBeamDesc> assets);
+    bool addNodeBeamAsset(wizengine::nodebeam::NodeBeamDesc d);  // 名前が空 / 重複で false
+    bool removeNodeBeamAsset(const std::string& name);
+    // 同じ名前の資産の中身を差し替える（file は残す）。無ければ false。
+    bool replaceNodeBeamAsset(const wizengine::nodebeam::NodeBeamDesc& d);
+    std::uint64_t nodeBeamVersion() const { return nodeBeamVersion_.load(); }
+    // 構造編集モード: 編集中のオブジェクト番号（-1 = 通常）。プレハブ編集モードと排他。
+    int nodeBeamEditObject() const { return nodeBeamEdit_.load(); }
+    void setNodeBeamEditObject(int index) { nodeBeamEdit_.store(index); }
+    // 構造編集モードで見た目（flexbody）も描くか（既定 = 描かない = 網が見える）。
+    bool nodeBeamShowSkin() const { return nodeBeamSkin_.load(); }
+    void setNodeBeamShowSkin(bool on) { nodeBeamSkin_.store(on); }
+
     // ---- シミュレート設定 -----------------------------------------------
     wizengine::editor::SimSettings sim() const;
     void setSim(const wizengine::editor::SimSettings& s);
@@ -474,7 +501,7 @@ private:
     };
     std::vector<EventAssetState> events_;
     std::vector<std::string> eventLibrary_;  // mutex_ の下
-    std::vector<std::string> formulaLibrary_, prefabLibrary_, meshLibrary_,
+    std::vector<std::string> formulaLibrary_, prefabLibrary_, nodeBeamLibrary_, meshLibrary_,
         uiLibrary_;  // mutex_ の下
     std::vector<std::string> worldEvents_;
     // 計算式アセット（mutex_ の下）。
@@ -498,6 +525,11 @@ private:
     std::vector<wizengine::editor::PrefabDesc> prefabs_;
     std::atomic<std::uint64_t> prefabVersion_{0};
     std::atomic<int> prefabEdit_{-1};
+    // ノード＆ビーム構造（mutex_ の下）。
+    std::vector<wizengine::nodebeam::NodeBeamDesc> nodeBeams_;
+    std::atomic<std::uint64_t> nodeBeamVersion_{0};
+    std::atomic<int> nodeBeamEdit_{-1};
+    std::atomic<bool> nodeBeamSkin_{false};
     std::atomic<std::uint64_t> graphVersion_{0};
     std::map<std::pair<std::string, int>, int> fireCounts_;
     wizengine::editor::SimSettings sim_;

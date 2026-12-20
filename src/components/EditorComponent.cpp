@@ -8,7 +8,6 @@
 #include "core/KeyName.h"
 #include "core/Log.h"
 #include "physics/ModelImport.h"
-#include "scene/PrefabDefaults.h"
 #include "scene/Scene.h"
 #include "document/SceneDocument.h"
 #include "formula/FormulaText.h"
@@ -129,6 +128,19 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
         return true;
     }
 
+    // 構造編集モードのノードの選択（Inspector の一覧・ビームの相手のクリック）。
+    if (cmd == "select.node") {
+        if (!isEditorCam || !state.isEditor()) return true;
+        const int index = ed::jsonInt(msg, "index", -1);
+        if (index < 0 || state.nodeBeamEditObject() < 0) {
+            if (state.selKind() == EditorState::SelKind::Node) state.clearSel();
+            return true;
+        }
+        scene.boxController(camIndex).setSelected(BoxController::kNone);
+        state.setSel(EditorState::SelKind::Node, index);
+        return true;
+    }
+
     // 地面 / テレイン（シーンに 1 つずつのオブジェクト。階層一覧のクリック）。
     // index < 0 で解除。無いもの（削除した地面・外したテレイン）は選ばせない。
     if (cmd == "select.ground" || cmd == "select.terrain") {
@@ -195,18 +207,16 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
     }
 
     // ---- 追加 -------------------------------------------------------------
-    // 階段: 専用のオブジェクトは持たず、「全段を collide 付きの箱で並べた
-    // プレハブ」を geom の無い固定ボディ（原点 = 全体が収まる箱の中心）に
-    // 付けて置く。プレハブ "stairs" が無ければ作り（あれば共有 = Unity で
-    // 同じプレハブを 2 度置くのと同じ）、カメラの正面に置く。段はプレハブ
-    // 編集で動かせる。
-    if (what == "add" && msg.value("shape", "") == "stairs") {
-        const int steps = std::max(1, std::min(30, ed::jsonInt(msg, "steps", 6)));
-        const double rise = std::max(0.02, std::min(2.0, ed::jsonNumber(msg, "rise", 0.12)));
-        const double run = std::max(0.05, std::min(5.0, ed::jsonNumber(msg, "run", 0.4)));
-        const double width = std::max(0.1, std::min(20.0, ed::jsonNumber(msg, "width", 2.0)));
+    // プレハブだけの物（アセットパネルの 🧩 タイル: 階段 stairs など）: geom の無い固定の
+    // ボディにプレハブを付けて、カメラの正面の地面に置く。ローカル +Z はカメラの前向きを
+    // 水平に落とした向きへ。高さは物理スレッドが部品の範囲から決める（groundPrefab =
+    // 一番低い部品が地面に着く。ライブラリから読み込んだ直後でも、物理スレッドでは
+    // 読み込みの Op が先に済んでいる）。
+    if (what == "add" && msg.contains("prefab") && msg["prefab"].is_string() &&
+        msg.value("shape", "none") == "none") {
+        const std::string prefab = ed::sanitizeEventName(msg["prefab"].get<std::string>());
+        if (prefab.empty()) return true;
         const ed::Vec3d base = placeInFrontOf(scene, camIndex, 0.0);
-        // 奥行きの向き = カメラの前向きを水平に落としたもの（無ければ -Z）。
         const auto basis = scenemath::cameraBasis(scene.camera(camIndex));
         double fx = 0.0, fz = -1.0;
         if (basis.valid) {
@@ -217,34 +227,21 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
                 fz = basis.forward.z() / len;
             }
         }
-        // 箱のローカル +Z を fwd に向ける回転（R = Ry(yaw)、(0,0,1) → (sin, 0, cos)）。
+        // ローカル +Z を前向きへ（R = Ry(yaw)、(0,0,1) → (sin, 0, cos)）。
         const double yawDeg = std::atan2(fx, fz) * 180.0 / scenemath::kPi;
-        const ed::Color3 color = ed::colorFromHex(msg.value("color", ""),
-                                                 ed::Color3{0.62f, 0.64f, 0.68f});
-        std::string prefab = ed::sanitizeEventName(msg.value("prefab", "stairs"));
-        if (prefab.empty()) prefab = "stairs";
-        if (!state.hasPrefabAsset(prefab)) {
-            EditorState::Op op;
-            op.kind = "prefab.add";
-            op.args = ed::toJson(ed::builtinStairsPrefab(prefab, steps, rise, run, width, color));
-            op.camera = camIndex;
-            state.push(std::move(op));
-        }
         ed::BodyDesc d;
         d.name = prefab;
         d.shape = ed::ShapeKind::None;   // 見た目も当たりも部品だけ
         d.collision = ed::ShapeKind::None;
-        d.size = {width, rise * double(steps), run * double(steps)};  // 外接箱（表示用）
-        const double cz = run * double(steps) * 0.5;
-        d.position = {base.x + fx * cz, rise * double(steps) * 0.5, base.z + fz * cz};
+        d.position = base;
         d.rotation = {0.0, yawDeg, 0.0};
         d.mass = 50.0;
         d.fixed = true;
-        d.color = color;
         d.prefab = prefab;
         EditorState::Op op;
         op.kind = "add";
         op.args = ed::toJson(ed::clampBody(d));
+        op.args["groundPrefab"] = true;
         op.camera = camIndex;
         state.push(std::move(op));
         return true;
@@ -286,18 +283,18 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
                 d.mesh.clear();
             }
         }
-        // ソフトボディ車（アセットパネルの 🚙 タイル）。`softcar: true` か
-        // `softcar: {enabled, length, ...}`。代理は geom の無い固定のフレームで、
-        // 原点は床の中心の真下の地面 = カメラ正面の地面に置けばそのまま立つ。
-        bool softCar = false;
-        if (msg.contains("softcar")) {
+        // ノード＆ビーム構造（アセットパネルの 🕸 タイルのダブルクリック）。`nodebeam: 名前`。
+        // 代理は geom の無い固定のフレームで、原点は資産のローカルの原点（車の雛形は床の
+        // 中心の真下の地面）= カメラ正面の地面に置けばそのまま立つ。
+        bool nodeBeam = false;
+        if (msg.contains("nodebeam") && msg["nodebeam"].is_string()) {
             nlohmann::json only;
-            only["softcar"] = msg["softcar"];
+            only["nodebeam"] = msg["nodebeam"];
             d = ed::bodyFromJson(only, d);
-            softCar = d.hasSoftCar;
-            if (softCar) {
+            nodeBeam = !d.nodebeam.empty();
+            if (nodeBeam) {
                 d.color = ed::colorFromHex(msg.value("color", ""), ed::Color3{0.55f, 0.04f, 0.03f});
-                if (d.name.empty()) d.name = "softcar";
+                if (d.name.empty()) d.name = d.nodebeam;
             }
         }
         d = ed::clampBody(d);
@@ -306,7 +303,7 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
             d.position = {msg.value("x", 0.0), msg.value("y", 1.0),
                           msg.value("z", 0.0)};
         } else {
-            d.position = placeInFrontOf(scene, camIndex, softCar ? 0.0 : d.size.y * 0.5);
+            d.position = placeInFrontOf(scene, camIndex, nodeBeam ? 0.0 : d.size.y * 0.5);
         }
 
         EditorState::Op op;
@@ -339,7 +336,7 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
         args["index"] = index;
         for (const char* key : {"name", "shape", "collision", "mass", "fixed", "kinematic", "grabbable",
                                 "color", "size", "position", "rotation",
-                                "soft", "softcar", "surface", "layer", "nocollide",
+                                "soft", "surface", "layer", "nocollide",
                                 "gravity", "velocity", "angularVelocity",
                                 "force", "torque"}) {
             if (msg.contains(key)) args[key] = msg[key];
@@ -903,6 +900,25 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
         op.args = {{"formula", formula}};
         for (const char* key : {"period", "enabled"}) {
             if (msg.contains(key)) op.args[key] = msg[key];
+        }
+        op.camera = camIndex;
+        state.push(std::move(op));
+        return true;
+    }
+
+    // ---- ノード＆ビーム構造（右クリック「🕸 構造を編集」・Inspector の構造の節・
+    //      アセットパネルの 🕸 タイル）。中身の型は物理スレッド（Scene::applyNodeBeamOp）が
+    //      json の取り出し口で確かめる。index を省いた open / attach / detach は選択中の物。
+    if (what.rfind("nodebeam.", 0) == 0) {
+        EditorState::Op op;
+        op.kind = what;
+        op.args = msg.is_object() ? msg : nlohmann::json::object();
+        op.args.erase("cmd");
+        if ((what == "nodebeam.open" || what == "nodebeam.attach" || what == "nodebeam.detach") &&
+            ed::jsonInt(msg, "index", -2) == -2) {
+            const int index = selectionOf(scene, camIndex);
+            if (index < 0) return true;
+            op.args["index"] = index;
         }
         op.camera = camIndex;
         state.push(std::move(op));

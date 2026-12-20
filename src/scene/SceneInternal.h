@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+
 // Scene の実装ファイル（Scene*.cpp）だけが使う私的ヘッダ。実装を担当ごとに
 // 分けたので、共通の下準備（インクルード・エイリアス・小さな変換関数）を
 // ここに 1 か所で持つ。公開 API は Scene.h。他のファイルからは含めないこと。
@@ -378,7 +380,7 @@ inline bool samePose(const BodyTransform& a, const BodyTransform& b) {
 }
 
 // ---- 選択・掴みの当たりの形 -------------------------------------------------------
-// オブジェクト 1 個の「当たりの形」を箱か球の並びにする（本体の形・ソフトボディ車の
+// オブジェクト 1 個の「当たりの形」を箱か球の並びにする（本体の形・ノード＆ビーム構造の
 // 外形・プレハブの車体に固定の部品）。マウスのクリック（Scene::pickBoxAt）と XR の手
 // （Scene::updateXrHands）が同じ形に当てるための 1 か所（Scene.cpp）。
 struct PickVolume {
@@ -387,8 +389,13 @@ struct PickVolume {
     scenemath::Vec3 half = scenemath::Vec3::Zero();  // 箱の半寸法
     double radius = 0.0;                             // 球の半径
 };
+// nodeBeamBounds: ノード＆ビーム構造の資産の名前 → 静止位置の外接箱（資産のローカル）。
+// 無ければノード＆ビームの物は当たらない（XR の手の掴みは掴めない物なので渡さない）。
+using NodeBeamBoundsFn =
+    std::function<bool(const std::string& name, scenemath::Vec3& lo, scenemath::Vec3& hi)>;
 void pickVolumes(const ed::BodyDesc& d, const BodyTransform& t,
-                 const std::vector<ed::PrefabDesc>& prefabs, std::vector<PickVolume>& out);
+                 const std::vector<ed::PrefabDesc>& prefabs, std::vector<PickVolume>& out,
+                 const NodeBeamBoundsFn* nodeBeamBounds = nullptr);
 
 // ---- テレイン -----------------------------------------------------------------
 // 文書の値 → 高さ格子の生成パラメータ（src/terrain は文書の型を知らない）。

@@ -1,0 +1,1772 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<nodebeam name="softcar" drag="0.7">
+  <powertrain torque="280" diffs="open lsd"/>
+  <node pos="-0.2625 0.32 -2.15" mass="25.29164" radius="0.03" group="shell"/>
+  <node pos="0.2625 0.32 -2.15" mass="25.29164" radius="0.03" group="shell"/>
+  <node pos="0.875 0.4 -2.15" mass="18.96873" radius="0.03" group="shell"/>
+  <node pos="0.875 0.9 -2.15" mass="12.64582" radius="0.03" group="shell"/>
+  <node pos="0.805 0.84 -2.15" mass="6.322911" radius="0.03" group="shell"/>
+  <node pos="-0.805 0.84 -2.15" mass="6.322911" radius="0.03" group="shell"/>
+  <node pos="-0.875 0.9 -2.15" mass="12.64582" radius="0.03" group="shell"/>
+  <node pos="-0.875 0.4 -2.15" mass="18.96873" radius="0.03" group="shell"/>
+  <node pos="-0.2625 0.32 -1.759091" mass="25.29164" radius="0.03" group="shell"/>
+  <node pos="0.2625 0.32 -1.759091" mass="25.29164" radius="0.03" group="shell"/>
+  <node pos="0.875 0.4 -1.759091" mass="18.96873" radius="0.03" group="shell"/>
+  <node pos="0.875 0.9 -1.759091" mass="12.64582" radius="0.03" group="shell"/>
+  <node pos="0.805 0.96 -1.759091" mass="6.322911" radius="0.03" group="shell"/>
+  <node pos="-0.805 0.96 -1.759091" mass="6.322911" radius="0.03" group="shell"/>
+  <node pos="-0.875 0.9 -1.759091" mass="12.64582" radius="0.03" group="shell"/>
+  <node pos="-0.875 0.4 -1.759091" mass="18.96873" radius="0.03" group="shell"/>
+  <node pos="-0.2625 0.32 -1.368182" mass="25.29164" radius="0.03" group="shell"/>
+  <node pos="0.2625 0.32 -1.368182" mass="25.29164" radius="0.03" group="shell"/>
+  <node pos="0.875 0.4 -1.368182" mass="18.96873" radius="0.03" group="shell"/>
+  <node pos="0.875 0.9 -1.368182" mass="12.64582" radius="0.03" group="shell"/>
+  <node pos="0.805 0.96 -1.368182" mass="6.322911" radius="0.03" group="shell"/>
+  <node pos="-0.805 0.96 -1.368182" mass="6.322911" radius="0.03" group="shell"/>
+  <node pos="-0.875 0.9 -1.368182" mass="12.64582" radius="0.03" group="shell"/>
+  <node pos="-0.875 0.4 -1.368182" mass="18.96873" radius="0.03" group="shell"/>
+  <node pos="-0.2625 0.32 -0.9772727" mass="25.29164" radius="0.03" group="shell"/>
+  <node pos="0.2625 0.32 -0.9772727" mass="25.29164" radius="0.03" group="shell"/>
+  <node pos="0.875 0.4 -0.9772727" mass="18.96873" radius="0.03" group="shell"/>
+  <node pos="0.875 0.9 -0.9772727" mass="12.64582" radius="0.03" group="shell"/>
+  <node pos="0.805 0.96 -0.9772727" mass="6.322911" radius="0.03" group="shell"/>
+  <node pos="-0.805 0.96 -0.9772727" mass="6.322911" radius="0.03" group="shell"/>
+  <node pos="-0.875 0.9 -0.9772727" mass="12.64582" radius="0.03" group="shell"/>
+  <node pos="-0.875 0.4 -0.9772727" mass="18.96873" radius="0.03" group="shell"/>
+  <node pos="-0.2625 0.32 -0.5863636" mass="15.80728" radius="0.03" group="shell"/>
+  <node pos="0.2625 0.32 -0.5863636" mass="15.80728" radius="0.03" group="shell"/>
+  <node pos="0.875 0.4 -0.5863636" mass="11.85546" radius="0.03" group="shell"/>
+  <node pos="0.875 0.9 -0.5863636" mass="7.903638" radius="0.03" group="shell"/>
+  <node pos="0.805 0.96 -0.5863636" mass="3.951819" radius="0.03" group="shell"/>
+  <node pos="-0.805 0.96 -0.5863636" mass="3.951819" radius="0.03" group="shell"/>
+  <node pos="-0.875 0.9 -0.5863636" mass="7.903638" radius="0.03" group="shell"/>
+  <node pos="-0.875 0.4 -0.5863636" mass="11.85546" radius="0.03" group="shell"/>
+  <node pos="-0.2625 0.32 -0.1954545" mass="15.80728" radius="0.03" group="shell"/>
+  <node pos="0.2625 0.32 -0.1954545" mass="15.80728" radius="0.03" group="shell"/>
+  <node pos="0.875 0.4 -0.1954545" mass="11.85546" radius="0.03" group="shell"/>
+  <node pos="0.875 0.9 -0.1954545" mass="7.903638" radius="0.03" group="shell"/>
+  <node pos="0.6825 1.4 -0.1954545" mass="3.951819" radius="0.03" group="shell"/>
+  <node pos="-0.6825 1.4 -0.1954545" mass="3.951819" radius="0.03" group="shell"/>
+  <node pos="-0.875 0.9 -0.1954545" mass="7.903638" radius="0.03" group="shell"/>
+  <node pos="-0.875 0.4 -0.1954545" mass="11.85546" radius="0.03" group="shell"/>
+  <node pos="-0.2625 0.32 0.1954545" mass="15.80728" radius="0.03" group="shell"/>
+  <node pos="0.2625 0.32 0.1954545" mass="15.80728" radius="0.03" group="shell"/>
+  <node pos="0.875 0.4 0.1954545" mass="11.85546" radius="0.03" group="shell"/>
+  <node pos="0.875 0.9 0.1954545" mass="7.903638" radius="0.03" group="shell"/>
+  <node pos="0.6825 1.4 0.1954545" mass="3.951819" radius="0.03" group="shell"/>
+  <node pos="-0.6825 1.4 0.1954545" mass="3.951819" radius="0.03" group="shell"/>
+  <node pos="-0.875 0.9 0.1954545" mass="7.903638" radius="0.03" group="shell"/>
+  <node pos="-0.875 0.4 0.1954545" mass="11.85546" radius="0.03" group="shell"/>
+  <node pos="-0.2625 0.32 0.5863636" mass="15.80728" radius="0.03" group="shell"/>
+  <node pos="0.2625 0.32 0.5863636" mass="15.80728" radius="0.03" group="shell"/>
+  <node pos="0.875 0.4 0.5863636" mass="11.85546" radius="0.03" group="shell"/>
+  <node pos="0.875 0.9 0.5863636" mass="7.903638" radius="0.03" group="shell"/>
+  <node pos="0.6825 1.4 0.5863636" mass="3.951819" radius="0.03" group="shell"/>
+  <node pos="-0.6825 1.4 0.5863636" mass="3.951819" radius="0.03" group="shell"/>
+  <node pos="-0.875 0.9 0.5863636" mass="7.903638" radius="0.03" group="shell"/>
+  <node pos="-0.875 0.4 0.5863636" mass="11.85546" radius="0.03" group="shell"/>
+  <node pos="-0.2625 0.32 0.9772727" mass="15.80728" radius="0.03" group="shell"/>
+  <node pos="0.2625 0.32 0.9772727" mass="15.80728" radius="0.03" group="shell"/>
+  <node pos="0.875 0.4 0.9772727" mass="11.85546" radius="0.03" group="shell"/>
+  <node pos="0.875 0.9 0.9772727" mass="7.903638" radius="0.03" group="shell"/>
+  <node pos="0.6825 1.4 0.9772727" mass="3.951819" radius="0.03" group="shell"/>
+  <node pos="-0.6825 1.4 0.9772727" mass="3.951819" radius="0.03" group="shell"/>
+  <node pos="-0.875 0.9 0.9772727" mass="7.903638" radius="0.03" group="shell"/>
+  <node pos="-0.875 0.4 0.9772727" mass="11.85546" radius="0.03" group="shell"/>
+  <node pos="-0.2625 0.32 1.368182" mass="15.80728" radius="0.03" group="shell"/>
+  <node pos="0.2625 0.32 1.368182" mass="15.80728" radius="0.03" group="shell"/>
+  <node pos="0.875 0.4 1.368182" mass="11.85546" radius="0.03" group="shell"/>
+  <node pos="0.875 0.9 1.368182" mass="7.903638" radius="0.03" group="shell"/>
+  <node pos="0.6825 1.4 1.368182" mass="3.951819" radius="0.03" group="shell"/>
+  <node pos="-0.6825 1.4 1.368182" mass="3.951819" radius="0.03" group="shell"/>
+  <node pos="-0.875 0.9 1.368182" mass="7.903638" radius="0.03" group="shell"/>
+  <node pos="-0.875 0.4 1.368182" mass="11.85546" radius="0.03" group="shell"/>
+  <node pos="-0.2625 0.32 1.759091" mass="15.80728" radius="0.03" group="shell"/>
+  <node pos="0.2625 0.32 1.759091" mass="15.80728" radius="0.03" group="shell"/>
+  <node pos="0.875 0.4 1.759091" mass="11.85546" radius="0.03" group="shell"/>
+  <node pos="0.875 0.9 1.759091" mass="7.903638" radius="0.03" group="shell"/>
+  <node pos="0.805 1 1.759091" mass="3.951819" radius="0.03" group="shell"/>
+  <node pos="-0.805 1 1.759091" mass="3.951819" radius="0.03" group="shell"/>
+  <node pos="-0.875 0.9 1.759091" mass="7.903638" radius="0.03" group="shell"/>
+  <node pos="-0.875 0.4 1.759091" mass="11.85546" radius="0.03" group="shell"/>
+  <node pos="-0.2625 0.32 2.15" mass="15.80728" radius="0.03" group="shell"/>
+  <node pos="0.2625 0.32 2.15" mass="15.80728" radius="0.03" group="shell"/>
+  <node pos="0.875 0.4 2.15" mass="11.85546" radius="0.03" group="shell"/>
+  <node pos="0.875 0.9 2.15" mass="7.903638" radius="0.03" group="shell"/>
+  <node pos="0.805 0.93 2.15" mass="3.951819" radius="0.03" group="shell"/>
+  <node pos="-0.805 0.93 2.15" mass="3.951819" radius="0.03" group="shell"/>
+  <node pos="-0.875 0.9 2.15" mass="7.903638" radius="0.03" group="shell"/>
+  <node pos="-0.875 0.4 2.15" mass="11.85546" radius="0.03" group="shell"/>
+  <node pos="-0.655 0.2936292 -1.3" mass="4.4" friction="0.3" radius="0.04" group="hub"/>
+  <node pos="-0.865 0.2936292 -1.3" mass="4.4" friction="0.3" radius="0.04" group="hub"/>
+  <node pos="-0.655 0.6036292 -1.3" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.655 0.5800318 -1.181368" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.655 0.5128323 -1.080797" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.655 0.412261 -1.013597" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.655 0.2936292 -0.99" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.655 0.1749973 -1.013597" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.655 0.07442606 -1.080797" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.655 0.007226505 -1.181368" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.655 -0.01637084 -1.3" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.655 0.007226505 -1.418632" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.655 0.07442606 -1.519203" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.655 0.1749973 -1.586403" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.655 0.2936292 -1.61" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.655 0.412261 -1.586403" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.655 0.5128323 -1.519203" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.655 0.5800318 -1.418632" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.865 0.6036292 -1.3" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.865 0.5800318 -1.181368" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.865 0.5128323 -1.080797" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.865 0.412261 -1.013597" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.865 0.2936292 -0.99" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.865 0.1749973 -1.013597" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.865 0.07442606 -1.080797" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.865 0.007226505 -1.181368" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.865 -0.01637084 -1.3" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.865 0.007226505 -1.418632" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.865 0.07442606 -1.519203" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.865 0.1749973 -1.586403" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.865 0.2936292 -1.61" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.865 0.412261 -1.586403" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.865 0.5128323 -1.519203" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.865 0.5800318 -1.418632" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.615 0.5261292 -1.3" mass="1.65" friction="0.3" radius="0.03" collide="false"
+        group="hub"/>
+  <node pos="-0.635 0.2736292 -1.15" mass="0.825" friction="0.3" radius="0.03" collide="false"
+        group="hub"/>
+  <node pos="-0.635 0.2736292 -1.45" mass="0.825" friction="0.3" radius="0.03" collide="false"
+        group="hub"/>
+  <node pos="-0.3325 0.5561292 -1.46" mass="0.989673" radius="0.03" collide="false" group="body"/>
+  <node pos="-0.3325 0.5561292 -1.14" mass="0.989673" radius="0.03" collide="false" group="body"/>
+  <node pos="-0.2625 0.2736292 -1.15" mass="0.989673" radius="0.03" collide="false" group="body"/>
+  <node pos="0.655 0.2936292 -1.3" mass="4.4" friction="0.3" radius="0.04" group="hub"/>
+  <node pos="0.865 0.2936292 -1.3" mass="4.4" friction="0.3" radius="0.04" group="hub"/>
+  <node pos="0.655 0.6036292 -1.3" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.655 0.5800318 -1.181368" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.655 0.5128323 -1.080797" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.655 0.412261 -1.013597" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.655 0.2936292 -0.99" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.655 0.1749973 -1.013597" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.655 0.07442606 -1.080797" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.655 0.007226505 -1.181368" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.655 -0.01637084 -1.3" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.655 0.007226505 -1.418632" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.655 0.07442606 -1.519203" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.655 0.1749973 -1.586403" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.655 0.2936292 -1.61" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.655 0.412261 -1.586403" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.655 0.5128323 -1.519203" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.655 0.5800318 -1.418632" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.865 0.6036292 -1.3" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.865 0.5800318 -1.181368" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.865 0.5128323 -1.080797" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.865 0.412261 -1.013597" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.865 0.2936292 -0.99" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.865 0.1749973 -1.013597" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.865 0.07442606 -1.080797" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.865 0.007226505 -1.181368" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.865 -0.01637084 -1.3" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.865 0.007226505 -1.418632" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.865 0.07442606 -1.519203" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.865 0.1749973 -1.586403" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.865 0.2936292 -1.61" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.865 0.412261 -1.586403" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.865 0.5128323 -1.519203" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.865 0.5800318 -1.418632" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.615 0.5261292 -1.3" mass="1.65" friction="0.3" radius="0.03" collide="false"
+        group="hub"/>
+  <node pos="0.635 0.2736292 -1.15" mass="0.825" friction="0.3" radius="0.03" collide="false"
+        group="hub"/>
+  <node pos="0.635 0.2736292 -1.45" mass="0.825" friction="0.3" radius="0.03" collide="false"
+        group="hub"/>
+  <node pos="0.3325 0.5561292 -1.46" mass="0.989673" radius="0.03" collide="false" group="body"/>
+  <node pos="0.3325 0.5561292 -1.14" mass="0.989673" radius="0.03" collide="false" group="body"/>
+  <node pos="0.2625 0.2736292 -1.15" mass="0.989673" radius="0.03" collide="false" group="body"/>
+  <node pos="-0.655 0.2987691 1.3" mass="4.4" friction="0.3" radius="0.04" group="hub"/>
+  <node pos="-0.865 0.2987691 1.3" mass="4.4" friction="0.3" radius="0.04" group="hub"/>
+  <node pos="-0.655 0.6087691 1.3" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.655 0.5851717 1.418632" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.655 0.5179722 1.519203" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.655 0.4174009 1.586403" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.655 0.2987691 1.61" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.655 0.1801372 1.586403" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.655 0.07956597 1.519203" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.655 0.01236641 1.418632" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.655 -0.01123093 1.3" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.655 0.01236641 1.181368" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.655 0.07956597 1.080797" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.655 0.1801372 1.013597" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.655 0.2987691 0.99" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.655 0.4174009 1.013597" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.655 0.5179722 1.080797" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.655 0.5851717 1.181368" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.865 0.6087691 1.3" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.865 0.5851717 1.418632" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.865 0.5179722 1.519203" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.865 0.4174009 1.586403" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.865 0.2987691 1.61" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.865 0.1801372 1.586403" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.865 0.07956597 1.519203" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.865 0.01236641 1.418632" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.865 -0.01123093 1.3" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.865 0.01236641 1.181368" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.865 0.07956597 1.080797" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.865 0.1801372 1.013597" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.865 0.2987691 0.99" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.865 0.4174009 1.013597" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.865 0.5179722 1.080797" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.865 0.5851717 1.181368" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="-0.615 0.5312691 1.3" mass="1.65" friction="0.3" radius="0.03" collide="false"
+        group="hub"/>
+  <node pos="-0.635 0.2787691 1.45" mass="0.825" friction="0.3" radius="0.03" collide="false"
+        group="hub"/>
+  <node pos="-0.635 0.2787691 1.15" mass="0.825" friction="0.3" radius="0.03" collide="false"
+        group="hub"/>
+  <node pos="-0.3325 0.5612691 1.14" mass="0.989673" radius="0.03" collide="false" group="body"/>
+  <node pos="-0.3325 0.5612691 1.46" mass="0.989673" radius="0.03" collide="false" group="body"/>
+  <node pos="-0.2625 0.2787691 1.45" mass="0.989673" radius="0.03" collide="false" group="body"/>
+  <node pos="0.655 0.2987691 1.3" mass="4.4" friction="0.3" radius="0.04" group="hub"/>
+  <node pos="0.865 0.2987691 1.3" mass="4.4" friction="0.3" radius="0.04" group="hub"/>
+  <node pos="0.655 0.6087691 1.3" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.655 0.5851717 1.418632" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.655 0.5179722 1.519203" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.655 0.4174009 1.586403" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.655 0.2987691 1.61" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.655 0.1801372 1.586403" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.655 0.07956597 1.519203" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.655 0.01236641 1.418632" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.655 -0.01123093 1.3" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.655 0.01236641 1.181368" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.655 0.07956597 1.080797" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.655 0.1801372 1.013597" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.655 0.2987691 0.99" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.655 0.4174009 1.013597" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.655 0.5179722 1.080797" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.655 0.5851717 1.181368" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.865 0.6087691 1.3" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.865 0.5851717 1.418632" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.865 0.5179722 1.519203" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.865 0.4174009 1.586403" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.865 0.2987691 1.61" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.865 0.1801372 1.586403" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.865 0.07956597 1.519203" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.865 0.01236641 1.418632" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.865 -0.01123093 1.3" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.865 0.01236641 1.181368" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.865 0.07956597 1.080797" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.865 0.1801372 1.013597" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.865 0.2987691 0.99" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.865 0.4174009 1.013597" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.865 0.5179722 1.080797" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.865 0.5851717 1.181368" mass="0.309375" friction="1.1" group="tread"/>
+  <node pos="0.615 0.5312691 1.3" mass="1.65" friction="0.3" radius="0.03" collide="false"
+        group="hub"/>
+  <node pos="0.635 0.2787691 1.45" mass="0.825" friction="0.3" radius="0.03" collide="false"
+        group="hub"/>
+  <node pos="0.635 0.2787691 1.15" mass="0.825" friction="0.3" radius="0.03" collide="false"
+        group="hub"/>
+  <node pos="0.3325 0.5612691 1.14" mass="0.989673" radius="0.03" collide="false" group="body"/>
+  <node pos="0.3325 0.5612691 1.46" mass="0.989673" radius="0.03" collide="false" group="body"/>
+  <node pos="0.2625 0.2787691 1.45" mass="0.989673" radius="0.03" collide="false" group="body"/>
+  <beam a="0" b="1" k="1142857" c="120" deform="0.015" strength="0.12"/>
+  <beam a="0" b="2" k="526172.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="0" b="3" k="469912.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="0" b="4" k="505299" c="120" deform="0.015" strength="0.12"/>
+  <beam a="0" b="5" k="798435.7" c="120" deform="0.015" strength="0.12"/>
+  <beam a="0" b="6" k="711289.9" c="120" deform="0.015" strength="0.12"/>
+  <beam a="0" b="7" k="971341.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="1" b="2" k="971341.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="1" b="3" k="711289.9" c="120" deform="0.015" strength="0.12"/>
+  <beam a="1" b="4" k="798435.7" c="120" deform="0.015" strength="0.12"/>
+  <beam a="1" b="5" k="505299" c="120" deform="0.015" strength="0.12"/>
+  <beam a="1" b="6" k="469912.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="1" b="7" k="526172.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="2" b="3" k="1200000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="2" b="4" k="1346700" c="120" deform="0.015" strength="0.12"/>
+  <beam a="2" b="5" k="345490.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="2" b="6" k="329665.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="2" b="7" k="342857.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="3" b="4" k="2400000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="3" b="5" k="356915.3" c="120" deform="0.015" strength="0.12"/>
+  <beam a="3" b="6" k="342857.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="3" b="7" k="329665.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="4" b="5" k="372670.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="4" b="6" k="356915.3" c="120" deform="0.015" strength="0.12"/>
+  <beam a="4" b="7" k="345490.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="5" b="6" k="2400000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="5" b="7" k="1346700" c="120" deform="0.015" strength="0.12"/>
+  <beam a="6" b="7" k="1200000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="0" b="8" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="0" b="9" k="641662.8" c="84" deform="0.015" strength="0.12"/>
+  <beam a="0" b="15" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="1" b="9" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="1" b="10" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="1" b="8" k="641662.8" c="84" deform="0.015" strength="0.12"/>
+  <beam a="2" b="10" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="2" b="11" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="2" b="9" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="3" b="11" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="3" b="12" k="1045728" c="84" deform="0.015" strength="0.12"/>
+  <beam a="3" b="10" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="4" b="12" k="1467304" c="120" deform="0.015" strength="0.12"/>
+  <beam a="4" b="13" k="252841.9" c="84" deform="0.015" strength="0.12"/>
+  <beam a="4" b="11" k="1045728" c="84" deform="0.015" strength="0.12"/>
+  <beam a="5" b="13" k="1467304" c="120" deform="0.015" strength="0.12"/>
+  <beam a="5" b="14" k="1045728" c="84" deform="0.015" strength="0.12"/>
+  <beam a="5" b="12" k="252841.9" c="84" deform="0.015" strength="0.12"/>
+  <beam a="6" b="14" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="6" b="15" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="6" b="13" k="1045728" c="84" deform="0.015" strength="0.12"/>
+  <beam a="7" b="15" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="7" b="8" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="7" b="14" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="0" b="16" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="1" b="17" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="2" b="18" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="3" b="19" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="4" b="20" k="379279.3" c="60" deform="0.015" strength="0.12"/>
+  <beam a="5" b="21" k="379279.3" c="60" deform="0.015" strength="0.12"/>
+  <beam a="6" b="22" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="7" b="23" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="8" b="9" k="1142857" c="120" deform="0.015" strength="0.12"/>
+  <beam a="8" b="10" k="526172.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="8" b="11" k="469912.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="8" b="12" k="482062.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="8" b="13" k="715144.6" c="120" deform="0.015" strength="0.12"/>
+  <beam a="8" b="14" k="711289.9" c="120" deform="0.015" strength="0.12"/>
+  <beam a="8" b="15" k="971341.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="9" b="10" k="971341.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="9" b="11" k="711289.9" c="120" deform="0.015" strength="0.12"/>
+  <beam a="9" b="12" k="715144.6" c="120" deform="0.015" strength="0.12"/>
+  <beam a="9" b="13" k="482062.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="9" b="14" k="469912.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="9" b="15" k="526172.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="10" b="11" k="1200000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="10" b="12" k="1063155" c="120" deform="0.015" strength="0.12"/>
+  <beam a="10" b="13" k="338815.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="10" b="14" k="329665.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="10" b="15" k="342857.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="11" b="12" k="2400000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="11" b="13" k="356915.3" c="120" deform="0.015" strength="0.12"/>
+  <beam a="11" b="14" k="342857.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="11" b="15" k="329665.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="12" b="13" k="372670.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="12" b="14" k="356915.3" c="120" deform="0.015" strength="0.12"/>
+  <beam a="12" b="15" k="338815.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="13" b="14" k="2400000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="13" b="15" k="1063155" c="120" deform="0.015" strength="0.12"/>
+  <beam a="14" b="15" k="1200000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="8" b="16" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="8" b="17" k="641662.8" c="84" deform="0.015" strength="0.12"/>
+  <beam a="8" b="23" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="9" b="17" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="9" b="18" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="9" b="16" k="641662.8" c="84" deform="0.015" strength="0.12"/>
+  <beam a="10" b="18" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="10" b="19" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="10" b="17" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="11" b="19" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="11" b="20" k="1045728" c="84" deform="0.015" strength="0.12"/>
+  <beam a="11" b="18" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="12" b="20" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="12" b="21" k="253504.2" c="84" deform="0.015" strength="0.12"/>
+  <beam a="12" b="19" k="1045728" c="84" deform="0.015" strength="0.12"/>
+  <beam a="13" b="21" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="13" b="22" k="1045728" c="84" deform="0.015" strength="0.12"/>
+  <beam a="13" b="20" k="253504.2" c="84" deform="0.015" strength="0.12"/>
+  <beam a="14" b="22" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="14" b="23" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="14" b="21" k="1045728" c="84" deform="0.015" strength="0.12"/>
+  <beam a="15" b="23" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="15" b="16" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="15" b="22" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="8" b="24" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="9" b="25" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="10" b="26" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="11" b="27" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="12" b="28" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="13" b="29" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="14" b="30" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="15" b="31" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="16" b="17" k="1142857" c="120" deform="0.015" strength="0.12"/>
+  <beam a="16" b="18" k="526172.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="16" b="19" k="469912.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="16" b="20" k="482062.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="16" b="21" k="715144.6" c="120" deform="0.015" strength="0.12"/>
+  <beam a="16" b="22" k="711289.9" c="120" deform="0.015" strength="0.12"/>
+  <beam a="16" b="23" k="971341.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="17" b="18" k="971341.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="17" b="19" k="711289.9" c="120" deform="0.015" strength="0.12"/>
+  <beam a="17" b="20" k="715144.6" c="120" deform="0.015" strength="0.12"/>
+  <beam a="17" b="21" k="482062.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="17" b="22" k="469912.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="17" b="23" k="526172.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="18" b="19" k="1200000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="18" b="20" k="1063155" c="120" deform="0.015" strength="0.12"/>
+  <beam a="18" b="21" k="338815.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="18" b="22" k="329665.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="18" b="23" k="342857.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="19" b="20" k="2400000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="19" b="21" k="356915.3" c="120" deform="0.015" strength="0.12"/>
+  <beam a="19" b="22" k="342857.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="19" b="23" k="329665.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="20" b="21" k="372670.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="20" b="22" k="356915.3" c="120" deform="0.015" strength="0.12"/>
+  <beam a="20" b="23" k="338815.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="21" b="22" k="2400000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="21" b="23" k="1063155" c="120" deform="0.015" strength="0.12"/>
+  <beam a="22" b="23" k="1200000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="16" b="24" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="16" b="25" k="641662.8" c="84" deform="0.015" strength="0.12"/>
+  <beam a="16" b="31" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="17" b="25" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="17" b="26" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="17" b="24" k="641662.8" c="84" deform="0.015" strength="0.12"/>
+  <beam a="18" b="26" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="18" b="27" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="18" b="25" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="19" b="27" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="19" b="28" k="1045728" c="84" deform="0.015" strength="0.12"/>
+  <beam a="19" b="26" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="20" b="28" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="20" b="29" k="253504.2" c="84" deform="0.015" strength="0.12"/>
+  <beam a="20" b="27" k="1045728" c="84" deform="0.015" strength="0.12"/>
+  <beam a="21" b="29" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="21" b="30" k="1045728" c="84" deform="0.015" strength="0.12"/>
+  <beam a="21" b="28" k="253504.2" c="84" deform="0.015" strength="0.12"/>
+  <beam a="22" b="30" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="22" b="31" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="22" b="29" k="1045728" c="84" deform="0.015" strength="0.12"/>
+  <beam a="23" b="31" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="23" b="24" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="23" b="30" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="16" b="32" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="17" b="33" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="18" b="34" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="19" b="35" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="20" b="36" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="21" b="37" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="22" b="38" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="23" b="39" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="24" b="25" k="1142857" c="120" deform="0.015" strength="0.12"/>
+  <beam a="24" b="26" k="526172.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="24" b="27" k="469912.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="24" b="28" k="482062.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="24" b="29" k="715144.6" c="120" deform="0.015" strength="0.12"/>
+  <beam a="24" b="30" k="711289.9" c="120" deform="0.015" strength="0.12"/>
+  <beam a="24" b="31" k="971341.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="25" b="26" k="971341.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="25" b="27" k="711289.9" c="120" deform="0.015" strength="0.12"/>
+  <beam a="25" b="28" k="715144.6" c="120" deform="0.015" strength="0.12"/>
+  <beam a="25" b="29" k="482062.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="25" b="30" k="469912.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="25" b="31" k="526172.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="26" b="27" k="1200000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="26" b="28" k="1063155" c="120" deform="0.015" strength="0.12"/>
+  <beam a="26" b="29" k="338815.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="26" b="30" k="329665.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="26" b="31" k="342857.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="27" b="28" k="2400000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="27" b="29" k="356915.3" c="120" deform="0.015" strength="0.12"/>
+  <beam a="27" b="30" k="342857.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="27" b="31" k="329665.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="28" b="29" k="372670.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="28" b="30" k="356915.3" c="120" deform="0.015" strength="0.12"/>
+  <beam a="28" b="31" k="338815.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="29" b="30" k="2400000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="29" b="31" k="1063155" c="120" deform="0.015" strength="0.12"/>
+  <beam a="30" b="31" k="1200000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="24" b="32" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="24" b="33" k="641662.8" c="84" deform="0.015" strength="0.12"/>
+  <beam a="24" b="39" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="25" b="33" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="25" b="34" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="25" b="32" k="641662.8" c="84" deform="0.015" strength="0.12"/>
+  <beam a="26" b="34" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="26" b="35" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="26" b="33" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="27" b="35" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="27" b="36" k="1045728" c="84" deform="0.015" strength="0.12"/>
+  <beam a="27" b="34" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="28" b="36" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="28" b="37" k="253504.2" c="84" deform="0.015" strength="0.12"/>
+  <beam a="28" b="35" k="1045728" c="84" deform="0.015" strength="0.12"/>
+  <beam a="29" b="37" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="29" b="38" k="1045728" c="84" deform="0.015" strength="0.12"/>
+  <beam a="29" b="36" k="253504.2" c="84" deform="0.015" strength="0.12"/>
+  <beam a="30" b="38" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="30" b="39" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="30" b="37" k="1045728" c="84" deform="0.015" strength="0.12"/>
+  <beam a="31" b="39" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="31" b="32" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="31" b="38" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="24" b="40" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="25" b="41" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="26" b="42" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="27" b="43" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="28" b="44" k="331325.7" c="60" deform="0.015" strength="0.12"/>
+  <beam a="29" b="45" k="331325.7" c="60" deform="0.015" strength="0.12"/>
+  <beam a="30" b="46" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="31" b="47" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="32" b="33" k="1142857" c="120" deform="0.015" strength="0.12"/>
+  <beam a="32" b="34" k="526172.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="32" b="35" k="469912.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="32" b="36" k="482062.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="32" b="37" k="715144.6" c="120" deform="0.015" strength="0.12"/>
+  <beam a="32" b="38" k="711289.9" c="120" deform="0.015" strength="0.12"/>
+  <beam a="32" b="39" k="971341.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="33" b="34" k="971341.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="33" b="35" k="711289.9" c="120" deform="0.015" strength="0.12"/>
+  <beam a="33" b="36" k="715144.6" c="120" deform="0.015" strength="0.12"/>
+  <beam a="33" b="37" k="482062.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="33" b="38" k="469912.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="33" b="39" k="526172.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="34" b="35" k="1200000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="34" b="36" k="1063155" c="120" deform="0.015" strength="0.12"/>
+  <beam a="34" b="37" k="338815.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="34" b="38" k="329665.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="34" b="39" k="342857.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="35" b="36" k="2400000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="35" b="37" k="356915.3" c="120" deform="0.015" strength="0.12"/>
+  <beam a="35" b="38" k="342857.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="35" b="39" k="329665.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="36" b="37" k="372670.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="36" b="38" k="356915.3" c="120" deform="0.015" strength="0.12"/>
+  <beam a="36" b="39" k="338815.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="37" b="38" k="2400000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="37" b="39" k="1063155" c="120" deform="0.015" strength="0.12"/>
+  <beam a="38" b="39" k="1200000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="32" b="40" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="32" b="41" k="641662.8" c="84" deform="0.015" strength="0.12"/>
+  <beam a="32" b="47" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="33" b="41" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="33" b="42" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="33" b="40" k="641662.8" c="84" deform="0.015" strength="0.12"/>
+  <beam a="34" b="42" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="34" b="43" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="34" b="41" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="35" b="43" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="35" b="44" k="633270.1" c="84" deform="0.015" strength="0.12"/>
+  <beam a="35" b="42" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="36" b="44" k="998038.9" c="120" deform="0.015" strength="0.12"/>
+  <beam a="36" b="45" k="262547.9" c="84" deform="0.015" strength="0.12"/>
+  <beam a="36" b="43" k="1045728" c="84" deform="0.015" strength="0.12"/>
+  <beam a="37" b="45" k="998038.9" c="120" deform="0.015" strength="0.12"/>
+  <beam a="37" b="46" k="1045728" c="84" deform="0.015" strength="0.12"/>
+  <beam a="37" b="44" k="262547.9" c="84" deform="0.015" strength="0.12"/>
+  <beam a="38" b="46" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="38" b="47" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="38" b="45" k="633270.1" c="84" deform="0.015" strength="0.12"/>
+  <beam a="39" b="47" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="39" b="40" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="39" b="46" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="32" b="48" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="33" b="49" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="34" b="50" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="35" b="51" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="36" b="52" k="331325.7" c="60" deform="0.015" strength="0.12"/>
+  <beam a="37" b="53" k="331325.7" c="60" deform="0.015" strength="0.12"/>
+  <beam a="38" b="54" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="39" b="55" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="40" b="41" k="1142857" c="120" deform="0.015" strength="0.12"/>
+  <beam a="40" b="42" k="526172.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="40" b="43" k="469912.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="40" b="44" k="418098.2" c="120" deform="0.015" strength="0.12"/>
+  <beam a="40" b="45" k="517780.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="40" b="46" k="711289.9" c="120" deform="0.015" strength="0.12"/>
+  <beam a="40" b="47" k="971341.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="41" b="42" k="971341.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="41" b="43" k="711289.9" c="120" deform="0.015" strength="0.12"/>
+  <beam a="41" b="44" k="517780.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="41" b="45" k="418098.2" c="120" deform="0.015" strength="0.12"/>
+  <beam a="41" b="46" k="469912.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="41" b="47" k="526172.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="42" b="43" k="1200000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="42" b="44" k="589182.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="42" b="45" k="324167.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="42" b="46" k="329665.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="42" b="47" k="342857.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="43" b="44" k="1119870" c="120" deform="0.015" strength="0.12"/>
+  <beam a="43" b="45" k="366795.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="43" b="46" k="342857.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="43" b="47" k="329665.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="44" b="45" k="439560.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="44" b="46" k="366795.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="44" b="47" k="324167.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="45" b="46" k="1119870" c="120" deform="0.015" strength="0.12"/>
+  <beam a="45" b="47" k="589182.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="46" b="47" k="1200000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="40" b="48" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="40" b="49" k="641662.8" c="84" deform="0.015" strength="0.12"/>
+  <beam a="40" b="55" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="41" b="49" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="41" b="50" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="41" b="48" k="641662.8" c="84" deform="0.015" strength="0.12"/>
+  <beam a="42" b="50" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="42" b="51" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="42" b="49" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="43" b="51" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="43" b="52" k="633270.1" c="84" deform="0.015" strength="0.12"/>
+  <beam a="43" b="50" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="44" b="52" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="44" b="53" k="295801.4" c="84" deform="0.015" strength="0.12"/>
+  <beam a="44" b="51" k="633270.1" c="84" deform="0.015" strength="0.12"/>
+  <beam a="45" b="53" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="45" b="54" k="633270.1" c="84" deform="0.015" strength="0.12"/>
+  <beam a="45" b="52" k="295801.4" c="84" deform="0.015" strength="0.12"/>
+  <beam a="46" b="54" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="46" b="55" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="46" b="53" k="633270.1" c="84" deform="0.015" strength="0.12"/>
+  <beam a="47" b="55" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="47" b="48" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="47" b="54" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="40" b="56" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="41" b="57" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="42" b="58" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="43" b="59" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="44" b="60" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="45" b="61" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="46" b="62" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="47" b="63" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="48" b="49" k="1142857" c="120" deform="0.015" strength="0.12"/>
+  <beam a="48" b="50" k="526172.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="48" b="51" k="469912.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="48" b="52" k="418098.2" c="120" deform="0.015" strength="0.12"/>
+  <beam a="48" b="53" k="517780.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="48" b="54" k="711289.9" c="120" deform="0.015" strength="0.12"/>
+  <beam a="48" b="55" k="971341.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="49" b="50" k="971341.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="49" b="51" k="711289.9" c="120" deform="0.015" strength="0.12"/>
+  <beam a="49" b="52" k="517780.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="49" b="53" k="418098.2" c="120" deform="0.015" strength="0.12"/>
+  <beam a="49" b="54" k="469912.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="49" b="55" k="526172.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="50" b="51" k="1200000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="50" b="52" k="589182.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="50" b="53" k="324167.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="50" b="54" k="329665.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="50" b="55" k="342857.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="51" b="52" k="1119870" c="120" deform="0.015" strength="0.12"/>
+  <beam a="51" b="53" k="366795.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="51" b="54" k="342857.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="51" b="55" k="329665.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="52" b="53" k="439560.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="52" b="54" k="366795.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="52" b="55" k="324167.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="53" b="54" k="1119870" c="120" deform="0.015" strength="0.12"/>
+  <beam a="53" b="55" k="589182.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="54" b="55" k="1200000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="48" b="56" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="48" b="57" k="641662.8" c="84" deform="0.015" strength="0.12"/>
+  <beam a="48" b="63" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="49" b="57" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="49" b="58" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="49" b="56" k="641662.8" c="84" deform="0.015" strength="0.12"/>
+  <beam a="50" b="58" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="50" b="59" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="50" b="57" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="51" b="59" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="51" b="60" k="633270.1" c="84" deform="0.015" strength="0.12"/>
+  <beam a="51" b="58" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="52" b="60" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="52" b="61" k="295801.4" c="84" deform="0.015" strength="0.12"/>
+  <beam a="52" b="59" k="633270.1" c="84" deform="0.015" strength="0.12"/>
+  <beam a="53" b="61" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="53" b="62" k="633270.1" c="84" deform="0.015" strength="0.12"/>
+  <beam a="53" b="60" k="295801.4" c="84" deform="0.015" strength="0.12"/>
+  <beam a="54" b="62" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="54" b="63" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="54" b="61" k="633270.1" c="84" deform="0.015" strength="0.12"/>
+  <beam a="55" b="63" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="55" b="56" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="55" b="62" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="48" b="64" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="49" b="65" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="50" b="66" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="51" b="67" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="52" b="68" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="53" b="69" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="54" b="70" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="55" b="71" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="56" b="57" k="1142857" c="120" deform="0.015" strength="0.12"/>
+  <beam a="56" b="58" k="526172.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="56" b="59" k="469912.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="56" b="60" k="418098.2" c="120" deform="0.015" strength="0.12"/>
+  <beam a="56" b="61" k="517780.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="56" b="62" k="711289.9" c="120" deform="0.015" strength="0.12"/>
+  <beam a="56" b="63" k="971341.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="57" b="58" k="971341.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="57" b="59" k="711289.9" c="120" deform="0.015" strength="0.12"/>
+  <beam a="57" b="60" k="517780.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="57" b="61" k="418098.2" c="120" deform="0.015" strength="0.12"/>
+  <beam a="57" b="62" k="469912.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="57" b="63" k="526172.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="58" b="59" k="1200000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="58" b="60" k="589182.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="58" b="61" k="324167.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="58" b="62" k="329665.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="58" b="63" k="342857.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="59" b="60" k="1119870" c="120" deform="0.015" strength="0.12"/>
+  <beam a="59" b="61" k="366795.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="59" b="62" k="342857.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="59" b="63" k="329665.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="60" b="61" k="439560.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="60" b="62" k="366795.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="60" b="63" k="324167.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="61" b="62" k="1119870" c="120" deform="0.015" strength="0.12"/>
+  <beam a="61" b="63" k="589182.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="62" b="63" k="1200000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="56" b="64" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="56" b="65" k="641662.8" c="84" deform="0.015" strength="0.12"/>
+  <beam a="56" b="71" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="57" b="65" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="57" b="66" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="57" b="64" k="641662.8" c="84" deform="0.015" strength="0.12"/>
+  <beam a="58" b="66" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="58" b="67" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="58" b="65" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="59" b="67" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="59" b="68" k="633270.1" c="84" deform="0.015" strength="0.12"/>
+  <beam a="59" b="66" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="60" b="68" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="60" b="69" k="295801.4" c="84" deform="0.015" strength="0.12"/>
+  <beam a="60" b="67" k="633270.1" c="84" deform="0.015" strength="0.12"/>
+  <beam a="61" b="69" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="61" b="70" k="633270.1" c="84" deform="0.015" strength="0.12"/>
+  <beam a="61" b="68" k="295801.4" c="84" deform="0.015" strength="0.12"/>
+  <beam a="62" b="70" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="62" b="71" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="62" b="69" k="633270.1" c="84" deform="0.015" strength="0.12"/>
+  <beam a="63" b="71" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="63" b="64" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="63" b="70" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="56" b="72" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="57" b="73" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="58" b="74" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="59" b="75" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="60" b="76" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="61" b="77" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="62" b="78" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="63" b="79" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="64" b="65" k="1142857" c="120" deform="0.015" strength="0.12"/>
+  <beam a="64" b="66" k="526172.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="64" b="67" k="469912.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="64" b="68" k="418098.2" c="120" deform="0.015" strength="0.12"/>
+  <beam a="64" b="69" k="517780.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="64" b="70" k="711289.9" c="120" deform="0.015" strength="0.12"/>
+  <beam a="64" b="71" k="971341.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="65" b="66" k="971341.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="65" b="67" k="711289.9" c="120" deform="0.015" strength="0.12"/>
+  <beam a="65" b="68" k="517780.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="65" b="69" k="418098.2" c="120" deform="0.015" strength="0.12"/>
+  <beam a="65" b="70" k="469912.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="65" b="71" k="526172.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="66" b="67" k="1200000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="66" b="68" k="589182.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="66" b="69" k="324167.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="66" b="70" k="329665.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="66" b="71" k="342857.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="67" b="68" k="1119870" c="120" deform="0.015" strength="0.12"/>
+  <beam a="67" b="69" k="366795.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="67" b="70" k="342857.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="67" b="71" k="329665.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="68" b="69" k="439560.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="68" b="70" k="366795.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="68" b="71" k="324167.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="69" b="70" k="1119870" c="120" deform="0.015" strength="0.12"/>
+  <beam a="69" b="71" k="589182.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="70" b="71" k="1200000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="64" b="72" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="64" b="73" k="641662.8" c="84" deform="0.015" strength="0.12"/>
+  <beam a="64" b="79" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="65" b="73" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="65" b="74" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="65" b="72" k="641662.8" c="84" deform="0.015" strength="0.12"/>
+  <beam a="66" b="74" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="66" b="75" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="66" b="73" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="67" b="75" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="67" b="76" k="633270.1" c="84" deform="0.015" strength="0.12"/>
+  <beam a="67" b="74" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="68" b="76" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="68" b="77" k="295801.4" c="84" deform="0.015" strength="0.12"/>
+  <beam a="68" b="75" k="633270.1" c="84" deform="0.015" strength="0.12"/>
+  <beam a="69" b="77" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="69" b="78" k="633270.1" c="84" deform="0.015" strength="0.12"/>
+  <beam a="69" b="76" k="295801.4" c="84" deform="0.015" strength="0.12"/>
+  <beam a="70" b="78" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="70" b="79" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="70" b="77" k="633270.1" c="84" deform="0.015" strength="0.12"/>
+  <beam a="71" b="79" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="71" b="72" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="71" b="78" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="64" b="80" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="65" b="81" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="66" b="82" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="67" b="83" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="68" b="84" k="338331.2" c="60" deform="0.015" strength="0.12"/>
+  <beam a="69" b="85" k="338331.2" c="60" deform="0.015" strength="0.12"/>
+  <beam a="70" b="86" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="71" b="87" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="72" b="73" k="1142857" c="120" deform="0.015" strength="0.12"/>
+  <beam a="72" b="74" k="526172.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="72" b="75" k="469912.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="72" b="76" k="418098.2" c="120" deform="0.015" strength="0.12"/>
+  <beam a="72" b="77" k="517780.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="72" b="78" k="711289.9" c="120" deform="0.015" strength="0.12"/>
+  <beam a="72" b="79" k="971341.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="73" b="74" k="971341.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="73" b="75" k="711289.9" c="120" deform="0.015" strength="0.12"/>
+  <beam a="73" b="76" k="517780.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="73" b="77" k="418098.2" c="120" deform="0.015" strength="0.12"/>
+  <beam a="73" b="78" k="469912.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="73" b="79" k="526172.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="74" b="75" k="1200000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="74" b="76" k="589182.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="74" b="77" k="324167.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="74" b="78" k="329665.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="74" b="79" k="342857.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="75" b="76" k="1119870" c="120" deform="0.015" strength="0.12"/>
+  <beam a="75" b="77" k="366795.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="75" b="78" k="342857.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="75" b="79" k="329665.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="76" b="77" k="439560.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="76" b="78" k="366795.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="76" b="79" k="324167.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="77" b="78" k="1119870" c="120" deform="0.015" strength="0.12"/>
+  <beam a="77" b="79" k="589182.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="78" b="79" k="1200000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="72" b="80" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="72" b="81" k="641662.8" c="84" deform="0.015" strength="0.12"/>
+  <beam a="72" b="87" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="73" b="81" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="73" b="82" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="73" b="80" k="641662.8" c="84" deform="0.015" strength="0.12"/>
+  <beam a="74" b="82" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="74" b="83" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="74" b="81" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="75" b="83" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="75" b="84" k="1025581" c="84" deform="0.015" strength="0.12"/>
+  <beam a="75" b="82" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="76" b="84" k="1047939" c="120" deform="0.015" strength="0.12"/>
+  <beam a="76" b="85" k="264288.7" c="84" deform="0.015" strength="0.12"/>
+  <beam a="76" b="83" k="633270.1" c="84" deform="0.015" strength="0.12"/>
+  <beam a="77" b="85" k="1047939" c="120" deform="0.015" strength="0.12"/>
+  <beam a="77" b="86" k="633270.1" c="84" deform="0.015" strength="0.12"/>
+  <beam a="77" b="84" k="264288.7" c="84" deform="0.015" strength="0.12"/>
+  <beam a="78" b="86" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="78" b="87" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="78" b="85" k="1025581" c="84" deform="0.015" strength="0.12"/>
+  <beam a="79" b="87" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="79" b="80" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="79" b="86" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="72" b="88" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="73" b="89" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="74" b="90" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="75" b="91" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="76" b="92" k="325943.4" c="60" deform="0.015" strength="0.12"/>
+  <beam a="77" b="93" k="325943.4" c="60" deform="0.015" strength="0.12"/>
+  <beam a="78" b="94" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="79" b="95" k="383720.9" c="60" deform="0.015" strength="0.12"/>
+  <beam a="80" b="81" k="1142857" c="120" deform="0.015" strength="0.12"/>
+  <beam a="80" b="82" k="526172.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="80" b="83" k="469912.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="80" b="84" k="474051.9" c="120" deform="0.015" strength="0.12"/>
+  <beam a="80" b="85" k="689743.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="80" b="86" k="711289.9" c="120" deform="0.015" strength="0.12"/>
+  <beam a="80" b="87" k="971341.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="81" b="82" k="971341.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="81" b="83" k="711289.9" c="120" deform="0.015" strength="0.12"/>
+  <beam a="81" b="84" k="689743.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="81" b="85" k="474051.9" c="120" deform="0.015" strength="0.12"/>
+  <beam a="81" b="86" k="469912.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="81" b="87" k="526172.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="82" b="83" k="1200000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="82" b="84" k="993263.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="82" b="85" k="336336.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="82" b="86" k="329665.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="82" b="87" k="342857.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="83" b="84" k="2400000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="83" b="85" k="356511.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="83" b="86" k="342857.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="83" b="87" k="329665.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="84" b="85" k="372670.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="84" b="86" k="356511.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="84" b="87" k="336336.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="85" b="86" k="2400000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="85" b="87" k="993263.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="86" b="87" k="1200000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="80" b="88" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="80" b="89" k="641662.8" c="84" deform="0.015" strength="0.12"/>
+  <beam a="80" b="95" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="81" b="89" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="81" b="90" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="81" b="88" k="641662.8" c="84" deform="0.015" strength="0.12"/>
+  <beam a="82" b="90" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="82" b="91" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="82" b="89" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="83" b="91" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="83" b="92" k="1054591" c="84" deform="0.015" strength="0.12"/>
+  <beam a="83" b="90" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="84" b="92" k="1510851" c="120" deform="0.015" strength="0.12"/>
+  <beam a="84" b="93" k="253278.3" c="84" deform="0.015" strength="0.12"/>
+  <beam a="84" b="91" k="1025581" c="84" deform="0.015" strength="0.12"/>
+  <beam a="85" b="93" k="1510851" c="120" deform="0.015" strength="0.12"/>
+  <beam a="85" b="94" k="1025581" c="84" deform="0.015" strength="0.12"/>
+  <beam a="85" b="92" k="253278.3" c="84" deform="0.015" strength="0.12"/>
+  <beam a="86" b="94" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="86" b="95" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="86" b="93" k="1054591" c="84" deform="0.015" strength="0.12"/>
+  <beam a="87" b="95" k="1534884" c="120" deform="0.015" strength="0.12"/>
+  <beam a="87" b="88" k="574552.6" c="84" deform="0.015" strength="0.12"/>
+  <beam a="87" b="94" k="661758" c="84" deform="0.015" strength="0.12"/>
+  <beam a="88" b="89" k="1142857" c="120" deform="0.015" strength="0.12"/>
+  <beam a="88" b="90" k="526172.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="88" b="91" k="469912.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="88" b="92" k="488005.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="88" b="93" k="734990.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="88" b="94" k="711289.9" c="120" deform="0.015" strength="0.12"/>
+  <beam a="88" b="95" k="971341.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="89" b="90" k="971341.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="89" b="91" k="711289.9" c="120" deform="0.015" strength="0.12"/>
+  <beam a="89" b="92" k="734990.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="89" b="93" k="488005.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="89" b="94" k="469912.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="89" b="95" k="526172.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="90" b="91" k="1200000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="90" b="92" k="1122329" c="120" deform="0.015" strength="0.12"/>
+  <beam a="90" b="93" k="340595.9" c="120" deform="0.015" strength="0.12"/>
+  <beam a="90" b="94" k="329665.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="90" b="95" k="342857.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="91" b="92" k="2400000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="91" b="93" k="357085.9" c="120" deform="0.015" strength="0.12"/>
+  <beam a="91" b="94" k="342857.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="91" b="95" k="329665.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="92" b="93" k="372670.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="92" b="94" k="357085.9" c="120" deform="0.015" strength="0.12"/>
+  <beam a="92" b="95" k="340595.9" c="120" deform="0.015" strength="0.12"/>
+  <beam a="93" b="94" k="2400000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="93" b="95" k="1122329" c="120" deform="0.015" strength="0.12"/>
+  <beam a="94" b="95" k="1200000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="98" b="96" k="36666.67" c="37.5" role="tire"/>
+  <beam a="98" b="97" k="36666.67" c="37.5" role="tire"/>
+  <beam a="98" b="99" k="880000" c="37.5" role="tire"/>
+  <beam a="99" b="96" k="36666.67" c="37.5" role="tire"/>
+  <beam a="99" b="97" k="36666.67" c="37.5" role="tire"/>
+  <beam a="99" b="100" k="880000" c="37.5" role="tire"/>
+  <beam a="100" b="96" k="36666.67" c="37.5" role="tire"/>
+  <beam a="100" b="97" k="36666.67" c="37.5" role="tire"/>
+  <beam a="100" b="101" k="880000" c="37.5" role="tire"/>
+  <beam a="101" b="96" k="36666.67" c="37.5" role="tire"/>
+  <beam a="101" b="97" k="36666.67" c="37.5" role="tire"/>
+  <beam a="101" b="102" k="880000" c="37.5" role="tire"/>
+  <beam a="102" b="96" k="36666.67" c="37.5" role="tire"/>
+  <beam a="102" b="97" k="36666.67" c="37.5" role="tire"/>
+  <beam a="102" b="103" k="880000" c="37.5" role="tire"/>
+  <beam a="103" b="96" k="36666.67" c="37.5" role="tire"/>
+  <beam a="103" b="97" k="36666.67" c="37.5" role="tire"/>
+  <beam a="103" b="104" k="880000" c="37.5" role="tire"/>
+  <beam a="104" b="96" k="36666.67" c="37.5" role="tire"/>
+  <beam a="104" b="97" k="36666.67" c="37.5" role="tire"/>
+  <beam a="104" b="105" k="880000" c="37.5" role="tire"/>
+  <beam a="105" b="96" k="36666.67" c="37.5" role="tire"/>
+  <beam a="105" b="97" k="36666.67" c="37.5" role="tire"/>
+  <beam a="105" b="106" k="880000" c="37.5" role="tire"/>
+  <beam a="106" b="96" k="36666.67" c="37.5" role="tire"/>
+  <beam a="106" b="97" k="36666.67" c="37.5" role="tire"/>
+  <beam a="106" b="107" k="880000" c="37.5" role="tire"/>
+  <beam a="107" b="96" k="36666.67" c="37.5" role="tire"/>
+  <beam a="107" b="97" k="36666.67" c="37.5" role="tire"/>
+  <beam a="107" b="108" k="880000" c="37.5" role="tire"/>
+  <beam a="108" b="96" k="36666.67" c="37.5" role="tire"/>
+  <beam a="108" b="97" k="36666.67" c="37.5" role="tire"/>
+  <beam a="108" b="109" k="880000" c="37.5" role="tire"/>
+  <beam a="109" b="96" k="36666.67" c="37.5" role="tire"/>
+  <beam a="109" b="97" k="36666.67" c="37.5" role="tire"/>
+  <beam a="109" b="110" k="880000" c="37.5" role="tire"/>
+  <beam a="110" b="96" k="36666.67" c="37.5" role="tire"/>
+  <beam a="110" b="97" k="36666.67" c="37.5" role="tire"/>
+  <beam a="110" b="111" k="880000" c="37.5" role="tire"/>
+  <beam a="111" b="96" k="36666.67" c="37.5" role="tire"/>
+  <beam a="111" b="97" k="36666.67" c="37.5" role="tire"/>
+  <beam a="111" b="112" k="880000" c="37.5" role="tire"/>
+  <beam a="112" b="96" k="36666.67" c="37.5" role="tire"/>
+  <beam a="112" b="97" k="36666.67" c="37.5" role="tire"/>
+  <beam a="112" b="113" k="880000" c="37.5" role="tire"/>
+  <beam a="113" b="96" k="36666.67" c="37.5" role="tire"/>
+  <beam a="113" b="97" k="36666.67" c="37.5" role="tire"/>
+  <beam a="113" b="98" k="880000" c="37.5" role="tire"/>
+  <beam a="114" b="96" k="36666.67" c="37.5" role="tire"/>
+  <beam a="114" b="97" k="36666.67" c="37.5" role="tire"/>
+  <beam a="114" b="115" k="880000" c="37.5" role="tire"/>
+  <beam a="115" b="96" k="36666.67" c="37.5" role="tire"/>
+  <beam a="115" b="97" k="36666.67" c="37.5" role="tire"/>
+  <beam a="115" b="116" k="880000" c="37.5" role="tire"/>
+  <beam a="116" b="96" k="36666.67" c="37.5" role="tire"/>
+  <beam a="116" b="97" k="36666.67" c="37.5" role="tire"/>
+  <beam a="116" b="117" k="880000" c="37.5" role="tire"/>
+  <beam a="117" b="96" k="36666.67" c="37.5" role="tire"/>
+  <beam a="117" b="97" k="36666.67" c="37.5" role="tire"/>
+  <beam a="117" b="118" k="880000" c="37.5" role="tire"/>
+  <beam a="118" b="96" k="36666.67" c="37.5" role="tire"/>
+  <beam a="118" b="97" k="36666.67" c="37.5" role="tire"/>
+  <beam a="118" b="119" k="880000" c="37.5" role="tire"/>
+  <beam a="119" b="96" k="36666.67" c="37.5" role="tire"/>
+  <beam a="119" b="97" k="36666.67" c="37.5" role="tire"/>
+  <beam a="119" b="120" k="880000" c="37.5" role="tire"/>
+  <beam a="120" b="96" k="36666.67" c="37.5" role="tire"/>
+  <beam a="120" b="97" k="36666.67" c="37.5" role="tire"/>
+  <beam a="120" b="121" k="880000" c="37.5" role="tire"/>
+  <beam a="121" b="96" k="36666.67" c="37.5" role="tire"/>
+  <beam a="121" b="97" k="36666.67" c="37.5" role="tire"/>
+  <beam a="121" b="122" k="880000" c="37.5" role="tire"/>
+  <beam a="122" b="96" k="36666.67" c="37.5" role="tire"/>
+  <beam a="122" b="97" k="36666.67" c="37.5" role="tire"/>
+  <beam a="122" b="123" k="880000" c="37.5" role="tire"/>
+  <beam a="123" b="96" k="36666.67" c="37.5" role="tire"/>
+  <beam a="123" b="97" k="36666.67" c="37.5" role="tire"/>
+  <beam a="123" b="124" k="880000" c="37.5" role="tire"/>
+  <beam a="124" b="96" k="36666.67" c="37.5" role="tire"/>
+  <beam a="124" b="97" k="36666.67" c="37.5" role="tire"/>
+  <beam a="124" b="125" k="880000" c="37.5" role="tire"/>
+  <beam a="125" b="96" k="36666.67" c="37.5" role="tire"/>
+  <beam a="125" b="97" k="36666.67" c="37.5" role="tire"/>
+  <beam a="125" b="126" k="880000" c="37.5" role="tire"/>
+  <beam a="126" b="96" k="36666.67" c="37.5" role="tire"/>
+  <beam a="126" b="97" k="36666.67" c="37.5" role="tire"/>
+  <beam a="126" b="127" k="880000" c="37.5" role="tire"/>
+  <beam a="127" b="96" k="36666.67" c="37.5" role="tire"/>
+  <beam a="127" b="97" k="36666.67" c="37.5" role="tire"/>
+  <beam a="127" b="128" k="880000" c="37.5" role="tire"/>
+  <beam a="128" b="96" k="36666.67" c="37.5" role="tire"/>
+  <beam a="128" b="97" k="36666.67" c="37.5" role="tire"/>
+  <beam a="128" b="129" k="880000" c="37.5" role="tire"/>
+  <beam a="129" b="96" k="36666.67" c="37.5" role="tire"/>
+  <beam a="129" b="97" k="36666.67" c="37.5" role="tire"/>
+  <beam a="129" b="114" k="880000" c="37.5" role="tire"/>
+  <beam a="98" b="114" k="220000" c="37.5" role="tire"/>
+  <beam a="98" b="115" k="110000" c="37.5" role="tire"/>
+  <beam a="114" b="99" k="110000" c="37.5" role="tire"/>
+  <beam a="99" b="115" k="220000" c="37.5" role="tire"/>
+  <beam a="99" b="116" k="110000" c="37.5" role="tire"/>
+  <beam a="115" b="100" k="110000" c="37.5" role="tire"/>
+  <beam a="100" b="116" k="220000" c="37.5" role="tire"/>
+  <beam a="100" b="117" k="110000" c="37.5" role="tire"/>
+  <beam a="116" b="101" k="110000" c="37.5" role="tire"/>
+  <beam a="101" b="117" k="220000" c="37.5" role="tire"/>
+  <beam a="101" b="118" k="110000" c="37.5" role="tire"/>
+  <beam a="117" b="102" k="110000" c="37.5" role="tire"/>
+  <beam a="102" b="118" k="220000" c="37.5" role="tire"/>
+  <beam a="102" b="119" k="110000" c="37.5" role="tire"/>
+  <beam a="118" b="103" k="110000" c="37.5" role="tire"/>
+  <beam a="103" b="119" k="220000" c="37.5" role="tire"/>
+  <beam a="103" b="120" k="110000" c="37.5" role="tire"/>
+  <beam a="119" b="104" k="110000" c="37.5" role="tire"/>
+  <beam a="104" b="120" k="220000" c="37.5" role="tire"/>
+  <beam a="104" b="121" k="110000" c="37.5" role="tire"/>
+  <beam a="120" b="105" k="110000" c="37.5" role="tire"/>
+  <beam a="105" b="121" k="220000" c="37.5" role="tire"/>
+  <beam a="105" b="122" k="110000" c="37.5" role="tire"/>
+  <beam a="121" b="106" k="110000" c="37.5" role="tire"/>
+  <beam a="106" b="122" k="220000" c="37.5" role="tire"/>
+  <beam a="106" b="123" k="110000" c="37.5" role="tire"/>
+  <beam a="122" b="107" k="110000" c="37.5" role="tire"/>
+  <beam a="107" b="123" k="220000" c="37.5" role="tire"/>
+  <beam a="107" b="124" k="110000" c="37.5" role="tire"/>
+  <beam a="123" b="108" k="110000" c="37.5" role="tire"/>
+  <beam a="108" b="124" k="220000" c="37.5" role="tire"/>
+  <beam a="108" b="125" k="110000" c="37.5" role="tire"/>
+  <beam a="124" b="109" k="110000" c="37.5" role="tire"/>
+  <beam a="109" b="125" k="220000" c="37.5" role="tire"/>
+  <beam a="109" b="126" k="110000" c="37.5" role="tire"/>
+  <beam a="125" b="110" k="110000" c="37.5" role="tire"/>
+  <beam a="110" b="126" k="220000" c="37.5" role="tire"/>
+  <beam a="110" b="127" k="110000" c="37.5" role="tire"/>
+  <beam a="126" b="111" k="110000" c="37.5" role="tire"/>
+  <beam a="111" b="127" k="220000" c="37.5" role="tire"/>
+  <beam a="111" b="128" k="110000" c="37.5" role="tire"/>
+  <beam a="127" b="112" k="110000" c="37.5" role="tire"/>
+  <beam a="112" b="128" k="220000" c="37.5" role="tire"/>
+  <beam a="112" b="129" k="110000" c="37.5" role="tire"/>
+  <beam a="128" b="113" k="110000" c="37.5" role="tire"/>
+  <beam a="113" b="129" k="220000" c="37.5" role="tire"/>
+  <beam a="113" b="114" k="110000" c="37.5" role="tire"/>
+  <beam a="129" b="98" k="110000" c="37.5" role="tire"/>
+  <beam a="96" b="97" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="96" b="130" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="96" b="131" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="96" b="132" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="97" b="130" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="97" b="131" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="97" b="132" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="130" b="131" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="130" b="132" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="131" b="132" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="133" b="8" k="1548613" c="120" deform="0.015" strength="0.12"/>
+  <beam a="133" b="9" k="849176" c="120" deform="0.015" strength="0.12"/>
+  <beam a="133" b="15" k="939177.7" c="120" deform="0.015" strength="0.12"/>
+  <beam a="133" b="14" k="846828.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="133" b="24" k="1107164" c="120" deform="0.015" strength="0.12"/>
+  <beam a="133" b="25" k="748360.3" c="120" deform="0.015" strength="0.12"/>
+  <beam a="133" b="31" k="807786.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="133" b="30" k="746752.3" c="120" deform="0.015" strength="0.12"/>
+  <beam a="133" b="16" k="2282713" c="120" deform="0.015" strength="0.12"/>
+  <beam a="133" b="17" k="927796.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="133" b="23" k="1049065" c="120" deform="0.015" strength="0.12"/>
+  <beam a="133" b="22" k="924737.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="134" b="8" k="900520.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="134" b="9" k="673751" c="120" deform="0.015" strength="0.12"/>
+  <beam a="134" b="15" k="716137.3" c="120" deform="0.015" strength="0.12"/>
+  <beam a="134" b="14" k="672576.9" c="120" deform="0.015" strength="0.12"/>
+  <beam a="134" b="24" k="2032589" c="120" deform="0.015" strength="0.12"/>
+  <beam a="134" b="25" k="908400.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="134" b="31" k="1021267" c="120" deform="0.015" strength="0.12"/>
+  <beam a="134" b="30" k="905529" c="120" deform="0.015" strength="0.12"/>
+  <beam a="134" b="16" k="1787077" c="120" deform="0.015" strength="0.12"/>
+  <beam a="134" b="17" k="882879.2" c="120" deform="0.015" strength="0.12"/>
+  <beam a="134" b="23" k="985396.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="134" b="22" k="880242.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="135" b="8" k="982232.2" c="120" deform="0.015" strength="0.12"/>
+  <beam a="135" b="9" k="744915.3" c="120" deform="0.015" strength="0.12"/>
+  <beam a="135" b="15" k="687290.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="135" b="14" k="562324.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="135" b="24" k="2400000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="135" b="25" k="1081810" c="120" deform="0.015" strength="0.12"/>
+  <beam a="135" b="31" k="924763.2" c="120" deform="0.015" strength="0.12"/>
+  <beam a="135" b="30" k="671942" c="120" deform="0.015" strength="0.12"/>
+  <beam a="135" b="16" k="2400000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="135" b="17" k="1051857" c="120" deform="0.015" strength="0.12"/>
+  <beam a="135" b="23" k="905843.2" c="120" deform="0.015" strength="0.12"/>
+  <beam a="135" b="22" k="664577.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="133" b="134" k="1875000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="133" b="135" k="1411057" c="120" deform="0.015" strength="0.12"/>
+  <beam a="134" b="135" k="2060333" c="120" deform="0.015" strength="0.12"/>
+  <beam a="96" b="8" k="4320000" c="250" deform="0.05" strength="0.3" role="arm"/>
+  <beam a="96" b="24" k="4320000" c="250" deform="0.05" strength="0.3" role="arm"/>
+  <beam a="130" b="133" k="4320000" c="250" deform="0.05" strength="0.3" role="arm"/>
+  <beam a="130" b="134" k="4320000" c="250" deform="0.05" strength="0.3" role="arm"/>
+  <beam a="131" b="135" k="4320000" c="250" deform="0.05" strength="0.3" role="arm"
+        steer="0.4393245 0.2965582"/>
+  <beam a="96" b="22" k="39963.92" c="3365.383" rest="0.7355226" role="spring"/>
+  <beam a="96" b="22" k="599458.9" c="3365.383" role="bump" kind="bounded" lo="0.5316261"
+        hi="0.7890576"/>
+  <beam a="138" b="136" k="36666.67" c="37.5" role="tire"/>
+  <beam a="138" b="137" k="36666.67" c="37.5" role="tire"/>
+  <beam a="138" b="139" k="880000" c="37.5" role="tire"/>
+  <beam a="139" b="136" k="36666.67" c="37.5" role="tire"/>
+  <beam a="139" b="137" k="36666.67" c="37.5" role="tire"/>
+  <beam a="139" b="140" k="880000" c="37.5" role="tire"/>
+  <beam a="140" b="136" k="36666.67" c="37.5" role="tire"/>
+  <beam a="140" b="137" k="36666.67" c="37.5" role="tire"/>
+  <beam a="140" b="141" k="880000" c="37.5" role="tire"/>
+  <beam a="141" b="136" k="36666.67" c="37.5" role="tire"/>
+  <beam a="141" b="137" k="36666.67" c="37.5" role="tire"/>
+  <beam a="141" b="142" k="880000" c="37.5" role="tire"/>
+  <beam a="142" b="136" k="36666.67" c="37.5" role="tire"/>
+  <beam a="142" b="137" k="36666.67" c="37.5" role="tire"/>
+  <beam a="142" b="143" k="880000" c="37.5" role="tire"/>
+  <beam a="143" b="136" k="36666.67" c="37.5" role="tire"/>
+  <beam a="143" b="137" k="36666.67" c="37.5" role="tire"/>
+  <beam a="143" b="144" k="880000" c="37.5" role="tire"/>
+  <beam a="144" b="136" k="36666.67" c="37.5" role="tire"/>
+  <beam a="144" b="137" k="36666.67" c="37.5" role="tire"/>
+  <beam a="144" b="145" k="880000" c="37.5" role="tire"/>
+  <beam a="145" b="136" k="36666.67" c="37.5" role="tire"/>
+  <beam a="145" b="137" k="36666.67" c="37.5" role="tire"/>
+  <beam a="145" b="146" k="880000" c="37.5" role="tire"/>
+  <beam a="146" b="136" k="36666.67" c="37.5" role="tire"/>
+  <beam a="146" b="137" k="36666.67" c="37.5" role="tire"/>
+  <beam a="146" b="147" k="880000" c="37.5" role="tire"/>
+  <beam a="147" b="136" k="36666.67" c="37.5" role="tire"/>
+  <beam a="147" b="137" k="36666.67" c="37.5" role="tire"/>
+  <beam a="147" b="148" k="880000" c="37.5" role="tire"/>
+  <beam a="148" b="136" k="36666.67" c="37.5" role="tire"/>
+  <beam a="148" b="137" k="36666.67" c="37.5" role="tire"/>
+  <beam a="148" b="149" k="880000" c="37.5" role="tire"/>
+  <beam a="149" b="136" k="36666.67" c="37.5" role="tire"/>
+  <beam a="149" b="137" k="36666.67" c="37.5" role="tire"/>
+  <beam a="149" b="150" k="880000" c="37.5" role="tire"/>
+  <beam a="150" b="136" k="36666.67" c="37.5" role="tire"/>
+  <beam a="150" b="137" k="36666.67" c="37.5" role="tire"/>
+  <beam a="150" b="151" k="880000" c="37.5" role="tire"/>
+  <beam a="151" b="136" k="36666.67" c="37.5" role="tire"/>
+  <beam a="151" b="137" k="36666.67" c="37.5" role="tire"/>
+  <beam a="151" b="152" k="880000" c="37.5" role="tire"/>
+  <beam a="152" b="136" k="36666.67" c="37.5" role="tire"/>
+  <beam a="152" b="137" k="36666.67" c="37.5" role="tire"/>
+  <beam a="152" b="153" k="880000" c="37.5" role="tire"/>
+  <beam a="153" b="136" k="36666.67" c="37.5" role="tire"/>
+  <beam a="153" b="137" k="36666.67" c="37.5" role="tire"/>
+  <beam a="153" b="138" k="880000" c="37.5" role="tire"/>
+  <beam a="154" b="136" k="36666.67" c="37.5" role="tire"/>
+  <beam a="154" b="137" k="36666.67" c="37.5" role="tire"/>
+  <beam a="154" b="155" k="880000" c="37.5" role="tire"/>
+  <beam a="155" b="136" k="36666.67" c="37.5" role="tire"/>
+  <beam a="155" b="137" k="36666.67" c="37.5" role="tire"/>
+  <beam a="155" b="156" k="880000" c="37.5" role="tire"/>
+  <beam a="156" b="136" k="36666.67" c="37.5" role="tire"/>
+  <beam a="156" b="137" k="36666.67" c="37.5" role="tire"/>
+  <beam a="156" b="157" k="880000" c="37.5" role="tire"/>
+  <beam a="157" b="136" k="36666.67" c="37.5" role="tire"/>
+  <beam a="157" b="137" k="36666.67" c="37.5" role="tire"/>
+  <beam a="157" b="158" k="880000" c="37.5" role="tire"/>
+  <beam a="158" b="136" k="36666.67" c="37.5" role="tire"/>
+  <beam a="158" b="137" k="36666.67" c="37.5" role="tire"/>
+  <beam a="158" b="159" k="880000" c="37.5" role="tire"/>
+  <beam a="159" b="136" k="36666.67" c="37.5" role="tire"/>
+  <beam a="159" b="137" k="36666.67" c="37.5" role="tire"/>
+  <beam a="159" b="160" k="880000" c="37.5" role="tire"/>
+  <beam a="160" b="136" k="36666.67" c="37.5" role="tire"/>
+  <beam a="160" b="137" k="36666.67" c="37.5" role="tire"/>
+  <beam a="160" b="161" k="880000" c="37.5" role="tire"/>
+  <beam a="161" b="136" k="36666.67" c="37.5" role="tire"/>
+  <beam a="161" b="137" k="36666.67" c="37.5" role="tire"/>
+  <beam a="161" b="162" k="880000" c="37.5" role="tire"/>
+  <beam a="162" b="136" k="36666.67" c="37.5" role="tire"/>
+  <beam a="162" b="137" k="36666.67" c="37.5" role="tire"/>
+  <beam a="162" b="163" k="880000" c="37.5" role="tire"/>
+  <beam a="163" b="136" k="36666.67" c="37.5" role="tire"/>
+  <beam a="163" b="137" k="36666.67" c="37.5" role="tire"/>
+  <beam a="163" b="164" k="880000" c="37.5" role="tire"/>
+  <beam a="164" b="136" k="36666.67" c="37.5" role="tire"/>
+  <beam a="164" b="137" k="36666.67" c="37.5" role="tire"/>
+  <beam a="164" b="165" k="880000" c="37.5" role="tire"/>
+  <beam a="165" b="136" k="36666.67" c="37.5" role="tire"/>
+  <beam a="165" b="137" k="36666.67" c="37.5" role="tire"/>
+  <beam a="165" b="166" k="880000" c="37.5" role="tire"/>
+  <beam a="166" b="136" k="36666.67" c="37.5" role="tire"/>
+  <beam a="166" b="137" k="36666.67" c="37.5" role="tire"/>
+  <beam a="166" b="167" k="880000" c="37.5" role="tire"/>
+  <beam a="167" b="136" k="36666.67" c="37.5" role="tire"/>
+  <beam a="167" b="137" k="36666.67" c="37.5" role="tire"/>
+  <beam a="167" b="168" k="880000" c="37.5" role="tire"/>
+  <beam a="168" b="136" k="36666.67" c="37.5" role="tire"/>
+  <beam a="168" b="137" k="36666.67" c="37.5" role="tire"/>
+  <beam a="168" b="169" k="880000" c="37.5" role="tire"/>
+  <beam a="169" b="136" k="36666.67" c="37.5" role="tire"/>
+  <beam a="169" b="137" k="36666.67" c="37.5" role="tire"/>
+  <beam a="169" b="154" k="880000" c="37.5" role="tire"/>
+  <beam a="138" b="154" k="220000" c="37.5" role="tire"/>
+  <beam a="138" b="155" k="110000" c="37.5" role="tire"/>
+  <beam a="154" b="139" k="110000" c="37.5" role="tire"/>
+  <beam a="139" b="155" k="220000" c="37.5" role="tire"/>
+  <beam a="139" b="156" k="110000" c="37.5" role="tire"/>
+  <beam a="155" b="140" k="110000" c="37.5" role="tire"/>
+  <beam a="140" b="156" k="220000" c="37.5" role="tire"/>
+  <beam a="140" b="157" k="110000" c="37.5" role="tire"/>
+  <beam a="156" b="141" k="110000" c="37.5" role="tire"/>
+  <beam a="141" b="157" k="220000" c="37.5" role="tire"/>
+  <beam a="141" b="158" k="110000" c="37.5" role="tire"/>
+  <beam a="157" b="142" k="110000" c="37.5" role="tire"/>
+  <beam a="142" b="158" k="220000" c="37.5" role="tire"/>
+  <beam a="142" b="159" k="110000" c="37.5" role="tire"/>
+  <beam a="158" b="143" k="110000" c="37.5" role="tire"/>
+  <beam a="143" b="159" k="220000" c="37.5" role="tire"/>
+  <beam a="143" b="160" k="110000" c="37.5" role="tire"/>
+  <beam a="159" b="144" k="110000" c="37.5" role="tire"/>
+  <beam a="144" b="160" k="220000" c="37.5" role="tire"/>
+  <beam a="144" b="161" k="110000" c="37.5" role="tire"/>
+  <beam a="160" b="145" k="110000" c="37.5" role="tire"/>
+  <beam a="145" b="161" k="220000" c="37.5" role="tire"/>
+  <beam a="145" b="162" k="110000" c="37.5" role="tire"/>
+  <beam a="161" b="146" k="110000" c="37.5" role="tire"/>
+  <beam a="146" b="162" k="220000" c="37.5" role="tire"/>
+  <beam a="146" b="163" k="110000" c="37.5" role="tire"/>
+  <beam a="162" b="147" k="110000" c="37.5" role="tire"/>
+  <beam a="147" b="163" k="220000" c="37.5" role="tire"/>
+  <beam a="147" b="164" k="110000" c="37.5" role="tire"/>
+  <beam a="163" b="148" k="110000" c="37.5" role="tire"/>
+  <beam a="148" b="164" k="220000" c="37.5" role="tire"/>
+  <beam a="148" b="165" k="110000" c="37.5" role="tire"/>
+  <beam a="164" b="149" k="110000" c="37.5" role="tire"/>
+  <beam a="149" b="165" k="220000" c="37.5" role="tire"/>
+  <beam a="149" b="166" k="110000" c="37.5" role="tire"/>
+  <beam a="165" b="150" k="110000" c="37.5" role="tire"/>
+  <beam a="150" b="166" k="220000" c="37.5" role="tire"/>
+  <beam a="150" b="167" k="110000" c="37.5" role="tire"/>
+  <beam a="166" b="151" k="110000" c="37.5" role="tire"/>
+  <beam a="151" b="167" k="220000" c="37.5" role="tire"/>
+  <beam a="151" b="168" k="110000" c="37.5" role="tire"/>
+  <beam a="167" b="152" k="110000" c="37.5" role="tire"/>
+  <beam a="152" b="168" k="220000" c="37.5" role="tire"/>
+  <beam a="152" b="169" k="110000" c="37.5" role="tire"/>
+  <beam a="168" b="153" k="110000" c="37.5" role="tire"/>
+  <beam a="153" b="169" k="220000" c="37.5" role="tire"/>
+  <beam a="153" b="154" k="110000" c="37.5" role="tire"/>
+  <beam a="169" b="138" k="110000" c="37.5" role="tire"/>
+  <beam a="136" b="137" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="136" b="170" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="136" b="171" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="136" b="172" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="137" b="170" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="137" b="171" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="137" b="172" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="170" b="171" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="170" b="172" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="171" b="172" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="173" b="8" k="849176" c="120" deform="0.015" strength="0.12"/>
+  <beam a="173" b="9" k="1548613" c="120" deform="0.015" strength="0.12"/>
+  <beam a="173" b="10" k="939177.7" c="120" deform="0.015" strength="0.12"/>
+  <beam a="173" b="11" k="846828.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="173" b="24" k="748360.3" c="120" deform="0.015" strength="0.12"/>
+  <beam a="173" b="25" k="1107164" c="120" deform="0.015" strength="0.12"/>
+  <beam a="173" b="26" k="807786.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="173" b="27" k="746752.3" c="120" deform="0.015" strength="0.12"/>
+  <beam a="173" b="16" k="927796.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="173" b="17" k="2282713" c="120" deform="0.015" strength="0.12"/>
+  <beam a="173" b="18" k="1049065" c="120" deform="0.015" strength="0.12"/>
+  <beam a="173" b="19" k="924737.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="174" b="8" k="673751" c="120" deform="0.015" strength="0.12"/>
+  <beam a="174" b="9" k="900520.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="174" b="10" k="716137.3" c="120" deform="0.015" strength="0.12"/>
+  <beam a="174" b="11" k="672576.9" c="120" deform="0.015" strength="0.12"/>
+  <beam a="174" b="24" k="908400.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="174" b="25" k="2032589" c="120" deform="0.015" strength="0.12"/>
+  <beam a="174" b="26" k="1021267" c="120" deform="0.015" strength="0.12"/>
+  <beam a="174" b="27" k="905529" c="120" deform="0.015" strength="0.12"/>
+  <beam a="174" b="16" k="882879.2" c="120" deform="0.015" strength="0.12"/>
+  <beam a="174" b="17" k="1787077" c="120" deform="0.015" strength="0.12"/>
+  <beam a="174" b="18" k="985396.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="174" b="19" k="880242.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="175" b="8" k="744915.3" c="120" deform="0.015" strength="0.12"/>
+  <beam a="175" b="9" k="982232.2" c="120" deform="0.015" strength="0.12"/>
+  <beam a="175" b="10" k="687290.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="175" b="11" k="562324.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="175" b="24" k="1081810" c="120" deform="0.015" strength="0.12"/>
+  <beam a="175" b="25" k="2400000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="175" b="26" k="924763.2" c="120" deform="0.015" strength="0.12"/>
+  <beam a="175" b="27" k="671942" c="120" deform="0.015" strength="0.12"/>
+  <beam a="175" b="16" k="1051857" c="120" deform="0.015" strength="0.12"/>
+  <beam a="175" b="17" k="2400000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="175" b="18" k="905843.2" c="120" deform="0.015" strength="0.12"/>
+  <beam a="175" b="19" k="664577.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="173" b="174" k="1875000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="173" b="175" k="1411057" c="120" deform="0.015" strength="0.12"/>
+  <beam a="174" b="175" k="2060333" c="120" deform="0.015" strength="0.12"/>
+  <beam a="136" b="9" k="4320000" c="250" deform="0.05" strength="0.3" role="arm"/>
+  <beam a="136" b="25" k="4320000" c="250" deform="0.05" strength="0.3" role="arm"/>
+  <beam a="170" b="173" k="4320000" c="250" deform="0.05" strength="0.3" role="arm"/>
+  <beam a="170" b="174" k="4320000" c="250" deform="0.05" strength="0.3" role="arm"/>
+  <beam a="171" b="175" k="4320000" c="250" deform="0.05" strength="0.3" role="arm"
+        steer="0.2965582 0.4393245"/>
+  <beam a="136" b="19" k="39963.92" c="3365.383" rest="0.7355226" role="spring"/>
+  <beam a="136" b="19" k="599458.9" c="3365.383" role="bump" kind="bounded" lo="0.5316261"
+        hi="0.7890576"/>
+  <beam a="178" b="176" k="36666.67" c="37.5" role="tire"/>
+  <beam a="178" b="177" k="36666.67" c="37.5" role="tire"/>
+  <beam a="178" b="179" k="880000" c="37.5" role="tire"/>
+  <beam a="179" b="176" k="36666.67" c="37.5" role="tire"/>
+  <beam a="179" b="177" k="36666.67" c="37.5" role="tire"/>
+  <beam a="179" b="180" k="880000" c="37.5" role="tire"/>
+  <beam a="180" b="176" k="36666.67" c="37.5" role="tire"/>
+  <beam a="180" b="177" k="36666.67" c="37.5" role="tire"/>
+  <beam a="180" b="181" k="880000" c="37.5" role="tire"/>
+  <beam a="181" b="176" k="36666.67" c="37.5" role="tire"/>
+  <beam a="181" b="177" k="36666.67" c="37.5" role="tire"/>
+  <beam a="181" b="182" k="880000" c="37.5" role="tire"/>
+  <beam a="182" b="176" k="36666.67" c="37.5" role="tire"/>
+  <beam a="182" b="177" k="36666.67" c="37.5" role="tire"/>
+  <beam a="182" b="183" k="880000" c="37.5" role="tire"/>
+  <beam a="183" b="176" k="36666.67" c="37.5" role="tire"/>
+  <beam a="183" b="177" k="36666.67" c="37.5" role="tire"/>
+  <beam a="183" b="184" k="880000" c="37.5" role="tire"/>
+  <beam a="184" b="176" k="36666.67" c="37.5" role="tire"/>
+  <beam a="184" b="177" k="36666.67" c="37.5" role="tire"/>
+  <beam a="184" b="185" k="880000" c="37.5" role="tire"/>
+  <beam a="185" b="176" k="36666.67" c="37.5" role="tire"/>
+  <beam a="185" b="177" k="36666.67" c="37.5" role="tire"/>
+  <beam a="185" b="186" k="880000" c="37.5" role="tire"/>
+  <beam a="186" b="176" k="36666.67" c="37.5" role="tire"/>
+  <beam a="186" b="177" k="36666.67" c="37.5" role="tire"/>
+  <beam a="186" b="187" k="880000" c="37.5" role="tire"/>
+  <beam a="187" b="176" k="36666.67" c="37.5" role="tire"/>
+  <beam a="187" b="177" k="36666.67" c="37.5" role="tire"/>
+  <beam a="187" b="188" k="880000" c="37.5" role="tire"/>
+  <beam a="188" b="176" k="36666.67" c="37.5" role="tire"/>
+  <beam a="188" b="177" k="36666.67" c="37.5" role="tire"/>
+  <beam a="188" b="189" k="880000" c="37.5" role="tire"/>
+  <beam a="189" b="176" k="36666.67" c="37.5" role="tire"/>
+  <beam a="189" b="177" k="36666.67" c="37.5" role="tire"/>
+  <beam a="189" b="190" k="880000" c="37.5" role="tire"/>
+  <beam a="190" b="176" k="36666.67" c="37.5" role="tire"/>
+  <beam a="190" b="177" k="36666.67" c="37.5" role="tire"/>
+  <beam a="190" b="191" k="880000" c="37.5" role="tire"/>
+  <beam a="191" b="176" k="36666.67" c="37.5" role="tire"/>
+  <beam a="191" b="177" k="36666.67" c="37.5" role="tire"/>
+  <beam a="191" b="192" k="880000" c="37.5" role="tire"/>
+  <beam a="192" b="176" k="36666.67" c="37.5" role="tire"/>
+  <beam a="192" b="177" k="36666.67" c="37.5" role="tire"/>
+  <beam a="192" b="193" k="880000" c="37.5" role="tire"/>
+  <beam a="193" b="176" k="36666.67" c="37.5" role="tire"/>
+  <beam a="193" b="177" k="36666.67" c="37.5" role="tire"/>
+  <beam a="193" b="178" k="880000" c="37.5" role="tire"/>
+  <beam a="194" b="176" k="36666.67" c="37.5" role="tire"/>
+  <beam a="194" b="177" k="36666.67" c="37.5" role="tire"/>
+  <beam a="194" b="195" k="880000" c="37.5" role="tire"/>
+  <beam a="195" b="176" k="36666.67" c="37.5" role="tire"/>
+  <beam a="195" b="177" k="36666.67" c="37.5" role="tire"/>
+  <beam a="195" b="196" k="880000" c="37.5" role="tire"/>
+  <beam a="196" b="176" k="36666.67" c="37.5" role="tire"/>
+  <beam a="196" b="177" k="36666.67" c="37.5" role="tire"/>
+  <beam a="196" b="197" k="880000" c="37.5" role="tire"/>
+  <beam a="197" b="176" k="36666.67" c="37.5" role="tire"/>
+  <beam a="197" b="177" k="36666.67" c="37.5" role="tire"/>
+  <beam a="197" b="198" k="880000" c="37.5" role="tire"/>
+  <beam a="198" b="176" k="36666.67" c="37.5" role="tire"/>
+  <beam a="198" b="177" k="36666.67" c="37.5" role="tire"/>
+  <beam a="198" b="199" k="880000" c="37.5" role="tire"/>
+  <beam a="199" b="176" k="36666.67" c="37.5" role="tire"/>
+  <beam a="199" b="177" k="36666.67" c="37.5" role="tire"/>
+  <beam a="199" b="200" k="880000" c="37.5" role="tire"/>
+  <beam a="200" b="176" k="36666.67" c="37.5" role="tire"/>
+  <beam a="200" b="177" k="36666.67" c="37.5" role="tire"/>
+  <beam a="200" b="201" k="880000" c="37.5" role="tire"/>
+  <beam a="201" b="176" k="36666.67" c="37.5" role="tire"/>
+  <beam a="201" b="177" k="36666.67" c="37.5" role="tire"/>
+  <beam a="201" b="202" k="880000" c="37.5" role="tire"/>
+  <beam a="202" b="176" k="36666.67" c="37.5" role="tire"/>
+  <beam a="202" b="177" k="36666.67" c="37.5" role="tire"/>
+  <beam a="202" b="203" k="880000" c="37.5" role="tire"/>
+  <beam a="203" b="176" k="36666.67" c="37.5" role="tire"/>
+  <beam a="203" b="177" k="36666.67" c="37.5" role="tire"/>
+  <beam a="203" b="204" k="880000" c="37.5" role="tire"/>
+  <beam a="204" b="176" k="36666.67" c="37.5" role="tire"/>
+  <beam a="204" b="177" k="36666.67" c="37.5" role="tire"/>
+  <beam a="204" b="205" k="880000" c="37.5" role="tire"/>
+  <beam a="205" b="176" k="36666.67" c="37.5" role="tire"/>
+  <beam a="205" b="177" k="36666.67" c="37.5" role="tire"/>
+  <beam a="205" b="206" k="880000" c="37.5" role="tire"/>
+  <beam a="206" b="176" k="36666.67" c="37.5" role="tire"/>
+  <beam a="206" b="177" k="36666.67" c="37.5" role="tire"/>
+  <beam a="206" b="207" k="880000" c="37.5" role="tire"/>
+  <beam a="207" b="176" k="36666.67" c="37.5" role="tire"/>
+  <beam a="207" b="177" k="36666.67" c="37.5" role="tire"/>
+  <beam a="207" b="208" k="880000" c="37.5" role="tire"/>
+  <beam a="208" b="176" k="36666.67" c="37.5" role="tire"/>
+  <beam a="208" b="177" k="36666.67" c="37.5" role="tire"/>
+  <beam a="208" b="209" k="880000" c="37.5" role="tire"/>
+  <beam a="209" b="176" k="36666.67" c="37.5" role="tire"/>
+  <beam a="209" b="177" k="36666.67" c="37.5" role="tire"/>
+  <beam a="209" b="194" k="880000" c="37.5" role="tire"/>
+  <beam a="178" b="194" k="220000" c="37.5" role="tire"/>
+  <beam a="178" b="195" k="110000" c="37.5" role="tire"/>
+  <beam a="194" b="179" k="110000" c="37.5" role="tire"/>
+  <beam a="179" b="195" k="220000" c="37.5" role="tire"/>
+  <beam a="179" b="196" k="110000" c="37.5" role="tire"/>
+  <beam a="195" b="180" k="110000" c="37.5" role="tire"/>
+  <beam a="180" b="196" k="220000" c="37.5" role="tire"/>
+  <beam a="180" b="197" k="110000" c="37.5" role="tire"/>
+  <beam a="196" b="181" k="110000" c="37.5" role="tire"/>
+  <beam a="181" b="197" k="220000" c="37.5" role="tire"/>
+  <beam a="181" b="198" k="110000" c="37.5" role="tire"/>
+  <beam a="197" b="182" k="110000" c="37.5" role="tire"/>
+  <beam a="182" b="198" k="220000" c="37.5" role="tire"/>
+  <beam a="182" b="199" k="110000" c="37.5" role="tire"/>
+  <beam a="198" b="183" k="110000" c="37.5" role="tire"/>
+  <beam a="183" b="199" k="220000" c="37.5" role="tire"/>
+  <beam a="183" b="200" k="110000" c="37.5" role="tire"/>
+  <beam a="199" b="184" k="110000" c="37.5" role="tire"/>
+  <beam a="184" b="200" k="220000" c="37.5" role="tire"/>
+  <beam a="184" b="201" k="110000" c="37.5" role="tire"/>
+  <beam a="200" b="185" k="110000" c="37.5" role="tire"/>
+  <beam a="185" b="201" k="220000" c="37.5" role="tire"/>
+  <beam a="185" b="202" k="110000" c="37.5" role="tire"/>
+  <beam a="201" b="186" k="110000" c="37.5" role="tire"/>
+  <beam a="186" b="202" k="220000" c="37.5" role="tire"/>
+  <beam a="186" b="203" k="110000" c="37.5" role="tire"/>
+  <beam a="202" b="187" k="110000" c="37.5" role="tire"/>
+  <beam a="187" b="203" k="220000" c="37.5" role="tire"/>
+  <beam a="187" b="204" k="110000" c="37.5" role="tire"/>
+  <beam a="203" b="188" k="110000" c="37.5" role="tire"/>
+  <beam a="188" b="204" k="220000" c="37.5" role="tire"/>
+  <beam a="188" b="205" k="110000" c="37.5" role="tire"/>
+  <beam a="204" b="189" k="110000" c="37.5" role="tire"/>
+  <beam a="189" b="205" k="220000" c="37.5" role="tire"/>
+  <beam a="189" b="206" k="110000" c="37.5" role="tire"/>
+  <beam a="205" b="190" k="110000" c="37.5" role="tire"/>
+  <beam a="190" b="206" k="220000" c="37.5" role="tire"/>
+  <beam a="190" b="207" k="110000" c="37.5" role="tire"/>
+  <beam a="206" b="191" k="110000" c="37.5" role="tire"/>
+  <beam a="191" b="207" k="220000" c="37.5" role="tire"/>
+  <beam a="191" b="208" k="110000" c="37.5" role="tire"/>
+  <beam a="207" b="192" k="110000" c="37.5" role="tire"/>
+  <beam a="192" b="208" k="220000" c="37.5" role="tire"/>
+  <beam a="192" b="209" k="110000" c="37.5" role="tire"/>
+  <beam a="208" b="193" k="110000" c="37.5" role="tire"/>
+  <beam a="193" b="209" k="220000" c="37.5" role="tire"/>
+  <beam a="193" b="194" k="110000" c="37.5" role="tire"/>
+  <beam a="209" b="178" k="110000" c="37.5" role="tire"/>
+  <beam a="176" b="177" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="176" b="210" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="176" b="211" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="176" b="212" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="177" b="210" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="177" b="211" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="177" b="212" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="210" b="211" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="210" b="212" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="211" b="212" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="213" b="64" k="2004561" c="120" deform="0.015" strength="0.12"/>
+  <beam a="213" b="65" k="905856.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="213" b="71" k="1018862" c="120" deform="0.015" strength="0.12"/>
+  <beam a="213" b="70" k="909169.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="213" b="80" k="898042.3" c="120" deform="0.015" strength="0.12"/>
+  <beam a="213" b="81" k="672711.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="213" b="87" k="715306.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="213" b="86" k="674064.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="213" b="72" k="1767938" c="120" deform="0.015" strength="0.12"/>
+  <beam a="213" b="73" k="880543.2" c="120" deform="0.015" strength="0.12"/>
+  <beam a="213" b="79" k="983235.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="213" b="78" k="883584.6" c="120" deform="0.015" strength="0.12"/>
+  <beam a="214" b="64" k="1102568" c="120" deform="0.015" strength="0.12"/>
+  <beam a="214" b="65" k="746936" c="120" deform="0.015" strength="0.12"/>
+  <beam a="214" b="71" k="806594.7" c="120" deform="0.015" strength="0.12"/>
+  <beam a="214" b="70" k="748789.7" c="120" deform="0.015" strength="0.12"/>
+  <beam a="214" b="80" k="1536110" c="120" deform="0.015" strength="0.12"/>
+  <beam a="214" b="81" k="847096.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="214" b="87" k="937306.3" c="120" deform="0.015" strength="0.12"/>
+  <beam a="214" b="86" k="849803.6" c="120" deform="0.015" strength="0.12"/>
+  <beam a="214" b="72" k="2243224" c="120" deform="0.015" strength="0.12"/>
+  <beam a="214" b="73" k="925086.6" c="120" deform="0.015" strength="0.12"/>
+  <beam a="214" b="79" k="1046458" c="120" deform="0.015" strength="0.12"/>
+  <beam a="214" b="78" k="928615.2" c="120" deform="0.015" strength="0.12"/>
+  <beam a="215" b="64" k="1264430" c="120" deform="0.015" strength="0.12"/>
+  <beam a="215" b="65" k="847853.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="215" b="71" k="766136.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="215" b="70" k="604687.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="215" b="80" k="1924133" c="120" deform="0.015" strength="0.12"/>
+  <beam a="215" b="81" k="982600.7" c="120" deform="0.015" strength="0.12"/>
+  <beam a="215" b="87" k="861203.3" c="120" deform="0.015" strength="0.12"/>
+  <beam a="215" b="86" k="648271.3" c="120" deform="0.015" strength="0.12"/>
+  <beam a="215" b="72" k="2400000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="215" b="73" k="1125842" c="120" deform="0.015" strength="0.12"/>
+  <beam a="215" b="79" k="952804.3" c="120" deform="0.015" strength="0.12"/>
+  <beam a="215" b="78" k="684752" c="120" deform="0.015" strength="0.12"/>
+  <beam a="213" b="214" k="1875000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="213" b="215" k="1411057" c="120" deform="0.015" strength="0.12"/>
+  <beam a="214" b="215" k="2060333" c="120" deform="0.015" strength="0.12"/>
+  <beam a="176" b="64" k="4320000" c="250" deform="0.05" strength="0.3" role="arm"/>
+  <beam a="176" b="80" k="4320000" c="250" deform="0.05" strength="0.3" role="arm"/>
+  <beam a="210" b="213" k="4320000" c="250" deform="0.05" strength="0.3" role="arm"/>
+  <beam a="210" b="214" k="4320000" c="250" deform="0.05" strength="0.3" role="arm"/>
+  <beam a="211" b="215" k="4320000" c="250" deform="0.05" strength="0.3" role="arm"/>
+  <beam a="176" b="78" k="39917.01" c="3361.432" rest="0.7017373" role="spring"/>
+  <beam a="176" b="78" k="598755.1" c="3361.432" role="bump" kind="bounded" lo="0.526755"
+        hi="0.7843377"/>
+  <beam a="218" b="216" k="36666.67" c="37.5" role="tire"/>
+  <beam a="218" b="217" k="36666.67" c="37.5" role="tire"/>
+  <beam a="218" b="219" k="880000" c="37.5" role="tire"/>
+  <beam a="219" b="216" k="36666.67" c="37.5" role="tire"/>
+  <beam a="219" b="217" k="36666.67" c="37.5" role="tire"/>
+  <beam a="219" b="220" k="880000" c="37.5" role="tire"/>
+  <beam a="220" b="216" k="36666.67" c="37.5" role="tire"/>
+  <beam a="220" b="217" k="36666.67" c="37.5" role="tire"/>
+  <beam a="220" b="221" k="880000" c="37.5" role="tire"/>
+  <beam a="221" b="216" k="36666.67" c="37.5" role="tire"/>
+  <beam a="221" b="217" k="36666.67" c="37.5" role="tire"/>
+  <beam a="221" b="222" k="880000" c="37.5" role="tire"/>
+  <beam a="222" b="216" k="36666.67" c="37.5" role="tire"/>
+  <beam a="222" b="217" k="36666.67" c="37.5" role="tire"/>
+  <beam a="222" b="223" k="880000" c="37.5" role="tire"/>
+  <beam a="223" b="216" k="36666.67" c="37.5" role="tire"/>
+  <beam a="223" b="217" k="36666.67" c="37.5" role="tire"/>
+  <beam a="223" b="224" k="880000" c="37.5" role="tire"/>
+  <beam a="224" b="216" k="36666.67" c="37.5" role="tire"/>
+  <beam a="224" b="217" k="36666.67" c="37.5" role="tire"/>
+  <beam a="224" b="225" k="880000" c="37.5" role="tire"/>
+  <beam a="225" b="216" k="36666.67" c="37.5" role="tire"/>
+  <beam a="225" b="217" k="36666.67" c="37.5" role="tire"/>
+  <beam a="225" b="226" k="880000" c="37.5" role="tire"/>
+  <beam a="226" b="216" k="36666.67" c="37.5" role="tire"/>
+  <beam a="226" b="217" k="36666.67" c="37.5" role="tire"/>
+  <beam a="226" b="227" k="880000" c="37.5" role="tire"/>
+  <beam a="227" b="216" k="36666.67" c="37.5" role="tire"/>
+  <beam a="227" b="217" k="36666.67" c="37.5" role="tire"/>
+  <beam a="227" b="228" k="880000" c="37.5" role="tire"/>
+  <beam a="228" b="216" k="36666.67" c="37.5" role="tire"/>
+  <beam a="228" b="217" k="36666.67" c="37.5" role="tire"/>
+  <beam a="228" b="229" k="880000" c="37.5" role="tire"/>
+  <beam a="229" b="216" k="36666.67" c="37.5" role="tire"/>
+  <beam a="229" b="217" k="36666.67" c="37.5" role="tire"/>
+  <beam a="229" b="230" k="880000" c="37.5" role="tire"/>
+  <beam a="230" b="216" k="36666.67" c="37.5" role="tire"/>
+  <beam a="230" b="217" k="36666.67" c="37.5" role="tire"/>
+  <beam a="230" b="231" k="880000" c="37.5" role="tire"/>
+  <beam a="231" b="216" k="36666.67" c="37.5" role="tire"/>
+  <beam a="231" b="217" k="36666.67" c="37.5" role="tire"/>
+  <beam a="231" b="232" k="880000" c="37.5" role="tire"/>
+  <beam a="232" b="216" k="36666.67" c="37.5" role="tire"/>
+  <beam a="232" b="217" k="36666.67" c="37.5" role="tire"/>
+  <beam a="232" b="233" k="880000" c="37.5" role="tire"/>
+  <beam a="233" b="216" k="36666.67" c="37.5" role="tire"/>
+  <beam a="233" b="217" k="36666.67" c="37.5" role="tire"/>
+  <beam a="233" b="218" k="880000" c="37.5" role="tire"/>
+  <beam a="234" b="216" k="36666.67" c="37.5" role="tire"/>
+  <beam a="234" b="217" k="36666.67" c="37.5" role="tire"/>
+  <beam a="234" b="235" k="880000" c="37.5" role="tire"/>
+  <beam a="235" b="216" k="36666.67" c="37.5" role="tire"/>
+  <beam a="235" b="217" k="36666.67" c="37.5" role="tire"/>
+  <beam a="235" b="236" k="880000" c="37.5" role="tire"/>
+  <beam a="236" b="216" k="36666.67" c="37.5" role="tire"/>
+  <beam a="236" b="217" k="36666.67" c="37.5" role="tire"/>
+  <beam a="236" b="237" k="880000" c="37.5" role="tire"/>
+  <beam a="237" b="216" k="36666.67" c="37.5" role="tire"/>
+  <beam a="237" b="217" k="36666.67" c="37.5" role="tire"/>
+  <beam a="237" b="238" k="880000" c="37.5" role="tire"/>
+  <beam a="238" b="216" k="36666.67" c="37.5" role="tire"/>
+  <beam a="238" b="217" k="36666.67" c="37.5" role="tire"/>
+  <beam a="238" b="239" k="880000" c="37.5" role="tire"/>
+  <beam a="239" b="216" k="36666.67" c="37.5" role="tire"/>
+  <beam a="239" b="217" k="36666.67" c="37.5" role="tire"/>
+  <beam a="239" b="240" k="880000" c="37.5" role="tire"/>
+  <beam a="240" b="216" k="36666.67" c="37.5" role="tire"/>
+  <beam a="240" b="217" k="36666.67" c="37.5" role="tire"/>
+  <beam a="240" b="241" k="880000" c="37.5" role="tire"/>
+  <beam a="241" b="216" k="36666.67" c="37.5" role="tire"/>
+  <beam a="241" b="217" k="36666.67" c="37.5" role="tire"/>
+  <beam a="241" b="242" k="880000" c="37.5" role="tire"/>
+  <beam a="242" b="216" k="36666.67" c="37.5" role="tire"/>
+  <beam a="242" b="217" k="36666.67" c="37.5" role="tire"/>
+  <beam a="242" b="243" k="880000" c="37.5" role="tire"/>
+  <beam a="243" b="216" k="36666.67" c="37.5" role="tire"/>
+  <beam a="243" b="217" k="36666.67" c="37.5" role="tire"/>
+  <beam a="243" b="244" k="880000" c="37.5" role="tire"/>
+  <beam a="244" b="216" k="36666.67" c="37.5" role="tire"/>
+  <beam a="244" b="217" k="36666.67" c="37.5" role="tire"/>
+  <beam a="244" b="245" k="880000" c="37.5" role="tire"/>
+  <beam a="245" b="216" k="36666.67" c="37.5" role="tire"/>
+  <beam a="245" b="217" k="36666.67" c="37.5" role="tire"/>
+  <beam a="245" b="246" k="880000" c="37.5" role="tire"/>
+  <beam a="246" b="216" k="36666.67" c="37.5" role="tire"/>
+  <beam a="246" b="217" k="36666.67" c="37.5" role="tire"/>
+  <beam a="246" b="247" k="880000" c="37.5" role="tire"/>
+  <beam a="247" b="216" k="36666.67" c="37.5" role="tire"/>
+  <beam a="247" b="217" k="36666.67" c="37.5" role="tire"/>
+  <beam a="247" b="248" k="880000" c="37.5" role="tire"/>
+  <beam a="248" b="216" k="36666.67" c="37.5" role="tire"/>
+  <beam a="248" b="217" k="36666.67" c="37.5" role="tire"/>
+  <beam a="248" b="249" k="880000" c="37.5" role="tire"/>
+  <beam a="249" b="216" k="36666.67" c="37.5" role="tire"/>
+  <beam a="249" b="217" k="36666.67" c="37.5" role="tire"/>
+  <beam a="249" b="234" k="880000" c="37.5" role="tire"/>
+  <beam a="218" b="234" k="220000" c="37.5" role="tire"/>
+  <beam a="218" b="235" k="110000" c="37.5" role="tire"/>
+  <beam a="234" b="219" k="110000" c="37.5" role="tire"/>
+  <beam a="219" b="235" k="220000" c="37.5" role="tire"/>
+  <beam a="219" b="236" k="110000" c="37.5" role="tire"/>
+  <beam a="235" b="220" k="110000" c="37.5" role="tire"/>
+  <beam a="220" b="236" k="220000" c="37.5" role="tire"/>
+  <beam a="220" b="237" k="110000" c="37.5" role="tire"/>
+  <beam a="236" b="221" k="110000" c="37.5" role="tire"/>
+  <beam a="221" b="237" k="220000" c="37.5" role="tire"/>
+  <beam a="221" b="238" k="110000" c="37.5" role="tire"/>
+  <beam a="237" b="222" k="110000" c="37.5" role="tire"/>
+  <beam a="222" b="238" k="220000" c="37.5" role="tire"/>
+  <beam a="222" b="239" k="110000" c="37.5" role="tire"/>
+  <beam a="238" b="223" k="110000" c="37.5" role="tire"/>
+  <beam a="223" b="239" k="220000" c="37.5" role="tire"/>
+  <beam a="223" b="240" k="110000" c="37.5" role="tire"/>
+  <beam a="239" b="224" k="110000" c="37.5" role="tire"/>
+  <beam a="224" b="240" k="220000" c="37.5" role="tire"/>
+  <beam a="224" b="241" k="110000" c="37.5" role="tire"/>
+  <beam a="240" b="225" k="110000" c="37.5" role="tire"/>
+  <beam a="225" b="241" k="220000" c="37.5" role="tire"/>
+  <beam a="225" b="242" k="110000" c="37.5" role="tire"/>
+  <beam a="241" b="226" k="110000" c="37.5" role="tire"/>
+  <beam a="226" b="242" k="220000" c="37.5" role="tire"/>
+  <beam a="226" b="243" k="110000" c="37.5" role="tire"/>
+  <beam a="242" b="227" k="110000" c="37.5" role="tire"/>
+  <beam a="227" b="243" k="220000" c="37.5" role="tire"/>
+  <beam a="227" b="244" k="110000" c="37.5" role="tire"/>
+  <beam a="243" b="228" k="110000" c="37.5" role="tire"/>
+  <beam a="228" b="244" k="220000" c="37.5" role="tire"/>
+  <beam a="228" b="245" k="110000" c="37.5" role="tire"/>
+  <beam a="244" b="229" k="110000" c="37.5" role="tire"/>
+  <beam a="229" b="245" k="220000" c="37.5" role="tire"/>
+  <beam a="229" b="246" k="110000" c="37.5" role="tire"/>
+  <beam a="245" b="230" k="110000" c="37.5" role="tire"/>
+  <beam a="230" b="246" k="220000" c="37.5" role="tire"/>
+  <beam a="230" b="247" k="110000" c="37.5" role="tire"/>
+  <beam a="246" b="231" k="110000" c="37.5" role="tire"/>
+  <beam a="231" b="247" k="220000" c="37.5" role="tire"/>
+  <beam a="231" b="248" k="110000" c="37.5" role="tire"/>
+  <beam a="247" b="232" k="110000" c="37.5" role="tire"/>
+  <beam a="232" b="248" k="220000" c="37.5" role="tire"/>
+  <beam a="232" b="249" k="110000" c="37.5" role="tire"/>
+  <beam a="248" b="233" k="110000" c="37.5" role="tire"/>
+  <beam a="233" b="249" k="220000" c="37.5" role="tire"/>
+  <beam a="233" b="234" k="110000" c="37.5" role="tire"/>
+  <beam a="249" b="218" k="110000" c="37.5" role="tire"/>
+  <beam a="216" b="217" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="216" b="250" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="216" b="251" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="216" b="252" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="217" b="250" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="217" b="251" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="217" b="252" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="250" b="251" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="250" b="252" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="251" b="252" k="1.08e+07" c="250" deform="0.08" strength="0.5" role="axle"/>
+  <beam a="253" b="64" k="905856.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="253" b="65" k="2004561" c="120" deform="0.015" strength="0.12"/>
+  <beam a="253" b="66" k="1018862" c="120" deform="0.015" strength="0.12"/>
+  <beam a="253" b="67" k="909169.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="253" b="80" k="672711.1" c="120" deform="0.015" strength="0.12"/>
+  <beam a="253" b="81" k="898042.3" c="120" deform="0.015" strength="0.12"/>
+  <beam a="253" b="82" k="715306.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="253" b="83" k="674064.4" c="120" deform="0.015" strength="0.12"/>
+  <beam a="253" b="72" k="880543.2" c="120" deform="0.015" strength="0.12"/>
+  <beam a="253" b="73" k="1767938" c="120" deform="0.015" strength="0.12"/>
+  <beam a="253" b="74" k="983235.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="253" b="75" k="883584.6" c="120" deform="0.015" strength="0.12"/>
+  <beam a="254" b="64" k="746936" c="120" deform="0.015" strength="0.12"/>
+  <beam a="254" b="65" k="1102568" c="120" deform="0.015" strength="0.12"/>
+  <beam a="254" b="66" k="806594.7" c="120" deform="0.015" strength="0.12"/>
+  <beam a="254" b="67" k="748789.7" c="120" deform="0.015" strength="0.12"/>
+  <beam a="254" b="80" k="847096.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="254" b="81" k="1536110" c="120" deform="0.015" strength="0.12"/>
+  <beam a="254" b="82" k="937306.3" c="120" deform="0.015" strength="0.12"/>
+  <beam a="254" b="83" k="849803.6" c="120" deform="0.015" strength="0.12"/>
+  <beam a="254" b="72" k="925086.6" c="120" deform="0.015" strength="0.12"/>
+  <beam a="254" b="73" k="2243224" c="120" deform="0.015" strength="0.12"/>
+  <beam a="254" b="74" k="1046458" c="120" deform="0.015" strength="0.12"/>
+  <beam a="254" b="75" k="928615.2" c="120" deform="0.015" strength="0.12"/>
+  <beam a="255" b="64" k="847853.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="255" b="65" k="1264430" c="120" deform="0.015" strength="0.12"/>
+  <beam a="255" b="66" k="766136.5" c="120" deform="0.015" strength="0.12"/>
+  <beam a="255" b="67" k="604687.8" c="120" deform="0.015" strength="0.12"/>
+  <beam a="255" b="80" k="982600.7" c="120" deform="0.015" strength="0.12"/>
+  <beam a="255" b="81" k="1924133" c="120" deform="0.015" strength="0.12"/>
+  <beam a="255" b="82" k="861203.3" c="120" deform="0.015" strength="0.12"/>
+  <beam a="255" b="83" k="648271.3" c="120" deform="0.015" strength="0.12"/>
+  <beam a="255" b="72" k="1125842" c="120" deform="0.015" strength="0.12"/>
+  <beam a="255" b="73" k="2400000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="255" b="74" k="952804.3" c="120" deform="0.015" strength="0.12"/>
+  <beam a="255" b="75" k="684752" c="120" deform="0.015" strength="0.12"/>
+  <beam a="253" b="254" k="1875000" c="120" deform="0.015" strength="0.12"/>
+  <beam a="253" b="255" k="1411057" c="120" deform="0.015" strength="0.12"/>
+  <beam a="254" b="255" k="2060333" c="120" deform="0.015" strength="0.12"/>
+  <beam a="216" b="65" k="4320000" c="250" deform="0.05" strength="0.3" role="arm"/>
+  <beam a="216" b="81" k="4320000" c="250" deform="0.05" strength="0.3" role="arm"/>
+  <beam a="250" b="253" k="4320000" c="250" deform="0.05" strength="0.3" role="arm"/>
+  <beam a="250" b="254" k="4320000" c="250" deform="0.05" strength="0.3" role="arm"/>
+  <beam a="251" b="255" k="4320000" c="250" deform="0.05" strength="0.3" role="arm"/>
+  <beam a="216" b="75" k="39917.01" c="3361.432" rest="0.7017373" role="spring"/>
+  <beam a="216" b="75" k="598755.1" c="3361.432" role="bump" kind="bounded" lo="0.526755"
+        hi="0.7843377"/>
+  <wheel hubin="96" hubout="97"
+         tread="98 99 100 101 102 103 104 105 106 107 108 109 110 111 112 113 114 115 116 117 118 119 120 121 122 123 124 125 126 127 128 129"
+         rows="2"/>
+  <wheel hubin="136" hubout="137"
+         tread="138 139 140 141 142 143 144 145 146 147 148 149 150 151 152 153 154 155 156 157 158 159 160 161 162 163 164 165 166 167 168 169"
+         rows="2"/>
+  <wheel hubin="176" hubout="177"
+         tread="178 179 180 181 182 183 184 185 186 187 188 189 190 191 192 193 194 195 196 197 198 199 200 201 202 203 204 205 206 207 208 209"
+         rows="2" axle="1" driven="true" handbrake="2700"/>
+  <wheel hubin="216" hubout="217"
+         tread="218 219 220 221 222 223 224 225 226 227 228 229 230 231 232 233 234 235 236 237 238 239 240 241 242 243 244 245 246 247 248 249"
+         rows="2" axle="1" driven="true" handbrake="2700"/>
+  <flexbody mesh="models/softcar/body.glb" groups="shell" tint="paint"/>
+  <flexbody mesh="models/softcar/wheels.glb" wheels="true"/>
+</nodebeam>

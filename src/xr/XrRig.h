@@ -1,7 +1,7 @@
 #pragma once
 
 // XR カメラのリグと移動（ロコモーション）の計算。純粋（Chrono も Filament も知らない。
-// ベクトルは車両の自前の型 = vehicle/VehicleMath.h を使う。softcar/ と同じ）。
+// ベクトルは車両の自前の型 = vehicle/VehicleMath.h を使う。nodebeam/ と同じ）。
 //
 // 座標の約束（エディタのカメラの「回転」の数字と同じ）:
 //   yaw   … Y 軸まわり（ラジアン）。前 = (sin yaw, 0, cos yaw)。0 = +Z を向く、

@@ -335,7 +335,7 @@ endif()
 #   scene/      Scene の実体管理・エディタ状態・カメラ・数学の橋渡し
 #   components/ ブラウザのコマンドを受ける SceneComponent 群
 #   vehicle/    車両モデル（純粋な数値ライブラリ。tests/vehicle が使う）
-#   softcar/    ソフトボディ車（BeamNG 風のノード＆ビームの網の生成と積分。純粋）
+#   nodebeam/   ノード＆ビーム構造（汎用のソフトボディの網の型・XML・積分・flexbody。純粋）
 #   formula/    ノード式（計算式アセット）の検証・実行（C++ / LuaJIT）・XML・数式テキスト
 #   control/    制御器の信号名とセンサの計算（ノード式をブロック線図として回す。純粋）
 #   transmission/ 遊星歯車式 AT の構造・変速制御・信号・XML（純粋。動力学は Chrono のシャフト）
@@ -362,7 +362,7 @@ add_executable(CharonCore
     ${WIZ_SCENE_SOURCES}
     ${WIZ_COMPONENT_SOURCES}
     ${WIZ_VEHICLE_SOURCES}
-    ${WIZ_SOFTCAR_SOURCES}
+    ${WIZ_NODEBEAM_SOURCES}
     ${WIZ_FLUID_SOURCES}
     ${WIZ_SPLAT_SOURCES}
     ${WIZ_XR_SOURCES}
@@ -818,13 +818,13 @@ endif()
 # configure できる（tests/vehicle/CMakeLists.txt 参照）。本体と一緒に回すなら
 #   cmake -B build -DWIZ_BUILD_TESTS=ON && cmake --build build && ctest --test-dir build
 # ---------------------------------------------------------------------------
-option(WIZ_BUILD_TESTS "Build the unit tests (vehicle, soft body, soft car, document, terrain, ui) alongside the engine" OFF)
+option(WIZ_BUILD_TESTS "Build the unit tests (vehicle, soft body, document, terrain, ui) alongside the engine" OFF)
 if(WIZ_BUILD_TESTS)
     enable_testing()
     # テストは単独でも configure できる（tests/<名前>/CMakeLists.txt）。
     # ここでは「あるものだけ」取り込む - 片方だけ持っているクローンでも
     # -DWIZ_BUILD_TESTS=ON が configure エラーにならないように。
-    foreach(_test vehicle softbody softcar document terrain ui)
+    foreach(_test vehicle softbody document terrain ui)
         if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/${_test}/CMakeLists.txt)
             add_subdirectory(tests/${_test})
         endif()

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -32,9 +33,12 @@
 //     <neutral elements="A B"/>
 //   </transmission>
 //
-// preset="jr913e" を書くと JR913E の値から始めて、書いた節だけを上書きする
-// （<shaft> / <gearset> / <element> / <gear> を 1 つでも書けば、歯車列はそちらに
+// preset="名前" を書くと資産 assets/transmissions/<名前>.xml（同じ書式の <transmission> が
+// ルートのファイル。同梱 = JATCO JR913E の jr913e.xml）の値から始めて、書いた節・属性だけを
+// 上書きする（<shaft> / <gearset> / <element> / <gear> を 1 つでも書けば、歯車列はそちらに
 // 置き換わる）。手書きの最小の文書は <transmission name="at" preset="jr913e"/> で足りる。
+// ファイル自身も preset を書ける（4 段まで、輪は断る）。読めない名前は警告して既定値から。
+// エンジンは特定の AT の値を C++ に持たない（以前の jr913eDesc() は資産に出した）。
 // 保存は常に全部を書く（文書だけで中身が分かるように）。
 // 読み取りは失敗しない（無い属性・節は既定値）。つなぎ先の名前の打ち間違い・
 // 段の拘束の過不足などは warnings に文で入る（AtKinematics で構造を解いて確かめる）。
@@ -42,6 +46,14 @@ namespace wizengine {
 namespace transmission {
 
 xml::Element transmissionElement(const AtDesc& desc);
+
+// preset の名前 → ファイルのパス（assets/ 始まりの相対パス）。
+std::string atPresetPath(const std::string& name);
+// preset のファイルの読み手を差し替える（テスト用。空 = 既定 = atPresetPath を読む）。
+// 返り値 false なら reason に理由。
+using AtPresetResolver =
+    std::function<bool(const std::string& name, std::string& text, std::string& reason)>;
+void setAtPresetResolver(AtPresetResolver resolver);
 AtDesc transmissionFromXml(const xml::Element& e, xml::Warn& warn);
 AtDesc transmissionFromXml(const xml::Element& e, std::vector<std::string>* warnings = nullptr);
 

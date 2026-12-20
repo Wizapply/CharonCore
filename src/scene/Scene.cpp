@@ -8,6 +8,8 @@
 #include "components/UiInputComponent.h"
 #include "components/UiRenderComponent.h"
 
+#include <map>
+
 
 using namespace chrono;
 using namespace scene_detail;
@@ -438,7 +440,8 @@ bool Scene::cameraRay(std::size_t cameraIndex, double ndcX, double ndcY,
 namespace scene_detail {
 
 void pickVolumes(const ed::BodyDesc& d, const BodyTransform& t,
-                 const std::vector<ed::PrefabDesc>& prefabs, std::vector<PickVolume>& out) {
+                 const std::vector<ed::PrefabDesc>& prefabs, std::vector<PickVolume>& out,
+                 const NodeBeamBoundsFn* nodeBeamBounds) {
     auto box = [&out](const BodyTransform& pose, double hx, double hy, double hz) {
         PickVolume v;
         v.pose = pose;
@@ -457,29 +460,26 @@ void pickVolumes(const ed::BodyDesc& d, const BodyTransform& t,
     } else if (d.shape != ed::ShapeKind::None) {
         ball(t, d.radius());
     }
-    // ソフトボディ車: 代理の姿勢（車体のノードに当てはめた姿勢）に置いた外形の箱。
-    // 代理の原点は床の中心の真下の地面なので、箱の中心は高さの半分だけ上。
-    if (d.hasSoftCar) {
+    // ノード＆ビーム構造: 代理の姿勢（網の構造のノードに当てはめた姿勢）に置いた、静止位置の
+    // 外接箱（資産のローカル）。
+    scenemath::Vec3 lo, hi;
+    if (!d.nodebeam.empty() && nodeBeamBounds && (*nodeBeamBounds)(d.nodebeam, lo, hi)) {
         const scenemath::Quat q(t.qw, t.qx, t.qy, t.qz);
-        const scenemath::Vec3 c =
-            scenemath::Vec3(t.px, t.py, t.pz) + q * scenemath::Vec3(0.0, d.softcar.height * 0.5, 0.0);
+        const scenemath::Vec3 c = scenemath::Vec3(t.px, t.py, t.pz) + q * ((lo + hi) * 0.5);
         BodyTransform bt = t;
         bt.px = c.x();
         bt.py = c.y();
         bt.pz = c.z();
-        box(bt, d.softcar.width * 0.5, d.softcar.height * 0.5, d.softcar.length * 0.5);
+        const scenemath::Vec3 h = (hi - lo) * 0.5;
+        box(bt, h.x(), h.y(), h.z());
     }
     // 部品（車体に固定のものだけ。車輪に付く部品は走行中に動くので外す）。
-    // 付いていない車両は組み込みの見た目（builtinCarPrefab）が相手。
+    // 付いていない車両の暗黙の見た目は車輪だけ（どれもソケット付き）なので当たらない。
     const ed::PrefabDesc* prefab = nullptr;
-    ed::PrefabDesc builtin;
     if (!d.prefab.empty()) {
         for (const auto& p : prefabs) {
             if (p.name == d.prefab) prefab = &p;
         }
-    } else if (d.hasVehicle) {
-        builtin = ed::builtinCarPrefab(d);
-        prefab = &builtin;
     }
     if (!prefab) return;
     const scenemath::Quat rot(t.qw, t.qx, t.qy, t.qz);
@@ -531,6 +531,21 @@ std::size_t Scene::pickBoxAt(double ndcX, double ndcY,
     // その持ち主が選べる）。一覧のコピーは editor のロック（objects より先に
     // 取る = ロック順 objects → editor を守るため、objects を取る前に済ます）。
     const std::vector<ed::PrefabDesc> prefabs = editor_.prefabAssets();
+    // ノード＆ビーム構造の外接箱（名前ごとに 1 回だけ数える）。
+    std::map<std::string, std::pair<scenemath::Vec3, scenemath::Vec3>> nbBox;
+    for (const auto& nb : editor_.nodeBeamAssets()) {
+        wizengine::nodebeam::Vec3 l, h;
+        if (!wizengine::nodebeam::restBounds(nb, l, h)) continue;
+        nbBox[nb.name] = {scenemath::Vec3(l.x, l.y, l.z), scenemath::Vec3(h.x, h.y, h.z)};
+    }
+    const NodeBeamBoundsFn nodeBeamBounds = [&nbBox](const std::string& name, scenemath::Vec3& l,
+                                                     scenemath::Vec3& h) {
+        const auto it = nbBox.find(name);
+        if (it == nbBox.end()) return false;
+        l = it->second.first;
+        h = it->second.second;
+        return true;
+    };
 
     std::unique_lock<std::mutex> lk(objectsMutex_);
     std::size_t best = BoxController::kNone;
@@ -539,7 +554,7 @@ std::size_t Scene::pickBoxAt(double ndcX, double ndcY,
     for (std::size_t i = 0; i < boxes_.size() && i < poses.size(); ++i) {
         if (!boxes_[i].alive) continue;
         volumes.clear();
-        pickVolumes(boxes_[i].desc, poses[i], prefabs, volumes);
+        pickVolumes(boxes_[i].desc, poses[i], prefabs, volumes, &nodeBeamBounds);
         for (const PickVolume& v : volumes) {
             const double hit = v.sphere ? scenemath::rayHitsSphere(basis.eye, dir, v.pose, v.radius)
                                         : scenemath::rayHitsBox(basis.eye, dir, v.pose, v.half);
@@ -579,7 +594,7 @@ bool Scene::editsFrom(std::size_t cam) const {
 }
 
 bool Scene::editsUiFrom(std::size_t cam) const {
-    return editsFrom(cam) && editor_.prefabEditObject() < 0;
+    return editsFrom(cam) && editor_.prefabEditObject() < 0 && editor_.nodeBeamEditObject() < 0;
 }
 
 void Scene::setEditorSel(std::size_t cam, EditorState::SelKind kind, int index, int sub) {
@@ -1133,6 +1148,7 @@ void Scene::enterMode(ed::AppMode target) {
     if (target == ed::AppMode::Simulate) {
         editor_.clearSel();
         editor_.setPrefabEditObject(-1);  // プレハブ編集はエディタの仕事
+        editor_.setNodeBeamEditObject(-1);  // 構造編集も
     }
     editor_.setStatus(target == ed::AppMode::Simulate ? "シミュレート開始"
                       : restored ? "エディタに戻りました（切り替える前のシーン " +

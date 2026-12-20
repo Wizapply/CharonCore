@@ -432,6 +432,11 @@
       closeXmlEditor();
       return;
     }
+    if (e.key === 'Escape' && nodeBeamEdit() && owner && isEditorCam()) {
+      e.preventDefault();
+      closeNodeBeamEdit();
+      return;
+    }
     if (e.key === 'Escape' && prefabEdit() && owner && isEditorCam()) {
       e.preventDefault();
       closePrefabEdit();
@@ -1043,9 +1048,10 @@
             fmt(s.vehicle.rpm) + ' rpm gear <b>' +
             (s.vehicle.gear < 0 ? 'R' : (s.vehicle.gear === 0 ? 'N' : s.vehicle.gear)) +
             '</b> clutch ' + fmt(s.vehicle.clutch, 2) +
-            // ソフトボディ車なら損傷（車体のビームのうちへこんだ / ちぎれた割合）。
-            (s.softcar ? ' damage <b>' + Math.round(s.softcar.damage * 100) + '%</b>' +
-                         (s.softcar.wheels < 4 ? ' wheels ' + s.softcar.wheels + '/4' : '') : '') +
+            // ノード＆ビーム構造なら損傷（構造のビームのうちへこんだ / ちぎれた割合）。
+            (s.nodebeam ? ' damage <b>' + Math.round(s.nodebeam.damage * 100) + '%</b>' +
+                          (s.nodebeam.wheels < s.nodebeam.wheelCount
+                            ? ' wheels ' + s.nodebeam.wheels + '/' + s.nodebeam.wheelCount : '') : '') +
             (gamepadName
               ? ' 🎮 ' + gamepadName.replace(/\s*\(.*$/, '')   // "(Vendor: … Product: …)" を落とす
                            .replace(/&/g, '&amp;').replace(/</g, '&lt;')
@@ -1452,6 +1458,7 @@
   function removePartAt(i) { send('edit.part.remove', { part: i }); }
   // オブジェクトの右クリックメニュー（階層一覧とビューで共通）。
   function objectMenuItems(index) {
+    if (nodeBeamEdit()) return nodeBeamEditMenuItems();  // nodebeam.js
     const pe = prefabEdit();
     if (pe) {
       const part = selectedPart();
@@ -1468,6 +1475,10 @@
     const label = o.name ? o.name : ('#' + o.index);
     return [
       { head: label },
+      o.nodebeam && { label: '🕸 構造を編集', hint: o.nodebeam,
+                      onClick: () => openNodeBeamEdit(index) },
+      o.nodebeam && { label: 'ノード＆ビーム構造を外す', hint: o.nodebeam,
+                      onClick: () => send('edit.nodebeam.detach', { index: index }) },
       { label: '🧩 プレハブを編集', hint: o.prefab || '（新規作成）',
         onClick: () => openPrefabEdit(index) },
       o.prefab && { label: 'プレハブを外す', hint: o.prefab,
@@ -1490,6 +1501,7 @@
   // 右クリックの削除と同じく確認を挟む（関数側が confirm する）。
   // 呼び手（keydown）がエディタモード × エディタカメラのページに絞ってある。
   function deleteSelection() {
+    if (nodeBeamEdit()) { removeSelectedNode(); return; }  // nodebeam.js
     if (prefabEdit()) { removeSelectedPart(); return; }
     const s = myEditorSel();
     if (s.kind === 'light') { removeLight(); return; }
@@ -1694,7 +1706,7 @@
       // data-index も付ける（プレハブの編集の入口）。
       const tag = (o.vehicle ? '<span class="tag" title="車両">🚗</span>' : '') +
         (o.soft ? '<span class="tag" title="ソフトボディ">🫧</span>' : '') +
-        (o.softcar ? '<span class="tag" title="ソフトボディ車">🚙</span>' : '') +
+        (o.nodebeam ? '<span class="tag" title="ノード＆ビーム構造: ' + ndEsc(o.nodebeam) + '">🕸</span>' : '') +
         (o.prefab ? '<span class="tag" title="プレハブ: ' + ndEsc(o.prefab) + '">🧩</span>' : '');
       html += '<div class="item' + (isMine ? ' sel' : '') + '" data-index="' + o.index +
               '" data-pick="object">' + dot +
@@ -2030,10 +2042,6 @@
 
   // 最後に受けた /stats（Inspector の節が計測値を読む）。
   let lastStats = null;
-  // ソフトボディ車（🚙 タイル）: 既定の乗用車をカメラ正面の地面に置く。数値は Inspector で。
-  function addSoftCar() {
-    send('edit.add', { shape: 'none', softcar: { enabled: true } });
-  }
 
   // 触った項目だけを送る（edit.set は部分更新）。全部まとめて送ると、
   // シミュレート中に質量だけ変えたつもりが「0.5 秒前に表示していた位置」へ
@@ -3366,8 +3374,9 @@
     }
     renderVehicleSection(sel);
     renderSoftSection(sel);
-    renderSoftCarSection(sel);
+    renderNodeBeamObject(sel);  // nodebeam.js（付いている構造の名前と「🕸 構造を編集」）
     renderPrefabEditor();
+    renderNodeBeamEditor();     // nodebeam.js（構造編集モードの Inspector）
     if (lightSel) renderNodesFor('light', lightSel.index, 'edLightEvents');
     if (camSel) renderNodesFor('camera', camSel.index, 'edCamEvents');
 
@@ -3560,6 +3569,7 @@
       '"><span class="ico">' + ico + '</span><span class="name">' +
       name + '</span><span class="kind">' + kind + '</span></div>';
     const uiTiles = uiAssetTiles(tile, BADGE);  // 宣言した UI と共用 UI（ui.js）
+    const nbTiles = nodeBeamTiles(tile, BADGE);  // ノード＆ビーム構造（nodebeam.js）
     const key = files.join('|') + '@' + (sceneData.sceneFile || '') + '#' +
       meshes.map((m) => m.name + '=' + m.file).join('|') + '%' +
       events.map((e) => e.name + ':' + (e.nodes || []).length + ':' + (e.file || '') +
@@ -3569,7 +3579,7 @@
       '&' + ndFormula + ndKind + '^' +
       prefabs.map((p) => p.name + ':' + p.parts + ':' + (p.file || '')).join('|') + '~' +
       libFormulas.join('|') + '~' + libPrefabs.join('|') + '~' + libMeshes.join('|') + '~' +
-      terrainTilesKey() + '~' + uiTiles.key;
+      terrainTilesKey() + '~' + uiTiles.key + '~' + nbTiles.key;
     if (key === assetListKey) return;  // 変化が無ければ DOM を組み直さない
     assetListKey = key;
 
@@ -3591,12 +3601,6 @@
            '🫧', 'Soft Box', 'soft body') +
       tile('onclick="addObject(\'sphere\', null, true)"', '柔らかい球を配置（粒子の格子 + ばね）',
            '🫧', 'Soft Ball', 'soft body') +
-      // ソフトボディ車（BeamNG 風のノード＆ビーム）。ぶつければへこみ、壊れれば車輪が外れる。
-      tile('onclick="addSoftCar()"', 'ソフトボディ車を配置（ノード＆ビームの網。W/S/A/D で運転、ぶつけるとへこむ）',
-           '🚙', 'Soft Car', 'soft car') +
-      // 階段: プレハブ stairs（当たり判定付きの箱の部品）を付けた固定の物。
-      tile('onclick="addObject(\'stairs\')"', '階段を配置（プレハブ stairs。段は「プレハブを編集」で動かせる）',
-           '🪜', 'Stairs', 'prefab') +
       // ライト。追加するとそのまま選択されるので、ギズモ / Inspector で調整できる。
       tile('onclick="addLight(\'point\')"', '点光源を追加（全方向に光る）', '💡', 'Point Light', 'light') +
       tile('onclick="addLight(\'spot\')"', 'スポットライトを追加（円錐に光る）', '🔦', 'Spot Light', 'light') +
@@ -3657,12 +3661,13 @@
       const global = !!p.file;
       return tile('data-prefab="' + p.name + '" onclick="attachPrefabTile(this.dataset.prefab)"',
         p.parts + ' 部品' + (global ? '\nグローバル（' + p.file + '）' : '') +
-        '\nクリック: 選択オブジェクトに付ける ／ 右クリック: メニュー',
+        '\nクリック: 選択オブジェクトに付ける（未選択ならカメラ正面に置く） ／ 右クリック: メニュー',
         '🧩' + (global ? BADGE : ''), ndEsc(p.name), 'prefab');
     };
     for (const e of events) if (!e.file) local += eventTile(e);
     for (const f of formulas) if (!f.file) local += formulaTile(f);
     for (const p of prefabs) if (!p.file) local += prefabTile(p);
+    local += nbTiles.local;
     local += uiTiles.local;
 
     // ---- 🌐 グローバル（全シーン共通）----------------------------------------
@@ -3682,7 +3687,16 @@
     for (const n of libFormulas) if (!usedFormulas.has(n)) global += libTile('data-flib', n, '🧮', 'formula', 'formula');
     const usedPrefabs = new Set(prefabs.map((p) => p.name));
     for (const p of prefabs) if (p.file) global += prefabTile(p);
-    for (const n of libPrefabs) if (!usedPrefabs.has(n)) global += libTile('data-plib', n, '🧩', 'prefab', 'prefab');
+    // まだ使っていないグローバルのプレハブ（階段 stairs・車 car など）は、このシーンで
+    // 使ってから使っているタイルと同じ動き（付ける / 置く）。
+    for (const n of libPrefabs) {
+      if (usedPrefabs.has(n)) continue;
+      global += tile('data-plib="' + ndEsc(n) + '" onclick="useLibraryPrefab(this.dataset.plib)"',
+        'グローバル（assets/prefabs/' + n + '.xml）。このシーンではまだ使っていません\n' +
+        'クリック: このシーンで使い、選択オブジェクトに付ける（未選択ならカメラ正面に置く） ／ 右クリック: メニュー',
+        '🧩' + BADGE, ndEsc(n), 'prefab', 'lib');
+    }
+    global += nbTiles.global;
     global += uiTiles.global;
     // assets/ のモデル（.glb / .gltf と、ガウシアンスプラッティングの .ply）で
     // このシーンがまだ宣言していないもの。
@@ -3716,15 +3730,21 @@
       (global || '<div class="asEmpty">グローバルのアセットはありません</div>');
     document.getElementById('assetList').innerHTML = html;
   }
-  // プレハブのタイルのダブルクリック: 選択中のオブジェクトに付ける（右クリックの
-  // 「＋ 選択オブジェクトに付ける」と同じ edit.prefab.attach）。
+  // プレハブのタイルのダブルクリック: 選択中のオブジェクトがあればそれに付ける（右クリックの
+  // 「＋ 選択オブジェクトに付ける」と同じ edit.prefab.attach）、無ければプレハブだけの物
+  // （geom の無い固定のボディ）としてカメラ正面に置く（placePrefab）。
   function attachPrefabTile(name) {
     const sel = sceneData && sceneData.selected;
-    if (!sel) {
-      uiAlert('プレハブ「' + name + '」を付けるオブジェクトを先に選択してください。');
-      return;
-    }
+    if (!sel) { placePrefab(name); return; }
     send('edit.prefab.attach', { index: sel.index, name: name });
+  }
+  // プレハブだけの物をカメラ正面の地面に置く（一番低い部品が地面に着く高さはサーバーが決める）。
+  function placePrefab(name) { return send('edit.add', { prefab: name }); }
+  // まだ使っていないグローバルのプレハブ: このシーンで使ってから付ける / 置く。読み込みが
+  // 先に届くよう、送り終えてから送る（fetch は並行に飛ぶので逆順に着くことがある）。
+  async function useLibraryPrefab(name) {
+    await send('edit.lib.import', { kind: 'prefab', name: name });
+    attachPrefabTile(name);
   }
   // シングルクリックはタイルを選んで強調するだけ（操作はダブルクリック）。
   document.getElementById('assetList').addEventListener('click', (e) => {
@@ -3757,7 +3777,12 @@
     const ltile = e.target.closest ? e.target.closest('[data-evlib], [data-flib], [data-plib], [data-ulib]') : null;
     const utile = e.target.closest ? e.target.closest('[data-uiasset]') : null;
     const mtile = e.target.closest ? e.target.closest('[data-mlib]') : null;
+    const nbtile = e.target.closest ? e.target.closest('[data-nodebeam], [data-nblib]') : null;
     const sel = mySelectedDesc();
+    if (nbtile) {
+      showContextMenu(e, nodeBeamTileMenuItems(nbtile, sel));  // nodebeam.js
+      return;
+    }
     if (ltile) {
       const kind = ltile.dataset.evlib !== undefined ? 'event'
                  : ltile.dataset.flib !== undefined ? 'formula'
@@ -3766,6 +3791,12 @@
                     ltile.dataset.ulib;
       showContextMenu(e, [
         { head: '🌐 ' + lname + '（グローバルの' + LIB_LABEL[kind] + '）' },
+        kind === 'prefab' && { label: '📍 カメラ正面に置く', hint: 'このシーンで使い、プレハブだけの物として置く',
+          onClick: async () => { await send('edit.lib.import', { kind: 'prefab', name: lname });
+                                 placePrefab(lname); } },
+        kind === 'prefab' && sel && { label: '＋ 選択オブジェクトに付ける', hint: '#' + sel.index,
+          onClick: async () => { await send('edit.lib.import', { kind: 'prefab', name: lname });
+                                 send('edit.prefab.attach', { index: sel.index, name: lname }); } },
         { label: 'このシーンで使う', hint: '参照として読み込む',
           onClick: () => importLibraryAsset(kind, lname) },
         { sep: true },
@@ -3802,6 +3833,8 @@
         { head: (pfile ? '🌐 ' : '🧩 ') + pname + (pfile ? '（グローバル）' : '') },
         ...libraryMenuItems('prefab', pname, pfile),
         { sep: true },
+        { label: '📍 カメラ正面に置く', hint: 'プレハブだけの物（geom の無い固定のボディ）',
+          onClick: () => placePrefab(pname) },
         { label: '＋ 選択オブジェクトに付ける', hint: sel ? ('#' + sel.index) : '未選択',
           disabled: !sel,
           onClick: () => send('edit.prefab.attach', { index: sel.index, name: pname }) },
@@ -3851,6 +3884,7 @@
           onClick: () => newEventAsset(true) },
         { label: '🧮 新しい計算式…', onClick: newFormulaAsset },
         { label: '🧩 新しい（空の）プレハブ…', onClick: newPrefabAsset },
+        { label: '🕸 新しい（空の）ノード＆ビーム構造…', onClick: newNodeBeamAsset },
         { label: '⛰ 新しいテレイン…', onClick: newTerrain },
       ]);
       return;
@@ -4145,63 +4179,6 @@
       iterations: Math.round(num('edSoftIter', cur.iterations || 2))
     } });
   }
-  // ---- ソフトボディ車（Inspector の節）--------------------------------------
-  // edit.set の "softcar" キー 1 個に、触った欄だけを入れて送る（部分更新）。走行中に
-  // 変えると、その車は設計の姿勢から作り直される（へこみも直る）。
-  const SOFTCAR_FIELDS = [
-    // [id, キー, 小数の桁]
-    ['edScMass', 'mass', 0], ['edScTorque', 'torque', 0], ['edScStiff', 'stiffness', 0],
-    ['edScDeform', 'deform', 3], ['edScStrength', 'strength', 3],
-    ['edScSusp', 'suspstiffness', 0], ['edScSuspDamp', 'suspdamping', 0],
-    ['edScTireFric', 'tirefriction', 2], ['edScSteer', 'steer', 0]
-  ];
-  function applySoftCar(field) {
-    const sel = mySelectedDesc();
-    if (!sel) return;
-    const patch = {};
-    if (field === 'enabled') {
-      const on = document.getElementById('edScOn').checked;
-      patch.enabled = on;
-      // 外したら普通の箱へ戻す（geom の無い固定のフレームのままだと何も見えない）。
-      if (!on) { applyEdit({ softcar: patch, shape: 'box', fixed: false }); return; }
-    } else if (field === 'drive') {
-      patch.drive = document.getElementById('edScDrive').value;
-    } else if (field === 'beams') {
-      patch.beams = document.getElementById('edScBeams').checked;
-    } else {
-      for (const f of SOFTCAR_FIELDS) {
-        if (f[0] === field) patch[f[1]] = num(f[0], 0);
-      }
-    }
-    applyEdit({ softcar: patch });
-  }
-  function renderSoftCarSection(sel) {
-    const sec = document.getElementById('edSoftCar');
-    if (!sec) return;
-    const s = sel && sel.softcar;
-    const on = !!(s && s.enabled);
-    // 剛体・ソフトボディの欄はソフトボディ車には効かないので隠す。
-    for (const id of ['edVehicleBlock', 'edSoftBlock']) {
-      const el = document.getElementById(id);
-      if (el) el.hidden = on;
-    }
-    setField('edScOn', on);
-    document.getElementById('edScProps').hidden = !on;
-    if (!on) return;
-    setField('edScDrive', s.drive);
-    setField('edScBeams', !!s.beams);
-    for (const f of SOFTCAR_FIELDS) {
-      const v = s[f[1]];
-      if (v !== undefined) setField(f[0], f[2] ? Number(v).toFixed(f[2]) : Math.round(v));
-    }
-    const st = lastStats && lastStats.softcar;
-    document.getElementById('edScHint').textContent = st
-      ? 'ノード ' + st.nodes + ' / ビーム ' + st.beams + '（' + st.rate + ' Hz、' +
-        Number(st.ms).toFixed(1) + ' ms/step）・損傷 ' + Math.round(st.damage * 100) +
-        '%（へこみ ' + st.deformed + ' 本・破断 ' + st.broken + ' 本）・車輪 ' + st.wheels + '/4'
-      : '寸法・サス・タイヤ・エンジンの残りの数値は 📄 XML の <softcar> で編集します。' +
-        'シミュレート中は W/S/A/D・Space（ハンドブレーキ）で運転、ぶつけるとへこみます。';
-  }
   function renderSoftSection(sel) {
     const props = document.getElementById('edSoftProps');
     if (!props) return;
@@ -4390,9 +4367,11 @@
   // ---- グローバル（ライブラリ）の計算式・プレハブ・メッシュ ------------------
   // サーバーは edit.lib.share / unshare / import / delete（kind = event / formula /
   // prefab / ui）と edit.mesh.add。イベントは従来の edit.event.* でも同じ。
-  const LIB_LABEL = { event: 'イベント', formula: '計算式', prefab: 'プレハブ', ui: 'UI' };
+  const LIB_LABEL = { event: 'イベント', formula: '計算式', prefab: 'プレハブ', ui: 'UI',
+                      nodebeam: 'ノード＆ビーム構造' };
   // 置き場（assets/ 相対のフォルダ）。/scene の library のキーも同じ名前。
-  const LIB_DIR = { event: 'events', formula: 'formulas', prefab: 'prefabs', ui: 'ui' };
+  const LIB_DIR = { event: 'events', formula: 'formulas', prefab: 'prefabs', ui: 'ui',
+                    nodebeam: 'nodebeams' };
   function libraryList(kind) {
     const lib = (sceneData && sceneData.library) || {};
     return kind === 'event' ? eventLibrary() : (lib[LIB_DIR[kind]] || []);

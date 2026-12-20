@@ -61,7 +61,7 @@ public:
     // その "op"。
     nlohmann::json statusJson(const std::string& sceneFile) const;
     // シミュレートの AI が見る計測値（main が渡す: simTime / paused / timeScale / vehicle /
-    // softcar / control）。どのスレッドから呼ばれてもよい物を返すこと。
+    // nodebeam / control）。どのスレッドから呼ばれてもよい物を返すこと。
     void setRuntimeProbe(std::function<nlohmann::json()> probe) { probe_ = std::move(probe); }
     // 終了時に main が Scene より先に呼ぶ（以後、結果を Scene へ渡さない）。
     void shutdown();

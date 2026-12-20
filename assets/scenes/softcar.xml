@@ -3,24 +3,29 @@
      W / S / A / D（前・後ろ / 左右）、Space（ハンドブレーキ）で運転する。
      Camera 1 が車の後ろに付いて追う（共通イベント follow_car）。
 
-     車は剛体ではない: 256 個のノード（質点）を 1480 本のビーム（ばね + ダンパ）で
-     結んだ網で、車輪もノードの輪（トレッド 2 列 + ハブ 2 点）、サスはナックルと車体を
-     結ぶダブルウィッシュボーン（アームとばね）。ソルバは独自（softcar/SoftCarSolver、物理 1 ステップを
-     4700 Hz 前後のサブステップに割って積分する）。見た目は網より細かいメッシュ
-     （約 9100 三角形）を網のノードに結び付けたもの（BeamNG の flexbody）。だから
+     車はエンジンに組み込みの物ではなく、汎用のノード＆ビーム構造の資産
+     assets/nodebeams/softcar.xml（グローバルの雛形。下の <asset> の <nodebeam> が参照）:
+     256 個のノード（質点）を 1480 本のビーム（ばね + ダンパ + 塑性 + 破断）で結んだ網と、
+     4 つの車輪（ハブ 2 点 + トレッドの輪）、<powertrain>（エンジン・変速機・デフ）、
+     舵で長さが変わるタイロッドのビーム、見た目の flexbody（models/softcar/body.glb と
+     wheels.glb の頂点を網に結び付けたもの）。ソルバは独自（nodebeam/NodeBeamSolver、物理
+     1 ステップを 4700 Hz 前後のサブステップに割って積分する）。だから
        ・壁にぶつけると前が潰れたまま残る（ひずみが deform を超えたビームは自然長が動く）
        ・強くぶつけるとビームがちぎれ、サスのアームが切れれば車輪が外れる
        ・ジャンプ台から落ちればサスが底付きし、車体がよじれる
      どれも作り込んだ「壊れ方」ではなく網の結果。Reset かシミュレートの停止で
      設計の姿勢に戻る（へこみも直る）。
 
+     中身はエディタで直せる: 車を右クリック →「🕸 構造を編集」でノードを選んでギズモで
+     動かし、ビームの硬さ・役割ごとの倍率・駆動系の数値を Inspector で変える。雛形を
+     壊さずに改造するなら、アセットパネルの 🕸 タイルの右クリック「複製」で
+     このシーン専用の写しを作って付け替える。最初の形を寸法から作り直す道具は
+     samples/softcar/（gen_softcar）。
+
      コース（車は原点、前 = -Z を向いて置いてある）:
        ・正面 45 m 先に箱の山（動く箱。押せばずれ、ぶつければ崩れる）
        ・左前にジャンプ台（固定の傾いた箱。上端の高さ約 1.45 m）
-       ・右前にコンクリートの壁（固定。正面衝突の試し用）
-     壊れ方を線で見るなら Inspector の「ビームを表示」（エディタカメラのビューに、
-     無傷 = 灰・へこんだ = 橙で重なる）。数値の全部は <softcar> の属性
-     （書式は src/softcar/SoftCarXml.h）。 -->
+       ・右前にコンクリートの壁（固定。正面衝突の試し用） -->
 <wizengine model="softcar" version="4">
   <option gravity="0 -9.81 0" rate="60" substeps="2" iterations="60" envelope="0.002"
           recovery="0.2" friction="0.6" restitution="0" lineardamping="0.15"
@@ -50,6 +55,8 @@
          当てはめた姿勢）を追うので、剛体の車と同じイベントがそのまま使える。 -->
     <event name="follow_car" file="events/follow_car.xml"/>
     <event name="camera_control" file="events/camera_control.xml"/>
+    <!-- ノード＆ビーム構造の雛形（グローバル = assets/nodebeams/softcar.xml）。 -->
+    <nodebeam name="softcar" file="nodebeams/softcar.xml"/>
   </asset>
   <worldbody>
     <environment hdr="env/engine_studio.hdr" intensity="30000"/>
@@ -61,11 +68,12 @@
     <camera name="cam0" target="0 0.7 -8" azimuth="140" elevation="16" radius="14"/>
     <camera name="cam1" target="0 0.8 0" azimuth="0" elevation="14" radius="9"/>
 
-    <!-- ソフトボディ車: 既定の乗用車（全長 4.3 m・全幅 1.75 m・1150 kg + 車輪 4 × 22 kg、
-         後輪駆動 280 Nm）。原点は床の中心の真下の地面なので y = 0 に置く。 -->
+    <!-- ソフトボディ車: 雛形 softcar（全長 4.3 m・全幅 1.75 m・1150 kg + 車輪 4 × 22 kg、
+         後輪駆動 280 Nm）。原点は床の中心の真下の地面なので y = 0 に置く。rgba は
+         flexbody の塗装（材質 "paint"）の色。 -->
     <body name="car" pos="0 0 0" euler="0 0 0" fixed="true" mass="1">
       <event name="follow_car"/>
-      <softcar rgba="0.55 0.04 0.03 1"/>
+      <nodebeam name="softcar" rgba="0.55 0.04 0.03 1"/>
     </body>
 
     <!-- ジャンプ台（左前）: 4 × 0.3 × 7 m の板を 12° 傾けた固定の箱。手前の端が地面。 -->

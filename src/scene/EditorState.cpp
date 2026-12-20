@@ -1010,6 +1010,74 @@ bool EditorState::partDesc(const std::string& prefab, int index,
     return false;
 }
 
+// ---- ノード＆ビーム構造 ----------------------------------------------------------
+std::vector<wizengine::nodebeam::NodeBeamDesc> EditorState::nodeBeamAssets() const {
+    std::lock_guard<std::mutex> lk(mutex_);
+    return nodeBeams_;
+}
+
+bool EditorState::hasNodeBeamAsset(const std::string& name) const {
+    std::lock_guard<std::mutex> lk(mutex_);
+    for (const auto& d : nodeBeams_) {
+        if (d.name == name) return true;
+    }
+    return false;
+}
+
+bool EditorState::nodeBeamAsset(const std::string& name,
+                                wizengine::nodebeam::NodeBeamDesc& out) const {
+    std::lock_guard<std::mutex> lk(mutex_);
+    for (const auto& d : nodeBeams_) {
+        if (d.name != name) continue;
+        out = d;
+        return true;
+    }
+    return false;
+}
+
+void EditorState::setNodeBeamAssets(std::vector<wizengine::nodebeam::NodeBeamDesc> assets) {
+    std::lock_guard<std::mutex> lk(mutex_);
+    nodeBeams_ = std::move(assets);
+    nodeBeamVersion_.fetch_add(1);
+}
+
+bool EditorState::addNodeBeamAsset(wizengine::nodebeam::NodeBeamDesc d) {
+    std::lock_guard<std::mutex> lk(mutex_);
+    if (d.name.empty()) return false;
+    for (const auto& x : nodeBeams_) {
+        if (x.name == d.name) return false;
+    }
+    nodeBeams_.push_back(std::move(d));
+    nodeBeamVersion_.fetch_add(1);
+    return true;
+}
+
+bool EditorState::removeNodeBeamAsset(const std::string& name) {
+    std::lock_guard<std::mutex> lk(mutex_);
+    const std::size_t before = nodeBeams_.size();
+    nodeBeams_.erase(std::remove_if(nodeBeams_.begin(), nodeBeams_.end(),
+                                    [&name](const wizengine::nodebeam::NodeBeamDesc& d) {
+                                        return d.name == name;
+                                    }),
+                     nodeBeams_.end());
+    if (nodeBeams_.size() == before) return false;
+    nodeBeamVersion_.fetch_add(1);
+    return true;
+}
+
+bool EditorState::replaceNodeBeamAsset(const wizengine::nodebeam::NodeBeamDesc& d) {
+    std::lock_guard<std::mutex> lk(mutex_);
+    for (auto& x : nodeBeams_) {
+        if (x.name != d.name) continue;
+        const std::string file = x.file;
+        x = d;
+        x.file = file;
+        nodeBeamVersion_.fetch_add(1);
+        return true;
+    }
+    return false;
+}
+
 void EditorState::noteNodeFired(const std::string& asset, int id) {
     std::lock_guard<std::mutex> lk(mutex_);
     ++fireCounts_[{asset, id}];
@@ -1125,6 +1193,7 @@ namespace {
 // 規則は scene/SharedAssetFile の listLibrary / libraryFile（イベントと共用）。
 constexpr const char* kFormulaLibraryDir = "formulas";
 constexpr const char* kPrefabLibraryDir = "prefabs";
+constexpr const char* kNodeBeamLibraryDir = "nodebeams";
 constexpr const char* kLibraryXmlExt = ".xml";
 
 // assets/ 以下の .glb / .gltf と、ガウシアンスプラッティングの .ply（assets/ 相対、
@@ -1137,7 +1206,8 @@ std::vector<std::string> listMeshFiles() {
     const std::filesystem::path root(wizengine::kAssetRoot);
     if (!std::filesystem::exists(root, ec)) return found;
     static const char* kSkip[] = {"web", "scenes", EditorState::kEventLibraryDir,
-                                  kFormulaLibraryDir, kPrefabLibraryDir, "terrains",
+                                  kFormulaLibraryDir, kPrefabLibraryDir, kNodeBeamLibraryDir,
+                                  "terrains",
                                   "materials"};
     std::filesystem::recursive_directory_iterator it(
         root, std::filesystem::directory_options::skip_permission_denied, ec);
@@ -1182,6 +1252,10 @@ std::vector<std::string> EditorState::prefabLibrary() const {
     std::lock_guard<std::mutex> lk(mutex_);
     return prefabLibrary_;
 }
+std::vector<std::string> EditorState::nodeBeamLibrary() const {
+    std::lock_guard<std::mutex> lk(mutex_);
+    return nodeBeamLibrary_;
+}
 std::vector<std::string> EditorState::meshLibrary() const {
     std::lock_guard<std::mutex> lk(mutex_);
     return meshLibrary_;
@@ -1197,11 +1271,14 @@ void EditorState::refreshLibraries() {
         wizengine::sharedasset::listLibrary(kFormulaLibraryDir, kLibraryXmlExt);
     std::vector<std::string> p =
         wizengine::sharedasset::listLibrary(kPrefabLibraryDir, kLibraryXmlExt);
+    std::vector<std::string> nb =
+        wizengine::sharedasset::listLibrary(kNodeBeamLibraryDir, kLibraryXmlExt);
     std::vector<std::string> m = listMeshFiles();
     std::vector<std::string> u = wizengine::uifiles::listLibrary();
     std::lock_guard<std::mutex> lk(mutex_);
     formulaLibrary_.swap(f);
     prefabLibrary_.swap(p);
+    nodeBeamLibrary_.swap(nb);
     meshLibrary_.swap(m);
     uiLibrary_.swap(u);
 }
@@ -1212,6 +1289,10 @@ std::string EditorState::formulaLibraryFile(const std::string& name) {
 
 std::string EditorState::prefabLibraryFile(const std::string& name) {
     return wizengine::sharedasset::libraryFile(kPrefabLibraryDir, name, kLibraryXmlExt);
+}
+
+std::string EditorState::nodeBeamLibraryFile(const std::string& name) {
+    return wizengine::sharedasset::libraryFile(kNodeBeamLibraryDir, name, kLibraryXmlExt);
 }
 
 std::string EditorState::eventLibraryFile(const std::string& name) {

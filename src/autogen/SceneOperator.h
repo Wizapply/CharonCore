@@ -47,7 +47,7 @@ struct OperatorSurface {
         std::string canvas, element;
     };
     std::vector<Button> buttons;  // 名前で押せる UI のボタン
-    bool drivable = false;        // 車両（剛体の車両・ソフトボディ車）がある
+    bool drivable = false;        // 車両（剛体の車両・ノード＆ビーム構造）がある
     // 今の様子（英語。時刻・一時停止・速さ・車の計測値・制御器の出力・変数・物の位置）。
     std::string stateText;
 };

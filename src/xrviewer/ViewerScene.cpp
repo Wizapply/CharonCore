@@ -134,7 +134,7 @@ public:
 
     void body(const ed::BodyDesc& b) {
         if (b.hasSoft) { skipped("soft body"); return; }
-        if (b.hasSoftCar) { skipped("soft-body car"); return; }
+        if (!b.nodebeam.empty()) { skipped("node-and-beam structure"); return; }
         const mat4f pose = placement(b.position, b.rotation);
         switch (b.shape) {
             case ed::ShapeKind::Box:
@@ -157,7 +157,7 @@ public:
         if (!b.prefab.empty()) {
             prefab(b.prefab, pose);
         } else if (b.hasVehicle) {
-            skipped("built-in vehicle look (no prefab)");
+            skipped("implicit vehicle wheels (no prefab)");
         }
     }
 

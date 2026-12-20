@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- JATCO JR913E（FR 用 9 速 AT）のプリセット。シーン文書の <control> に
+       <transmission name="at" preset="jr913e"/>
+     と書くと、この値から始めて、書いた節・属性だけを上書きする（<shaft> / <gearset> /
+     <element> / <gear> を 1 つでも書けば歯車列はそちらに置き換わる）。preset は
+     assets/transmissions/<名前>.xml を読むので、別の AT も同じ書式のファイルを置けば使える。
+
+     歯車列の形は 9G-TRONIC 系の 4 遊星 + 6 要素（ブレーキ A B C、クラッチ D E F。1 段 3 要素で、
+     隣の段とは 1 要素の掛け替え）。JATCO の図面は無いので、形と歯数は公表のギア比
+     （5.425 / 3.263 / 2.250 / 1.649 / 1.221 / 1.000 / 0.862 / 0.713 / 0.597、R 4.799）を
+     小数 3 桁で再現し、遊星を等配できる組を逆算したもの。
+     軸の慣性は 9 速 AT の部品の大きさからの見積もり（ドラム・ハブ・歯車を含む）:
+       input  = 太陽 1 + キャリヤ 4 + クラッチ E のドラム（タービン軸）
+       c1     = キャリヤ 1（クラッチ D / E のハブ、ブレーキ C）
+       n1     = 内歯車 1 + キャリヤ 2      s2 = 太陽 2（ブレーキ A）
+       n2     = 内歯車 2 + 太陽 3（クラッチ D / F）
+       output = キャリヤ 3 + 内歯車 4 + 出力軸
+       r3     = 内歯車 3（ブレーキ B）     s4 = 太陽 4（クラッチ F）
+     締結要素の容量 0 = 段ごとの分担 × 定格（rating）× 1.4 で自動。
+     <output> の車両の値（終減速・タイヤ・車重・抵抗）は仮定値で、シーンの車に合わせて上書きする。 -->
+<transmission name="jr913e" input="torque" load="vehicle" rating="700" inputShaft="input"
+              outputShaft="output">
+  <engine inertia="0.18" idle="650" idleGain="1" redline="7000"/>
+  <converter sr="0 0.2 0.4 0.6 0.7 0.8 0.85 0.9 0.95 1"
+             k="120 121 123 128 133 142 150 168 230 0"
+             tr="1.9 1.71 1.52 1.33 1.23 1.12 1.05 1 1 1" pumpInertia="0.1"
+             turbineInertia="0.05"/>
+  <lockup capacity="900" tau="0.25" fromGear="2" speed="18" stiffness="1500" damping="3"
+          inertia="0.03"/>
+  <pump displacement="14" pressureMin="4" pressureMax="18" efficiency="0.85"/>
+  <shift upLight="1500" upFull="6500" downLight="1050" downFull="3500" kickdown="0.9"
+         minTime="0.6" torquePhase="0.12" inertiaPhase="0.3" reduction="0.4" kiss="0.06"
+         margin="1.3" kp="2" ki="40" engage="0.5"/>
+  <output inertia="0.05" finalDrive="3.133" finalEfficiency="0.97" stiffness="6000" damping="60"
+          wheelRadius="0.337" mass="1700" wheelInertia="4.8" crr="0.012" cda="0.62" rho="1.2"
+          brake="25000"/>
+  <shaft name="input" inertia="0.012" drag="0.0008"/>
+  <shaft name="c1" inertia="0.01" drag="0.0004"/>
+  <shaft name="n1" inertia="0.014" drag="0.0004"/>
+  <shaft name="s2" inertia="0.004" drag="0.0002"/>
+  <shaft name="n2" inertia="0.012" drag="0.0004"/>
+  <shaft name="output" inertia="0.02" drag="0.0008"/>
+  <shaft name="r3" inertia="0.012" drag="0.0002"/>
+  <shaft name="s4" inertia="0.004" drag="0.0002"/>
+  <gearset name="P1" sun="input" carrier="c1" ring="n1" zs="60" zr="128" zp="34" planets="4"
+           efficiency="0.985"/>
+  <gearset name="P2" sun="s2" carrier="n1" ring="n2" zs="41" zr="91" zp="25" planets="4"
+           efficiency="0.985"/>
+  <gearset name="P3" sun="n2" carrier="output" ring="r3" zs="38" zr="86" zp="24" planets="4"
+           efficiency="0.985"/>
+  <gearset name="P4" sun="s4" carrier="input" ring="output" zs="39" zr="97" zp="29" planets="4"
+           efficiency="0.985"/>
+  <element name="A" type="brake" a="s2" capacity="0" fill="0.08" tau="0.03" dynamic="0.85"
+           drag="0.003"/>
+  <element name="B" type="brake" a="r3" capacity="0" fill="0.08" tau="0.03" dynamic="0.85"
+           drag="0.003"/>
+  <element name="C" type="brake" a="c1" capacity="0" fill="0.08" tau="0.03" dynamic="0.85"
+           drag="0.003"/>
+  <element name="D" type="clutch" a="c1" b="n2" capacity="0" fill="0.08" tau="0.03"
+           dynamic="0.85" drag="0.003"/>
+  <element name="E" type="clutch" a="input" b="c1" capacity="0" fill="0.08" tau="0.03"
+           dynamic="0.85" drag="0.003"/>
+  <element name="F" type="clutch" a="s4" b="n2" capacity="0" fill="0.08" tau="0.03"
+           dynamic="0.85" drag="0.003"/>
+  <gear name="1" elements="A B D"/>
+  <gear name="2" elements="B D E"/>
+  <gear name="3" elements="A B E"/>
+  <gear name="4" elements="B E F"/>
+  <gear name="5" elements="A E F"/>
+  <gear name="6" elements="D E F"/>
+  <gear name="7" elements="A D F"/>
+  <gear name="8" elements="C D F"/>
+  <gear name="9" elements="A C F"/>
+  <gear name="R" elements="A B C"/>
+  <neutral elements="A B"/>
+</transmission>

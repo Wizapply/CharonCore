@@ -7,57 +7,6 @@
 namespace wizengine {
 namespace transmission {
 
-AtDesc jr913eDesc() {
-    AtDesc d;
-    d.name = "jr913e";
-    d.rating = 700.0;
-    // 軸（8 本）。input = タービン軸 = 太陽 1 + キャリヤ 4、output = キャリヤ 3 + 内歯車 4。
-    // 慣性は 9 速 AT の部品の大きさからの見積もり（ドラム・ハブ・歯車を含む）。
-    d.shafts = {
-        {"input", 0.012, 0.0008},  // S1 + C4 + クラッチ E のドラム
-        {"c1", 0.010, 0.0004},     // キャリヤ 1（クラッチ D / E のハブ、ブレーキ C）
-        {"n1", 0.014, 0.0004},     // 内歯車 1 + キャリヤ 2
-        {"s2", 0.004, 0.0002},     // 太陽 2（ブレーキ A）
-        {"n2", 0.012, 0.0004},     // 内歯車 2 + 太陽 3（クラッチ D / F）
-        {"output", 0.020, 0.0008}, // キャリヤ 3 + 内歯車 4 + 出力軸
-        {"r3", 0.012, 0.0002},     // 内歯車 3（ブレーキ B）
-        {"s4", 0.004, 0.0002},     // 太陽 4（クラッチ F）
-    };
-    // 歯数: 公表のギア比（5.425 / 3.263 / 2.250 / 1.649 / 1.221 / 1.000 / 0.862 /
-    // 0.713 / 0.597、R 4.799）を小数 3 桁で再現し、遊星を等配できる組。
-    d.gearsets = {
-        {"P1", "input", "c1", "n1", 60, 128, 34, 4, 0.985},
-        {"P2", "s2", "n1", "n2", 41, 91, 25, 4, 0.985},
-        {"P3", "n2", "output", "r3", 38, 86, 24, 4, 0.985},
-        {"P4", "s4", "input", "output", 39, 97, 29, 4, 0.985},
-    };
-    // 締結要素（容量 0 = 段ごとの分担 × 定格 × 1.4 で自動）。
-    auto el = [](const char* n, ElementKind k, const char* a, const char* b) {
-        ElementDesc e;
-        e.name = n;
-        e.kind = k;
-        e.a = a;
-        e.b = b;
-        return e;
-    };
-    d.elements = {
-        el("A", ElementKind::Brake, "s2", ""),
-        el("B", ElementKind::Brake, "r3", ""),
-        el("C", ElementKind::Brake, "c1", ""),
-        el("D", ElementKind::Clutch, "c1", "n2"),
-        el("E", ElementKind::Clutch, "input", "c1"),
-        el("F", ElementKind::Clutch, "s4", "n2"),
-    };
-    d.gears = {
-        {"1", {"A", "B", "D"}}, {"2", {"B", "D", "E"}}, {"3", {"A", "B", "E"}},
-        {"4", {"B", "E", "F"}}, {"5", {"A", "E", "F"}}, {"6", {"D", "E", "F"}},
-        {"7", {"A", "D", "F"}}, {"8", {"C", "D", "F"}}, {"9", {"A", "C", "F"}},
-        {"R", {"A", "B", "C"}},
-    };
-    d.neutral = {"A", "B"};
-    return d;
-}
-
 const char* inputModeName(InputMode m) {
     return m == InputMode::Speed ? "speed" : m == InputMode::Body ? "body" : "torque";
 }

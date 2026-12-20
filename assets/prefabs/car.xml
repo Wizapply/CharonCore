@@ -1,0 +1,27 @@
+<!-- 箱の車体の車（グローバルのプレハブ）。車体（<geom type="box">）の寸法 1.4 × 0.5 × 4.2 m、
+     2 軸・タイヤ半径 0.42 m・幅 0.3 m の車両（vehicle.xml / terrain.xml / forest.xml）に合わせてある。
+     キャビン・傾いたフロントガラス・ヘッドライト・テールライトは車体に固定（前 = -Z、右 = +X）、
+     タイヤとスポークは socket="wheel:<軸>:<L|R>" でその車輪の姿勢に付いていく（タイヤの大きさは
+     <tire radius width> に合わせて直す。ソフトタイヤの軸では円柱が変形メッシュに替わる）。
+     寸法の違う車は「プレハブを編集」で部品を動かすか、写しを作って直す。 -->
+<prefab name="car">
+  <part name="cabin" type="box" pos="0 0.475 0.504" size="1.232 0.45 1.764" rgba="0.1 0.14 0.2 1"/>
+  <part name="windshield" type="box" pos="0 0.475 -0.5355" euler="35 0 0" size="1.2074 0.5493 0.04" rgba="0.1 0.14 0.2 1"/>
+  <part name="cowl" type="box" pos="0 0.3625 -0.4568" size="1.2074 0.225 0.1575" rgba="0.1 0.14 0.2 1"/>
+  <part name="headlight_L" type="box" pos="-0.462 0.075 -2.115" size="0.308 0.125 0.03" rgba="1 0.95 0.75 1"/>
+  <part name="headlight_R" type="box" pos="0.462 0.075 -2.115" size="0.308 0.125 0.03" rgba="1 0.95 0.75 1"/>
+  <part name="taillight_L" type="box" pos="-0.49 0.06 2.115" size="0.28 0.1 0.03" rgba="0.85 0.03 0.03 1"/>
+  <part name="taillight_R" type="box" pos="0.49 0.06 2.115" size="0.28 0.1 0.03" rgba="0.85 0.03 0.03 1"/>
+  <part name="tire_0L" type="cylinder" pos="0 0 0" size="0.3 0.84 0.84" rgba="0.03 0.03 0.035 1" socket="wheel:0:L"/>
+  <part name="spoke_0L_a" type="box" pos="0 0 0" size="0.318 0.6048 0.0672" rgba="0.75 0.75 0.78 1" socket="wheel:0:L"/>
+  <part name="spoke_0L_b" type="box" pos="0 0 0" size="0.318 0.0672 0.6048" rgba="0.75 0.75 0.78 1" socket="wheel:0:L"/>
+  <part name="tire_0R" type="cylinder" pos="0 0 0" size="0.3 0.84 0.84" rgba="0.03 0.03 0.035 1" socket="wheel:0:R"/>
+  <part name="spoke_0R_a" type="box" pos="0 0 0" size="0.318 0.6048 0.0672" rgba="0.75 0.75 0.78 1" socket="wheel:0:R"/>
+  <part name="spoke_0R_b" type="box" pos="0 0 0" size="0.318 0.0672 0.6048" rgba="0.75 0.75 0.78 1" socket="wheel:0:R"/>
+  <part name="tire_1L" type="cylinder" pos="0 0 0" size="0.3 0.84 0.84" rgba="0.03 0.03 0.035 1" socket="wheel:1:L"/>
+  <part name="spoke_1L_a" type="box" pos="0 0 0" size="0.318 0.6048 0.0672" rgba="0.75 0.75 0.78 1" socket="wheel:1:L"/>
+  <part name="spoke_1L_b" type="box" pos="0 0 0" size="0.318 0.0672 0.6048" rgba="0.75 0.75 0.78 1" socket="wheel:1:L"/>
+  <part name="tire_1R" type="cylinder" pos="0 0 0" size="0.3 0.84 0.84" rgba="0.03 0.03 0.035 1" socket="wheel:1:R"/>
+  <part name="spoke_1R_a" type="box" pos="0 0 0" size="0.318 0.6048 0.0672" rgba="0.75 0.75 0.78 1" socket="wheel:1:R"/>
+  <part name="spoke_1R_b" type="box" pos="0 0 0" size="0.318 0.0672 0.6048" rgba="0.75 0.75 0.78 1" socket="wheel:1:R"/>
+</prefab>

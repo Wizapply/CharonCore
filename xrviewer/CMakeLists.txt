@@ -120,6 +120,8 @@ set(XRVIEWER_SOURCES
     ${CHARON_ROOT}/src/core/Log.cpp
     ${CHARON_ROOT}/src/core/Xml.cpp
     ${CHARON_ROOT}/src/document/SceneDocument.cpp
+    ${CHARON_ROOT}/src/nodebeam/NodeBeamTypes.cpp
+    ${CHARON_ROOT}/src/nodebeam/NodeBeamXml.cpp
     ${CHARON_ROOT}/src/formula/Formula.cpp
     ${CHARON_ROOT}/src/formula/FormulaSpec.cpp
     ${CHARON_ROOT}/src/formula/FormulaText.cpp
@@ -186,7 +188,7 @@ if(CHARON_XRVIEWER_ENGINE)
         ${WIZ_SCENE_SOURCES}
         ${WIZ_COMPONENT_SOURCES}
         ${WIZ_VEHICLE_SOURCES}
-        ${WIZ_SOFTCAR_SOURCES}
+        ${WIZ_NODEBEAM_SOURCES}
         ${WIZ_FLUID_SOURCES}
         ${WIZ_SPLAT_SOURCES}
         ${WIZ_XR_SOURCES}

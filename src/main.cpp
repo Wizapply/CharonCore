@@ -55,7 +55,7 @@
 #include "components/SharedMemoryComponent.h"
 #include "components/EffectsComponent.h"
 #include "components/FluidComponent.h"
-#include "components/SoftCarComponent.h"
+#include "components/NodeBeamComponent.h"
 #include "components/VehicleComponent.h"
 #include "components/PrefabComponent.h"
 #include "components/SoftTireComponent.h"
@@ -682,14 +682,14 @@ int run(int argc, char** argv) {
     tuning.physicsHz.store(scene.physicsHz());
     tuning.envelope.store(scene.collisionEnvelope());
     tuning.recovery.store(scene.contactRecovery());
-    // エンジンの係（物理の調整・エディタ・車両・制御器・パーティクル・流体・布・ソフトボディ車・
+    // エンジンの係（物理の調整・エディタ・車両・制御器・パーティクル・流体・布・ノード＆ビーム構造・
     // プレハブ・テレイン）。順番と理由は app/EngineComponents.cpp（XR ビューアも同じ）。
     const EngineComponents engine = addEngineComponents(
         scene, tuning, cfg.sharedMemory.enabled ? &cfg.sharedMemory.options : nullptr);
     VehicleComponent* vehicleComp = engine.vehicle;
     ControlComponent* controlComp = engine.control;
     ClothComponent* clothComp = engine.cloth;
-    SoftCarComponent* softCarComp = engine.softCar;
+    NodeBeamComponent* nodeBeamComp = engine.nodeBeam;
     // AI のシーン自動構築（ai.generate / ai.cancel）。/scene に状態を出す
     // ため生ポインタも持つ（所有は Scene）。
     auto aiOwner = std::make_unique<AutoGenComponent>(cfg.ai);
@@ -704,7 +704,7 @@ int run(int argc, char** argv) {
     stats.iterations.store(scene.solverIterations());
     // シミュレートの AI が見る計測値（どのスレッドから呼ばれてもよい物だけ: atomic と、
     // 各係が自分のロックで写しを返す snapshot / statusJson）。
-    aiComp->setRuntimeProbe([&stats, &tuning, vehicleComp, softCarComp, controlComp] {
+    aiComp->setRuntimeProbe([&stats, &tuning, vehicleComp, nodeBeamComp, controlComp] {
         nlohmann::json j;
         j["simTime"] = stats.simTime.load();
         j["paused"] = tuning.paused.load();
@@ -715,9 +715,10 @@ int run(int argc, char** argv) {
             j["vehicle"] = {{"speed", v.speed}, {"rpm", v.rpm}, {"gear", v.gear},
                             {"count", v.count}};
         }
-        if (const auto c = softCarComp->snapshot(); c.present) {
-            j["softcar"] = {{"speed", c.speed},   {"rpm", c.rpm},       {"gear", c.gear},
-                            {"damage", c.damage}, {"wheels", c.wheels}, {"count", c.count}};
+        if (const auto c = nodeBeamComp->snapshot(); c.present) {
+            j["nodebeam"] = {{"speed", c.speed},   {"rpm", c.rpm},       {"gear", c.gear},
+                             {"damage", c.damage}, {"wheels", c.wheels}, {"count", c.count},
+                             {"powertrain", c.powertrain}};
         }
         j["control"] = controlComp->statusJson();
         return j;
@@ -804,16 +805,17 @@ int run(int argc, char** argv) {
                 }
                 // 共有メモリ（設定で有効にしたときだけ）。
                 if (engine.shm) j["shm"] = engine.shm->statsJson();
-                // ソフトボディ車（最初の 1 台）。剛体の車両が無ければ「car」欄にも出す。
-                if (const auto c = softCarComp->snapshot(); c.present) {
-                    j["softcar"] = {{"rpm", c.rpm},         {"gear", c.gear},
+                // ノード＆ビーム構造（最初の 1 体）。駆動系があって剛体の車両が無ければ「car」欄にも出す。
+                if (const auto c = nodeBeamComp->snapshot(); c.present) {
+                    j["nodebeam"] = {{"rpm", c.rpm},         {"gear", c.gear},
                                     {"speed", c.speed},     {"clutch", c.clutch},
                                     {"count", c.count},     {"damage", c.damage},
                                     {"broken", c.broken},   {"deformed", c.deformed},
-                                    {"wheels", c.wheels},   {"nodes", c.nodes},
-                                    {"beams", c.beams},     {"rate", c.rate},
-                                    {"ms", c.ms}};
-                    if (!j.contains("vehicle")) {
+                                    {"wheels", c.wheels},   {"wheelCount", c.wheelCount},
+                                    {"nodes", c.nodes},     {"beams", c.beams},
+                                    {"rate", c.rate},       {"ms", c.ms},
+                                    {"powertrain", c.powertrain}};
+                    if (!j.contains("vehicle") && c.powertrain) {
                         j["vehicle"] = {{"rpm", c.rpm},     {"gear", c.gear},
                                         {"speed", c.speed}, {"clutch", c.clutch},
                                         {"count", c.count}};
@@ -1060,9 +1062,9 @@ int run(int argc, char** argv) {
                 j["vehicle"] = {{"rpm", v.rpm},     {"gear", v.gear},   {"speed", v.speed},
                                 {"clutch", v.clutch}, {"count", v.count}};
             }
-            if (const auto c = softCarComp->snapshot(); c.present) {
-                j["softcar"] = {{"rpm", c.rpm},       {"gear", c.gear},     {"speed", c.speed},
-                                {"count", c.count},   {"damage", c.damage}, {"wheels", c.wheels}};
+            if (const auto c = nodeBeamComp->snapshot(); c.present) {
+                j["nodebeam"] = {{"rpm", c.rpm},       {"gear", c.gear},     {"speed", c.speed},
+                                 {"count", c.count},   {"damage", c.damage}, {"wheels", c.wheels}};
             }
             if (engine.shm) j["shm"] = engine.shm->statsJson();
             j["mode"] = wizengine::editor::modeName(scene.mode());

@@ -483,7 +483,7 @@ ag::OperatorSurface AutoGenComponent::buildSurface(Scene& scene) {
             const GameObject& o = scene.object(i);
             if (!o.alive) continue;
             for (const auto& n : o.desc.events) attached.insert(n);
-            if (o.desc.hasVehicle || o.desc.hasSoftCar) s.drivable = true;
+            if (o.desc.hasVehicle || !o.desc.nodebeam.empty()) s.drivable = true;
             if (o.desc.name.empty() || listed >= 40) continue;
             BodyTransform t{};
             if (!scene.latestPose(i, t)) continue;
@@ -514,7 +514,7 @@ ag::OperatorSurface AutoGenComponent::buildSurface(Scene& scene) {
     t += "simulation time: " + num(number("simTime", 0.0)) + " s";
     if (p.value("paused", false)) t += " (PAUSED)";
     t += ", time scale " + num(number("timeScale", 1.0)) + "x\n";
-    for (const char* key : {"vehicle", "softcar"}) {
+    for (const char* key : {"vehicle", "nodebeam"}) {
         const auto it = p.find(key);
         if (it == p.end() || !it->is_object()) continue;
         t += std::string(key) + ": ";
