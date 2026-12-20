@@ -184,6 +184,8 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
             selKind == EditorState::SelKind::Ground && ground_.enabled;
         const bool terrainSel =
             selKind == EditorState::SelKind::Terrain && hasTerrain_;
+        const bool waterSel = selKind == EditorState::SelKind::Water && editor_.hasWater();
+        const bool fluidSel = selKind == EditorState::SelKind::Fluid && editor_.hasFluid();
         // UI の一覧（Scene タブの階層）と選択中の設計値（Inspector）と欄の形。
         const bool canvasSel = uiEntry->selected;
         s["kind"] = selKind == EditorState::SelKind::Light    ? "light"
@@ -192,6 +194,8 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
                     : selKind == EditorState::SelKind::Node   ? "node"
                     : groundSel                               ? "ground"
                     : terrainSel                              ? "terrain"
+                    : waterSel                                ? "water"
+                    : fluidSel                                ? "fluid"
                     : canvasSel                               ? "canvas"
                                                               : "none";
         s["index"] = selIndex;

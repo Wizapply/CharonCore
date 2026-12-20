@@ -430,13 +430,16 @@ struct Target {
     bool valid = false;
     // 0=オブジェクト 1=ライト 2=カメラ 3=プレハブの部品 4=地面 5=テレイン
     // 6=UI の Canvas（world の板） 7=ノード＆ビーム構造のノード（移動だけ）
+    // 8=水面（移動と広さ） 9=流体粒子の水の箱（移動と大きさ） 10=流体粒子の全部の箱（移動だけ）
     int type = 0;
     std::size_t index = 0;
     ed::Vec3d pos, rot, size;
     bool uniformScale = false;  // 球・モデル・球の部品: 軸を掴んでも一様に
     bool isObject() const { return type == 0; }
     bool isPart() const { return type == 3; }
-    bool supportsScale() const { return type == 0 || type == 3; }
+    bool supportsScale() const { return type == 0 || type == 3 || type == 8 || type == 9; }
+    // 回転の無い対象（水面・流体の箱は軸に沿った箱。回転モードは移動に丸める）。
+    bool supportsRotate() const { return type != 7 && type < 8; }
 };
 
 // ライト・カメラはスケールを持たないので、拡縮モードは移動として扱う
@@ -444,6 +447,7 @@ struct Target {
 // ほうが手が止まらない）。
 ed::GizmoMode effectiveMode(const Target& t, ed::GizmoMode mode) {
     if (t.type == 7) return ed::GizmoMode::Translate;  // ノードは点（向きも大きさも無い）
+    if (!t.supportsRotate() && mode == ed::GizmoMode::Rotate) return ed::GizmoMode::Translate;
     if (!t.supportsScale() && mode == ed::GizmoMode::Scale) {
         return ed::GizmoMode::Translate;
     }
@@ -548,6 +552,39 @@ Target currentTarget(Scene& scene, std::size_t camIndex, bool lockLists) {
             t.type = 5;
             t.pos = scene.terrainHandlePoint();  // 中心の地表（Scene::moveTerrain の約束）
             t.rot = scene.terrainRotation();
+        }
+        return t;
+    }
+    // 水面 / 流体粒子（シーンに 1 つずつ。設計値は EditorState が持つ）。水面の原点は
+    // 範囲の中心の静水面、流体の箱は箱の中心、流体全体は箱の中心の平均。どれも回転は
+    // 持たない（軸はワールドの向き）。水面の大きさは Y を持たないので薄い板として渡す
+    // （Y の拡縮は無視される）。
+    if (selKind == EditorState::SelKind::Water) {
+        if (scene.editor().hasWater()) {
+            const ed::WaterDesc w = scene.editor().water();
+            t.valid = true;
+            t.type = 8;
+            t.pos = w.position;
+            t.size = {w.halfX * 2.0, 0.02, w.halfZ * 2.0};
+        }
+        return t;
+    }
+    if (selKind == EditorState::SelKind::Fluid) {
+        if (scene.editor().hasFluid()) {
+            const ed::FluidDesc f = scene.editor().fluid();
+            const int b = editorSel.sub;
+            if (b >= 0 && std::size_t(b) < f.blocks.size()) {
+                const ed::FluidBlockDesc& blk = f.blocks[std::size_t(b)];
+                t.valid = true;
+                t.type = 9;
+                t.index = std::size_t(b);
+                t.pos = blk.position;
+                t.size = {blk.half.x * 2.0, blk.half.y * 2.0, blk.half.z * 2.0};
+            } else if (b < 0 && !f.blocks.empty()) {
+                t.valid = true;
+                t.type = 10;
+                t.pos = ed::fluidCenter(f);
+            }
         }
         return t;
     }
@@ -1163,6 +1200,12 @@ void GizmoComponent::onEditorStep(Scene& scene, double dt) {
                 setCanvasPosition(scene, t.index, Vec3(nx, ny, nz));
             } else if (t.type == 7) {
                 scene.moveNodeBeamNode(int(t.index), nx, ny, nz);
+            } else if (t.type == 8) {
+                scene.moveWater(nx, ny, nz);
+            } else if (t.type == 9) {
+                scene.moveFluidBlock(int(t.index), nx, ny, nz);
+            } else if (t.type == 10) {
+                scene.moveFluid(nx, ny, nz);
             } else {
                 scene.moveObject(t.index, nx, ny, nz);
             }
@@ -1214,8 +1257,8 @@ void GizmoComponent::onEditorStep(Scene& scene, double dt) {
                 scene.rotateTerrain(euler.x(), euler.y(), euler.z());
             } else if (t.type == 6) {
                 setCanvasRotation(scene, t.index, world);
-            } else if (t.type == 7) {
-                // ノードは回さない（effectiveMode が移動に丸める）
+            } else if (t.type >= 7) {
+                // ノード・水面・流体は回さない（effectiveMode が移動に丸める）
             } else {
                 scene.rotateObject(t.index, euler.x(), euler.y(), euler.z());
             }
@@ -1270,6 +1313,8 @@ void GizmoComponent::onEditorStep(Scene& scene, double dt) {
             size.z = std::max(g.scaleStep, snapTo(size.z, g.scaleStep));
         }
         if (t.type == 3) scene.resizePart(int(t.index), size.x, size.y, size.z);
+        else if (t.type == 8) scene.resizeWater(size.x, size.z);
+        else if (t.type == 9) scene.resizeFluidBlock(int(t.index), size.x, size.y, size.z);
         else scene.resizeObject(t.index, size.x, size.y, size.z);
     }
 }
@@ -1341,6 +1386,23 @@ void GizmoComponent::onRender(Scene& scene) {
                 }
             }
 
+            // ---- 流体粒子の水の箱 -----------------------------------------
+            // 流体を選んでいる間は全部の箱の輪郭を出す（選んだ箱はハイライト色）。粒子は
+            // 箱の中に並ぶので、輪郭が無いとどこまでが 1 つの箱か分からない。
+            if (pr.basis.valid && scene.editor().selKind() == EditorState::SelKind::Fluid &&
+                scene.editor().hasFluid()) {
+                const int selBlock = scene.editor().selSub();
+                const ed::FluidDesc f = scene.editor().fluid();
+                for (std::size_t b = 0; b < f.blocks.size(); ++b) {
+                    Target box;
+                    box.pos = f.blocks[b].position;
+                    box.size = {f.blocks[b].half.x * 2.0, f.blocks[b].half.y * 2.0,
+                                f.blocks[b].half.z * 2.0};
+                    const bool on = selBlock < 0 || selBlock == int(b);
+                    buildPartOutline(sink, on ? kBatchActive : kBatchCam, box, pr.basis);
+                }
+            }
+
             // ---- 選択中の対象のギズモ -------------------------------------
             const Target t = currentTarget(scene, c, /*lockLists=*/false);
             if (t.valid && pr.basis.valid) {
@@ -1349,6 +1411,8 @@ void GizmoComponent::onRender(Scene& scene) {
                 // 部品は輪郭も出す（どの部品を掴んでいるか、車体の中に
                 // 埋まっていても分かるように）。
                 if (t.isPart()) buildPartOutline(sink, kBatchActive, t, pr.basis);
+                // 水面は範囲の枠（静水面の高さ）。
+                if (t.type == 8) buildPartOutline(sink, kBatchActive, t, pr.basis);
                 if (f.valid) {
                     // 掴んでいるあいだはそのハンドル、掴んでいなければ
                     // カーソルの下のハンドルを光らせる。押す前にどこを

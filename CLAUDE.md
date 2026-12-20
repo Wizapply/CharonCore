@@ -241,7 +241,7 @@ PhysicsWorld.step(dt)
   （Inspector は選択しているものの内容だけ、という整理）。どちらも
   エディタカメラのページ専用の edit.* を送るので、`renderEditor()` が
   そのページでだけ表示する（edit.sim と違ってサーバーは他のページからの
-  ぶんを弾く）。**地面とテレインは World 節の設定ではなく、シーンに
+  ぶんを弾く）。**地面とテレイン（と水面・流体粒子 = 下の「流体」の章）は World 節の設定ではなく、シーンに
   1 つずつの「オブジェクト」**: Scene タブの Objects 一覧の先頭（ライトの後）に
   「▭ Ground」「⛰ Terrain <名前>」の行が出て、エディタモード×エディタカメラの
   ページではクリックでエディタ選択（`EditorState::SelKind::Ground / Terrain`、
@@ -3891,14 +3891,27 @@ Chrono::Multicore の流体コンテナ（`ChFluidContainer`）が水を粒子�
   表面の位置・水滴・2 粒子の連結 / 分離）と Chrono で崩した実際の粒子（1,764 個で
   2〜4 ms・NaN 0・折れ目 0.05% 以下）。描画は **Filament 1.74 の本物の Renderer を
   lavapipe（CPU の Vulkan）で回して**目で確認（`docs/images/fluid_surface_*.jpg`）。
-- **UI**: World タブの「💧 流体」節（`secFluid`。水面と粒子の有無・主な値・1 つ目の箱。
-  2 つ目以降の箱は 📄 XML）、アセットパネルの 🌊 Water / 💧 Fluid タイル（無ければ置く、
-  あれば節を開く）。コマンドは `edit.water` / `edit.fluid`（部分更新、`"present": false`
-  で節ごと外す。キーは `/scene` の `water` / `fluid` と同じ = `FluidTypes.h` の
-  `toJson` / `waterFromJson` / `fluidFromJson`）。`/scene` には `fluidStatus`（作った数・
-  打ち切り・作れなかった理由）と `features.fluid`。節には「表面でつなぐ」・透明度
-  （clarity）・屈折率（ior）の欄もある。水面の欄には風速・ばらつき・成分の数・種・尖り・
-  白波・透明度・屈折率・さざ波もある。AI の指示文は `<water>` / `<fluid>` を
+- **UI: 水面と流体粒子はシーンに 1 つずつの「オブジェクト」**（地面・テレインと同じ。以前は World
+  タブの「💧 流体」節だった）: Scene タブの Objects 一覧に「🌊 Water」「💧 Fluid」と、Fluid の下に
+  水の箱ごとの「▫ Block N」（字下げ）の行が出て、エディタモード×エディタカメラのページではクリックで
+  エディタ選択（`EditorState::SelKind::Water / Fluid`、`select.water` / `select.fluid {index, block}`、
+  Fluid は sub = 箱の番号、-1 = 流体全体）、右クリックで選択 / 箱を足す・複製 / 削除、Delete キーで
+  削除（箱が 1 つだけなら流体ごと）。選ぶと Inspector に `secWater` / `secFluid` 節（欄は以前のまま +
+  箱の一覧・「＋ 箱を足す」・選んだ箱の中心 / 半寸法 / 初速・削除）。**ギズモ**（GizmoComponent の
+  対象の種類 8 = 水面: 移動 + 拡縮 = 全幅 X / Z（Y は無視）、9 = 水の箱: 移動 + 拡縮、10 = 流体全体:
+  全部の箱の中心 `fluidCenter` を動かす。どれも回転は無く移動に丸める、ブラウザも ⟳ を無効にする）は
+  `Scene::moveWater / resizeWater / moveFluidBlock / resizeFluidBlock / moveFluid`（PHYSICS、設計値を
+  書くだけ・変わらなければ版を進めない）。流体を選んでいる間は全部の箱の輪郭（選んだ箱は黄、他は
+  水色）、水面は範囲の枠を描く。追加はアセットパネルの 🌊 Water / 💧 Fluid タイル（無ければ置いて
+  サーバーが選択にする・あれば選ぶ）。コマンドは `edit.water` / `edit.fluid`（部分更新、
+  `"present": false` で外す、`edit.fluid {addBlock, from}` = from の箱（無ければ最後の箱）の写しを
+  +X の隣に足して選ぶ、`{removeBlock: i}` = 消して選択の番号を詰める。キーは `/scene` の `water` /
+  `fluid` と同じ = `FluidTypes.h` の `toJson` / `waterFromJson` / `fluidFromJson`）。消えた物・範囲外の
+  箱を選んでいたら選択を外す（/scene の editorSel も無い物は none）。`/scene` には `fluidStatus`（作った数・
+  打ち切り・作れなかった理由）と `features.fluid`。確認（Windows 実機の web モード・fluid.xml）: 行の
+  クリックで選んで Inspector と輪郭、Y 軸のドラッグで箱が上がり粒子が付いてくる、X の拡縮で半寸法が
+  変わる、全体の移動で 2 つの箱が同じだけ動く、箱の追加 / 削除 / Delete キー / 右クリック、水面の追加 /
+  削除と選択、/scene.xml の往復、2 箱でシミュレートして粒子が増える。AI の指示文は `<water>` / `<fluid>` を
   書かせない（`ScenePrompt.cpp`）、履歴の差分は追加 / 削除 / 変更を 1 行。
 - **Multicore のソルバは 1 段（SLIDING）にする**（`PhysicsSystem::useSingleSlidingPhase`、
   `FluidParticles::add` が呼ぶ）: Chrono 9.0 の `ChIterativeSolverMulticoreNSC::SetR` は

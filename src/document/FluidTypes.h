@@ -191,6 +191,20 @@ struct FluidDesc {
 
 constexpr std::size_t kMaxFluidBlocks = 64;
 
+// 流体全体の中心（箱の中心の平均。エディタのギズモで全部の箱をまとめて動かすときの原点）。
+// 箱が無ければ 0。
+inline Vec3d fluidCenter(const FluidDesc& f) {
+    Vec3d c{0.0, 0.0, 0.0};
+    if (f.blocks.empty()) return c;
+    for (const auto& b : f.blocks) {
+        c.x += b.position.x;
+        c.y += b.position.y;
+        c.z += b.position.z;
+    }
+    const double n = double(f.blocks.size());
+    return {c.x / n, c.y / n, c.z / n};
+}
+
 inline FluidDesc clampFluid(FluidDesc f) {
     const FluidDesc d;
     const auto cl = clampOrFallback;

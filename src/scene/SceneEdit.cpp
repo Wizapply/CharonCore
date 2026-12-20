@@ -1760,7 +1760,7 @@ void Scene::applyEditorOp(const EditorState::Op& op) {
         return;
     }
 
-    // 水面と流体粒子（World タブの「流体」節とアセットパネルのタイル）。
+    // 水面と流体粒子（Inspector の secWater / secFluid 節・ギズモ以外の操作とアセットパネルのタイル）。
     if (op.kind == "water") {
         applyWaterOp(a);
         return;

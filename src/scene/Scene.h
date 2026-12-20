@@ -287,6 +287,15 @@ public:
     void moveTerrain(double x, double y, double z);
     void rotateTerrain(double xDeg, double yDeg, double zDeg);
     wizengine::editor::Vec3d terrainHandlePoint() const;
+    // 水面と流体粒子のギズモ（PHYSICS thread、毎フレーム来うる。設計値を書くだけ =
+    // 流体粒子の実体はシミュレート開始で作る）。水面は位置（y = 静水面）と広さ
+    // （全幅 X / Z）、流体粒子は箱ごとの中心と大きさ（全幅）、moveFluid は全部の箱の
+    // 中心（箱の中心の平均）を新しい位置へ平行移動する。値が変わらなければ書かない。
+    void moveWater(double x, double y, double z);
+    void resizeWater(double sizeX, double sizeZ);
+    void moveFluidBlock(int block, double x, double y, double z);
+    void resizeFluidBlock(int block, double sx, double sy, double sz);
+    void moveFluid(double x, double y, double z);
 
     // ---- テレイン（文書の <terrain>）--------------------------------------
     // 高さ格子の実体（読み取り専用）。無ければ nullptr。格子は差し替えるたびに

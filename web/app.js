@@ -63,7 +63,7 @@
   function setControlsEnabled(on) {
     document.querySelectorAll(
         '#sidebar button.wide, #paneEditor button, ' +
-        '#secWorld button, #secRender button, #secFluid button')
+        '#secWorld button, #secRender button')
       .forEach((b) => { b.disabled = !on; });
   }
   setControlsEnabled(false);
@@ -1508,6 +1508,13 @@
     if (s.kind === 'camera') { removeCamera(); return; }
     if (s.kind === 'ground') { removeGround(); return; }
     if (s.kind === 'terrain') { removeTerrainFromScene(); return; }
+    if (s.kind === 'water') { removeWater(); return; }
+    if (s.kind === 'fluid') {
+      // 箱を選んでいればその箱（最後の 1 つなら流体ごと）、全体なら流体ごと。
+      const n = ((sceneData.fluid && sceneData.fluid.blocks) || []).length;
+      if (s.sub >= 0 && n > 1) removeFluidBlock(); else removeFluid();
+      return;
+    }
     if (s.kind === 'canvas') { removeUiSelection(); return; }  // ui.js
     const index = myCameraSelection();
     if (index >= 0) send('edit.remove', { index: index });
@@ -1530,6 +1537,8 @@
     document.getElementById('secObj').hidden = true;
     document.getElementById('secGround').hidden = true;
     document.getElementById('secTerrain').hidden = true;
+    document.getElementById('secWater').hidden = true;
+    document.getElementById('secFluid').hidden = true;
     document.getElementById('secUi').hidden = true;
     document.getElementById('secJoint').hidden = true;
     document.getElementById('secCable').hidden = true;
@@ -1687,6 +1696,33 @@
                     cur.missing ? 'ファイルなし' : round2(sceneData.terrain.size) + ' m',
                     'クリックで選択（大きさ・起伏・表面を編集）');
       }
+      // 水面と流体粒子（XML の <water> / <fluid>。シーンに 1 つずつ）。流体粒子は下に
+      // 水の箱（<block>）の行を字下げで並べ、箱ごとに選んでギズモで動かせる。
+      const w = sceneData.water;
+      if (w) {
+        html += row('water', '🌊', 'Water',
+                    round2(w.sizeX * 2) + '×' + round2(w.sizeZ * 2) + ' m',
+                    'クリックで選択（位置・広さ・波・見た目を編集）');
+      }
+      const f = sceneData.fluid;
+      if (f) {
+        const blocks = f.blocks || [];
+        html += sceneItemRow({
+          kind: 'fluid', icon: '💧', label: 'Fluid', sub: blocks.length + ' 箱',
+          title: 'クリックで選択（粒子の設定。ギズモで全部の箱を動かす）',
+          selected: eSel.kind === 'fluid' && !(eSel.sub >= 0), canPick: canPick,
+          color: myColor });
+        blocks.forEach((b, i) => {
+          html += sceneItemRow({
+            kind: 'fluidblock', icon: '▫', label: 'Block ' + (i + 1),
+            sub: round2(b.size.x * 2) + '×' + round2(b.size.y * 2) + '×' +
+                 round2(b.size.z * 2) + ' m',
+            title: 'クリックで選択（ギズモで移動 / 拡縮）', depth: 1,
+            attrs: ' data-block="' + i + '"',
+            selected: eSel.kind === 'fluid' && eSel.sub === i, canPick: canPick,
+            color: myColor });
+        });
+      }
       // UI の Canvas と要素（XML の <canvas>。行は ui.js）。プレハブ編集中は選べない
       // （選べるのは部品だけ。サーバーの select.ui も捨てる）。
       html += uiHierarchyRows(canPick && !prefabEdit(), myColor);
@@ -1766,6 +1802,15 @@
       selectLight(index);
     } else if (kind === 'canvas') {
       on = pickUiRow(row);  // ui.js
+    } else if (kind === 'fluidblock') {
+      const block = parseInt(row.dataset.block, 10);
+      const s = myEditorSel();
+      on = !(s.kind === 'fluid' && s.sub === block);
+      selectFluidBlock(block);
+    } else if (kind === 'fluid') {
+      const s = myEditorSel();
+      on = !(s.kind === 'fluid' && !(s.sub >= 0));
+      selectSceneItem('fluid', true);
     } else {
       on = myEditorSel().kind !== kind;
       selectSceneItem(kind, true);
@@ -1782,7 +1827,7 @@
     if (on) {
       row.classList.add(kind === 'object' ? 'sel' : 'edsel');
       const dot = row.querySelector('.dot');
-      if (dot && (kind === 'ground' || kind === 'terrain' || kind === 'canvas')) {
+      if (dot && kind !== 'object' && kind !== 'light') {
         const me = sceneData && sceneData.cameras && sceneData.cameras[sceneData.camera];
         dot.style.background = me ? me.color : '';
       }
@@ -2161,9 +2206,17 @@
       ? sceneData.editorSel : { kind: 'none', index: -1 };
   }
   // 地面 / テレイン（シーンに 1 つずつ）。toggle = 選んでいたら解除。
+  // 流体粒子（kind = 'fluid'）は流体全体を選ぶ（箱を選ぶのは selectFluidBlock）。
   function selectSceneItem(kind, toggle) {
     const s = myEditorSel();
-    send('select.' + kind, { index: (toggle && s.kind === kind) ? -1 : 0 });
+    const same = s.kind === kind && !(kind === 'fluid' && s.sub >= 0);
+    send('select.' + kind, { index: (toggle && same) ? -1 : 0 });
+  }
+  // 流体粒子の水の箱を選ぶ（もう一度で解除）。
+  function selectFluidBlock(block) {
+    const s = myEditorSel();
+    if (s.kind === 'fluid' && s.sub === block) send('select.fluid', { index: -1 });
+    else send('select.fluid', { index: 0, block: block });
   }
   function selectTerrain() { selectSceneItem('terrain', false); }
   function selectLight(index) {
@@ -2781,9 +2834,10 @@
   // プリセットは名前だけ送る（中身の定義はサーバーが持つ = UI とずれない）。
   function applyRenderPreset(name) { send('edit.render', { preset: name }); }
 
-  // ---- 流体（World タブの「💧 流体」節。XML の <water> / <fluid>）-----------
-  // 送るのは欄の値をまとめた部分更新（サーバーの waterFromJson / fluidFromJson）。
-  // 節ごと外すのは "present": false。
+  // ---- 水面と流体粒子（シーンに 1 つずつのオブジェクト。XML の <water> / <fluid>）---
+  // Objects 一覧の「Water」「Fluid」行で選ぶと Inspector の secWater / secFluid 節が出る
+  // （地面・テレインと同じ）。送るのは欄の値をまとめた部分更新（サーバーの
+  // waterFromJson / fluidFromJson）。外すのは "present": false。
   function vec3Of(px, py, pz, fx, fy, fz) {
     return { x: num(px, fx), y: num(py, fy), z: num(pz, fz) };
   }
@@ -2813,18 +2867,32 @@
       ripple: num('wtRipple', 0.5)
     });
   }
-  function toggleWater(on) {
-    send('edit.water', on ? {} : { present: false });
+  async function removeWater() {
+    if (!(await uiConfirm('水面を削除します（浮力・抗力が掛からなくなります）。\n' +
+                          'アセットパネルの Water で戻せます。',
+                          { title: '水面の削除', ok: '削除', danger: true }))) {
+      return;
+    }
+    send('edit.water', { present: false });
+  }
+  // 選んでいる水の箱の番号（流体全体を選んでいれば -1）。
+  function selectedFluidBlock() {
+    const s = myEditorSel();
+    const n = ((sceneData && sceneData.fluid && sceneData.fluid.blocks) || []).length;
+    return (s.kind === 'fluid' && s.sub >= 0 && s.sub < n) ? s.sub : -1;
   }
   function applyFluid() {
     const f = sceneData && sceneData.fluid;
-    // 箱は配列ごと送る（1 つ目だけ欄で編集し、2 つ目以降はそのまま返す）。
+    // 箱は配列ごと送る（選んでいる箱だけ欄の値に差し替え、他はそのまま返す）。
     const blocks = (f && f.blocks ? f.blocks.slice() : []);
-    blocks[0] = {
-      pos: vec3Of('flBPX', 'flBPY', 'flBPZ', 0, 0.5, 0),
-      size: vec3Of('flBSX', 'flBSY', 'flBSZ', 0.2, 0.2, 0.2),
-      velocity: vec3Of('flBVX', 'flBVY', 'flBVZ', 0, 0, 0)
-    };
+    const bi = selectedFluidBlock();
+    if (bi >= 0) {
+      blocks[bi] = {
+        pos: vec3Of('flBPX', 'flBPY', 'flBPZ', 0, 0.5, 0),
+        size: vec3Of('flBSX', 'flBSY', 'flBSZ', 0.2, 0.2, 0.2),
+        velocity: vec3Of('flBVX', 'flBVY', 'flBVZ', 0, 0, 0)
+      };
+    }
     send('edit.fluid', {
       spacing: num('flSpacing', 0.04),
       density: num('flDensity', 1000),
@@ -2839,28 +2907,40 @@
       blocks: blocks
     });
   }
-  function toggleFluid(on) {
-    send('edit.fluid', on ? {} : { present: false });
+  async function removeFluid() {
+    if (!(await uiConfirm('流体粒子を削除します（水の箱も全部消えます）。\n' +
+                          'アセットパネルの Fluid で戻せます。',
+                          { title: '流体粒子の削除', ok: '削除', danger: true }))) {
+      return;
+    }
+    send('edit.fluid', { present: false });
   }
-  // アセットパネルのタイル: 無ければ置き、あれば World タブの流体節を開く。
+  // 水の箱を足す（サーバーが選んでいる箱か最後の箱の写しを +X の隣に置き、選択にする）。
+  function addFluidBlock() {
+    const bi = selectedFluidBlock();
+    send('edit.fluid', bi >= 0 ? { addBlock: true, from: bi } : { addBlock: true });
+  }
+  function removeFluidBlock(index) {
+    const bi = (index === undefined) ? selectedFluidBlock() : index;
+    if (bi < 0) return;
+    send('edit.fluid', { removeBlock: bi });
+  }
+  // アセットパネルのタイル: 無ければ置き（サーバーが選択にする）、あれば選ぶ。
   function addWater() {
-    if (!(sceneData && sceneData.water)) send('edit.water', {});
-    showFluidSection();
+    if (sceneData && sceneData.water) selectSceneItem('water', false);
+    else send('edit.water', {});
+    showTab('editor');
   }
   function addFluid() {
-    if (!(sceneData && sceneData.fluid)) send('edit.fluid', {});
-    showFluidSection();
+    if (sceneData && sceneData.fluid) selectSceneItem('fluid', false);
+    else send('edit.fluid', {});
+    showTab('editor');
   }
-  function showFluidSection() {
-    showTab('physics');
-    const sec = document.getElementById('secFluid');
-    if (sec) sec.scrollIntoView({ block: 'start', behavior: 'smooth' });
-  }
-  // /scene の water / fluid / fluidStatus を欄へ（フォーカス中の欄は setField が触らない）。
+  // /scene の water / fluid / fluidStatus を Inspector の欄へ（フォーカス中の欄は setField が
+  // 触らない）。節の表示 / 非表示は renderEditor が選択で決める。
+  let fluidBlockListKey = '';
   function renderFluidSection() {
     const w = sceneData.water, f = sceneData.fluid;
-    setField('wtPresent', !!w);
-    document.getElementById('wtFields').hidden = !w;
     if (w) {
       setField('wtPX', round2(w.pos.x)); setField('wtPY', round2(w.pos.y));
       setField('wtPZ', round2(w.pos.z));
@@ -2886,8 +2966,6 @@
       setField('wtIor', round2(w.ior));
       setField('wtRipple', round2(w.ripple));
     }
-    setField('flPresent', !!f);
-    document.getElementById('flFields').hidden = !f;
     if (f) {
       setField('flSpacing', f.spacing);
       setField('flDensity', round2(f.density));
@@ -2899,18 +2977,35 @@
       setField('flIor', round2(f.ior));
       setField('flColor', f.color);
       setField('flRough', round2(f.roughness));
-      const b = (f.blocks && f.blocks[0]) ||
-                { pos: { x: 0, y: 0.5, z: 0 }, size: { x: 0.2, y: 0.2, z: 0.2 },
-                  velocity: { x: 0, y: 0, z: 0 } };
-      setField('flBPX', round2(b.pos.x)); setField('flBPY', round2(b.pos.y));
-      setField('flBPZ', round2(b.pos.z));
-      setField('flBSX', round2(b.size.x)); setField('flBSY', round2(b.size.y));
-      setField('flBSZ', round2(b.size.z));
-      setField('flBVX', round2(b.velocity.x)); setField('flBVY', round2(b.velocity.y));
-      setField('flBVZ', round2(b.velocity.z));
-      const n = (f.blocks || []).length;
-      document.getElementById('flBlockLabel').textContent =
-        '水の箱 1' + (n > 1 ? '（ほかに ' + (n - 1) + ' 個 = 📄 XML で編集）' : '');
+      // 水の箱の一覧（クリックで選ぶ = ビューのギズモで動かせる。✕ で消す）。
+      const blocks = f.blocks || [];
+      const bi = selectedFluidBlock();
+      const key = JSON.stringify(blocks) + '@' + bi;
+      if (key !== fluidBlockListKey) {
+        fluidBlockListKey = key;
+        document.getElementById('flBlockList').innerHTML = blocks.length
+          ? blocks.map((b, i) =>
+              '<div class="ndItem' + (i === bi ? ' sel' : '') + '">' +
+              '<span class="link" onclick="selectFluidBlock(' + i + ')">▫ Block ' + (i + 1) +
+              '</span><span class="sub">' + round2(b.pos.x) + ', ' + round2(b.pos.y) + ', ' +
+              round2(b.pos.z) + '</span>' +
+              (blocks.length > 1
+                ? '<span class="x" title="この箱を削除" onclick="removeFluidBlock(' + i +
+                  ')">✕</span>' : '') +
+              '</div>').join('')
+          : '<div class="edHint">箱がありません（粒子は作られません）。「＋ 箱を足す」で置いてください。</div>';
+      }
+      document.getElementById('flBlockFields').hidden = bi < 0;
+      if (bi >= 0) {
+        const b = blocks[bi];
+        setField('flBPX', round2(b.pos.x)); setField('flBPY', round2(b.pos.y));
+        setField('flBPZ', round2(b.pos.z));
+        setField('flBSX', round2(b.size.x)); setField('flBSY', round2(b.size.y));
+        setField('flBSZ', round2(b.size.z));
+        setField('flBVX', round2(b.velocity.x)); setField('flBVY', round2(b.velocity.y));
+        setField('flBVZ', round2(b.velocity.z));
+        document.getElementById('flBlockLabel').textContent = '水の箱 ' + (bi + 1);
+      }
       const st = sceneData.fluidStatus || {};
       let line = '';
       if (st.particles > 0) {
@@ -3098,7 +3193,6 @@
     // 効かない欄は出さない - Inspector にあった頃と同じ見え方。
     document.getElementById('secWorld').hidden = !editorHere;
     document.getElementById('secRender').hidden = !editorHere;
-    document.getElementById('secFluid').hidden = !editorHere;
 
     // モード切替はどのカメラのページからでもできる（サーバー側も同じ扱い）。
     // Editor Camera は「編集できる」カメラなだけで、モードを握ってはいない。
@@ -3145,13 +3239,19 @@
     bar.querySelectorAll('button').forEach((b) => { b.disabled = !owner; });
     // ライト / カメラを選んでいるあいだ、拡縮に意味は無い（サーバー側は
     // 移動として扱う）。ボタンも無効にして分かるようにしておく。
+    // 水面と流体の箱は拡縮できる（水面は広さ、箱は大きさ）が、回転は持たない。
     {
       const eSel = myEditorSel();
-      const nonObject = eSel.kind !== 'none';
+      const fluidish = eSel.kind === 'water' || eSel.kind === 'fluid';
+      const scalable = eSel.kind === 'none' || eSel.kind === 'water' ||
+                       (eSel.kind === 'fluid' && eSel.sub >= 0);
       const scaleBtn = document.getElementById('gzScale');
-      scaleBtn.disabled = !owner || nonObject;
-      scaleBtn.title = nonObject
-        ? 'この対象（ライト / カメラ / 地面 / テレイン）は拡縮できません' : '拡縮 (R)';
+      scaleBtn.disabled = !owner || !scalable;
+      scaleBtn.title = !scalable
+        ? 'この対象（ライト / カメラ / 地面 / テレイン / 流体全体）は拡縮できません' : '拡縮 (R)';
+      const rotBtn = document.getElementById('gzRot');
+      rotBtn.disabled = !owner || fluidish;
+      rotBtn.title = fluidish ? '水面と流体の箱は回転できません（軸に沿った箱）' : '回転 (E)';
     }
     const gz = sceneData.gizmo;
     if (gz) {
@@ -3225,7 +3325,7 @@
       setField('rnTemperature', round2(r.temperature));
       setField('rnTint', round2(r.tint));
     }
-    // 水面と流体粒子（secFluid 節）。
+    // 水面と流体粒子（Inspector の secWater / secFluid 節）。
     renderFluidSection();
     // オーディオ（Inspector の secAudioSrc 節・World タブの secAudio 節。audio.js）。
     if (typeof renderAudioSections === 'function') renderAudioSections();
@@ -3250,8 +3350,12 @@
     const groundSel = eKind === 'ground';
     const terrainSel = eKind === 'terrain';
     const uiSel = eKind === 'canvas';
+    const waterSel = eKind === 'water' && !!sceneData.water;
+    const fluidSel = eKind === 'fluid' && !!sceneData.fluid;
     document.getElementById('secObj').hidden =
-      !!lightSel || !!camSel || groundSel || terrainSel || uiSel;
+      !!lightSel || !!camSel || groundSel || terrainSel || uiSel || waterSel || fluidSel;
+    document.getElementById('secWater').hidden = !waterSel;
+    document.getElementById('secFluid').hidden = !fluidSel;
     document.getElementById('secLight').hidden = !lightSel;
     document.getElementById('secCam').hidden = !camSel;
     document.getElementById('secGround').hidden = !groundSel;
@@ -3609,10 +3713,10 @@
            '▭', 'Ground', 'ground') +
       tile('onclick="newTerrain()"', '新しいテレイン（平ら・既定の大きさ）を作ってシーンに置く。名前を聞きます',
            '⛰&#xFE0E;', 'Terrain', 'new terrain') +
-      // 流体（シーンに 1 つずつ）。無ければ置き、あれば World タブの流体節を開く。
-      tile('onclick="addWater()"', '水面を置く（浮力・抗力・波）。あれば World タブの流体節を開く',
+      // 水面と流体粒子（シーンに 1 つずつのオブジェクト）。無ければ置き、あれば選ぶ。
+      tile('onclick="addWater()"', '水面を置く（浮力・抗力・波）。あれば選択',
            '🌊', 'Water', 'water') +
-      tile('onclick="addFluid()"', '流体粒子を置く（Chrono::Multicore が粒子で解く水）。あれば World タブの流体節を開く',
+      tile('onclick="addFluid()"', '流体粒子を置く（Chrono::Multicore が粒子で解く水）。あれば選択',
            '💧', 'Fluid', 'fluid') +
       // UI の Canvas（映像の上に重ねる。中の要素は一覧の右クリックか Inspector で足す）。
       tile('onclick="uiAddCanvas()"', 'UI の Canvas を追加（映像の上に重ねる）。要素は Inspector か右クリックで足します',
@@ -3920,7 +4024,7 @@
     if (item) {
       showContextMenu(e, item.dataset.sceneItem === 'canvas'
         ? uiRowMenuItems(item)  // ui.js
-        : sceneItemMenuItems(item.dataset.sceneItem));
+        : sceneItemMenuItems(item.dataset.sceneItem, item));
       return;
     }
     const lrow = e.target.closest ? e.target.closest('[data-light]') : null;
@@ -3973,8 +4077,40 @@
     ];
   }
   // 地面 / テレインの行の右クリック: 選択 / 削除。
-  function sceneItemMenuItems(kind) {
+  function sceneItemMenuItems(kind, row) {
     const selected = myEditorSel().kind === kind;
+    if (kind === 'water') {
+      return [
+        { head: '🌊 Water' },
+        { label: selected ? '選択を解除' : '選択',
+          onClick: () => selectSceneItem('water', true) },
+        { sep: true },
+        { label: '🗑 水面を削除', hint: 'Delete', danger: true, onClick: removeWater },
+      ];
+    }
+    if (kind === 'fluid') {
+      return [
+        { head: '💧 Fluid' },
+        { label: selected && selectedFluidBlock() < 0 ? '選択を解除' : '選択',
+          onClick: () => selectSceneItem('fluid', true) },
+        { label: '＋ 水の箱を足す', onClick: addFluidBlock },
+        { sep: true },
+        { label: '🗑 流体粒子を削除', hint: 'Delete', danger: true, onClick: removeFluid },
+      ];
+    }
+    if (kind === 'fluidblock') {
+      const i = parseInt(row && row.dataset.block, 10) || 0;
+      const n = ((sceneData.fluid && sceneData.fluid.blocks) || []).length;
+      return [
+        { head: '▫ Block ' + (i + 1) },
+        { label: selectedFluidBlock() === i ? '選択を解除' : '選択',
+          onClick: () => selectFluidBlock(i) },
+        { label: '⧉ 複製', onClick: () => send('edit.fluid', { addBlock: true, from: i }) },
+        { sep: true },
+        { label: '🗑 この箱を削除', danger: true, disabled: n <= 1,
+          onClick: () => removeFluidBlock(i) },
+      ];
+    }
     if (kind === 'ground') {
       return [
         { head: '▭ Ground' },

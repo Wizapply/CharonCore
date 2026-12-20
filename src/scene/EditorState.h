@@ -100,7 +100,10 @@ public:
     // 資産かは nodeBeamEditObject() のオブジェクトに付いているもの）。
     enum class SelKind : int {
         None = 0, Light = 1, Camera = 2, Part = 3, Ground = 4, Terrain = 5, Canvas = 6,
-        Node = 7
+        Node = 7,
+        // 水面（<water>）と流体粒子（<fluid>）。シーンに 1 つずつのオブジェクト（index = 0）。
+        // 流体粒子は sub = 選んでいる水の箱（<block>）の番号、-1 = 流体全体。
+        Water = 8, Fluid = 9
     };
     // 選択の組（kind / index / sub を 1 回で読んだ物 = 別々に読むと間で選び直されたときに
     // 別の選択の値が混ざる。selection() で読む）。

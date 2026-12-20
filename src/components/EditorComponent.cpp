@@ -160,6 +160,33 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
         return true;
     }
 
+    // 水面 / 流体粒子（シーンに 1 つずつのオブジェクト。階層一覧のクリック）。
+    // index < 0 で解除。流体粒子は block = 選ぶ水の箱の番号（-1 / 省略 = 流体全体）。
+    // 無いもの・範囲外の箱は選ばせない（設計値は EditorState が持つ = 構造ロックは要らない）。
+    if (cmd == "select.water" || cmd == "select.fluid") {
+        if (!isEditorCam || !state.isEditor()) return true;
+        const bool water = cmd == "select.water";
+        const EditorState::SelKind kind =
+            water ? EditorState::SelKind::Water : EditorState::SelKind::Fluid;
+        if (ed::jsonInt(msg, "index", 0) < 0) {
+            if (state.selKind() == kind) state.clearSel();
+            return true;
+        }
+        int block = -1;
+        if (water) {
+            if (!state.hasWater()) return true;
+        } else {
+            if (!state.hasFluid()) return true;
+            block = ed::jsonInt(msg, "block", -1);
+            if (block < -1 || (block >= 0 && std::size_t(block) >= state.fluid().blocks.size())) {
+                return true;
+            }
+        }
+        scene.boxController(camIndex).setSelected(BoxController::kNone);
+        state.setSel(kind, 0, block);
+        return true;
+    }
+
     if (cmd == "select.light" || cmd == "select.camera") {
         if (!isEditorCam || !state.isEditor()) return true;
         const int index = msg.value("index", -1);

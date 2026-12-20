@@ -113,7 +113,9 @@ void Scene::applyWaterOp(const nlohmann::json& a) {
     // 無かった水面は既定値から作る（アセットパネルの Water タイル）。
     if (a.contains("present") && a["present"].is_boolean() && !a["present"].get<bool>()) {
         editor_.setWater(false, editor_.water());
-        editor_.setStatus("水面を外しました");
+        // 消えた水面を選んだままにしない（Inspector に欄だけ残る）。
+        if (editor_.selKind() == EditorState::SelKind::Water) editor_.clearSel();
+        editor_.setStatus("水面を削除しました（アセットパネルの Water で戻せます）");
         return;
     }
     const bool had = editor_.hasWater();
@@ -121,29 +123,133 @@ void Scene::applyWaterOp(const nlohmann::json& a) {
     // 新しく置く水面は地面（y = 0）から少し上げる（同じ高さだと面が重なってちらつく）。
     if (!had && !a.contains("pos")) base.position.y = 0.5;
     editor_.setWater(true, ed::clampWater(ed::waterFromJson(a, base)));
+    // 置いた水面はそのまま選択にする（地面・テレインの追加と同じ）。
+    if (!had) selectSceneItem(EditorState::SelKind::Water);
     editor_.setStatus(had ? "水面を更新" : "水面を追加しました");
 }
 
 void Scene::applyFluidOp(const nlohmann::json& a) {
     const bool simulating = editor_.mode() == ed::AppMode::Simulate;
+    const std::string later = simulating ? "（Reset か次のシミュレート開始で作り直します）" : "";
     if (a.contains("present") && a["present"].is_boolean() && !a["present"].get<bool>()) {
         editor_.setFluid(false, editor_.fluid());
-        editor_.setStatus("流体粒子を外しました" +
-                          std::string(simulating ? "（Reset か次のシミュレート開始で消えます）" : ""));
+        if (editor_.selKind() == EditorState::SelKind::Fluid) editor_.clearSel();
+        editor_.setStatus("流体粒子を削除しました" +
+                          std::string(simulating ? "（Reset か次のシミュレート開始で消えます）"
+                                                 : "（アセットパネルの Fluid で戻せます）"));
         syncBackend();
         return;
     }
     const bool had = editor_.hasFluid();
     ed::FluidDesc base = had ? editor_.fluid() : ed::FluidDesc{};
+    // 水の箱を足す / 消す（Inspector の箱の一覧）。足した箱・消した後の箱を選択にする。
+    // 足す箱は元の箱（from、無ければ最後の箱）の写しを +X へ並べる（重ならない幅 + 少し）。
+    if (had && a.contains("addBlock")) {
+        if (base.blocks.size() >= ed::kMaxFluidBlocks) {
+            editor_.setStatus("水の箱はこれ以上足せません（" +
+                              std::to_string(ed::kMaxFluidBlocks) + " 個まで）");
+            return;
+        }
+        ed::FluidBlockDesc b;
+        const int from = ed::jsonInt(a, "from", int(base.blocks.size()) - 1);
+        if (from >= 0 && std::size_t(from) < base.blocks.size()) {
+            b = base.blocks[std::size_t(from)];
+            b.position.x += b.half.x * 2.0 + 0.1;
+        }
+        base.blocks.push_back(b);
+        editor_.setFluid(true, base);
+        setEditorSel(editorCamera(), EditorState::SelKind::Fluid, 0,
+                     int(editor_.fluid().blocks.size()) - 1);
+        editor_.setStatus("水の箱を足しました" + later);
+        return;
+    }
+    if (had && a.contains("removeBlock")) {
+        const int i = ed::jsonInt(a, "removeBlock", -1);
+        if (i < 0 || std::size_t(i) >= base.blocks.size()) return;
+        base.blocks.erase(base.blocks.begin() + i);
+        editor_.setFluid(true, base);
+        const EditorState::Selection sel = editor_.selection();
+        if (sel.kind == EditorState::SelKind::Fluid && sel.sub >= 0) {
+            // 消した箱を選んでいたら流体全体へ、後ろの箱なら番号を詰める。
+            const int sub = sel.sub == i ? -1 : (sel.sub > i ? sel.sub - 1 : sel.sub);
+            editor_.setSel(EditorState::SelKind::Fluid, 0, sub);
+        }
+        editor_.setStatus("水の箱を削除しました" + later);
+        return;
+    }
     if (!had && base.blocks.empty() && !a.contains("blocks")) {
         // 新しく足すときは箱を 1 つ置いておく（空の流体は何も作らない）。
         base.blocks.push_back(ed::FluidBlockDesc{});
     }
     editor_.setFluid(true, ed::clampFluid(ed::fluidFromJson(a, base)));
+    // 箱の数が減ったら、範囲の外の箱を選んだままにしない。
+    const EditorState::Selection sel = editor_.selection();
+    if (sel.kind == EditorState::SelKind::Fluid && sel.sub >= 0 &&
+        std::size_t(sel.sub) >= editor_.fluid().blocks.size()) {
+        editor_.setSel(EditorState::SelKind::Fluid, 0, -1);
+    }
+    if (!had) selectSceneItem(EditorState::SelKind::Fluid);
     // 流体があれば Multicore を選ぶ（無くなれば既定へ戻す）。
     syncBackend();
-    editor_.setStatus(std::string(had ? "流体粒子を更新" : "流体粒子を追加しました") +
-                      (simulating ? "（Reset か次のシミュレート開始で作り直します）" : ""));
+    editor_.setStatus(std::string(had ? "流体粒子を更新" : "流体粒子を追加しました") + later);
+}
+
+// ---- ギズモ（PHYSICS thread）--------------------------------------------------------
+// 設計値を書くだけ（流体粒子の実体はシミュレート開始で作る）。ドラッグの間は毎フレーム
+// 来るので、ステータスは出さず、値が変わらなければ版を進めない。
+
+void Scene::moveWater(double x, double y, double z) {
+    if (!editor_.hasWater()) return;
+    ed::WaterDesc w = editor_.water();
+    if (w.position.x == x && w.position.y == y && w.position.z == z) return;
+    w.position = {x, y, z};
+    editor_.setWater(true, w);
+}
+
+void Scene::resizeWater(double sizeX, double sizeZ) {
+    if (!editor_.hasWater()) return;
+    ed::WaterDesc w = editor_.water();
+    const double hx = sizeX * 0.5, hz = sizeZ * 0.5;
+    if (w.halfX == hx && w.halfZ == hz) return;
+    w.halfX = hx;
+    w.halfZ = hz;
+    editor_.setWater(true, w);
+}
+
+void Scene::moveFluidBlock(int block, double x, double y, double z) {
+    if (!editor_.hasFluid()) return;
+    ed::FluidDesc f = editor_.fluid();
+    if (block < 0 || std::size_t(block) >= f.blocks.size()) return;
+    auto& p = f.blocks[std::size_t(block)].position;
+    if (p.x == x && p.y == y && p.z == z) return;
+    p = {x, y, z};
+    editor_.setFluid(true, f);
+}
+
+void Scene::resizeFluidBlock(int block, double sx, double sy, double sz) {
+    if (!editor_.hasFluid()) return;
+    ed::FluidDesc f = editor_.fluid();
+    if (block < 0 || std::size_t(block) >= f.blocks.size()) return;
+    auto& h = f.blocks[std::size_t(block)].half;
+    const ed::Vec3d nh{sx * 0.5, sy * 0.5, sz * 0.5};
+    if (h.x == nh.x && h.y == nh.y && h.z == nh.z) return;
+    h = nh;
+    editor_.setFluid(true, f);
+}
+
+void Scene::moveFluid(double x, double y, double z) {
+    if (!editor_.hasFluid()) return;
+    ed::FluidDesc f = editor_.fluid();
+    if (f.blocks.empty()) return;
+    const ed::Vec3d c = ed::fluidCenter(f);
+    const double dx = x - c.x, dy = y - c.y, dz = z - c.z;
+    if (dx == 0.0 && dy == 0.0 && dz == 0.0) return;
+    for (auto& b : f.blocks) {
+        b.position.x += dx;
+        b.position.y += dy;
+        b.position.z += dz;
+    }
+    editor_.setFluid(true, f);
 }
 
 nlohmann::json Scene::fluidJson() {
