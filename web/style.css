@@ -1398,3 +1398,64 @@
 .whXyz .num::-webkit-inner-spin-button,
 .whXyz .num::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .nbWheel .num { max-width: 6em; }
+
+/* ---- 設定の表（World タブと、そこから移した水面 / 流体粒子の節）-------------
+   1 行 = 見出し + 値の 2 列の表にして、どの行も値の欄の左端と右端をそろえる
+   （Unity の Inspector と同じ並び）。値の列は欄を幅いっぱいに、2〜3 個の組
+   （<span> にまとめた欄）は等分に並べる。チェックボックスは値の列の左端。
+   以前は行ごとに欄の幅（55%）・セレクトの幅・組の折り返しがばらばらだった。 */
+/* 見出しの列の幅（Transform 風の行もこれに合わせる）。広いサイドバーでも値の欄が広く取れる
+   ように上限を付ける。 */
+#panePhysics, #secWater, #secFluid { --setLabel: clamp(84px, 40%, 170px); }
+#panePhysics .edRow:not(.btnRow):not(.pickRow),
+#secWater .edRow:not(.btnRow),
+#secFluid .edRow:not(.btnRow) {
+  display: grid; grid-template-columns: var(--setLabel) minmax(0, 1fr);
+  gap: 4px 8px; min-height: 24px;
+}
+:is(#panePhysics, #secWater, #secFluid) .edRow:not(.btnRow):not(.pickRow) > :first-child {
+  line-height: 1.3; overflow-wrap: anywhere;
+}
+/* 値の列: 1 つの欄・セレクトは幅いっぱい。 */
+:is(#panePhysics, #secWater, #secFluid) .edRow:not(.btnRow):not(.pickRow) > :nth-child(2):is(.num, .txt, .strSel, select) {
+  width: 100%; max-width: none; min-width: 0; box-sizing: border-box;
+}
+/* 値の列: 欄の組（<span> / .ndVec）は等分に横へ並べる（折り返さない）。 */
+:is(#panePhysics, #secWater, #secFluid) .edRow:not(.btnRow):not(.pickRow) > span:nth-child(2) {
+  display: flex; align-items: center; gap: 4px; min-width: 0; width: 100%;
+}
+:is(#panePhysics, #secWater, #secFluid) .edRow:not(.btnRow):not(.pickRow) > span:nth-child(2) > :is(.num, .txt, .strSel, select) {
+  flex: 1 1 0; width: auto; max-width: none; min-width: 0;
+}
+/* チェックボックス・色は値の列の左端（幅は自分のまま）。 */
+:is(#panePhysics, #secWater, #secFluid) .edRow > input[type="checkbox"],
+:is(#panePhysics, #secWater, #secFluid) .edRow > input[type="color"] {
+  justify-self: start; margin: 0;
+}
+:is(#panePhysics, #secWater, #secFluid) .edRow span > input[type="checkbox"] { flex: 0 0 auto; margin: 0; }
+:is(#panePhysics, #secWater, #secFluid) input[type="color"] {
+  flex: 0 0 auto; width: 42px; height: 22px; padding: 0; border: 1px solid #3a3d45;
+  border-radius: 4px; background: #212329;
+}
+/* 値だけを出す行（読むだけの値）は右寄せにしない。 */
+:is(#panePhysics, #secWater, #secFluid) .edRow > b.val { justify-self: start; }
+/* セレクト + ボタン（シーン全体のイベントを付ける）: セレクトを幅いっぱいに。 */
+#panePhysics .edRow.pickRow > .strSel { flex: 1 1 auto; max-width: none; min-width: 0; }
+/* Transform 風の行（水面・流体の中心など）の見出しの幅を、表の見出しの列と同じにする。 */
+:is(#panePhysics, #secWater, #secFluid) .trRow { grid-template-columns: calc(var(--setLabel) + 4px) repeat(3, minmax(0, 1fr)); gap: 4px; }
+/* 数の欄のスピンボタンは消す（狭い欄では数字が隠れる。値はキーの ↑↓ とホイールでも変わる）。 */
+:is(#panePhysics, #secWater, #secFluid) .num { -moz-appearance: textfield; padding-left: 4px; padding-right: 4px; }
+:is(#panePhysics, #secWater, #secFluid) .num::-webkit-inner-spin-button,
+:is(#panePhysics, #secWater, #secFluid) .num::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+/* 反復・レート・接触・配信の行（.tuneRow = 見出しと今の値 + ボタン列 / セレクト / スライダー）も
+   同じ 2 列の表にする。ボタン列は値の列の左から並べ、狭いと折り返す（横にはみ出さない）。 */
+#panePhysics .tuneRow {
+  display: grid; grid-template-columns: var(--setLabel) minmax(0, 1fr);
+  gap: 4px 8px; min-height: 24px;
+}
+#panePhysics .tuneRow > :first-child { line-height: 1.3; overflow-wrap: anywhere; }
+#panePhysics .tuneRow .btns { flex-wrap: wrap; justify-content: flex-start; min-width: 0; }
+#panePhysics .tuneRow .btns button { flex: 1 1 0; min-width: 30px; }
+#panePhysics .tuneRow > :nth-child(2):is(select, .strSel, input[type="range"]) {
+  width: 100%; max-width: none; min-width: 0; box-sizing: border-box; margin: 0;
+}
