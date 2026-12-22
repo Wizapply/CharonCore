@@ -652,7 +652,8 @@ def chassis_text(car):
                 .replace("{AREA}", f"{FRONTAL_AREA}").replace("{RHO}", f"{RHO}")
                 .replace("{WB}", f"{WB}").replace("{MU_REF}", f"{MU['f']}")
                 .replace("{R_TIRE}", f"{TIRE['f']['R']:.3f}").replace("{TRACK}", f"{TRACK['f']}")
-                .replace("{R_REAR}", f"{car['wc_y']['r']:.4f}").replace("{TRACK_R}", f"{TRACK['r']}"))
+                .replace("{R_REAR}", f"{car['wc_y']['r']:.4f}")
+                .replace("{LR}", f"{ZR - car['chassis_pos'][2]:.4f}").replace("{TRACK_R}", f"{TRACK['r']}"))
 
 
 def driver_text(car):

@@ -28,3 +28,8 @@ def camber_toe(x, y, z) -> (camber, toe)
   camber = deg(atan2(-y, x))
   toe = deg(atan2(z, x))
 end
+
+# 滑らずに転がる車輪の周速 (m/s、前が +): 車体の速度（vx = 前、vl = 右、yaw = 左回りのヨーレート）から、車体の原点の
+# xf 前・yr 右にある車輪の場所の速度を出し、舵角 steer（左が +）を向いた車輪の面へ写す。旋回中は車輪ごとに
+# 違う（全舵では外側の前輪が車体より 2〜3 割速い）ので、空転の判定は車体の速さではなくこれと比べる
+def wheel_speed(vx, vl, yaw, xf, yr, steer) = (vx + yaw * yr) * cos(steer) + (yaw * xf - vl) * sin(steer)

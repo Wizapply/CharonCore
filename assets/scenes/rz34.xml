@@ -469,11 +469,14 @@
       <source line="YAW = body:chassis.wy                # 左回りが +" />
       <source line="VA = abs(VX)" />
       <source line="VDC_ON = (param:vdc &gt; 0.5) * (VA &gt; 3)" />
-      <source line="r_lin = VX * var:steer / (2.55 * (1 + 0.0004 * VX * VX))" />
+      <source line="r_lin = VX * tan(var:steer) / (2.55 * (1 + 0.0004 * VX * VX))" />
       <source line="r_max = 0.85 * 9.81 * 1.2 / max(VA, 1)" />
       <source line="r_ref = clamp(r_lin, -r_max, r_max)" />
-      <source line="beta = atan2(VL, max(VA, 1))          # 横滑り角（+ = 速度が車の向きの右 = 左旋回で尻が出ている）" />
-      <source line="beta_x = beta - clamp(beta, -0.06, 0.06)" />
+      <source line="# 横滑り角（+ = 速度が車の向きの右 = 左旋回で尻が出ている）。判定は後輪の位置で見る: 重心の横滑り角は、" />
+      <source line="# 低速の全舵では滑っていなくても 15 度を超える（後輪は車の向きにまっすぐ転がるので 0）" />
+      <source line="beta = atan2(VL, max(VA, 1))" />
+      <source line="beta_r = atan2(VL + YAW * 1.1507, max(VA, 1))" />
+      <source line="beta_x = beta_r - clamp(beta_r, -0.09, 0.09)" />
       <source line="yaw_e = YAW - r_ref" />
       <source line="yaw_x = yaw_e - clamp(yaw_e, -0.04, 0.04)" />
       <source line="Mz = VDC_ON * (-8000 * yaw_x - 30000 * beta_x)      # 欲しいヨーモーメント (N m、+ = 左へ)" />
@@ -497,6 +500,7 @@
       <source line="blsd_rr = BLSD_ON * clamp(700 * (-spin - 1), 0, 1200)" />
       <source line="scope:yaw_ref_dps = r_ref * 180 / pi" />
       <source line="scope:beta_deg = beta * 180 / pi" />
+      <source line="scope:beta_r_deg = beta_r * 180 / pi" />
       <source line="scope:vdc_Nm = Mz" />
       <source line="scope:blsd_spin = spin" />
       <source line="" />
@@ -608,7 +612,8 @@
       <source line="# ---- 後輪のスリップ比（driver の TCS が次のステップで読む）: 後輪の周速と車速の差 ÷ 車速（3 m/s 以下は" />
       <source line="# 3 m/s で割る）。タイヤの式の過渡スリップ（緩和長の状態）は止まっている間にも溜まる（ブレーキで" />
       <source line="# 止めたまま駆動すると 1 を超えた）ので使わない" />
-      <source line="var:rear_slip = (max(vwl, vwr) - VX) / max(abs(VX), 3)" />
+      <source line="# 比べる相手は、その車輪が滑らずに転がるときの周速（lib/kinematics の wheel_speed。旋回では外側の車輪が車体より速い）" />
+      <source line="var:rear_slip = max(vwl - wheel_speed(VX, VL, YAW, -1.1507, -1.59 / 2, 0), vwr - wheel_speed(VX, VL, YAW, -1.1507, 1.59 / 2, 0)) / max(abs(VX), 3)" />
       <source line="" />
       <source line="# ---- 計測。ロール / ピッチは車体の右（ローカル +X）と前（ローカル -Z）の向きの上下の成分から" />
       <source line="# （姿勢は四元数で。オイラー角は車が ±X を向くと特異点で乱れる）" />

@@ -26,7 +26,8 @@ joint:propshaft.target = trans:jr913e.output_rpm * pi / 30
 # ---- 後輪のスリップ比（driver の TCS が次のステップで読む）: 後輪の周速と車速の差 ÷ 車速（3 m/s 以下は
 # 3 m/s で割る）。タイヤの式の過渡スリップ（緩和長の状態）は止まっている間にも溜まる（ブレーキで
 # 止めたまま駆動すると 1 を超えた）ので使わない
-var:rear_slip = (max(vwl, vwr) - VX) / max(abs(VX), 3)
+# 比べる相手は、その車輪が滑らずに転がるときの周速（lib/kinematics の wheel_speed。旋回では外側の車輪が車体より速い）
+var:rear_slip = max(vwl - wheel_speed(VX, VL, YAW, -{LR}, -{TRACK_R} / 2, 0), vwr - wheel_speed(VX, VL, YAW, -{LR}, {TRACK_R} / 2, 0)) / max(abs(VX), 3)
 
 # ---- 計測。ロール / ピッチは車体の右（ローカル +X）と前（ローカル -Z）の向きの上下の成分から
 # （姿勢は四元数で。オイラー角は車が ±X を向くと特異点で乱れる）

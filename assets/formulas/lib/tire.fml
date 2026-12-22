@@ -58,8 +58,14 @@ def tire(px, py, pz, vx, vy, vz, wx, wy, wz, ax, ay, az, R, kz, cz, mu, fz0, kpk
   # 過渡スリップ（緩和長）。浮いている間は 0 へ戻す
   u = abs(Vf)
   on = Fz > 0
-  kap = integrate(select(on, (-vsx - u * kap) / sx, -50 * kap), -1.5, 1.5)
-  ta = integrate(select(on, (vsy - u * ta) / sa, -50 * ta), -1.5, 1.5)
+  # 状態を 1 歩進めてから力を出す（半陰的）。前の状態の力をそのまま使う完全な陽解法だと、スリップと車輪の
+  # 回転の振動（約 40 Hz）が刻みに比例して育ち、低速（減衰が切れる 3 m/s のすぐ上）で車輪が振れ続ける
+  dk = select(on, (-vsx - u * k0) / sx, -50 * k0)
+  da = select(on, (vsy - u * t0) / sa, -50 * t0)
+  k0 = integrate(dk, -1.5, 1.5)
+  t0 = integrate(da, -1.5, 1.5)
+  kap = clamp(k0 + dt * dk, -1.5, 1.5)
+  ta = clamp(t0 + dt * da, -1.5, 1.5)
   # Magic Formula（摩擦円 = 相似の方法）
   sxn = kap / kpk
   syn = ta / apk
@@ -72,15 +78,18 @@ def tire(px, py, pz, vx, vy, vz, wx, wy, wz, ax, ay, az, R, kz, cz, mu, fz0, kpk
   Fy0 = -F * syn / s - 2 * D * vsy * low
   # 縦と横の合力を摩擦円（大きさ D）で切る（別々に切ると斜めに滑ったとき √2 倍まで出てしまう）
   kc = min(1, D / max(sqrt(Fx0 * Fx0 + Fy0 * Fy0), 0.001))
-  Fx = Fx0 * kc - crr * Fz * tanh(Vf / 0.5)
+  Fx = Fx0 * kc
   Fy = Fy0 * kc
   # ワールドの力（路面の法線 +Y に Fz）と、接地点に掛かる力の中心まわりのトルク（r × F）
   fx = Fx * fwx + Fy * lx
   fy = Fz
   fz = Fx * fwz + Fy * lz
-  tx = ry * fz - rz * fy
-  ty = rz * fx - rx * fz
-  tz = rx * fy - ry * fx
+  # 転がり抵抗は車輪の回転に逆らうトルク（接地点の力で掛けると、その力が車輪を前へ回すぶんで打ち消されて、
+  # 定常走行の抵抗にならない）
+  Mrr = crr * Fz * L * tanh(Vf / 0.5)
+  tx = ry * fz - rz * fy + Mrr * ax
+  ty = rz * fx - rx * fz + Mrr * ay
+  tz = rx * fy - ry * fx + Mrr * az
   alpha = atan(ta)
 end
 

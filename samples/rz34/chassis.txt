@@ -24,11 +24,14 @@ VL = body:chassis.vlat               # 右が +
 YAW = body:chassis.wy                # 左回りが +
 VA = abs(VX)
 VDC_ON = (param:vdc > 0.5) * (VA > 3)
-r_lin = VX * var:steer / ({WB} * (1 + 0.0004 * VX * VX))
+r_lin = VX * tan(var:steer) / ({WB} * (1 + 0.0004 * VX * VX))
 r_max = 0.85 * 9.81 * {MU_REF} / max(VA, 1)
 r_ref = clamp(r_lin, -r_max, r_max)
-beta = atan2(VL, max(VA, 1))          # 横滑り角（+ = 速度が車の向きの右 = 左旋回で尻が出ている）
-beta_x = beta - clamp(beta, -0.06, 0.06)
+# 横滑り角（+ = 速度が車の向きの右 = 左旋回で尻が出ている）。判定は後輪の位置で見る: 重心の横滑り角は、
+# 低速の全舵では滑っていなくても 15 度を超える（後輪は車の向きにまっすぐ転がるので 0）
+beta = atan2(VL, max(VA, 1))
+beta_r = atan2(VL + YAW * {LR}, max(VA, 1))
+beta_x = beta_r - clamp(beta_r, -0.09, 0.09)
 yaw_e = YAW - r_ref
 yaw_x = yaw_e - clamp(yaw_e, -0.04, 0.04)
 Mz = VDC_ON * (-8000 * yaw_x - 30000 * beta_x)      # 欲しいヨーモーメント (N m、+ = 左へ)
@@ -52,5 +55,6 @@ blsd_rl = BLSD_ON * clamp(700 * (spin - 1), 0, 1200)
 blsd_rr = BLSD_ON * clamp(700 * (-spin - 1), 0, 1200)
 scope:yaw_ref_dps = r_ref * 180 / pi
 scope:beta_deg = beta * 180 / pi
+scope:beta_r_deg = beta_r * 180 / pi
 scope:vdc_Nm = Mz
 scope:blsd_spin = spin
