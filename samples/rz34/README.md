@@ -11,6 +11,7 @@
 | `driver.txt` | 制御器 driver の数式（運転の入力・自動運転・TCS・ステアリング・AT の入力・アイドル補助）|
 | `chassis.txt` / `chassis_tail.txt` | 制御器 chassis の数式（タイヤ・ブレーキ・ABS・VDC・ブレーキ LSD・スタビライザ・空気抵抗・計測）。4 輪ぶんのタイヤとブレーキは gen.py が間に差し込む |
 | `../../assets/formulas/lib/tire.fml` | タイヤとブレーキの関数ファイル（`use "lib/tire"`） |
+| `obd_log.py` | 実車の OBD の値を OBDLink MX+ から読んで CSV に残す（モデルと比べる用）|
 
 タイヤの見た目は車輪の剛体のソフトタイヤ（`<softtire>`、`src/components/SoftTireComponent`）。
 ホイールのモデル（meshes.py）にはタイヤを入れない。式の力を `var:tire_<輪>.x/y/z` に書き、ソフトタイヤが
@@ -36,6 +37,17 @@ Release/CharonCore.exe batch rz34 --until 12 --set program=1 --set launch_stop=1
 Release/CharonCore.exe batch rz34 --until 16 --set program=3 --set cruise_kmh=60 --set steer_cmd=0.25   # 定常円
 Release/CharonCore.exe batch rz34 --until 10 --set program=1 --set mu_left=0.25 --sweep blsd=0,1        # μ スプリット
 ```
+
+## 実車の値を記録する
+
+OBDLink MX+ を Windows の Bluetooth 設定でペアリングしてから（`pip install pyserial` が要る）:
+
+```
+python obd_log.py --probe                      # 車が対応する項目と今の値を 1 回表示
+python obd_log.py --name idle_P --seconds 30   # build/obd/idle_P_<日時>.csv へ 30 秒記録
+```
+
+車へ送るのは現在の値の問い合わせ（モード 01）だけ。CSV は制御器の表（`<control><table>`）でそのまま読める。
 
 ## 決めごと
 

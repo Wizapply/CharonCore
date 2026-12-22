@@ -140,6 +140,9 @@
       <source line="scope:turbine_rpm = trans:jr913e.turbine_rpm" />
       <source line="scope:gear_x1000 = trans:jr913e.gear * 1000" />
       <source line="scope:throttle = throttle" />
+      <source line="# 実車の OBD の「絶対スロットル位置」と同じ目盛り（%）: 閉じた位置 = 11.4%・全開 = 約 50%（RZ34 の実測）。" />
+      <source line="# モデルのスロットル 0〜1（閉〜全開）をそのまま写す = ログと並べて比べる用。" />
+      <source line="scope:throttle_obd_pct = 11.4 + (50 - 11.4) * throttle" />
       <source line="scope:pedal = pedal" />
       <source line="scope:tcs = tcs" />
       <source line="scope:brake = brake" />
@@ -1315,6 +1318,7 @@
     <chart title="車速 (km/h): 車体と後輪の回転から" signals="chassis/scope:speed_kmh driver/scope:wheel_kmh" span="30" />
     <chart title="エンジン回転数・タービン回転数 (rpm) と段" signals="driver/scope:rpm driver/scope:turbine_rpm driver/scope:gear_x1000" span="30" />
     <chart title="ペダル・エンジンへのアクセル（TCS 後）・ブレーキ" signals="driver/scope:pedal driver/scope:throttle driver/scope:brake" span="30" />
+    <chart title="スロットル (%): OBD の絶対スロットル位置の目盛り（閉 11.4・全開 約 50）" signals="driver/scope:throttle_obd_pct" span="30" />
     <chart title="ハンドル（前輪の舵角、度）" signals="driver/scope:steer_deg" span="30" />
     <chart title="出力軸トルク (N m)・車軸 (kN m)・ロックアップ" signals="driver/scope:output_Nm driver/scope:axle_kNm driver/scope:lockup" span="30" />
     <chart title="後輪の回転数 (rpm) 左右・LSD (N m)" signals="driver/scope:wheel_l_rpm driver/scope:wheel_r_rpm driver/scope:lsd_Nm" span="30" />

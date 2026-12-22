@@ -970,6 +970,7 @@ def build_xml(car):
         ("車速 (km/h): 車体と後輪の回転から", "chassis/scope:speed_kmh driver/scope:wheel_kmh", 30),
         ("エンジン回転数・タービン回転数 (rpm) と段", "driver/scope:rpm driver/scope:turbine_rpm driver/scope:gear_x1000", 30),
         ("ペダル・エンジンへのアクセル（TCS 後）・ブレーキ", "driver/scope:pedal driver/scope:throttle driver/scope:brake", 30),
+        ("スロットル (%): OBD の絶対スロットル位置の目盛り（閉 11.4・全開 約 50）", "driver/scope:throttle_obd_pct", 30),
         ("ハンドル（前輪の舵角、度）", "driver/scope:steer_deg", 30),
         ("出力軸トルク (N m)・車軸 (kN m)・ロックアップ", "driver/scope:output_Nm driver/scope:axle_kNm driver/scope:lockup", 30),
         ("後輪の回転数 (rpm) 左右・LSD (N m)", "driver/scope:wheel_l_rpm driver/scope:wheel_r_rpm driver/scope:lsd_Nm", 30),

@@ -78,6 +78,9 @@ scope:rpm = w * 30 / pi
 scope:turbine_rpm = trans:jr913e.turbine_rpm
 scope:gear_x1000 = trans:jr913e.gear * 1000
 scope:throttle = throttle
+# 実車の OBD の「絶対スロットル位置」と同じ目盛り（%）: 閉じた位置 = 11.4%・全開 = 約 50%（RZ34 の実測）。
+# モデルのスロットル 0〜1（閉〜全開）をそのまま写す = ログと並べて比べる用。
+scope:throttle_obd_pct = 11.4 + (50 - 11.4) * throttle
 scope:pedal = pedal
 scope:tcs = tcs
 scope:brake = brake
