@@ -20,6 +20,8 @@
                      （v6_engine.xml）が気筒ごとに点火のたびに一発鳴らす。続けて鳴らすと
                      重なりがそのまま点火の周波数のエンジン音になる（ループの音を
                      pitch で回すのではなく、音の頭の並びが回転数を表す）
+  ev_whine.wav     … 1 秒の電気モーターのうなり（6000 rpm = 100 Hz のときの音。電磁力の
+                     次数 8 / 16 / 24 / 48 と減速機のかみ合い 27 次。pitch = 回転数 / 6000 rpm）
 """
 
 import argparse
@@ -194,6 +196,18 @@ def combustion():
     return out
 
 
+def ev_whine():
+    # ローター 100 Hz（6000 rpm）の次数の和。全部整数次なので 1 秒でぴったりつながる
+    orders = ((8, 0.55), (16, 0.30), (24, 0.22), (27, 0.40), (48, 0.12), (54, 0.10))
+    out = []
+    for i in range(RATE):
+        t = i / RATE
+        s = sum(a * math.sin(2 * math.pi * 100.0 * h * t + h * 1.3) for h, a in orders)
+        # 回転 1 次のわずかな揺らぎ（偏心）
+        out.append(0.35 * s * (1.0 + 0.08 * math.sin(2 * math.pi * 100.0 * t)))
+    return out
+
+
 def main():
     here = os.path.dirname(os.path.abspath(__file__))
     ap = argparse.ArgumentParser()
@@ -201,7 +215,7 @@ def main():
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
     for name, fn in (("bgm_loop", bgm_loop), ("engine_loop", engine_loop), ("impact", impact),
-                     ("chime", chime), ("beep", beep), ("combustion", combustion)):
+                     ("chime", chime), ("beep", beep), ("combustion", combustion), ("ev_whine", ev_whine)):
         write_wav(os.path.join(args.out, name + ".wav"), fn())
 
 

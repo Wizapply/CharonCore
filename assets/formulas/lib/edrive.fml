@@ -1,0 +1,48 @@
+# 計算式の関数ファイル（use "lib/edrive" で読む）: 電気自動車の駆動系（電池・モーター・駆動ユニット）。
+# 単位は SI（角度は rad、SOC と効率は 0〜1）。角速度・トルクは「前へ転がる向き」が +。
+# 本体が読めるのは引数・本体の変数・time / dt / pi と、このファイルと標準ライブラリの関数。
+
+# ---- 電池
+# 三元系リチウムイオン 1 セルの開回路電圧 (V)。soc = 充電率 0〜1（代表的な形の折れ線）
+def cell_ocv(soc) = curve(soc, 0, 3.0, 0.05, 3.35, 0.1, 3.45, 0.2, 3.55, 0.3, 3.62, 0.4, 3.67, 0.5, 3.73, 0.6, 3.83, 0.7, 3.93, 0.8, 4.02, 0.9, 4.10, 1, 4.19)
+
+# 電池パック: 開回路電圧 + 直流抵抗 R0 + 分極 1 段（R1、時定数 tau）。P = 端子から取り出す電力 (W、+ = 放電)、
+# soc0 = 始めの充電率、ns = 直列数、Q = 容量 (Ah)
+# → 端子電圧 V、電流 I（+ = 放電）、充電率 soc、内部の起電力 E（分極込み。この刻みの P によらない）
+def battery(P, soc0, ns, Q, R0, R1, tau) -> (V, I, soc, E)
+  soc = clamp(soc0 - integrate(I / (3600 * Q)), 0, 1)
+  U1 = integrate((I * R1 - U1) / tau)
+  E = ns * cell_ocv(soc) - U1
+  I = (E - sqrt(max(E * E - 4 * R0 * P, 0))) / (2 * R0)
+  V = E - R0 * I
+end
+
+# ---- モーター
+# 出せるトルクの上限 (N m): 低速はトルク一定 Tmax、基底回転数から上は出力一定 Pmax（端子電圧 V に比例 =
+# 電池が下がると弱め界磁に早く入る）、wmax の手前 2% で 0 へ
+def motor_limit(w, Tmax, Pmax, wmax, V, Vref) -> Tlim
+  a = abs(w)
+  Tlim = min(Tmax, Pmax * V / Vref / max(a, 1)) * clamp((wmax - a) / (0.02 * wmax), 0, 1)
+end
+
+# 損失 (W): 銅損 kcu T^2（基底回転数 wb から上は弱め界磁の電流ぶん増える）+ 鉄損 kfe w + 風損など kw w^2
+# + インバータ（出力の kinv 倍）
+def motor_loss(T, w, wb, kcu, kfe, kw, kinv) -> P
+  a = abs(w)
+  P = kcu * T * T * max(1, a / wb) + kfe * a + kw * a * a + kinv * abs(T * w)
+end
+
+# ---- 駆動ユニット（横置き: ローター → 減速機 N → オープンデフ → 左右のドライブシャフト）
+# Tm = モーターのトルク (N m)、wl / wr = 左右の車輪の角速度、J = ローターの慣性 (kg m^2、減速機込み)、
+# ks / cs = ドライブシャフト 1 本のねじり剛性 (N m/rad) / 減衰、eta = 減速機の効率
+# → T = 車輪 1 本に掛かるトルク（オープンデフなので左右同じ）、wm = ローターの角速度、
+#   react = ケースが車体へ返すトルク（車輪 2 本 + ローターの加速の反作用。前へ転がる向きが +）
+def drive_unit(Tm, wl, wr, N, J, ks, cs, eta) -> (T, wm, react)
+  slipw = wm / N - (wl + wr) / 2          # デフのキャリヤと左右の平均の差 = シャフトのねじれの速さ
+  tw = integrate(slipw, -1, 1)
+  T = ks * tw + cs * slipw
+  Tg = select(Tm * wm < 0, Tm / eta, Tm * eta)   # かみ合いの損失（回生は車輪の側が余分に払う）
+  acc = (Tg - 2 * T / N) / J
+  wm = integrate(acc)
+  react = -(2 * T + J * acc)
+end

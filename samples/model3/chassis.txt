@@ -1,0 +1,60 @@
+# 車台: 4 本のタイヤ（lib/tire）・駆動トルク・ブレーキ・横滑り防止・スタビライザ・空気抵抗と計測。
+# 車輪は当たり判定を持たない剛体なので、路面との接触はここが掛けるタイヤの力だけ（路面 = y = 0）。
+use "lib/tire"
+use "lib/kinematics"
+KZ = {KZ}; CZ = {CZ}           # タイヤの縦ばね (N/m)・減衰 (N s/m)
+MU_F = {MU_F}; MU_R = {MU_R}   # 摩擦係数（前 / 後）
+FZ0 = {FZ0}                    # 荷重感度の基準 (N)
+KPK = {KPK}; APK = {APK}       # 力の山: スリップ比 / tan 滑り角
+SX = {SX}; SA = {SA}           # 緩和長 (m): 縦 / 横
+CRR = {CRR}                    # 転がり抵抗係数
+MU_ALL = clamp(param:mu, 0.05, 1)         # 路面の摩擦の倍率（濡れ・雪）
+MU_LEFT = clamp(param:mu_left, 0.05, 1)   # 左の車輪だけの倍率（μ スプリット）
+CB = 1500; KB = 20000          # ブレーキ: 滑っている間の減衰 (N m s/rad)・止まったときのばね (N m/rad)
+ABS_ON = (param:abs > 0.5) * (abs(body:chassis.vfwd) > 2)
+
+# ---- 横滑り防止（制御盤の vdc）: 舵角と車速から目標のヨーレート（定常円 + 弱アンダー、摩擦で頭打ち）を
+# 出し、実際との差と大きすぎる横滑り角を打ち消すヨーモーメントを 1 輪の制動で作る（オーバーステア =
+# 外側の前輪、アンダーステア = 内側の後輪）。モーターのトルクも絞る（var:vdc_cut）
+VX = body:chassis.vfwd
+VL = body:chassis.vlat               # 右が +
+YAW = body:chassis.wy                # 左回りが +
+VA = abs(VX)
+VDC_ON = (param:vdc > 0.5) * (VX > 3)
+r_lin = VX * tan(var:steer) / ({WB} * (1 + 0.0004 * VX * VX))
+r_max = 0.85 * 9.81 * {MU_REF} * MU_ALL / max(VA, 1)
+r_ref = clamp(r_lin, -r_max, r_max)
+# 横滑り角（+ = 速度が車の向きの右 = 左旋回で尻が出ている）。判定は後輪の位置で見る: 重心の横滑り角は、
+# 低速の全舵では滑っていなくても 15 度を超える（後輪は車の向きにまっすぐ転がるので 0）
+beta = atan2(VL, max(VA, 1))
+beta_r = atan2(VL + YAW * {LR}, max(VA, 1))
+beta_x = beta_r - clamp(beta_r, -0.09, 0.09)
+yaw_e = YAW - r_ref
+yaw_x = yaw_e - clamp(yaw_e, -0.04, 0.04)
+Mz = VDC_ON * (-9000 * yaw_x - 34000 * beta_x)
+over = (yaw_e * YAW > 0) + (abs(beta_x) > 0) > 0.5
+Tv = min(abs(Mz) * {R_TIRE} / ({TRACK_F} / 2), 2000)
+left = Mz > 0
+vdc_fl = Tv * left * over
+vdc_fr = Tv * (1 - left) * over
+vdc_rl = Tv * left * (1 - over)
+vdc_rr = Tv * (1 - left) * (1 - over)
+var:vdc_cut = ratelimit(clamp(1 - abs(Mz) / 3400, 0.2, 1), 2, 20)
+
+# ---- 空転側のブレーキ（制御盤の blsd）: 前後ともオープンデフなので、軸の左右の速さの差（旋回ぶんを
+# 引いた残り）が 0.6 m/s を超えたら、速く回っている側を制動して反対側へ駆動力を回す
+def spin_brake(sp, on) = on * clamp(1500 * (sp - 0.6), 0, 2200)
+BLSD_ON = (param:blsd > 0.5) * (var:drv > 0.03) * (var:dir > 0) * (VA < 30)   # 前進だけ
+# 前輪は舵を切るので、左右の差から「滑らずに転がるときの差」（wheel_speed）を引く
+spin_f = (joint:hub_fr.rate - joint:hub_fl.rate) * {RWF} + wheel_speed(VX, VL, YAW, {LF}, {TRACK_F} / 2, var:steer) - wheel_speed(VX, VL, YAW, {LF}, -{TRACK_F} / 2, var:steer)   # + = 左が空転
+spin_r = (joint:hub_rr.rate - joint:hub_rl.rate) * {RWR} + YAW * {TRACK_R}
+blsd_fl = spin_brake(spin_f, BLSD_ON)
+blsd_fr = spin_brake(-spin_f, BLSD_ON)
+blsd_rl = spin_brake(spin_r, BLSD_ON)
+blsd_rr = spin_brake(-spin_r, BLSD_ON)
+scope:yaw_ref_dps = r_ref * 180 / pi
+scope:beta_deg = beta * 180 / pi
+scope:beta_r_deg = beta_r * 180 / pi
+scope:vdc_Nm = Mz
+scope:spin_f = spin_f
+scope:spin_r = spin_r

@@ -1,0 +1,34 @@
+
+# ---- スタビライザ: 左右のアームの角度の差をねじるばね（前 = ロアアーム、後 = アッパーアーム）
+roll_f = joint:lower_pivot_fr.angle + joint:lower_pivot_fl.angle
+roll_r = joint:upper_pivot_rr.angle + joint:upper_pivot_rl.angle
+Tarb_f = -{KARB_F} * roll_f
+Tarb_r = -{KARB_R} * roll_r
+body:lower_arm_fr.ltz = Tarb_f
+body:lower_arm_fl.ltz = Tarb_f
+body:upper_arm_rr.ltz = Tarb_r
+body:upper_arm_rl.ltz = Tarb_r
+body:chassis.ltz = -2 * (Tarb_f + Tarb_r)
+# 駆動ユニットのケースは車体に付いている: 車輪に掛けたトルクとローターの加速の反作用（車体の横軸まわり。
+# 前へ転がる向き = ローカル -X）。加速で鼻先が上がる・回生で下がる
+body:chassis.ltx = -var:drive_react
+
+# ---- 空気抵抗（Cd {CD} × 前面投影面積 {AREA} m^2、車体の重心へ）
+vx = body:chassis.vx
+vz = body:chassis.vz
+vh = sqrt(vx * vx + vz * vz)
+body:chassis.fx = -0.5 * {RHO} * {CDA} * vh * vx
+body:chassis.fz = -0.5 * {RHO} * {CDA} * vh * vz
+
+# ---- 計測（ロール / ピッチは四元数で組んだ向きの上下の成分から）
+ax_g = lag(derivative(VX), 0.05) / 9.81
+var:ax_g = ax_g
+scope:speed_kmh = VX * 3.6
+scope:ax_g = ax_g
+scope:ay_g = lag(YAW * VX, 0.05) / 9.81
+_, rgt_y, _ = rotate_quat(body:chassis.qw, body:chassis.qx, body:chassis.qy, body:chassis.qz, 1, 0, 0)
+_, fwd_y, _ = rotate_quat(body:chassis.qw, body:chassis.qx, body:chassis.qy, body:chassis.qz, 0, 0, -1)
+scope:roll_deg = asin(clamp(rgt_y, -1, 1)) * 180 / pi
+scope:pitch_deg = asin(clamp(fwd_y, -1, 1)) * 180 / pi
+scope:yaw_rate_dps = YAW * 180 / pi
+scope:ride_mm = 1000 * (body:chassis.y - initial(body:chassis.y))
