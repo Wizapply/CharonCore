@@ -1870,6 +1870,12 @@ Simulink の置き換えを目指す仕組みの第 1 段。**ノード式（�
   章の位置合わせ。イベントのアクション XrRecenter と同じ）。
   受け渡しは `Scene::postKey` / `takeKeyPresses`（モードの世代をまたいだ物は捨てる）、回数は
   ControlComponent の `keys_`（世代で空）。HMD のコントローラのボタンは未。
+  **UI のボタン**: センサ `ui:<Canvas>:<ボタン>.clicks` = 開始・Reset からボタンを押した回数（key: と
+  同じ数え方。イベントの OnUiClick が取り出したのと同じクリックを `Scene::takeUiClicks` で受け取る。
+  一時停止の間のクリックは効かない）。アクチュエータ **`table:<名前>.open`** = 立ち上がりで表の CSV を
+  選ぶダイアログを開く（窓の O キーと同じ）、**`app:quit`** = 立ち上がりでアプリを終える。どちらも
+  Scene に頼みを置き（`requestTableDialog` / `requestQuit`）、main の描画ループが実行する =
+  Window / OpenXR モードだけ（web モードはステータスで断る。XR ビューアは見ない）。
   **`scene:freeze`**（アクチュエータ）= 0.5 より大きい間、動く物（設計で固定・キネマティック・
   ノード＆ビーム構造でない物）を全部その場で固定する（`Scene::freezeDynamicBodies` → `setBodyFixed`、
   速度 0）。0.5 をまたいだときだけ切り替え、戻すと設計の固定状態へ。イベントの SetFixed と同じ記録
@@ -1925,15 +1931,18 @@ Simulink の置き換えを目指す仕組みの第 1 段。**ノード式（�
   ステップの終わりに `EditorState::setParamValues` でまとめて書く（min / max と
   選択肢の番号へ丸め、変わったら paramVersion を 1 回進める = 制御盤のスライダーが
   動く・保存すると残る）。右クリックの「🎛 パラメータを書き換える」。
-- **時系列の表（`<control><table name file rate time loop outside/>`、`ed::TableDesc`、
+- **時系列の表（`<control><table name file rate time loop outside columns/>`、`ed::TableDesc`、
   `EditorState::tables()` / `tableVersion()`、最大 32 個）**: CSV の列を制御器のセンサ
   `table:<名前>.<列名>` で読む（地震波形・走行ログ・目標値の軌道）。file は assets/
   相対の .csv / .tsv / .txt（`tableFileAllowed`）、rate = サンプリング周波数 Hz
   （0 = 自動）、time = 時刻の列の名前（空 = 自動）、loop、outside = `hold`（端の値）/
-  `zero`。既定値と同じ属性は書かない。**読み手は `control/TableData`（純粋）**: BOM 可、
+  `zero`、columns = 見出しの無いファイルの列の名前（"NS EW UD"。1 列多ければ先頭は時刻）。
+  既定値と同じ属性は書かない。**読み手は `control/TableData`（純粋）**: BOM 可、
   区切りはカンマ / セミコロン / タブ（無ければ空白）、`#` の行は無視、先頭の数値でない
   行は前置きで、最初の数値の行の直前が同じ列数なら見出し（無ければ c1, c2, …。列名は
-  英数字と _ 以外を _ に、引くときは大文字小文字を区別しない）。前置きの
+  英数字と _ 以外を _ に、引くときは大文字小文字を区別しない。制御器の結び付きは
+  `findColumn` = ぴったりの列が無ければ _ で区切った語の並びが一致する列 = "N-S" "NS(gal)" も
+  NS、2 つ以上当たれば選ばない）。前置きの
   `SAMPLING RATE= 100Hz`（気象庁の強震波形の CSV）をサンプリング周波数に読む
   （優先は rate 属性 > 前置き > 100 Hz）。時刻の列（time / t / sec / s か指定の名前）が
   あればその値（単調増加でなければ警告して等間隔）。値は再生時刻で線形補間。上限
@@ -1946,8 +1955,29 @@ Simulink の置き換えを目指す仕組みの第 1 段。**ノード式（�
   設計値とファイルの更新時刻・大きさが同じなら読み直さない = CSV を差し替えたら始め直せば
   効く。エディタ中も読む = 列名が候補に出る）。読めない・無い列は LOGW と制御器の
   warnings でセンサは 0。`/scene` の `formulas.tables`（文書の値）と `control.tables`
-  （rows・duration・rate・columns・error・warnings・今の再生時刻）。編集は 📄 XML
-  （UI は信号名の候補だけ）。アセットの取込は .csv / .tsv → `data/`。
+  （rows・duration・rate・columns・error・warnings・今の再生時刻）。設定（rate・time など）の
+  編集は 📄 XML。アセットの取込は .csv / .tsv → `data/`。
+- **表のファイルは走らせたまま替えられる**（`scene/TableImport`。冒頭が正）: 入口は 3 つで、
+  ①**Window / OpenXR モードの窓の O キー（Ctrl+O も）= Windows のファイル選択ダイアログ**
+  （`app/FileDialog` = IFileOpenDialog。自分のスレッドで開く = 選んでいる間も描画・物理・HMD は
+  止まらない。全画面の窓の上に出し、閉じたら映像の窓へフォーカスを返す。表が 2 つ以上なら
+  ダイアログの中で選ぶ。Windows だけ）②制御盤の「表（CSV）」の段（assets/ の CSV の一覧から選ぶ =
+  `edit.table.set {name, file}`、どのカメラのページからでも。「📂 CSV を選ぶ…」とドロップ =
+  `POST <prefix>/table?name=&file=`、本文 = CSV。エディタのある起動ではエディタカメラのページだけ、
+  Window / OpenXR モードの制御盤からは可）③コードから `tableimport::importFile`。どれも**替える前に
+  中身を確かめ**（読めるか・付いている制御器の式が使う列があるか）、だめなら理由を出して今の表の
+  まま。assets/ の外のファイルは `assets/data/` へ写す（英数字の残らない名前は表の名前から、同じ
+  名前で中身が違えば `_2` …、同じ中身なら使い回す）。**制御器は作り直さない**
+  （`ControlComponent::rebindTables` が表と列の番号だけ引き直す = 積分・遅延・再生時刻は続く。以前は
+  全制御器を作り直していた）。始め直すかどうかは式が決める: センサ **`table:<名前>.changes`** = この
+  走行の間に替わった回数（開始・Reset で 0）。文書の `file` も替わるので web モードでは 💾 で残る、
+  Window / OpenXR モードは起動し直すとシーンのファイルに戻る。一覧は `/scene` の
+  `formulas.tableFiles`（表のあるシーンだけ、5 秒ごと）。確認（Windows 実機・地震の見本）: O キー →
+  日本語名のファイル（assets の外）・assets の中のファイル・取り消し・列が足りないファイル（理由が
+  出てもう一度選べる）・ダイアログを開いたままの終了、制御盤の一覧 / アップロード / ドロップ、
+  見出しなし・"N-S(gal)" の見出し・Shift-JIS の前置き、カメラ 1 のページのアップロードは 403、
+  `CharonCore xr`（OpenXR のランタイムが無く窓に落ちた状態）でも O キー。**HMD をかぶった状態と、
+  表が 2 つ以上のシーンの選択欄は未確認**。Linux にはダイアログが無い（制御盤から）。
 - **制御盤**（`web/panel.js`、Scene タブの Events の下の「🎛 制御盤（コントローラ）」）:
   別ウィンドウに**制御器の一覧**（有効・周期・評価回数 / エラー・警告、🧮 ノード
   エディタ / 📝 数式 / 📈 スコープは元のページに開く）・パラメータ（スライダー /
@@ -1976,7 +2006,8 @@ Simulink の置き換えを目指す仕組みの第 1 段。**ノード式（�
   シミュレートを始め（`mode`）、一時停止中なら再開（`pause` は切り替えなので、窓が
   自分で /stats の `paused` / `timeScale` を 0.4 秒ごとに読んでから送る）、■ 停止 =
   エディタへ戻る（エディタの無い起動では出さない = /scene の `editorEnabled`）、
-  速さは `timescale`（1〜0.01x）。**メッセージの段**: イベントアセットの 📨
+  速さは `timescale`（1〜0.01x）。**表の段**: `<table>` のあるシーンで CSV を替える（上の
+  「時系列の表」の次の項）。**メッセージの段**: イベントアセットの 📨
   OnMessage が受ける名前をボタンにする（`event.send`、シミュレート中だけ）。名前の
   無い 📨 があれば名前を打って送る欄も出す。**単独のページとしても開ける**
   （`web/panel.html` + `web/panel-host.js`。Window モードの http://127.0.0.1:<port>/ =
@@ -2407,7 +2438,7 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
 | 節 | 中身 |
 |---|---|
 | `server` | `mode`（web / window / stream / rtsp / xr）・`httpPort`・`streamHost` / `streamPort`・`rtspUrl` |
-| `window` | `fullscreen`（Window モードの窓を全画面で始める。exe 引数 `--fullscreen` / `--windowed` で上書き）・`allCameras`（有効なカメラごとに窓を出す）・`monitors`（カメラ N の窓を出すモニターの番号） |
+| `window` | `fullscreen`（Window モードの窓を全画面で始める。exe 引数 `--fullscreen` / `--windowed` で上書き）・`hideCursor`（全画面で 5 秒動かさないマウスカーソルを消す）・`allCameras`（有効なカメラごとに窓を出す）・`monitors`（カメラ N の窓を出すモニターの番号） |
 | `audio` | `enabled`・`volume`（0〜2）・`muted`・`sink`（Window / OpenXR モードで、このマシンの音声デバイスへ出す音。web モードでは使わない） |
 | `video` | `width` / `height`（偶数）・`fps`・`codec`（h264 / h265 / av1 / vp9）・`encoder`・`bitrate`・`gpuConvert` |
 | `cpu` | `physicsCores` / `renderCores`（"0-11" 形式）・`physicsThreads` |
@@ -2452,7 +2483,8 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
   Alt+F = 全画面、Ctrl を離したらカメラのドラッグは終わる。修飾キーは navigation イベントの
   modifier state（GStreamer 1.22 以降、`NavEvent::ctrl / alt`）とキーの押し離しの両方で見る。
   **窓にはボタンが無いので、ブラウザのボタンに当たるものはキーにも置く**: ← → ↑ ↓ =
-  camera（stepOrbit）、P = pause、R = reset、- / + = 速さ、M = 音のミュート、F11 = 全画面の切替。キー名は
+  camera（stepOrbit）、P = pause、R = reset、- / + = 速さ、M = 音のミュート、F11 = 全画面の切替、
+  O = 表（CSV。地震波形など）を読み込むファイル選択ダイアログ（下の「制御器」の章）。キー名は
   シンクで違う（d3d11 / d3d12 は GetKeyNameText の小文字 = "f11" "num +" "ctrl"。JIS 配列の
   + は ";"、US の = の位置は "^" と出る）ので別名をまとめて受ける。
   **窓はカメラごと**（main の `windows` = `CameraWindow`: カメラ番号・ビュー・VideoStreamer・
@@ -2508,6 +2540,15 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
   Alt+Enter（シンク自身）と F11（navigation のキー → 窓ごとの `WindowInput::fullscreenToggle`
   → 描画ループがその窓の `toggleFullscreen`）。
   全画面のプロパティが無いシンクでは F11 は何もしない（LOGW）。
+  **動かさないマウスカーソルは消す**（config.json の `window.hideCursor`、既定 true。Window /
+  OpenXR モード。`src/streaming/CursorHider`）: 全画面のまま 5 秒、基準の点から 10 px 未満しか
+  動いていなければ消し、10 px 以上動いたら出してそこから数え直す（小さな揺れでは出さない）。
+  描画ループが毎フレーム `VideoStreamer::updateCursor` で見る。全画面かは頼んだかではなく窓の形で
+  判定（Alt+Enter はシンクが自分で切り替える）。px は実際の画面の px（プロセスは拡大率を申告して
+  いないので、読む間だけスレッドの DPI の扱いを替える）。Windows はシンクの窓の手続きに割り込んで
+  WM_SETCURSOR で形を無しにする = 上に開いたファイル選択ダイアログではカーソルが出る。X11 は
+  透明なカーソル（コンパイルも未確認）。確認（Windows 実機・150%）: 5 秒で消える・9 px で出ない・
+  10 px で出る・F11 で窓に戻すと出る・false で消えない・xr 起動（窓に落ちた状態）でも効く。
 - **外部物理プラグイン**（`physics.backend = "plugin"` + `physics.plugin`）: 剛体と接触の計算を
   別の物理エンジンの DLL / .so に任せる（描画・エディタ・イベントは Charon のまま）。約束は
   `src/physics/PhysicsPlugin.h` が唯一の定義（POD 型と素の配列だけの C++ インターフェース +
@@ -3446,7 +3487,13 @@ README）。
   待ち（`param:start` の既定 0）、Space = 待機中だけ揺らし始める、S = `scene:reset` で部屋と家具を
   全部置いた場所へ戻して待機（同じ S で `xr:recenter` も立て、HMD の視点をその場で椅子へ合わせる =
   体験者を座らせてから S。上の「XR カメラ」の章の位置合わせ）。**波形を最後まで流したら、終わってから
-  3 秒で S と同じく待機へ戻る**（`fin`。視点の位置合わせはしない = S だけ）。**待機中は画面を薄暗くして真ん中にロゴ**: Canvas `standby`（camera
+  3 秒で S と同じく待機へ戻る**（`fin`。視点の位置合わせはしない = S だけ）。**波形の CSV は O キーか
+  制御盤で替えられる**（待機中に替えたら次の Space から新しい波形、揺れている間なら `swap` =
+  `increased(table:quake.changes)` で待機へ戻る）。**窓の下に 3 つのボタン**「波形CSVロード」「スタート」
+  「終了」（Canvas `controls` = overlay なので HMD には出ず、窓とブラウザだけ。何をするかは
+  `quake.txt` の `ui:controls:<名前>.clicks`。揺れている間は 3 つとも `visible` で消し、待機で戻す）。確認（Windows
+  実機・Window モードの窓へマウスを送って）: スタートで揺れてボタンが消える（その間は押しても効かない）・S の後にまた
+  押せる・ロードでダイアログ・終了で正常に終わる。OpenXR のミラーの窓では未確認（同じ経路）。**待機中は画面を薄暗くして真ん中にロゴ**: Canvas `standby`（camera
   の板 = 頭の前 0.25 m・2.4 × 2 m で視野を覆う = HMD の目にも出る）の幕 `dim`（黒・不透明度 0.88。
   窓の外のような HDR の明るい所は薄い幕では暗くならないので濃い）と子の `logo`
   （`assets/textures/wizapply_logo.png` = Wizapply のロゴの .ai を Windows.Data.Pdf で描いた PNG）を、
@@ -4856,6 +4903,7 @@ src/
   splat/         ガウシアンスプラッティングの純粋な計算（3DGS の .ply の読み込み = SplatCloud、
                  並べ替えと球面調和の色 = SplatSort。Chrono も Filament も知らない）
   streaming/     HttpServer, WebRtcStreamer（映像 + Opus の音声）, VideoStreamer（GStreamer）,
+                 CursorHider（全画面の窓で動かさないマウスカーソルを消す）,
                  X11Window（Linux の Window モードの窓をモニターへ動かす・全画面にする）,
                  AudioDecode（WAV 以外の音のファイルを GStreamer で復号）,
                  AudioPlayer（Window / OpenXR モードの音をこのマシンの音声デバイスへ出す）
@@ -4883,6 +4931,7 @@ src/
                  MathBridge, RenderBridge, SoftLattice,
                  LibraryFlow / LibraryStatus / SharedAssetFile（グローバルアセットの共用・読込・
                  削除の流れと置き場）, AssetUpload（アセットの取込の振り分け）,
+                 TableImport（時系列の表の CSV を確かめて替える）,
                  UiState / UiOps / UiJson / UiFiles / UiLibraryOps（UI の設計値の持ち主と編集）,
                  UiHit（板・overlay のボタンの当たり。マウスと手のレイが共用）
   components/    EditorComponent, GizmoComponent, PhysicsControlComponent,
@@ -4898,7 +4947,7 @@ src/
                  TerrainComponent（テレインの筆の受け口とカーソル）, ScatterComponent（テレインの
                  散布物の描画）, UiInputComponent / UiPointerInput（UI の選択・編集・ボタン）,
                  UiRenderComponent / UiSelectionFrame（Canvas と選択枠の描画）
-  app/           起動設定（config.json の読み込み = AppConfig）、物理のスレッドのループ（PhysicsLoop）と
+  app/           起動設定（config.json の読み込み = AppConfig）、OS のファイル選択ダイアログ（FileDialog）、物理のスレッドのループ（PhysicsLoop）と
                  エンジンの係の登録（EngineComponents。どちらも本体の main と XR ビューアが共用）
   autogen/       AI によるシーン自動構築（LLM / Meshy の HTTP クライアント・指示文・
                  配置の後始末と、シミュレート中の操作 AI = SceneOperator。Chrono も

@@ -2882,6 +2882,8 @@ inline ChartDesc chartFromJson(const nlohmann::json& j, ChartDesc base) {
 //   time    … 時刻の列の名前。空 = 自動（time / t / sec / s という列があればそれ）
 //   loop    … 終わりまで行ったら頭へ戻る
 //   outside … 範囲の外の値。"hold" = 端の値、"zero" = 0
+//   columns … 見出しの無いファイルの列の名前（空白区切り、左から。"NS EW UD"。1 列多い
+//             ファイルの先頭は時刻の列）。見出しのあるファイルでは使わない
 inline constexpr std::size_t kMaxTables = 32;
 struct TableDesc {
     std::string name;
@@ -2890,7 +2892,21 @@ struct TableDesc {
     std::string time;
     bool loop = false;
     std::string outside = "hold";
+    std::string columns;
 };
+// columns を名前の並びに分ける（空白かカンマ区切り）。
+inline std::vector<std::string> tableColumnNames(const std::string& columns) {
+    std::vector<std::string> out(1);
+    for (const char c : columns) {
+        if (c == ' ' || c == ',' || c == '\t') {
+            if (!out.back().empty()) out.emplace_back();
+        } else {
+            out.back().push_back(c);
+        }
+    }
+    if (out.back().empty()) out.pop_back();
+    return out;
+}
 // 表のファイルとして受ける拡張子（小文字にして比べる）。
 inline bool tableFileExtension(const std::string& file) {
     const std::size_t dot = file.rfind('.');
@@ -2910,6 +2926,7 @@ inline TableDesc clampTable(TableDesc t) {
     t.rate = clampOrFallback(t.rate, 0.0, 1.0e6, 0.0);
     t.time = sanitizeLabel(t.time, 64);
     if (t.outside != "zero") t.outside = "hold";
+    t.columns = sanitizeLabel(t.columns, 400);
     return t;
 }
 inline nlohmann::json toJson(const TableDesc& t) {
@@ -2920,6 +2937,7 @@ inline nlohmann::json toJson(const TableDesc& t) {
     j["time"] = t.time;
     j["loop"] = t.loop;
     j["outside"] = t.outside;
+    j["columns"] = t.columns;
     return j;
 }
 

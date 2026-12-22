@@ -190,6 +190,7 @@ void ControlComponent::onEditorStep(Scene& scene, double dt) {
     vars_.clear();
     asserts_.clear();
     keys_.clear();
+    uiClicks_.clear();
     rays_.clear();
     time_ = 0.0;
     // 次のシミュレート開始で必ず作り直す。
@@ -202,7 +203,8 @@ void ControlComponent::onEditorStep(Scene& scene, double dt) {
 void ControlComponent::onPhysicsStep(Scene& scene, double dt) {
     watchFormulaFiles(scene);
     const std::uint64_t gen = scene.runGeneration();
-    if (gen != generation_) {
+    const bool fresh = gen != generation_;
+    if (fresh) {
         // シミュレートの開始・Reset: 状態（積分・遅延・ジョイントの基準）を捨て、
         // 記録も新しい世代にする。
         generation_ = gen;
@@ -213,6 +215,8 @@ void ControlComponent::onPhysicsStep(Scene& scene, double dt) {
         vars_.clear();
         asserts_.clear();
         keys_.clear();
+        uiClicks_.clear();
+        scene.takeUiClicks();  // 前の走行で押したぶんは数えない
         rays_.clear();
         time_ = 0.0;
         controlVersion_ = ~std::uint64_t(0);
@@ -228,14 +232,16 @@ void ControlComponent::onPhysicsStep(Scene& scene, double dt) {
     }
     // 押されたキー（key:<名前> の回数）。制御器が無くても取り出す（溜めない）。
     for (const auto& k : scene.takeKeyPresses()) keys_[k] += 1.0;
-    // 表（CSV）。一覧かファイルが変わったら、制御器の結び付き（表と列の番号）も
-    // 変わるのでコンパイルし直す。
+    // 押された UI のボタン（前のステップでイベントが取り出したもの）。
+    for (const auto& c : scene.takeUiClicks()) uiClicks_[c] += 1.0;
+    // 表（CSV）。一覧かファイルが変わったら、制御器の結び付き（表と列の番号）を引き直す。
     const std::uint64_t tbv = scene.editor().tableVersion();
     if (tbv != tableVersion_) {
         tableVersion_ = tbv;
-        if (syncTables(scene)) {
-            runtimes_.clear();
-            controlVersion_ = ~std::uint64_t(0);
+        if (syncTables(scene)) rebindTables(scene);
+        // 走行の始めに読んだぶんは「替わった」に数えない（key: の回数と同じく 0 から）。
+        if (fresh) {
+            for (auto& t : tables_) t.changes = 0;
         }
     }
     // パラメータの値（スライダー）。変わったときだけ写す = 毎ステップ
@@ -453,7 +459,8 @@ bool ControlComponent::syncTables(Scene& scene) {
         auto same = std::find_if(tables_.begin(), tables_.end(), [&](const TableRuntime& t) {
             return t.desc.name == d.name && t.desc.file == d.file && t.desc.rate == d.rate &&
                    t.desc.time == d.time && t.desc.loop == d.loop &&
-                   t.desc.outside == d.outside && t.error.empty() && stamp != 0 &&
+                   t.desc.outside == d.outside && t.desc.columns == d.columns &&
+                   t.error.empty() && stamp != 0 &&
                    t.stamp == stamp && t.bytes == bytes;
         });
         if (same != tables_.end()) {
@@ -469,6 +476,13 @@ bool ControlComponent::syncTables(Scene& scene) {
         t.stamp = stamp;
         t.bytes = bytes;
         t.playTime = time_;
+        // 同じ名前の表の中身が替わった: 再生時刻は続け、替わった回数を数える。
+        for (const TableRuntime& old : tables_) {
+            if (old.desc.name != d.name) continue;
+            t.playTime = old.playTime;
+            t.written = old.written;
+            t.changes = old.changes + 1;
+        }
         if (d.file.empty()) {
             t.error = "no file (file must be a .csv / .tsv / .txt path relative to assets/)";
         } else {
@@ -482,6 +496,7 @@ bool ControlComponent::syncTables(Scene& scene) {
                 opt.timeColumn = d.time;
                 opt.loop = d.loop;
                 opt.zeroOutside = d.outside == "zero";
+                opt.columns = ed::tableColumnNames(d.columns);
                 if (!t.data.parse(reinterpret_cast<const char*>(raw.data()), raw.size(), opt,
                                   t.error, t.warnings)) {
                     t.data = ctl::TableData{};
@@ -505,6 +520,34 @@ bool ControlComponent::syncTables(Scene& scene) {
     }
     tables_ = std::move(next);
     return changed;
+}
+
+void ControlComponent::rebindTables(Scene& scene) {
+    for (Runtime& rt : runtimes_) {
+        bool uses = false;
+        for (const auto* list : {&rt.ins, &rt.outs}) {
+            for (const Binding& b : *list) uses = uses || b.ref.source == ctl::Source::Table;
+        }
+        if (!uses) continue;
+        // 前の表についての警告を捨てて、今の表で言い直す（bind が "table:" で始まる文を足す）。
+        rt.warnings.erase(std::remove_if(rt.warnings.begin(), rt.warnings.end(),
+                                         [](const std::string& w) {
+                                             return w.rfind("table:", 0) == 0;
+                                         }),
+                          rt.warnings.end());
+        const std::size_t before = rt.warnings.size();
+        for (auto* list : {&rt.ins, &rt.outs}) {
+            for (Binding& b : *list) {
+                if (b.ref.source != ctl::Source::Table) continue;
+                b.ok = false;
+                b.table = b.tableCol = -1;
+                bind(scene, rt, b, list == &rt.ins);
+            }
+        }
+        for (std::size_t i = before; i < rt.warnings.size(); ++i) {
+            LOGW("control", "controller '%s': %s", rt.desc.formula.c_str(), rt.warnings[i].c_str());
+        }
+    }
 }
 
 // ---- 作り直し -----------------------------------------------------------------
@@ -667,17 +710,22 @@ void ControlComponent::bind(Scene& scene, Runtime& rt, Binding& b, bool sensor) 
             // ui:<Canvas>:<要素>.<性質>。Canvas は名前で引いて番号を覚える（組み直すまで）。
             const std::string canvasName = r.target.substr(0, r.target.find(':'));
             b.uiElement = r.target.substr(r.target.find(':') + 1);
-            const wizengine::ui::PropInfo* info = wizengine::ui::propFromName(r.sub);
+            const wizengine::ui::PropInfo* info =
+                sensor ? nullptr : wizengine::ui::propFromName(r.sub);
             using PT = wizengine::ui::PropType;
-            if (!info || !(info->spec.type == PT::Number || info->spec.type == PT::Int ||
+            if (sensor) {
+                // 読めるのは clicks だけ（parseSensor が見ている）。性質は引かない。
+            } else if (!info || !(info->spec.type == PT::Number || info->spec.type == PT::Int ||
                            info->spec.type == PT::Bool)) {
                 rt.errors.push_back("ui:" + r.target + "." + r.sub +
                                     ": not a number / true-false UI property (visible alpha "
                                     "enabled fontSize outline wrap)");
                 return;
             }
-            b.uiProp = int(info->id);
-            b.uiBool = info->spec.type == PT::Bool;
+            if (info) {
+                b.uiProp = int(info->id);
+                b.uiBool = info->spec.type == PT::Bool;
+            }
             const auto snap = scene.ui().snapshot();
             for (std::size_t i = 0; i < snap.canvases.size(); ++i) {
                 const wizengine::ui::CanvasDesc* c = snap.liveCanvas(int(i));
@@ -762,8 +810,18 @@ void ControlComponent::bind(Scene& scene, Runtime& rt, Binding& b, bool sensor) 
                 const TableRuntime& t = tables_[i];
                 if (t.desc.name != r.target) continue;
                 b.table = int(i);
+                if (!sensor && r.sub == "open") {
+                    b.tableCol = kTableOpen;
+                    b.ok = true;
+                    return;
+                }
                 if (!sensor || r.sub == "time") {
                     b.tableCol = kTableTime;  // 再生時刻は表が読めていなくても持つ
+                    b.ok = true;
+                    return;
+                }
+                if (r.sub == "changes") {
+                    b.tableCol = kTableChanges;
                     b.ok = true;
                     return;
                 }
@@ -777,13 +835,17 @@ void ControlComponent::bind(Scene& scene, Runtime& rt, Binding& b, bool sensor) 
                     b.ok = true;
                     return;
                 }
-                const int col = t.data.column(r.sub);
+                const int col = t.data.findColumn(r.sub);
                 if (col < 0) {
                     std::string list;
                     for (const auto& n : t.data.columns()) list += (list.empty() ? "" : " ") + n;
                     rt.warnings.push_back(label + "." + r.sub + ": no such column - reads 0 "
                                           "(columns: " + list + " time duration)");
                     return;
+                }
+                if (t.data.column(r.sub) < 0) {
+                    rt.warnings.push_back(label + "." + r.sub + ": using the column \"" +
+                                          t.data.columns()[std::size_t(col)] + "\"");
                 }
                 b.tableCol = col;
                 b.ok = true;
@@ -1005,12 +1067,16 @@ double ControlComponent::readSensor(Scene& scene, const Binding& b) {
             return in.handbrake;
         }
         case ctl::Source::Scene: return 0.0;  // アクチュエータだけ
-        case ctl::Source::Ui: return 0.0;     // アクチュエータだけ
+        case ctl::Source::Ui: {
+            const auto it = uiClicks_.find({b.uiCanvas, b.uiElement});
+            return it == uiClicks_.end() ? 0.0 : it->second;
+        }
         case ctl::Source::Table: {
             if (std::size_t(b.table) >= tables_.size()) return 0.0;
             const TableRuntime& t = tables_[std::size_t(b.table)];
             if (b.tableCol == kTableTime) return t.playTime;
             if (b.tableCol == kTableDuration) return t.data.duration();
+            if (b.tableCol == kTableChanges) return double(t.changes);
             return t.data.sample(b.tableCol, t.playTime);
         }
         case ctl::Source::Air:
@@ -1251,6 +1317,8 @@ void ControlComponent::applyOutputs(Scene& scene, Runtime& rt, double dt) {
                 if (prev <= 0.5 && v > 0.5) {
                     if (what == "xr.recenter") {
                         scene.requestHmdRecenter();
+                    } else if (what == "app.quit") {
+                        scene.requestQuit();
                     } else if (what == "pause" || (what == "stop" && !scene.editorEnabled())) {
                         scene.postCommand(0, {{"cmd", "pause"}, {"paused", true}});
                     } else if (what == "stop") {
@@ -1278,6 +1346,15 @@ void ControlComponent::applyOutputs(Scene& scene, Runtime& rt, double dt) {
                 break;
             }
             case ctl::Source::Table:
+                if (b.tableCol == kTableOpen) {
+                    // 立ち上がりで 1 回、CSV を選ぶダイアログを頼む（開くのは main のループ）。
+                    if ((!b.applied || b.lastApplied <= 0.5) && v > 0.5) {
+                        scene.requestTableDialog(b.ref.target);
+                    }
+                    b.applied = true;
+                    b.lastApplied = v;
+                    break;
+                }
                 // 再生時刻。すぐ入れる = 後の制御器が同じステップで読む（var: と同じ）。
                 if (std::size_t(b.table) < tables_.size()) {
                     tables_[std::size_t(b.table)].playTime = v;

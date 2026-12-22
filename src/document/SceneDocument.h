@@ -243,14 +243,16 @@
 //                                    ... 制御盤のグラフ。signals は「計算式/入出力の
 //                                        名前」の並び、span は表示幅 (s、0 = 全部)
 //       <table name="quake" file="data/quake.csv" rate="100" time="" loop="false"
-//              outside="hold"/>
+//              outside="hold" columns=""/>
 //                                    ... 時系列の表（CSV）。式からはセンサ
 //                                        table:<name>.<列名> で、再生時刻の値を線形
 //                                        補間して読む（読み手は control/TableData）。
 //                                        file は assets/ 相対の .csv / .tsv / .txt、
 //                                        rate = サンプリング周波数 Hz（0 = 自動）、
 //                                        time = 時刻の列の名前（空 = 自動）、outside =
-//                                        範囲の外の値（hold = 端の値 / zero = 0）
+//                                        範囲の外の値（hold = 端の値 / zero = 0）、
+//                                        columns = 見出しの無いファイルの列の名前
+//                                        （空白区切り。例 "NS EW UD"）
 //     </control>
 //   </wizengine>
 //

@@ -2563,6 +2563,7 @@ xml::Element toXml(const SceneDocument& doc) {
             if (!t.time.empty()) e.set("time", t.time);
             if (t.loop != d.loop) e.setBool("loop", t.loop);
             if (t.outside != d.outside) e.set("outside", t.outside);
+            if (!t.columns.empty()) e.set("columns", t.columns);
             ctl.append(std::move(e));
         }
         for (const auto& t : doc.transmissions) {
@@ -3137,6 +3138,7 @@ SceneDocument fromXml(const xml::Element& root,
             t.time = e->attr("time");
             t.loop = e->boolean("loop", t.loop);
             if (e->has("outside")) t.outside = e->attr("outside");
+            t.columns = e->attr("columns");
             const std::string label = "<table name=\"" + t.name + "\">";
             if (sanitizeEventName(t.name) != t.name || t.name.empty()) {
                 warn(label + ": the name must be letters, digits, _ and - - ignored");

@@ -45,6 +45,8 @@ struct AppConfig {
     // Window モード（server.mode = window）の窓。
     struct Window {
         bool fullscreen = false;  // 起動時に全画面（F11 / Alt+Enter で切り替え）
+        // 全画面の間、5 秒動かさないマウスカーソルを消す（10 px 以上動いたら出す）。
+        bool hideCursor = true;
         // シーンの有効なカメラごとに窓を出す（false = カメラ 0 の窓だけ）。
         bool allCameras = true;
         // カメラ N の窓を出すモニターの番号 = monitors[N]（1 = 主モニター、2.. = 残りを

@@ -47,7 +47,9 @@
         if (isIn) {
           const hit = loaded.find((x) => x.name === t.name);
           for (const c of (hit && hit.columns) || []) out.push('table:' + t.name + '.' + c);
-          out.push('table:' + t.name + '.duration');
+          out.push('table:' + t.name + '.duration', 'table:' + t.name + '.changes');
+        } else {
+          out.push('table:' + t.name + '.open');
         }
         out.push('table:' + t.name + '.time');
       }

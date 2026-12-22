@@ -20,17 +20,25 @@
 # （下の ui:standby:dim.visible。Canvas "standby" は頭の前に付いてくる板 = HMD にも出る）。
 # キーの回数は開始・Reset で 0 に戻るので、delay の最初の値 0 と揃う（Reset の直後に押した
 # ことにならない）。状態は制御盤の「地震」スイッチ（param:start）そのもの。
-go = increased(key:space)        # 押した瞬間（標準ライブラリ: 前の評価より増えた）
+# 窓の下のボタン（Canvas "controls" = 映像への重ね描きなので HMD には出ない）の「スタート」は
+# Space と同じ、「波形CSVロード」はファイル選択ダイアログ（O キーと同じ）、「終了」はアプリの終了。
+go = max(increased(key:space), increased(ui:controls:start.clicks))  # 押した瞬間（前の評価より増えた）
+table:quake.open = increased(ui:controls:load.clicks)
+app:quit = increased(ui:controls:quit.clicks)
 halt = increased(key:s)
 # 波形を最後まで流したら（終わってから 3 秒 = 揺れの名残りと物が落ち着くのを見せてから）S と同じく
 # 最初の状態へ戻して待機。duration が 0（CSV が読めない）のときは戻さない（Reset を繰り返さない）。
 # t は下で進める再生の時計（ここで読むのは前のステップの値）。
 fin = on * (table:quake.duration > 0) * (t > table:quake.duration + 3)
-scene:reset = max(halt, fin)
+# 揺れている間に CSV を替えたら（窓の O キー・制御盤）、S と同じく最初へ戻して待機。前の波形の
+# 途中の時刻から新しい波形へ飛ばない（待機中に替えたときは何もしない = 次の Space で新しい波形）。
+swap = on * increased(table:quake.changes)
+back = max(halt, max(fin, swap))
+scene:reset = back
 # HMD の視点もその場で椅子へ合わせる（今の頭の位置と向き → cam0 の足元と正面。体験者を座らせて
 # 正面を向いてもらってから S。STAGE の原点はプレイエリアの中心なので、合わせないとずれる）
 xr:recenter = halt
-param:start = select(max(halt, fin), 0, select(go, 1, param:start))
+param:start = select(back, 0, select(go, 1, param:start))
 
 on = param:start > 0.5
 amp = param:gain * on
@@ -46,6 +54,10 @@ ay = 0.01 * amp * param:vertical * table:quake.UD
 # 待機中は画面を薄暗くしてロゴ（幕とロゴ）を出し、動く物を全部その場で止める（積み重なった
 # 小物が接触の解き残しで細かく震えるのを止める。待機は Reset の直後 = 置いた姿勢のまま）。
 ui:standby:dim.visible = 1 - on
+# ボタンも待機中だけ出す（スタートで消え、待機に戻ると出る。消えている間は押せない）。
+ui:controls:load.visible = 1 - on
+ui:controls:start.visible = 1 - on
+ui:controls:quit.visible = 1 - on
 scene:freeze = 1 - on
 
 # ω0 = 2 π × 0.08 Hz = 0.5027 rad/s、ζ = 0.7

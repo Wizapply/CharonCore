@@ -162,7 +162,7 @@ def scene_files(scene: Path) -> set[str]:
 
 CONFIG = {
     "server": {"mode": "xr"},
-    "window": {"fullscreen": False, "allCameras": False},
+    "window": {"fullscreen": False, "hideCursor": True, "allCameras": False},
     "audio": {"enabled": True, "volume": 1.0, "muted": False, "sink": "autoaudiosink"},
     "log": {"level": "warn"},
     "sharedMemory": {"enabled": False, "name": "CharonCore"},
@@ -212,10 +212,18 @@ README = """Charon Core - 地震体験（earthquake）
   start.bat         HMD（OpenXR）で起動します。HMD が見つからないときは窓で動きます。
   start_window.bat  モニターの窓で起動します（HMD を使わない確認用）。
 {simvr_readme}
+■ 操作（窓の下のボタン。HMD には映りません）
+  波形CSVロード / スタート / 終了
+  揺れている間はボタンが消えます。S キーで待機に戻ると、また出ます。
+
 ■ 操作（キーボード。窓にフォーカスがあるとき）
   Space  地震を始める（待機中のみ）
   S      最初の状態へ戻して待機する（地震を最後まで流したときも自動で戻ります）
+  O      地震波形の CSV を選んで読み込む（待機中に替えて、Space で始めます）
+         気象庁の強震波形の CSV（NS, EW, UD、単位 gal）がそのまま使えます。
+         起動し直すと元の波形に戻ります。
   Alt+F / F11  全画面の切り替え（窓）   M  音のミュート
+  全画面のときは、マウスを 5 秒動かさないとカーソルが消えます。動かすと出ます。
   最後の窓を閉じると終了します。
 
 ■ 必要なもの
@@ -229,6 +237,7 @@ README = """Charon Core - 地震体験（earthquake）
 
 ■ 設定
   config.json（音量・ログなど）。書いていない項目は既定値で動きます。
+  カーソルを消したくないときは、"hideCursor" を false にしてください。
 
 ■ ライセンス
   licenses/ を参照してください。

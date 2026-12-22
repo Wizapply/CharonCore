@@ -810,7 +810,8 @@ if(WIN32)
     # Filament's GL loader (bluegl) calls into Windows OpenGL/GDI; ws2_32 for httplib.
     # shlwapi: utils::Path (pulled in by gltfio) calls PathIsRelative.
     # shell32: SHFileOperationW (src/core/Trash.cpp, the recycle bin).
-    target_link_libraries(CharonCore PRIVATE opengl32 gdi32 user32 ws2_32 shlwapi shell32)
+    # ole32: the file open dialog (src/app/FileDialog.cpp).
+    target_link_libraries(CharonCore PRIVATE opengl32 gdi32 user32 ws2_32 shlwapi shell32 ole32)
 endif()
 
 # ---------------------------------------------------------------------------

@@ -16,7 +16,7 @@
        * 家具・小物は 1 個ずつ剛体（質量は実物の目安）。固定していないので、揺れが強ければ
          滑る・倒れる・棚から落ちる。マウス（HMD なら握りボタン）で掴める。
        * 波形は <control><table name="quake"> の CSV（列 NS / EW / UD、gal、100 Hz。気象庁の
-         強震波形 CSV と同じ書式）。file を差し替えれば別の地震になる。同梱の
+         強震波形 CSV と同じ書式）。窓の O キーか制御盤で別の CSV に替えられる。同梱の
          data/quake_sample.csv は samples/earthquake/gen_wave.py が作った**合成波**
          （計測震度 6.2 = 震度 6 強。観測記録ではない）。
        * 操作: Space = スタート（待機中だけ）、S = 部屋と家具を全部戻して待機（画面を薄暗くしてロゴ）。
@@ -98,6 +98,20 @@
       <image id="2" parent="1" name="logo" anchor="0.5 0.5 0.5 0.5" pivot="0.5 0.5" size="170 45" file="textures/wizapply_logo.png"/>
     </canvas>
 
+    <!-- 操作のボタン（overlay = 映像への重ね描き。窓・ブラウザにだけ出て、HMD の目には出ない）。
+         何をするかは quake の式が決める（ui:controls:<名前>.clicks）。 -->
+    <canvas name="controls" order="10">
+      <button id="1" name="load" anchor="0.5 1 0.5 1" pivot="0.5 1" pos="-300 -36" size="280 68"
+              text="波形CSVロード" fontSize="30" align="center" color="0.05 0.07 0.1 0.9"
+              hover="0.12 0.17 0.25 0.95" pressed="0.02 0.03 0.05 0.95" textColor="0.9 0.93 1 1"/>
+      <button id="2" name="start" anchor="0.5 1 0.5 1" pivot="0.5 1" pos="0 -36" size="280 68"
+              text="スタート" fontSize="32" align="center" color="0.06 0.32 0.14 0.95"
+              hover="0.1 0.46 0.2 1" pressed="0.03 0.2 0.08 1" textColor="1 1 1 1"/>
+      <button id="3" name="quit" anchor="0.5 1 0.5 1" pivot="0.5 1" pos="300 -36" size="280 68"
+              text="終了" fontSize="32" align="center" color="0.3 0.04 0.04 0.95"
+              hover="0.48 0.07 0.07 1" pressed="0.18 0.02 0.02 1" textColor="1 1 1 1"/>
+    </canvas>
+
     <!-- 部屋: 重力を切った重い剛体（質量は上限の 100 t = 家具の重さや反力でほとんど
          動じない）。制御器 quake が力で揺らすので、質量を変えたら quake.txt の M も直す。
          ジョイント（直動モータ 3 本の鎖）で動かす方式は、反復ソルバが重い鎖を解ききれず
@@ -125,7 +139,7 @@
 
   <control>
     <!-- 地震波形（加速度の CSV）。列は見出しの名前（NS / EW / UD）で引く。 -->
-    <table name="quake" file="{{WAVE_FILE}}" outside="zero"/>
+    <table name="quake" file="{{WAVE_FILE}}" outside="zero" columns="NS EW UD"/>
     <controller formula="quake" period="0"/>
     <param name="start" value="0" min="0" max="1" step="1" label="地震（Space でスタート・S でリセットして待機）"/>
     <param name="gain" value="1" min="0" max="2" step="0.05" label="揺れの倍率（1 = 波形のまま）"/>

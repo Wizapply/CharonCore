@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -97,6 +98,7 @@ VideoStreamer::VideoStreamer(OutputMode mode, int width, int height, int fps,
     appsrc_ = gst_bin_get_by_name(GST_BIN(pipeline_), "src");
     if (mode == OutputMode::Window) {
         title_ = window.title;
+        hideCursor_ = window.hideCursor;
         videosink_ = gst_bin_get_by_name(GST_BIN(pipeline_), "vsink");
         fullscreenProp_ =
             videosink_ &&
@@ -441,6 +443,24 @@ void VideoStreamer::maintainWindow() {
     }
     if (fullscreenPending_) applyFullscreen();
 #endif
+}
+
+void VideoStreamer::updateCursor() {
+    if (!hideCursor_) return;
+    const bool was = cursorIdle_.hidden();
+    const auto now = std::chrono::steady_clock::now();
+    int x = 0, y = 0;
+#ifdef _WIN32
+    namespace st = wizengine::streaming;
+    if (!hwnd_ || !IsWindow(static_cast<HWND>(hwnd_)) || !st::cursorPosition(x, y)) return;
+    const bool hide = cursorIdle_.update(st::isFullscreenWindow(hwnd_), x, y, now);
+    if (hide != was) st::setWindowCursorHidden(hwnd_, hide);
+#else
+    if (!x11_ || !xwin_ || !x11_->pointer(xwin_, x, y)) return;
+    const bool hide = cursorIdle_.update(x11_->isFullscreen(xwin_), x, y, now);
+    if (hide != was) x11_->setCursorHidden(xwin_, hide);
+#endif
+    if (hide != was) LOGD("video", "mouse cursor %s", hide ? "hidden (idle)" : "shown");
 }
 
 bool VideoStreamer::pollError(std::string& why) {

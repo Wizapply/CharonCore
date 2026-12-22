@@ -217,8 +217,22 @@ bool TableData::parse(const char* data, std::size_t size, const TableOptions& op
             if (lastPreambleB) splitLine(lastPreambleB, lastPreambleE, headerFields);
             names_.resize(width);
             const bool haveHeader = headerFields.size() == width;
+            // 見出しの無いファイル: 文書が決めた列の名前（1 列多ければ先頭は時刻の列）。
+            const std::size_t given = options.columns.size();
+            const bool useGiven = !haveHeader && given > 0 && (given == width || given + 1 == width);
+            const std::size_t lead = useGiven ? width - given : 0;
             for (std::size_t i = 0; i < width; ++i) {
-                std::string name = haveHeader ? cleanName(headerFields[i]) : std::string();
+                std::string name;
+                if (haveHeader) {
+                    name = cleanName(headerFields[i]);
+                } else if (useGiven) {
+                    if (i < lead) {
+                        name = "time";
+                    } else {
+                        const std::string& g = options.columns[i - lead];
+                        name = cleanName(Field{g.data(), g.data() + g.size()});
+                    }
+                }
                 bool blank = true;
                 for (const char c : name) blank = blank && c == '_';
                 if (blank) name = "c" + std::to_string(i + 1);
@@ -308,6 +322,40 @@ int TableData::column(const std::string& name) const {
         if (lower(names_[i]) == want) return int(i);
     }
     return -1;
+}
+
+int TableData::findColumn(const std::string& name) const {
+    const int exact = column(name);
+    if (exact >= 0) return exact;
+    std::string want;
+    for (const char c : lower(name)) {
+        if (c != '_') want.push_back(c);
+    }
+    // 1 文字の名前は語の並びでは探さない（"x" が "acc_x" にも "pos_x" にも当たる）。
+    if (want.size() < 2) return -1;
+    int found = -1;
+    for (std::size_t i = 0; i < names_.size(); ++i) {
+        std::vector<std::string> words(1);
+        for (const char c : lower(names_[i])) {
+            if (c == '_') {
+                if (!words.back().empty()) words.emplace_back();
+            } else {
+                words.back().push_back(c);
+            }
+        }
+        bool hit = false;
+        for (std::size_t a = 0; a < words.size() && !hit; ++a) {
+            std::string joined;
+            for (std::size_t b = a; b < words.size() && joined.size() < want.size(); ++b) {
+                joined += words[b];
+                hit = hit || joined == want;
+            }
+        }
+        if (!hit) continue;
+        if (found >= 0) return -1;  // どちらか決められない
+        found = int(i);
+    }
+    return found;
 }
 
 double TableData::sample(int column, double t) const {

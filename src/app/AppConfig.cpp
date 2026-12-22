@@ -242,6 +242,7 @@ bool parseAppConfig(const std::string& text, AppConfig& cfg,
 
     // ---- window ----
     r.boolean("window.fullscreen", cfg.window.fullscreen);
+    r.boolean("window.hideCursor", cfg.window.hideCursor);
     r.boolean("window.allCameras", cfg.window.allCameras);
     r.intList("window.monitors", cfg.window.monitors, 0, 16, 0);
 

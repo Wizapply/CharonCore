@@ -51,6 +51,7 @@
 #include "components/TerrainComponent.h"
 #include "components/ControlComponent.h"
 #include "control/FormulaTools.h"
+#include "control/TableData.h"
 #include "components/ClothComponent.h"
 #include "components/SharedMemoryComponent.h"
 #include "components/EffectsComponent.h"
@@ -64,6 +65,7 @@
 #include "app/AppConfig.h"
 #include "app/BatchRun.h"
 #include "app/EngineComponents.h"
+#include "app/FileDialog.h"
 #include "app/PhysicsLoop.h"
 #include "app/XrControllerModels.h"
 #include "autogen/AiConfig.h"
@@ -78,6 +80,7 @@
 #include "scene/Scene.h"
 #include "scene/AssetFolders.h"
 #include "scene/AssetUpload.h"
+#include "scene/TableImport.h"
 #include "physics/ModelImport.h"
 #include "core/Stats.h"
 #include "streaming/VideoStreamer.h"
@@ -131,6 +134,56 @@ std::string formulaToolsHandler(const std::string& op, const std::string& name,
         return ctl::formulaLibraryWriteJson(name, body);
     }
     return "{}";
+}
+
+// 制御盤の「CSV を選ぶ」（POST /table）。assets/data/ へ書くので、エディタのある起動では
+// エディタカメラのページだけ（allowed）。Window / OpenXR モードの制御盤からは受ける。
+std::string tableUploadHandler(Scene& scene, bool allowed, const std::string& table,
+                               const std::string& file, const std::string& body, int& status) {
+    nlohmann::json reply;
+    if (!allowed) {
+        status = 403;
+        reply["ok"] = false;
+        reply["error"] = "CSV の取込はエディタカメラのページからだけできます";
+        return wizengine::jsonDumpLenient(reply);
+    }
+    const auto r = wizengine::tableimport::importBytes(scene.editor(), table, file, body);
+    scene.editor().setStatus(r.message);
+    if (!r.ok) status = 400;
+    reply["ok"] = r.ok;
+    reply["file"] = r.file;
+    reply[r.ok ? "message" : "error"] = r.message;
+    return wizengine::jsonDumpLenient(reply);
+}
+
+// 窓の O キーと制御器の table:<名前>.open（UI の「波形CSVロード」など）: ファイル選択ダイアログで
+// CSV を選び、シーンの表（<control><table>）を替える。only = 表の名前（空 = ダイアログで選ばせる）。
+// 確かめと写しはダイアログのスレッドで（描画も物理も止めない）。だめな理由はダイアログが
+// 出して、もう一度選ばせる。
+void openTableDialog(Scene& scene, FileDialog& dialog, const std::string& only = {}) {
+    auto tables = scene.editor().tables();
+    if (!only.empty()) {
+        tables.erase(std::remove_if(tables.begin(), tables.end(),
+                                    [&](const auto& t) { return t.name != only; }),
+                     tables.end());
+    }
+    if (tables.empty()) {
+        LOGW("control", "this scene has no <control><table> to load a CSV into");
+        return;
+    }
+    FileDialog::Options opt;
+    opt.title = "表（CSV）を読み込む";
+    opt.filterLabel = "表 (*.csv; *.tsv; *.txt)";
+    opt.filterPattern = "*.csv;*.tsv;*.txt";
+    opt.folder = wizengine::assetPath("data");
+    opt.choiceLabel = "読み込む表";
+    for (const auto& t : tables) opt.choices.push_back(t.name);
+    dialog.open(std::move(opt), [&scene, tables](const std::string& path, std::size_t choice) {
+        const auto r = wizengine::tableimport::importFile(
+            scene.editor(), choice < tables.size() ? tables[choice].name : std::string(), path);
+        scene.editor().setStatus(r.message);
+        return r.ok ? std::string() : r.message;
+    });
 }
 
 void installStopHandler() {
@@ -662,6 +715,9 @@ int run(int argc, char** argv) {
         std::unique_ptr<VideoStreamer> streamer;  // 閉じた窓は null
         std::shared_ptr<WindowInput> input;
     };
+    // 窓の O キーのファイル選択ダイアログ（自分のスレッドで開く）。窓より先に宣言 = 後に
+    // 壊れる（窓のスレッドが open を呼ぶ）。壊すと開いているダイアログを閉じて待つ。
+    FileDialog tableDialog;
     std::vector<CameraWindow> windows;
     // 窓のタイトル（「Charon Core - シーン名」、窓が 2 つ以上なら「 - Camera N」を足す = 窓を
     // タイトルで探すので別々の文字列にする）。イベントでシーンを切り替えたら付け直す
@@ -890,6 +946,14 @@ int run(int argc, char** argv) {
                 return wizengine::editor::audioClipAllowed(file);
             });
 
+            ep->http->setTableHandler([&scene, camIndex](const std::string& table,
+                                                         const std::string& file,
+                                                         const std::string& body, int& status) {
+                return tableUploadHandler(
+                    scene, scene.editorEnabled() && camIndex == scene.editorCamera(), table, file,
+                    body, status);
+            });
+
             // アセットの取込（アセットパネルの「📥 アセットを取込」・ドロップ）。assets/ へ
             // 書くのは HTTP のスレッド（Chrono も Filament も触らない）、一覧の取り直しは
             // EditorState のロックの下。置いた後の配置・取込（URDF）はブラウザが
@@ -1010,6 +1074,7 @@ int run(int argc, char** argv) {
             WindowOptions winOpts;
             winOpts.title = windowTitle(windowScene, cam, windowTitleMulti);
             winOpts.fullscreen = cfg.window.fullscreen;
+            winOpts.hideCursor = cfg.window.hideCursor;
             if (cam < cfg.window.monitors.size()) winOpts.monitor = cfg.window.monitors[cam];
             w.streamer = std::make_unique<VideoStreamer>(outputMode, kWidth, kHeight, kFps,
                                                          std::string(), 0, winOpts);
@@ -1056,7 +1121,9 @@ int run(int argc, char** argv) {
     // 制御盤の値・Play / Pause・速さ・Reset・運転・メッセージはカメラ 0 のコマンドとして
     // 入る（web モードの /cam0/ と同じ口。edit.* はパラメータの値だけが通る）。
     if (outputMode == OutputMode::Window) {
-        listener = std::make_unique<HttpListener>(wizengine::findFreePortRun(httpPort, 1));
+        // 受ける本文でいちばん大きいのは制御盤が送る CSV（POST /table）。
+        listener = std::make_unique<HttpListener>(wizengine::findFreePortRun(httpPort, 1),
+                                                  wizengine::control::TableData::kMaxBytes + 4096);
         controlHttp = std::make_unique<HttpServer>("assets/web");
         controlHttp->setIndexPage("panel.html");
         controlHttp->setStatsProvider([&] {
@@ -1110,6 +1177,10 @@ int run(int argc, char** argv) {
                                         const std::string& body) {
             return formulaToolsHandler(op, name, body, false);  // Window モードにエディタは無い
         });
+        controlHttp->setTableHandler([&scene](const std::string& table, const std::string& file,
+                                              const std::string& body, int& status) {
+            return tableUploadHandler(scene, true, table, file, body, status);
+        });
         listener->mount(*controlHttp, "/cam0");
 
         // 窓のキー / マウス（GStreamer のスレッドから来る）→ その窓のカメラのコマンド。
@@ -1123,7 +1194,8 @@ int run(int argc, char** argv) {
         // 窓にはボタンが無いので、ブラウザのボタンに当たるものをキーにも置く:
         //   F11 / Alt+Enter … 全画面、P … 一時停止 / 再開、R … 最初から、
         //   - / + … 時間の速さ（1 / 0.5 / 0.25 / 0.1 / 0.05 / 0.02 / 0.01）、
-        //   ← → ↑ ↓ … カメラを回す
+        //   ← → ↑ ↓ … カメラを回す、O（Ctrl+O でも）… 表（CSV。地震波形など）を読み込む
+        //   ファイル選択ダイアログ
         // XR カメラ（一人称）の窓は運転の代わりに W / S / A / D = 歩く、Q / E = 回る、
         //   Space / C = 上下（fly）、Shift = 走る、Ctrl 無しの右ドラッグ = 見回す。
         // キー名はシンク（d3d11 / d3d12 / ximage …）で違うので、別名もまとめて受ける。
@@ -1132,8 +1204,8 @@ int run(int argc, char** argv) {
         for (auto& cw : windows) {
         const auto win = cw.input;
         wizengine::streaming::AudioPlayer* const player = audioPlayer.get();
-        cw.streamer->setNavigationHandler([&scene, &tuning, &audioEar, player, win, videoW,
-                                           videoH](const NavEvent& e) {
+        cw.streamer->setNavigationHandler([&scene, &tuning, &audioEar, &tableDialog, player, win,
+                                           videoW, videoH](const NavEvent& e) {
             // この窓のカメラ（XR モードのミラーはシーンの切り替えで変わることがある）。
             const std::size_t cam = win->camera.load();
             // 音の耳 = 最後に操作した（キーかボタンを押した）窓のカメラ。
@@ -1235,6 +1307,19 @@ int run(int argc, char** argv) {
                             post({{"cmd", "key"}, {"key", kname}});
                         }
                     }
+                }
+                if (down && !alt && is({"o"})) {
+                    // ダイアログへフォーカスが移ると、押しているキーを離した知らせは窓に
+                    // 届かない。押しっぱなしに見えないように、ここで全部離したことにする。
+                    win->heldKeys.clear();
+                    win->ctrlKey = win->shiftKey = false;
+                    win->w = win->s = win->a = win->d = win->space = false;
+                    win->q = win->e = win->c = false;
+                    if (xrWalking()) sendXr();
+                    else sendDrive();
+                    endPointer();
+                    openTableDialog(scene, tableDialog);
+                    return;
                 }
                 // 離した移動キーは修飾キーに関係なく下ろす（ブラウザの driveKey / xr.js と
                 // 同じ）。Ctrl（カメラのドラッグ）や Alt を押している間に W を離すと、下の
@@ -1410,7 +1495,7 @@ int run(int argc, char** argv) {
         LOGI("app", "window input (same as the browser): drag = grab, Ctrl+drag = orbit, "
                     "Ctrl+right drag = pan, wheel = zoom, W/S/A/D drive, Space handbrake, "
                     "Alt+F / F11 / Alt+Enter fullscreen; window only: arrows camera, "
-                    "P pause, R reset, -/+ speed; XR camera: W/S/A/D walk, Q/E turn, "
+                    "P pause, R reset, -/+ speed, O load a CSV into the scene's table; XR camera: W/S/A/D walk, Q/E turn, "
                     "Space/C up/down (fly), Shift run, right drag look");
     }
     for (std::size_t i = 0; i < endpoints.size(); ++i) {
@@ -1559,6 +1644,7 @@ int run(int argc, char** argv) {
                     LOGW("video", "this video sink has no fullscreen mode");
                 }
                 w.streamer->maintainWindow();
+                w.streamer->updateCursor();
                 std::string why;
                 if (w.streamer->pollError(why)) {
                     LOGI("app", "window of camera %zu closed (%s)", w.cam, why.c_str());
@@ -1566,6 +1652,14 @@ int run(int argc, char** argv) {
                     continue;
                 }
                 ++open;
+            }
+            // 制御器（UI のボタンなど）の頼み: CSV を選ぶダイアログ・アプリの終了。
+            std::string table;
+            if (scene.takeTableDialogRequest(table)) openTableDialog(scene, tableDialog, table);
+            if (scene.takeQuitRequest()) {
+                LOGI("app", "quit requested by the scene (app:quit) - shutting down");
+                g_run = 0;
+                break;
             }
             // 耳にしていた窓を閉じたら、開いている最初の窓のカメラを耳にする。
             if (audioOut && !xrOn) {
@@ -1582,6 +1676,17 @@ int run(int argc, char** argv) {
                 LOGI("app", "all video windows closed - shutting down");
                 g_run = 0;
                 break;
+            }
+        }
+
+        // 窓の無い起動（web モードなど）では、どちらもこのマシンの画面に出す物が無いので断る。
+        if (windows.empty()) {
+            std::string table;
+            if (scene.takeTableDialogRequest(table)) {
+                scene.editor().setStatus("CSV は制御盤の「表（CSV）」から選んでください");
+            }
+            if (scene.takeQuitRequest()) {
+                scene.editor().setStatus("アプリの終了は Window / OpenXR モードだけで使えます");
             }
         }
 

@@ -834,6 +834,18 @@ void EditorState::setTables(std::vector<wizengine::editor::TableDesc> list) {
     tableVersion_.fetch_add(1);
 }
 
+bool EditorState::setTableFile(const std::string& name, const std::string& file) {
+    if (!wizengine::editor::tableFileAllowed(file)) return false;
+    std::lock_guard<std::mutex> lk(mutex_);
+    for (auto& t : tables_) {
+        if (t.name != name) continue;
+        t.file = file;
+        tableVersion_.fetch_add(1);
+        return true;
+    }
+    return false;
+}
+
 // ---- 遊星歯車式 AT ---------------------------------------------------------------
 std::vector<wizengine::transmission::AtDesc> EditorState::transmissions() const {
     std::lock_guard<std::mutex> lk(mutex_);

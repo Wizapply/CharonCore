@@ -348,6 +348,9 @@ public:
     // ControlComponent（tableVersion が変わったときと、シミュレートの開始）。
     std::vector<wizengine::editor::TableDesc> tables() const;
     void setTables(std::vector<wizengine::editor::TableDesc> list);
+    // 1 つの表のファイルだけを替える（どのスレッドからでも。scene/TableImport が使う）。同じ
+    // ファイルでも版を進める = 中身が変わっていれば読み直す。その名前の表が無ければ false。
+    bool setTableFile(const std::string& name, const std::string& file);
     std::uint64_t tableVersion() const { return tableVersion_.load(); }
 
     // 遊星歯車式 AT（文書の <transmission>）。書くのは物理スレッド（読込・XML の適用）、

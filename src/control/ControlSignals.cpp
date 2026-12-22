@@ -189,7 +189,7 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
         out = SignalRef{Source::Key, kname, Quantity::None, ""};
         return true;
     }
-    if (!sensor && kind == "ui") {
+    if (kind == "ui") {
         // ui:<Canvas>:<要素>.<性質>。名前（英数字と _ -）は . を含まないので、最後の . の後が性質。
         // 性質の種類（数 / 真偽）と Canvas・要素があるかは制御器を組むとき（ControlComponent）。
         const std::string rest = name.substr(name.find(':') + 1);
@@ -198,10 +198,24 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
         if (dot == std::string::npos || colon == std::string::npos || colon == 0 ||
             colon + 1 >= dot || dot + 1 >= rest.size() ||
             rest.find(':', colon + 1) != std::string::npos) {
-            error = "\"" + name + "\": needs ui:<canvas>:<element>.<property> (visible alpha enabled ...)";
+            error = "\"" + name + "\": needs ui:<canvas>:<element>." +
+                    (sensor ? "clicks" : "<property> (visible alpha enabled ...)");
+            return false;
+        }
+        if (sensor && rest.substr(dot + 1) != "clicks") {
+            error = "\"" + name + "\": only ui:<canvas>:<button>.clicks can be read";
             return false;
         }
         out = SignalRef{Source::Ui, rest.substr(0, dot), Quantity::None, rest.substr(dot + 1)};
+        return true;
+    }
+    if (!sensor && kind == "app") {
+        // アプリへの頼みごと。いまは終了だけ（scene: と同じく Source::Scene で運ぶ）。
+        if (name.substr(name.find(':') + 1) != "quit") {
+            error = "\"" + name + "\": unknown app actuator (app:quit)";
+            return false;
+        }
+        out = SignalRef{Source::Scene, "app.quit", Quantity::None, ""};
         return true;
     }
     if (!sensor && kind == "scene") {
@@ -315,13 +329,13 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
     }
     if (kind == "table") {
         // 列名は CSV の中身で決まるので、ここでは形だけ見る。本当にあるかは制御器を
-        // 組むとき（ControlComponent が control/TableData で引く）。書けるのは time だけ。
+        // 組むとき（ControlComponent が control/TableData で引く）。書けるのは time と open だけ。
         if (target.empty() || qty.empty()) {
-            error = "\"" + name + "\": needs table:<name>.<column> (or .time / .duration)";
+            error = "\"" + name + "\": needs table:<name>.<column> (or .time / .duration / .changes)";
             return false;
         }
-        if (!sensor && qty != "time") {
-            error = "\"" + name + "\": only table:<name>.time can be written";
+        if (!sensor && qty != "time" && qty != "open") {
+            error = "\"" + name + "\": only table:<name>.time and table:<name>.open can be written";
             return false;
         }
         out = SignalRef{Source::Table, target, Quantity::Table, qty};
@@ -355,7 +369,7 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
         table = &audioActuators();
     } else {
         error = "\"" + name + "\": unknown signal kind \"" + kind + "\" (" +
-                (sensor ? "time, body:, joint:, vehicle:, trans:, table:, air:, gravity:, ray:, param:, var:, shm:, key:"
+                (sensor ? "time, body:, joint:, vehicle:, trans:, table:, air:, gravity:, ray:, param:, var:, shm:, key:, ui:"
                         : "body:, joint:, vehicle:, trans:, table:, air:, gravity:, ray:, emitter:, audio:, audiogroup:, "
                           "contact:, ui:, param:, var:, shm:, scene:, xr:, assert:, check:, scope:") +
                 ")";

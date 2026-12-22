@@ -7,6 +7,7 @@
 #include "transmission/AtSignals.h"
 #include "formula/FormulaText.h"
 #include "terrain/TerrainBrush.h"
+#include "scene/TableImport.h"
 #include "scene/UiFiles.h"
 #include "scene/UiJson.h"
 
@@ -488,6 +489,8 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
         // 表（CSV）。読み込んだ結果（行数・列名・エラー）は control.tables。
         f["tables"] = nlohmann::json::array();
         for (const auto& t : editor_.tables()) f["tables"].push_back(ed::toJson(t));
+        // 制御盤で選べる CSV（assets/ の下。表の無いシーンでは探さない）。
+        if (!f["tables"].empty()) f["tableFiles"] = wizengine::tableimport::listFiles();
         {
             namespace ctl = wizengine::control;
             nlohmann::json q;

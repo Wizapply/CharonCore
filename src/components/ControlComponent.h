@@ -137,7 +137,7 @@ private:
         int trans = -1;   // AT の番号（trans:<名前>）
         int transQty = -1;  // AT の量の番号（センサ = atSensorId、出力 = atInputId。transmission/AtSignals）
         int table = -1;     // 表の番号（table:<名前>）
-        int tableCol = -1;  // 表の列の番号。kTableTime / kTableDuration = 再生時刻 / 長さ
+        int tableCol = -1;  // 表の列の番号。kTableTime / kTableDuration / kTableChanges = 再生時刻 / 長さ / 替わった回数
         int shm = -1;       // 共有メモリのチャンネルの番号（shm:<名前>）
         int uiCanvas = -1;  // ui: の Canvas の番号（UiState の並び）
         int uiProp = -1;    // ui: の性質（ui::Prop の番号）
@@ -180,6 +180,9 @@ private:
     // 表（<control><table>）の一覧を文書に合わせ、ファイルを読む。設計値もファイルの
     // 更新時刻・大きさも同じ表は読み直さない。1 つでも変わったら true。
     bool syncTables(Scene& scene);
+    // 表が替わった後に、制御器の結び付き（表と列の番号）だけを引き直す。式の状態
+    // （積分・遅延）はそのまま続く = 走らせながら CSV を替えても機構が跳ねない。
+    void rebindTables(Scene& scene);
 
     VehicleComponent* vehicles_;
     EffectsComponent* effects_ = nullptr;
@@ -218,6 +221,8 @@ private:
     // 同じステップで読む）、書くのをやめた次のステップからシミュレートの時間に戻る。
     static constexpr int kTableTime = -2;
     static constexpr int kTableDuration = -3;
+    static constexpr int kTableChanges = -4;
+    static constexpr int kTableOpen = -5;
     struct TableRuntime {
         wizengine::editor::TableDesc desc;
         wizengine::control::TableData data;
@@ -227,6 +232,7 @@ private:
         std::uintmax_t bytes = 0;           // ファイルの大きさ
         double playTime = 0.0;              // 再生時刻 (s)
         bool written = false;               // このステップに制御器が時刻を書いた
+        int changes = 0;                    // この走行の間に中身が替わった回数（table:<名前>.changes）
     };
     std::vector<TableRuntime> tables_;
     std::uint64_t tableVersion_ = ~std::uint64_t(0);
@@ -253,6 +259,8 @@ private:
     bool assertFailed_ = false;  // このステップで検証が偽になった（状態をすぐ公開する）
     // キーを押した回数（key:<名前>）。開始・Reset で空 = 0 から数え直す。
     std::map<std::string, double> keys_;
+    // UI のボタンを押した回数（ui:<Canvas>:<ボタン>.clicks。Canvas の番号と要素の名前で引く）。
+    std::map<std::pair<int, std::string>, double> uiClicks_;
     // 線分（ray:<名前>）: 書いた始点・向き・長さと、このステップに当てた結果の写し
     // （線分を書き換えるか次のステップで捨てる）。開始・Reset で空 = 既定に戻る。
     struct RayState {

@@ -13,8 +13,11 @@
 //     分ける。前後の空白は落とし、行末の余分な区切り 1 個は許す）。どれも無い行は
 //     空白で分ける。空行と # で始まる行は無視。
 //   * 先頭の「数値だけでない行」は前置き。最初の数値の行の直前の行が同じ列数なら
-//     見出し（列名）。無ければ c1, c2, …。列名は前後の空白を落とし、英数字と _ 以外を
+//     見出し（列名）。無ければ TableOptions::columns（列数が合うとき。1 列多ければ先頭は
+//     時刻の列）、それも無ければ c1, c2, …。列名は前後の空白を落とし、英数字と _ 以外を
 //     _ にする（重なれば _2, _3 …）。引くときは大文字小文字を区別しない。
+//   * findColumn は名前がぴったりの列が無いとき、_ で区切った語の並びが一致する列を探す
+//     （"N-S" "NS(gal)" "加速度NS" はどれも NS）。2 つ以上当てはまれば選ばない。
 //   * 前置きに "SAMPLING RATE= 100Hz" のような行（"SAMPLING" と 数値 + Hz）があれば
 //     サンプリング周波数として読む（気象庁の強震波形の CSV）。
 //   * 時刻の列（TableOptions::timeColumn、空なら time / t / sec / s という名前の列）が
@@ -29,6 +32,7 @@ namespace control {
 struct TableOptions {
     double rate = 0.0;        // Hz。0 = 自動
     std::string timeColumn;   // 空 = 自動
+    std::vector<std::string> columns;  // 見出しの無いファイルの列の名前（左から。時刻の列は除く）
     bool loop = false;
     bool zeroOutside = false;
 };
@@ -55,6 +59,8 @@ class TableData {
     const std::vector<std::string>& columns() const { return names_; }
     // 列の番号（大文字小文字を区別しない）。無ければ -1。
     int column(const std::string& name) const;
+    // 書き方のゆれも許して探す（冒頭の説明）。ぴったりの列が先。無い・決められないは -1。
+    int findColumn(const std::string& name) const;
     // 時刻に使っている列（-1 = 等間隔）。
     int timeColumn() const { return timeColumn_; }
     // 長さ（最後の行の時刻 − 最初の行の時刻、秒）。

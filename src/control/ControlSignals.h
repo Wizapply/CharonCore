@@ -50,6 +50,8 @@
 //                                = core/KeyName.h）。押した瞬間は「増えたか」で見る:
 //                                go = key:space > delay(key:space)
 //                                （delay の最初の値は 0。開始・Reset で回数も 0 に戻るので揃う）
+//   ui:<Canvas>:<ボタン>.clicks … UI のボタンを押した回数（開始・Reset から。key: と同じく
+//                                押した瞬間は increased(ui:menu:start.clicks)）
 //   drive:<量>                 … 運転の入力（ブラウザの W / S / A / D・Space・ゲームパッド、Window の
 //                                窓のキー = drive コマンドの最後の値）。throttle brake handbrake は
 //                                0..1、steer は -1..1（+ = 左）。<vehicle> の無い車（ジョイントと
@@ -60,6 +62,10 @@
 //   table:<名前>.time duration … 再生時刻 (s) / 表の長さ (s)（同じ名前の列より優先）。
 //                                再生時刻は、どの制御器も table:<名前>.time を書いて
 //                                いなければシミュレート開始からの時間（time と同じ）
+//   table:<名前>.changes       … この走行（開始・Reset から）の間に CSV が替わった回数。
+//                                替えた瞬間は increased(table:<名前>.changes)（読み込みは
+//                                scene/TableImport。式の状態は続くので、始め直すかどうかは
+//                                式が決める）
 //   air:<量>                   … いまの空気（文書の <option> + 制御器が書いた値）
 //       density                … 実際に使っている密度 (kg/m³、0 = 空気抵抗なし)
 //       temperature humidity   … 気温 (℃) / 相対湿度 (%)
@@ -182,6 +188,10 @@
 //                                偽なら最初）にログ・ステータスへ知らせて一時停止する（Simulink の
 //                                Assertion）。真に戻るまで次は知らせない。回数は /scene の control.asserts
 //   check:<ラベル>             … assert と同じ検証だが止めない（知らせるだけ）
+//   app:quit                   … アプリを終える（0.5 を下から上へまたいだら 1 回。Window / OpenXR
+//                                モードだけ = 最後の窓を閉じたときと同じ終わり方）
+//   table:<名前>.open          … 表の CSV を選ぶファイル選択ダイアログを開く（立ち上がりで 1 回。
+//                                Window / OpenXR モードの Windows だけ。窓の O キーと同じ物）
 //   xr:recenter                … OpenXR の HMD の視点を合わせる（0.5 を下から上へまたいだら 1 回。
 //                                今の頭の水平位置と向きを HMD の XR カメラの足元とリグの前へ =
 //                                CameraObject::xrRecenter。STAGE 空間の原点はプレイエリアの中心
@@ -234,7 +244,7 @@ enum class Quantity {
     Air,
     // gravity（センサ・アクチュエータとも。量の名前は SignalRef::sub = cx cy cz strength）
     Gravity,
-    // table（センサ: SignalRef::sub = 列名か time / duration。アクチュエータ: time だけ）
+    // table（センサ: SignalRef::sub = 列名か time / duration。アクチュエータ: time open だけ）
     Table,
     // ray（センサ: SignalRef::sub = hit dist px.. nx..。アクチュエータ: ox.. dx.. len）
     Ray,

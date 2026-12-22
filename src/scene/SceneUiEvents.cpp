@@ -17,6 +17,17 @@ using UiState = wizengine::UiState;
 void Scene::collectUiClicks() {
     // 確かめ（世代・参照・カメラ・受け付けるか）は UiState::takeClicks が唯一の口。
     graphRt_.ui.clicks = ui_.takeClicks(editor_.modeEpoch());
+    // 制御器（ui:<Canvas>:<ボタン>.clicks）にも同じクリックを渡す。取り出されないまま溜めない。
+    for (const UiState::Click& c : graphRt_.ui.clicks) {
+        if (c.name.empty() || uiClickLog_.size() >= UiState::kMaxPendingClicks) continue;
+        uiClickLog_.emplace_back(c.canvas, c.name);
+    }
+}
+
+std::vector<std::pair<int, std::string>> Scene::takeUiClicks() {
+    std::vector<std::pair<int, std::string>> out;
+    out.swap(uiClickLog_);
+    return out;
 }
 
 void Scene::collectUiTriggers(const ed::NodeDesc& node, const GraphContext& base,

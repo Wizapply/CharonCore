@@ -7,7 +7,8 @@ endif()
 
 set(WIZ_APP_SOURCES
     ${CHARON_ROOT}/src/app/AppConfig.cpp
-    ${CHARON_ROOT}/src/app/BatchRun.cpp)
+    ${CHARON_ROOT}/src/app/BatchRun.cpp
+    ${CHARON_ROOT}/src/app/FileDialog.cpp)
 # 物理のループと、エンジンの係（SceneComponent）の登録。配信も config.json も知らないので、
 # 本体の main と Android の入口（xrviewer/）が同じものを使う。
 set(WIZ_ENGINE_LOOP_SOURCES
@@ -92,6 +93,7 @@ set(WIZ_RENDER_SOURCES
 set(WIZ_STREAMING_SOURCES
     ${CHARON_ROOT}/src/streaming/HttpServer.cpp
     ${CHARON_ROOT}/src/streaming/VideoStreamer.cpp
+    ${CHARON_ROOT}/src/streaming/CursorHider.cpp
     ${CHARON_ROOT}/src/streaming/X11Window.cpp
     ${CHARON_ROOT}/src/streaming/WebRtcStreamer.cpp
     ${CHARON_ROOT}/src/streaming/AudioDecode.cpp
@@ -136,6 +138,7 @@ set(WIZ_SCENE_SOURCES
     ${CHARON_ROOT}/src/scene/SceneAssetFolders.cpp
     ${CHARON_ROOT}/src/scene/SharedAssetFile.cpp
     ${CHARON_ROOT}/src/scene/SoftLattice.cpp
+    ${CHARON_ROOT}/src/scene/TableImport.cpp
     ${CHARON_ROOT}/src/scene/UiFiles.cpp
     ${CHARON_ROOT}/src/scene/UiJson.cpp
     ${CHARON_ROOT}/src/scene/UiLibraryOps.cpp

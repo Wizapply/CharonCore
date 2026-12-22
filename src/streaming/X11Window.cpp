@@ -246,6 +246,56 @@ void Connection::setFullscreen(unsigned long win, int action) {
     XFlush(d);
 }
 
+bool Connection::isFullscreen(unsigned long win) {
+    if (!dpy_ || !win) return false;
+    Display* d = asDisplay(dpy_);
+    const Atom full = XInternAtom(d, "_NET_WM_STATE_FULLSCREEN", False);
+    Atom type = 0;
+    int format = 0;
+    unsigned long count = 0, after = 0;
+    unsigned char* data = nullptr;
+    bool found = false;
+    if (XGetWindowProperty(d, Window(win), XInternAtom(d, "_NET_WM_STATE", False), 0, 64, False,
+                           XA_ATOM, &type, &format, &count, &after, &data) == Success) {
+        if (data && type == XA_ATOM && format == 32) {
+            const Atom* a = reinterpret_cast<const Atom*>(data);
+            for (unsigned long i = 0; i < count; ++i) found = found || a[i] == full;
+        }
+        if (data) XFree(data);
+    }
+    return found;
+}
+
+bool Connection::pointer(unsigned long win, int& x, int& y) {
+    if (!dpy_ || !win) return false;
+    Window root = 0, child = 0;
+    int wx = 0, wy = 0;
+    unsigned int mask = 0;
+    return XQueryPointer(asDisplay(dpy_), Window(win), &root, &child, &x, &y, &wx, &wy,
+                         &mask) != 0;
+}
+
+void Connection::setCursorHidden(unsigned long win, bool hidden) {
+    if (!dpy_ || !win) return;
+    Display* d = asDisplay(dpy_);
+    if (!hidden) {
+        XUndefineCursor(d, Window(win));
+        XFlush(d);
+        return;
+    }
+    // 全部の点が透明な 1 x 1 の形。窓に付けた後は手放してよい（サーバーが持つ）。
+    const char empty = 0;
+    const Pixmap bits = XCreateBitmapFromData(d, Window(win), &empty, 1, 1);
+    if (!bits) return;
+    XColor black;
+    std::memset(&black, 0, sizeof(black));
+    const Cursor blank = XCreatePixmapCursor(d, bits, bits, &black, &black, 0, 0);
+    XDefineCursor(d, Window(win), blank);
+    XFreeCursor(d, blank);
+    XFreePixmap(d, bits);
+    XFlush(d);
+}
+
 #else  // WIZ_HAVE_X11 の無いビルド: 何もしない。
 
 Connection::Connection() = default;
@@ -258,6 +308,9 @@ bool Connection::viewable(unsigned long) { return false; }
 bool Connection::isOn(unsigned long, const MonitorInfo&) { return false; }
 void Connection::moveToCenter(unsigned long, const MonitorInfo&) {}
 void Connection::setFullscreen(unsigned long, int) {}
+bool Connection::isFullscreen(unsigned long) { return false; }
+bool Connection::pointer(unsigned long, int&, int&) { return false; }
+void Connection::setCursorHidden(unsigned long, bool) {}
 
 #endif
 

@@ -94,6 +94,14 @@ public:
                                                     const std::string& body, int& status)>;
     void setUploadHandler(UploadHandler handler);
 
+    // "POST <prefix>/table?name=<表の名前>&file=<ファイル名>": 本文 = CSV の中身。時系列の表
+    // （<control><table>）のファイルを替える（制御盤の「CSV を選ぶ」）。handler は
+    // (表, ファイル名, 中身, status) を受けて JSON の応答を返す。無ければ 503。
+    using TableHandler = std::function<std::string(const std::string& table,
+                                                   const std::string& file,
+                                                   const std::string& body, int& status)>;
+    void setTableHandler(TableHandler handler);
+
     // The page served at "<prefix>/" (default index.html). Window mode serves the
     // control panel (panel.html) there instead - it has no video to show.
     // Call before HttpListener::mount.
@@ -132,6 +140,7 @@ private:
     std::string clipRoot_;
     std::function<bool(const std::string&)> clipAllowed_;
     UploadHandler uploadHandler_;
+    TableHandler tableHandler_;
 
     // Single-viewer session state.
     static constexpr std::chrono::seconds kViewerTimeout{6};

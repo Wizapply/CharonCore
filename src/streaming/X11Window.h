@@ -43,6 +43,12 @@ public:
     void moveToCenter(unsigned long win, const MonitorInfo& m);
     // 全画面（action: 0 = 戻す、1 = 全画面、2 = 切り替え）。ウィンドウマネージャへ頼むだけ。
     void setFullscreen(unsigned long win, int action);
+    // いま全画面か（_NET_WM_STATE に _NET_WM_STATE_FULLSCREEN がある）。
+    bool isFullscreen(unsigned long win);
+    // マウスの位置（根の窓の px）。別のスクリーンにいる・窓が無いときは false。
+    bool pointer(unsigned long win, int& x, int& y);
+    // この窓の上のカーソルを消す（透明な形にする）/ 出す（親の形へ戻す）。
+    void setCursorHidden(unsigned long win, bool hidden);
 
 private:
     void* dpy_ = nullptr;  // Display*

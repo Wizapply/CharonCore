@@ -427,6 +427,27 @@ void HttpServer::registerRoutes(httplib::Server& srv,
         res.set_content(reply, "application/json");
     });
 
+    // 時系列の表（CSV）の差し替え（本文 = CSV の中身）。確かめ・置き場は handler。
+    srv.Post(prefix + "/table", [this](const httplib::Request& req, httplib::Response& res) {
+        TableHandler handler;
+        {
+            std::lock_guard<std::mutex> lock(offerMutex_);
+            handler = tableHandler_;
+        }
+        if (!handler) {
+            res.status = 503;
+            res.set_content("{\"error\":\"table upload is not available\"}", "application/json");
+            return;
+        }
+        const std::string name = req.has_param("name") ? req.get_param_value("name") : "";
+        const std::string file = req.has_param("file") ? req.get_param_value("file") : "";
+        int status = 200;
+        const std::string reply = handler(name, file, req.body, status);
+        res.status = status;
+        res.set_header("Cache-Control", "no-store");
+        res.set_content(reply, "application/json");
+    });
+
     // Performance counters for the browser overlay.
     srv.Get(prefix + "/stats", [this](const httplib::Request&, httplib::Response& res) {
         std::function<std::string()> provider;
@@ -538,6 +559,11 @@ void HttpServer::setClipSource(std::string root,
 void HttpServer::setUploadHandler(UploadHandler handler) {
     std::lock_guard<std::mutex> lock(offerMutex_);
     uploadHandler_ = std::move(handler);
+}
+
+void HttpServer::setTableHandler(TableHandler handler) {
+    std::lock_guard<std::mutex> lock(offerMutex_);
+    tableHandler_ = std::move(handler);
 }
 
 std::vector<std::string> HttpServer::drainCommands() {

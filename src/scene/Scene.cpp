@@ -348,6 +348,19 @@ bool Scene::postKey(const std::string& name) {
     return true;
 }
 
+void Scene::requestTableDialog(const std::string& table) {
+    std::lock_guard<std::mutex> lk(postMutex_);
+    tableDialogRequest_ = table;
+}
+
+bool Scene::takeTableDialogRequest(std::string& table) {
+    std::lock_guard<std::mutex> lk(postMutex_);
+    if (tableDialogRequest_.empty()) return false;
+    table.swap(tableDialogRequest_);
+    tableDialogRequest_.clear();
+    return true;
+}
+
 std::vector<std::string> Scene::takeKeyPresses() {
     std::vector<PostedMessage> taken;
     {

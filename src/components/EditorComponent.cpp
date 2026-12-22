@@ -9,6 +9,7 @@
 #include "core/Log.h"
 #include "physics/ModelImport.h"
 #include "scene/Scene.h"
+#include "scene/TableImport.h"
 #include "document/SceneDocument.h"
 #include "formula/FormulaText.h"
 #include "scene/SceneMath.h"
@@ -221,7 +222,9 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
     // パラメータの値（edit.param.set）も同じ: 走らせながらアクセル開度や
     // 目標値を変えるのは観察用のカメラからでも普通の使い方（追加・削除は
     // シーンの書き換えなのでエディタカメラだけ）。
-    if (what != "sim" && what != "param.set" && !isEditorCam) return true;
+    // 表のファイル（edit.table.set）も値の側: 別の地震波形で試すのは走らせながらの操作で、
+    // エディタの無い Window / OpenXR モードの制御盤からも替える。
+    if (what != "sim" && what != "param.set" && what != "table.set" && !isEditorCam) return true;
     // シミュレート設定もシーンの中身（保存される物理の設定）なので、エディタ機能の
     // 無い起動では受けない。
     if (what == "sim" && !editingEnabled) return true;
@@ -891,6 +894,15 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
         }
         op.camera = camIndex;
         state.push(std::move(op));
+        return true;
+    }
+
+    // ---- 時系列の表（CSV）のファイルを替える -----------------------------------
+    // set {name, file}: file は assets/ 相対。中身を確かめてから替える（scene/TableImport）。
+    if (what == "table.set") {
+        const auto r = wizengine::tableimport::useAssetFile(state, ed::jsonString(msg, "name", ""),
+                                                            ed::jsonString(msg, "file", ""));
+        state.setStatus(r.message);
         return true;
     }
 

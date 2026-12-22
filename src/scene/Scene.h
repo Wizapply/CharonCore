@@ -491,6 +491,16 @@ public:
     // 設計の固定状態へ戻る（イベントの SetFixed と同じ記録 = graphRt_.fixedTouched）。
     void freezeDynamicBodies(bool frozen);
     bool takeResetRequest() { return resetRequested_.exchange(false); }
+    // アプリの終了の頼み（制御器の app:quit）。終えるのは main の描画ループ（Window / OpenXR
+    // モードだけ。web モードでは断る）。
+    void requestQuit() { quitRequested_.store(true); }
+    bool takeQuitRequest() { return quitRequested_.exchange(false); }
+    // 表の CSV を選ぶダイアログの頼み（制御器の table:<名前>.open）。開くのは main の描画ループ。
+    void requestTableDialog(const std::string& table);
+    bool takeTableDialogRequest(std::string& table);
+    // UI のボタンが押された記録（Canvas の番号と要素の名前）を取り出す（PHYSICS だけ。イベントが
+    // OnUiClick のために取り出したのと同じクリック。制御器の ui:<Canvas>:<ボタン>.clicks）。
+    std::vector<std::pair<int, std::string>> takeUiClicks();
 
     // マウスの入力 1 回ぶん（ブラウザ・Window の窓が送る `mouse` コマンド）。量はどちらも
     // 画面の px で、ホイールは 1 刻み = kWheelPxPerNotch px の縦の移動として持つ（カメラの
@@ -1832,6 +1842,9 @@ private:
     std::vector<PostedMessage> postedMessages_;
     std::vector<PostedMessage> postedKeys_;    // postKey（同じ形: 名前 + モードの世代）
     std::atomic<bool> resetRequested_{false};  // requestReset
+    std::atomic<bool> quitRequested_{false};   // requestQuit
+    std::string tableDialogRequest_;           // requestTableDialog（空 = 無し。postMutex_ の下）
+    std::vector<std::pair<int, std::string>> uiClickLog_;  // takeUiClicks（PHYSICS だけ）
     wizengine::fluid::AirOverride airOverride_;
     std::uint64_t airOverrideGeneration_ = ~std::uint64_t(0);
     // 物理へ最後に渡した重力場（種類・cx cy cz strength）。PHYSICS スレッドだけ。

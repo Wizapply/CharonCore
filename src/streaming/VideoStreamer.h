@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include "streaming/CursorHider.h"
+
 namespace wizengine::x11 {
 class Connection;  // streaming/X11Window.h（Linux の X11 で窓を動かす・全画面にする）
 }
@@ -40,6 +42,7 @@ struct NavEvent {
 struct WindowOptions {
     std::string title;        // 空 = シンクの既定のまま。窓を探す手掛かりなので窓ごとに別の文字列
     bool fullscreen = false;  // 起動時に全画面（F11 / Alt+Enter で切り替え）
+    bool hideCursor = true;   // 全画面の間、動かさないマウスカーソルを消す（CursorHider）
     int monitor = 0;          // 出すモニター（VideoStreamer::monitors() の番号 1..N、0 = OS 任せ）
 };
 
@@ -98,6 +101,9 @@ public:
     // （streaming/X11Window）。X11 につながらなければ（Wayland だけ）全画面の頼みを
     // シンクのプロパティで当てるだけ。
     void maintainWindow();
+    // 全画面の窓のマウスカーソルを、しばらく動かさなければ消す・動いたら出す
+    // （WindowOptions::hideCursor。描画スレッドが毎フレーム、maintainWindow の後に呼ぶ）。
+    void updateCursor();
 
     // このマシンのモニターの一覧（番号順。Windows 以外は空）。
     static std::vector<MonitorInfo> monitors();
@@ -120,6 +126,8 @@ private:
     std::string title_;                // Window モードの窓のタイトル
     int titleTick_ = 0;
     void* hwnd_ = nullptr;             // 見つけた窓（HWND）
+    bool hideCursor_ = false;          // 全画面で動かさないカーソルを消す
+    wizengine::streaming::CursorIdle cursorIdle_;
     int findTries_ = 0;                // 窓を探した回数（見つからなければ諦めて全画面だけ当てる）
     bool hasTarget_ = false;           // 動かす先のモニターがある
     MonitorInfo target_;

@@ -24,6 +24,10 @@
 //   /scene の formulas.charts … [{title, signals:["計算式/入出力の名前"], span}]
 //   /control?since=N        … 記録の差分（スコープと同じ。since は窓ごとに別）
 //   /scene の formulas.controllers … [{formula, period, enabled}]、control … 実行状態
+//   /scene の formulas.tables / tableFiles … 表（<control><table>）と選べる CSV、
+//   control.tables … 読み込んだ結果（長さ・列・エラー）
+//   edit.table.set {name, file}（どのカメラからでも可）、POST table?name=&file=（本文 = CSV。
+//   エディタのある起動ではエディタカメラのページだけ）
 //   edit.param.set（どのカメラからでも可）、edit.chart.add / set / remove と
 //   edit.control.add / remove / set（エディタカメラのページのみ。サーバーが判定）
 
@@ -34,8 +38,8 @@
   const panel = {
     win: null, timer: null, since: 0, run: -1, data: {}, polling: false,
     standalone: false, stats: null, statsAt: 0, statsBusy: false,
-    paramsKey: '', metersKey: '', chartsKey: '', ctlKey: '', varsKey: '', msgKey: '', editing: -1,
-    meterEls: {},
+    paramsKey: '', metersKey: '', chartsKey: '', ctlKey: '', varsKey: '', msgKey: '', tablesKey: '', editing: -1,
+    tableNote: {}, meterEls: {},
     varEls: {}, edit: false,
     chartEls: [], dirty: true,
   };
@@ -174,6 +178,14 @@
   .msgbar button { padding: 5px 12px; }
   .msgbar input { background: #0f1216; color: #d7dce4; border: 1px solid #3a414d; border-radius: 3px;
                 padding: 4px 6px; font: inherit; width: 140px; }
+  .tcard .row { display: flex; gap: 6px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+  .tcard select { flex: 1; min-width: 160px; background: #0f1216; color: #d7dce4;
+                  border: 1px solid #3a414d; border-radius: 3px; padding: 4px 5px; font: inherit; }
+  .tcard .info { margin-top: 6px; color: #9aa3b0; font-size: 12px; }
+  .tcard .note { margin-top: 4px; font-size: 12px; color: #8fe0a8; white-space: pre-wrap; }
+  .tcard .err { color: #e7a0a0; }
+  .tcard.drop { border-color: #5a83b8; background: #20303f; }
+  .tables { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 8px; }
   .keys { color: #7d8693; font-size: 12px; padding: 4px 12px 12px; }
   .keys b { color: #c3c9d2; font-weight: 600; }
   .ccard.add select { flex: 1; min-width: 120px; background: #0f1216; color: #d7dce4;
@@ -196,6 +208,8 @@
 </header>
 <section><h2>制御器（🧮 計算式をシミュレート中に回す）</h2><div id="ctls" class="ctls"></div></section>
 <section><h2>パラメータ（式からは param:名前）</h2><div id="params" class="params"></div></section>
+<section id="secTables" hidden><h2>表（CSV。式からは table:名前.列名。地震波形・走行ログなど）</h2>
+  <div id="tables" class="tables"></div></section>
 <section id="secMsg" hidden><h2>メッセージ（イベントの 📨「メッセージを受けたら」へ送る。シミュレート中のみ）</h2>
   <div id="msgs" class="msgbar"></div></section>
 <section><h2>メーター（scope: の現在値）</h2><div id="meters" class="meters"></div></section>
@@ -231,7 +245,8 @@
     panel.win = w;
     panel.since = 0; panel.run = -1; panel.data = {};
     panel.paramsKey = panel.metersKey = panel.chartsKey = panel.ctlKey = panel.varsKey = '';
-    panel.msgKey = '';
+    panel.msgKey = panel.tablesKey = '';
+    panel.tableNote = {};
     panel.editing = -1; panel.dirty = true;
     const $ = (id) => w.document.getElementById(id);
     $('bPlay').addEventListener('click', panelPlay);
@@ -280,6 +295,7 @@
     panelRenderHead();
     panelRenderControllers();
     panelRenderParams();
+    panelRenderTables();
     panelRenderCharts();
     panelRenderMeters();
     panelRenderVars();
@@ -769,6 +785,109 @@
       panel.win.document.activeElement.blur();
     });
     return card;
+  }
+
+  // ---- 表（CSV）------------------------------------------------------------------
+  // 使う CSV を、assets/ にあるものから選ぶか、この PC のファイルを送って替える。サーバーが
+  // 中身を確かめ（読めるか・式の使う列があるか）、だめなら理由を返して今の表のまま。
+  function panelTables() {
+    return (sceneData && sceneData.formulas && sceneData.formulas.tables) || [];
+  }
+  function panelCanUpload() {
+    return !sceneData || sceneData.editorEnabled === false || (!panel.standalone && isEditorCam());
+  }
+  async function panelUploadTable(name, file) {
+    panel.tableNote[name] = { text: file.name + ' を読み込んでいます…' };
+    panel.tablesKey = '';
+    let note;
+    try {
+      const r = await fetch('table?name=' + encodeURIComponent(name) +
+                            '&file=' + encodeURIComponent(file.name),
+                            { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' },
+                              body: file });
+      const d = await r.json().catch(() => ({}));
+      note = r.ok && d.ok ? { text: file.name + ' を読み込みました' }
+        : { err: true, text: file.name + ': ' + (d.error || '読み込めません（HTTP ' + r.status + '）') };
+    } catch (e) {
+      note = { err: true, text: file.name + ': 送信に失敗しました' };
+    }
+    panel.tableNote[name] = note;
+    panel.tablesKey = '';
+  }
+  function panelRenderTables() {
+    const d = panel.win.document;
+    const box = d.getElementById('tables');
+    const tables = panelTables();
+    const files = (sceneData && sceneData.formulas && sceneData.formulas.tableFiles) || [];
+    const loaded = (sceneData && sceneData.control && sceneData.control.tables) || [];
+    d.getElementById('secTables').hidden = !tables.length;
+    const canUp = panelCanUpload();
+    const key = JSON.stringify([tables, files, canUp, panel.tableNote, loaded.map((t) =>
+      [t.name, t.file, t.rows, t.duration, t.rate, t.columns, t.error, t.warnings])]);
+    if (key === panel.tablesKey) return;
+    if (box.contains(d.activeElement) && d.activeElement.matches('select')) return;  // 選びかけ
+    panel.tablesKey = key;
+    box.innerHTML = '';
+    for (const t of tables) {
+      const card = d.createElement('div');
+      card.className = 'pcard tcard';
+      card.innerHTML = '<div class="top"><span class="lbl"></span></div>' +
+        '<div class="row"><select title="assets/ の下にある CSV から選ぶ"></select>' +
+        (canUp ? '<button title="この PC の CSV を選んで読み込む（ここへドロップしてもよい）">' +
+                 '📂 CSV を選ぶ…</button><input type="file" accept=".csv,.tsv,.txt" hidden>' : '') +
+        '</div><div class="info"></div><div class="note"></div>';
+      const q = (s) => card.querySelector(s);
+      q('.lbl').textContent = 'table:' + t.name;
+      const sel = q('select');
+      for (const f of files.includes(t.file) ? files : [t.file].concat(files)) {
+        const o = d.createElement('option');
+        o.value = f;
+        o.textContent = f || '（なし）';
+        sel.appendChild(o);
+      }
+      sel.value = t.file;
+      sel.addEventListener('change', () => {
+        const f = sel.value;
+        sel.blur();  // 選び終わり = 次の更新で今の状態に組み直す
+        panel.tableNote[t.name] = null;
+        send('edit.table.set', { name: t.name, file: f }).then(() => {
+          // 断られたら（列が足りないなど）ファイルは変わらない。理由はステータスにある。
+          setTimeout(() => {
+            const now = panelTables().find((x) => x.name === t.name);
+            if (now && now.file !== f) {
+              panel.tableNote[t.name] = { err: true, text: (sceneData && sceneData.status) || (f + ' は使えません') };
+            }
+            panel.tablesKey = '';
+          }, 1200);
+        });
+      });
+      const hit = loaded.find((x) => x.name === t.name);
+      const info = q('.info');
+      if (hit && hit.error) {
+        info.textContent = '読めません: ' + hit.error;
+        info.classList.add('err');
+      } else if (hit) {
+        info.textContent = hit.duration.toFixed(1) + ' 秒・' + (+hit.rate.toFixed(3)) + ' Hz・' +
+          hit.rows + ' 行・列 ' + (hit.columns || []).join(' ');
+        info.title = (hit.warnings || []).join('\n');
+      }
+      const note = panel.tableNote[t.name];
+      q('.note').textContent = note ? note.text : '';
+      q('.note').classList.toggle('err', !!(note && note.err));
+      if (canUp) {
+        const inp = q('input');
+        q('button').addEventListener('click', () => inp.click());
+        inp.addEventListener('change', () => { if (inp.files[0]) panelUploadTable(t.name, inp.files[0]); });
+        card.addEventListener('dragover', (e) => { e.preventDefault(); card.classList.add('drop'); });
+        card.addEventListener('dragleave', () => card.classList.remove('drop'));
+        card.addEventListener('drop', (e) => {
+          e.preventDefault();
+          card.classList.remove('drop');
+          if (e.dataTransfer.files[0]) panelUploadTable(t.name, e.dataTransfer.files[0]);
+        });
+      }
+      box.appendChild(card);
+    }
   }
 
   // ---- メーター（scope: の現在値）----------------------------------------------
