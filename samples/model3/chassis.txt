@@ -1,60 +1,114 @@
-# 車台: 4 本のタイヤ（lib/tire）・駆動トルク・ブレーキ・横滑り防止・スタビライザ・空気抵抗と計測。
+# 車台: 4 本のタイヤ・駆動トルク・ブレーキ・横滑り防止・スタビライザ・空気抵抗と計測。
 # 車輪は当たり判定を持たない剛体なので、路面との接触はここが掛けるタイヤの力だけ（路面 = y = 0）。
+# 計算は関数ファイル lib/tire（タイヤ・ブレーキ）と lib/vehicle（運転支援・車体）。
+# 名前の _f / _r = 前 / 後の軸、_fl _fr _rl _rr = 車輪。
 use "lib/tire"
 use "lib/kinematics"
-KZ = {KZ}; CZ = {CZ}           # タイヤの縦ばね (N/m)・減衰 (N s/m)
-MU_F = {MU_F}; MU_R = {MU_R}   # 摩擦係数（前 / 後）
-FZ0 = {FZ0}                    # 荷重感度の基準 (N)
-KPK = {KPK}; APK = {APK}       # 力の山: スリップ比 / tan 滑り角
-SX = {SX}; SA = {SA}           # 緩和長 (m): 縦 / 横
-CRR = {CRR}                    # 転がり抵抗係数
-MU_ALL = clamp(param:mu, 0.05, 1)         # 路面の摩擦の倍率（濡れ・雪）
-MU_LEFT = clamp(param:mu_left, 0.05, 1)   # 左の車輪だけの倍率（μ スプリット）
-CB = 1500; KB = 20000          # ブレーキ: 滑っている間の減衰 (N m s/rad)・止まったときのばね (N m/rad)
-ABS_ON = (param:abs > 0.5) * (abs(body:chassis.vfwd) > 2)
+use "lib/vehicle"
 
-# ---- 横滑り防止（制御盤の vdc）: 舵角と車速から目標のヨーレート（定常円 + 弱アンダー、摩擦で頭打ち）を
-# 出し、実際との差と大きすぎる横滑り角を打ち消すヨーモーメントを 1 輪の制動で作る（オーバーステア =
-# 外側の前輪、アンダーステア = 内側の後輪）。モーターのトルクも絞る（var:vdc_cut）
-VX = body:chassis.vfwd
-VL = body:chassis.vlat               # 右が +
-YAW = body:chassis.wy                # 左回りが +
-VA = abs(VX)
-VDC_ON = (param:vdc > 0.5) * (VX > 3)
-r_lin = VX * tan(var:steer) / ({WB} * (1 + 0.0004 * VX * VX))
-r_max = 0.85 * 9.81 * {MU_REF} * MU_ALL / max(VA, 1)
-r_ref = clamp(r_lin, -r_max, r_max)
-# 横滑り角（+ = 速度が車の向きの右 = 左旋回で尻が出ている）。判定は後輪の位置で見る: 重心の横滑り角は、
-# 低速の全舵では滑っていなくても 15 度を超える（後輪は車の向きにまっすぐ転がるので 0）
-beta = atan2(VL, max(VA, 1))
-beta_r = atan2(VL + YAW * {LR}, max(VA, 1))
-beta_x = beta_r - clamp(beta_r, -0.09, 0.09)
-yaw_e = YAW - r_ref
-yaw_x = yaw_e - clamp(yaw_e, -0.04, 0.04)
-Mz = VDC_ON * (-9000 * yaw_x - 34000 * beta_x)
-over = (yaw_e * YAW > 0) + (abs(beta_x) > 0) > 0.5
-Tv = min(abs(Mz) * {R_TIRE} / ({TRACK_F} / 2), 2000)
-left = Mz > 0
-vdc_fl = Tv * left * over
-vdc_fr = Tv * (1 - left) * over
-vdc_rl = Tv * left * (1 - over)
-vdc_rr = Tv * (1 - left) * (1 - over)
-var:vdc_cut = ratelimit(clamp(1 - abs(Mz) / 3400, 0.2, 1), 2, 20)
+# ---- 諸元（gen.py の値）
+R_f = {R_F}; R_r = {R_R}           # タイヤの無負荷の半径 (m)
+RIM_f = {RWF}; RIM_r = {RWR}       # 転がり半径（荷重でたわんだ高さ、m）
+KZ = {KZ}; CZ = {CZ}               # タイヤの縦ばね (N/m)・減衰 (N s/m)
+FZ0 = {FZ0}                        # 荷重感度の基準 (N)
+CPX_f = {CPX_F}; CPX_r = {CPX_R}   # トレッドの硬さ (N/m^2): 縦
+CPY_f = {CPY_F}; CPY_r = {CPY_R}   # トレッドの硬さ: 横
+SX = {SX}; SA = {SA}               # 緩和長 (m): 縦 / 横
+CRR = {CRR}                        # 転がり抵抗係数
+BRAKE_f = {BRAKE_F}; BRAKE_r = {BRAKE_R}   # 1 輪のブレーキの最大トルク (N m)
+HAND_f = 0; HAND_r = {HANDBRAKE}   # ハンドブレーキ（後輪だけ）
+CB = 1500; KB = 20000              # ブレーキ: 滑っている間の減衰 (N m s/rad)・止まったときのばね (N m/rad)
+WB = {WB}                          # ホイールベース (m)
+X_f = {LF}; X_r = -{LR}            # 車体の原点から車軸まで（前が +、m）
+TRACK_f = {TRACK_F}; TRACK_r = {TRACK_R}   # 左右の車輪の間隔 (m)
+ARB_f = {KARB_F}; ARB_r = {KARB_R} # スタビライザのばね (N m/rad)
 
-# ---- 空転側のブレーキ（制御盤の blsd）: 前後ともオープンデフなので、軸の左右の速さの差（旋回ぶんを
-# 引いた残り）が 0.6 m/s を超えたら、速く回っている側を制動して反対側へ駆動力を回す
-def spin_brake(sp, on) = on * clamp(1500 * (sp - 0.6), 0, 2200)
-BLSD_ON = (param:blsd > 0.5) * (var:drv > 0.03) * (var:dir > 0) * (VA < 30)   # 前進だけ
-# 前輪は舵を切るので、左右の差から「滑らずに転がるときの差」（wheel_speed）を引く
-spin_f = (joint:hub_fr.rate - joint:hub_fl.rate) * {RWF} + wheel_speed(VX, VL, YAW, {LF}, {TRACK_F} / 2, var:steer) - wheel_speed(VX, VL, YAW, {LF}, -{TRACK_F} / 2, var:steer)   # + = 左が空転
-spin_r = (joint:hub_rr.rate - joint:hub_rl.rate) * {RWR} + YAW * {TRACK_R}
-blsd_fl = spin_brake(spin_f, BLSD_ON)
-blsd_fr = spin_brake(-spin_f, BLSD_ON)
-blsd_rl = spin_brake(spin_r, BLSD_ON)
-blsd_rr = spin_brake(-spin_r, BLSD_ON)
-scope:yaw_ref_dps = r_ref * 180 / pi
-scope:beta_deg = beta * 180 / pi
-scope:beta_r_deg = beta_r * 180 / pi
+# ---- 路面とタイヤの摩擦係数（制御盤）: 接地面の中で食いついている部分は静摩擦 mu、滑っている部分は動摩擦
+# （= mu × mu_slide まで、滑りが速いほど下がる）を受ける
+road = clamp(param:mu, 0.05, 1)          # 路面の倍率（濡れ・雪）
+road_L = clamp(param:mu_left, 0.05, 1)   # 左の車輪だけの倍率（μ スプリット）
+road_R = 1
+mu_f = clamp(param:mu_f, 0.05, 2)        # 前 / 後のタイヤの静摩擦係数（乾いた路面）
+mu_r = clamp(param:mu_r, 0.05, 2)
+mu_slide = clamp(param:mu_slide, 0.1, 1) # 速く滑ったときの動摩擦 ÷ 静摩擦
+
+# ---- 車の状態
+v = body:chassis.vfwd                    # 前の速さ (m/s)
+v_lat = body:chassis.vlat                # 横の速さ（右が +）
+yaw = body:chassis.wy                    # ヨーレート（左回りが +）
+abs_on = (param:abs > 0.5) * (abs(v) > 2)
+
+# ---- 横滑り防止: 舵角と車速から出した目標のヨーレートとの差と、大きすぎる横滑り角を 1 輪の制動で打ち消す
+# （モーターのトルクも絞る = var:vdc_cut）。横滑り角は後輪の位置で見る: 重心の横滑り角は、低速の全舵では滑って
+# いなくても 15 度を超える（後輪は車の向きにまっすぐ転がるので 0）
+yaw_ref = yaw_target(v, var:steer, WB, 0.0004, mu_f, road)
+beta = side_slip(v_lat, v)               # 横滑り角（重心）
+beta_r = side_slip(v_lat - yaw * X_r, v) # 横滑り角（後輪の位置）
+Mz, oversteer = yaw_control((param:vdc > 0.5) * (v > 3), yaw, yaw_ref, beta_r, 9000, 34000)
+vdc_fl, vdc_fr, vdc_rl, vdc_rr = yaw_brakes(Mz, oversteer, RIM_f, TRACK_f, 2000)
+var:vdc_cut = yaw_cut(Mz, 3400)
+
+# ---- 空転側のブレーキ: 前後ともオープンデフなので、軸の左右の速さの差（旋回ぶんを引いた残り）が 0.6 m/s を
+# 超えたら、速く回っている側を制動して反対側へ駆動力を回す（前進だけ）。前輪は舵を切るので、滑らずに転がる
+# ときの差（wheel_speed）を引く
+blsd_on = (param:blsd > 0.5) * (var:drv > 0.03) * (var:dir > 0) * (abs(v) < 30)
+spin_f = (joint:hub_fr.rate - joint:hub_fl.rate) * RIM_f + wheel_speed(v, v_lat, yaw, X_f, TRACK_f / 2, var:steer) - wheel_speed(v, v_lat, yaw, X_f, -TRACK_f / 2, var:steer)   # + = 左が空転
+spin_r = (joint:hub_rr.rate - joint:hub_rl.rate) * RIM_r + yaw * TRACK_r
+for a in f, r
+  blsd_{a}l = spin_brake(blsd_on, spin_{a}, 0.6, 1500, 2200)
+  blsd_{a}r = spin_brake(blsd_on, -spin_{a}, 0.6, 1500, 2200)
+end
+
+# ---- 4 本の車輪: タイヤの力・ブレーキ・駆動（w = 車輪、a = 軸、s = 左右）
+for w, a, s in fl f L, fr f R, rl r L, rr r R
+  ax_{w}, ay_{w}, az_{w} = wheel_axis(body:wheel_{w}.qw, body:wheel_{w}.qx, body:wheel_{w}.qy, body:wheel_{w}.qz)
+  fx_{w}, fy_{w}, fz_{w}, tx_{w}, ty_{w}, tz_{w}, load_{w}, slip_{w}, alpha_{w}, slide_{w}, used_{w} = tire(body:wheel_{w}.x, body:wheel_{w}.y, body:wheel_{w}.z, body:wheel_{w}.vx, body:wheel_{w}.vy, body:wheel_{w}.vz, body:wheel_{w}.wx, body:wheel_{w}.wy, body:wheel_{w}.wz, ax_{w}, ay_{w}, az_{w}, R_{a}, KZ, CZ, mu_{a} * road * road_{s}, mu_slide, FZ0, CPX_{a}, CPY_{a}, SX, SA, CRR)
+  valve_{w} = abs_valve(abs_on, slip_{w})
+  T_brake_{w} = wheel_brake(joint:hub_{w}.rate, (var:brake * BRAKE_{a} + vdc_{w} + blsd_{w}) * valve_{w} + var:fric_{a} * valve_{w} + var:handbrake * HAND_{a}, CB, KB)
+  T_axle_{w} = T_brake_{w} - var:drive_{a}   # 車軸（右向き）まわりのトルク: 前へ転がる向きが負
+  for k in x, y, z
+    body:wheel_{w}.f{k} = f{k}_{w}
+    body:wheel_{w}.t{k} = t{k}_{w} + T_axle_{w} * a{k}_{w}
+    body:upright_{w}.t{k} = -T_brake_{w} * a{k}_{w}   # ブレーキの反作用はナックルへ
+    var:tire_{w}.{k} = f{k}_{w}              # ソフトタイヤの見た目が読む
+  end
+  scope:Fz_{w}_N = load_{w}
+  scope:slip_{w} = slip_{w}
+  scope:alpha_{w}_deg = deg(alpha_{w})
+  scope:slide_{w}_pct = 100 * slide_{w}
+  scope:use_{w} = used_{w}
+end
+
+# ---- スタビライザ（前 = ロアアーム、後 = アッパーアーム。反作用は車体へ）
+T_arb_f = anti_roll(joint:lower_pivot_fr.angle, joint:lower_pivot_fl.angle, ARB_f)
+T_arb_r = anti_roll(joint:upper_pivot_rr.angle, joint:upper_pivot_rl.angle, ARB_r)
+for s in l, r
+  body:lower_arm_f{s}.ltz = T_arb_f
+  body:upper_arm_r{s}.ltz = T_arb_r
+end
+body:chassis.ltz = -2 * (T_arb_f + T_arb_r)
+
+# ---- 車体に掛かる力
+# 駆動ユニットのケースは車体に付いている: 車輪に掛けたトルクとローターの加速の反作用（車体の横軸まわり。
+# 前へ転がる向き = ローカル -X）。加速で鼻先が上がる・回生で下がる
+body:chassis.ltx = -var:drive_react
+# 空気抵抗（Cd {CD} × 前面投影面積 {AREA} m^2、重心へ）
+body:chassis.fx, body:chassis.fz = air_drag(body:chassis.vx, body:chassis.vz, {RHO}, {CDA})
+
+# ---- 計測
+ax_g, ay_g = accel_g(v, yaw)
+var:ax_g = ax_g                          # powertrain の前後の配分が読む
+roll, pitch = roll_pitch(body:chassis.qw, body:chassis.qx, body:chassis.qy, body:chassis.qz)
+scope:speed_kmh = kmh(v)
+scope:ax_g = ax_g
+scope:ay_g = ay_g
+scope:roll_deg = roll
+scope:pitch_deg = pitch
+scope:yaw_rate_dps = deg(yaw)
+scope:yaw_ref_dps = deg(yaw_ref)
+scope:beta_deg = deg(beta)
+scope:beta_r_deg = deg(beta_r)
 scope:vdc_Nm = Mz
 scope:spin_f = spin_f
 scope:spin_r = spin_r
+scope:ride_mm = 1000 * (body:chassis.y - initial(body:chassis.y))

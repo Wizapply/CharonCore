@@ -17,6 +17,7 @@
 
 #include "core/MathConstants.h"
 #include "core/NearestName.h"
+#include "core/Utf8.h"
 
 namespace wizengine {
 namespace formula {
@@ -59,7 +60,63 @@ std::string didYouMean(const std::string& name, const std::vector<std::string>& 
     return best.empty() ? std::string() : " (did you mean \"" + best + "\"?)";
 }
 
+// # コメント（行ごとに 1 つ）。own = その行にはコメントだけ。
+struct Comment {
+    std::string text;
+    bool own = false;
+};
+struct Comments : std::map<int, Comment> {
+    // for w in … で作った名前 → 元の書き方（p1 → p{i}）。使わない変数の警告を語ごとに出さないため
+    std::map<std::string, std::string> loopNames;
+};
+
+// 見出しのコメント（# ---- 見出し）なら見出しの文（説明の始まり = : ： （ の前まで）。違えば空。
+std::string headingOf(const std::string& comment) {
+    if (comment.rfind("----", 0) != 0) return "";
+    std::size_t b = comment.find_first_not_of("- ");
+    if (b == std::string::npos) return "";
+    std::string h = comment.substr(b);
+    for (const char* sep : {": ", "\xEF\xBC\x9A", "\xEF\xBC\x88"}) {
+        const std::size_t k = h.find(sep);
+        if (k != std::string::npos && k > 0) h = h.substr(0, k);
+    }
+    while (!h.empty() && (h.back() == ' ' || h.back() == '-')) h.pop_back();
+    return h.substr(0, utf8PrefixLength(h, 120));
+}
+// line 行目より上で最後の見出し。
+std::string sectionAt(const Comments& c, int line) {
+    for (auto it = c.lower_bound(line); it != c.begin();) {
+        --it;
+        if (!it->second.own) continue;
+        const std::string h = headingOf(it->second.text);
+        if (!h.empty()) return h;
+    }
+    return "";
+}
+// 文に付いたコメント: すぐ上に続くコメントだけの行 + 同じ行の右のコメント。
+std::string noteAt(const Comments& c, int line) {
+    std::string note;
+    int first = line;
+    for (;;) {
+        const auto it = c.find(first - 1);
+        if (it == c.end() || !it->second.own || it->second.text.rfind("----", 0) == 0) break;
+        --first;
+    }
+    const auto add = [&note](const std::string& t) {
+        if (t.empty()) return;
+        // 日本語の行の続きは詰めて、英数字どうしは空白でつなぐ。
+        if (!note.empty() && (static_cast<unsigned char>(note.back()) < 0x80 ||
+                              static_cast<unsigned char>(t.front()) < 0x80)) note += ' ';
+        note += t;
+    };
+    for (int k = first; k < line; ++k) add(c.at(k).text);
+    const auto same = c.find(line);
+    if (same != c.end() && !same->second.own) add(same->second.text);
+    return note.substr(0, utf8PrefixLength(note, 400));
+}
+
 struct Lexer {
+    Comments comments;
     const std::string& s;
     std::size_t i = 0;
     int line = 1;
@@ -76,11 +133,24 @@ struct Lexer {
         return c;
     }
 
-    static bool identStart(char c) {
-        return std::isalpha(static_cast<unsigned char>(c)) || c == '_';
+    // s の i バイト目が名前の字なら、その字のバイト数（違えば 0）。名前は英数字と _ と、
+    // かな・漢字など（isNameCodepoint）。start = 名前の最初の字（数字は不可）。
+    static std::size_t identLen(const std::string& s, std::size_t i, bool start = false) {
+        if (i >= s.size()) return 0;
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        if (c < 0x80) return (start ? std::isalpha(c) : std::isalnum(c)) || c == '_' ? 1 : 0;
+        std::size_t next = i;
+        return isNameCodepoint(nextCodepoint(s, next)) ? next - i : 0;
     }
-    static bool identChar(char c) {
-        return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
+    // {…}（for の語・番号の差し込み）を読み飛ばす。i は '{' の位置。
+    bool skipBraces(int col) {
+        while (i < s.size() && s[i] != '}' && s[i] != '\n') ++i;
+        if (i >= s.size() || s[i] != '}') {
+            error = where(line, col) + ": '{' without '}' in a name";
+            return false;
+        }
+        ++i;
+        return true;
     }
 
     bool run(std::vector<Token>& out) {
@@ -101,7 +171,18 @@ struct Lexer {
                 continue;
             }
             if (c == '#' || (c == '/' && i + 1 < s.size() && s[i + 1] == '/')) {
+                std::size_t b = i + (c == '#' ? 1 : 2);
                 while (i < s.size() && s[i] != '\n') ++i;
+                std::size_t e = i;
+                const auto blank = [this](std::size_t k) {
+                    return s[k] == ' ' || s[k] == '\t' || s[k] == '\r';
+                };
+                while (b < e && blank(b)) ++b;
+                while (e > b && blank(e - 1)) --e;
+                Comment cm;
+                cm.text = s.substr(b, e - b);
+                cm.own = out.empty() || out.back().line != line || out.back().kind == Tok::Newline;
+                comments[line] = std::move(cm);
                 continue;
             }
             if (std::isdigit(static_cast<unsigned char>(c)) ||
@@ -110,26 +191,36 @@ struct Lexer {
                 const char* begin = s.c_str() + i;
                 char* end = nullptr;
                 const double v = std::strtod(begin, &end);
+                out.push_back(Token{Tok::Number, s.substr(i, std::size_t(end - begin)), v, line, col});
                 i += std::size_t(end - begin);
-                out.push_back(Token{Tok::Number, "", v, line, col});
                 continue;
             }
-            if (identStart(c)) {
+            if (identLen(s, i, true) || c == '{') {
                 const std::size_t b = i;
-                while (i < s.size() && identChar(s[i])) ++i;
+                // {語} は for w in … の語の差し込み（Fz_{w}。expandWordLoops が置き換える）。
+                for (;;) {
+                    if (const std::size_t k = identLen(s, i)) {
+                        i += k;
+                    } else if (i < s.size() && s[i] == '{') {
+                        if (!skipBraces(col)) return false;
+                    } else {
+                        break;
+                    }
+                }
                 // 名前の直後に : が来たら信号名（"joint:arm.angle"）。: と . を含む
                 // 続きまで 1 語として読む（- は引き算と区別できないので " " で囲む）。
                 if (i < s.size() && s[i] == ':') {
                     // {式} は番号の差し込み（body:piston{i}.fy。for の変数・名前付きの定数）。
-                    while (i < s.size() && (identChar(s[i]) || s[i] == ':' || s[i] == '.' || s[i] == '{')) {
-                        if (s[i] == '{') {
-                            while (i < s.size() && s[i] != '}' && s[i] != '\n') ++i;
-                            if (i >= s.size() || s[i] != '}') {
-                                error = where(line, col) + ": '{' without '}' in a signal name";
-                                return false;
-                            }
+                    for (;;) {
+                        if (const std::size_t k = identLen(s, i)) {
+                            i += k;
+                        } else if (i < s.size() && (s[i] == ':' || s[i] == '.')) {
+                            ++i;
+                        } else if (i < s.size() && s[i] == '{') {
+                            if (!skipBraces(col)) return false;
+                        } else {
+                            break;
                         }
-                        ++i;
                     }
                     out.push_back(Token{Tok::Signal, s.substr(b, i - b), 0.0, line, col});
                 } else {
@@ -159,7 +250,16 @@ struct Lexer {
                 ++i;
                 continue;
             }
-            error = where(line, col) + ": unexpected character '" + std::string(1, c) + "'";
+            {  // 全角の記号・空白は見落としやすいので、半角の字を添える
+                std::size_t next = i;
+                const char32_t cp = nextCodepoint(s, next);
+                error = where(line, col) + ": unexpected character '" + s.substr(i, next - i) + "'";
+                if (cp == 0x3000) {
+                    error += " (a full-width space - use a normal space)";
+                } else if (cp >= 0xFF01 && cp <= 0xFF5E) {
+                    error += std::string(" (a full-width character - use '") + char(cp - 0xFEE0) + "')";
+                }
+            }
             return false;
         }
         out.push_back(Token{Tok::Newline, "", 0.0, line, colOf(i)});
@@ -167,6 +267,157 @@ struct Lexer {
         return true;
     }
 };
+
+// ---- 語の繰り返し（for w in fl, fr … end）-----------------------------------------
+// 構文解析の前に字句の並びのまま開く: 中の字句を語ごとに並べ、名前の中の {w} を語に置き換える
+// （Fz_{w} → Fz_fl、body:wheel_{w}.x → body:wheel_fl.x）。変数を 2 つ以上書けば、項ごとに
+// 語を並べる: for w, a in fl f, fr f, rl r, rr r。名前を付け替えて並べるだけなので、中の
+// 関数の呼び出しは語ごとに別の状態。どの文も書ける（関数の本体・for・when の中も）。
+struct WordLoops {
+    const std::vector<Token>& t;
+    std::vector<Token>& out;
+    std::map<std::string, std::string>& loopNames;
+    std::string error;
+    using Env = std::map<std::string, std::string>;
+
+    bool op(std::size_t p, const char* s) const {
+        return p < t.size() && t[p].kind == Tok::Op && t[p].text == s;
+    }
+    bool ident(std::size_t p, const char* s = nullptr) const {
+        return p < t.size() && t[p].kind == Tok::Ident && (!s || t[p].text == s);
+    }
+    bool lineStart(std::size_t p) const { return p == 0 || t[p - 1].kind == Tok::Newline; }
+    // for 名前[, 名前…] in か。
+    bool wordLoop(std::size_t p) const {
+        if (!lineStart(p) || !ident(p, "for") || !ident(p + 1)) return false;
+        std::size_t k = p + 2;
+        while (op(k, ",") && ident(k + 1)) k += 2;
+        return ident(k, "in");
+    }
+    // end で終わるブロックの始まりか。
+    bool opens(std::size_t p) const {
+        if (!lineStart(p)) return false;
+        if (wordLoop(p)) return true;
+        if ((ident(p, "for") || ident(p, "machine")) && ident(p + 1) && op(p + 2, "=")) return true;
+        if (ident(p, "when") || ident(p, "on")) return !op(p + 1, "=") && !op(p + 1, ",") && !op(p + 1, "[");
+        if (ident(p, "def")) {
+            for (std::size_t k = p; k < t.size() && t[k].kind != Tok::Newline; ++k) {
+                if (op(k, "=")) return false;  // 1 行の def
+                if (op(k, "-") && op(k + 1, ">")) return true;
+            }
+        }
+        return false;
+    }
+    bool fail(std::size_t p, const std::string& msg) {
+        error = where(t[p].line, t[p].col) + ": " + msg;
+        return false;
+    }
+    std::string fill(const std::string& name, const Env& env) const {
+        if (name.find('{') == std::string::npos) return name;
+        std::string s;
+        for (std::size_t i = 0; i < name.size();) {
+            const std::size_t close = name[i] == '{' ? name.find('}', i) : std::string::npos;
+            const auto w = close == std::string::npos ? env.end() : env.find(name.substr(i + 1, close - i - 1));
+            if (w == env.end()) {
+                s += name[i++];
+            } else {
+                s += w->second;
+                i = close + 1;
+            }
+        }
+        return s;
+    }
+    bool run(std::size_t b, std::size_t e, const Env& env) {
+        for (std::size_t p = b; p < e; ++p) {
+            if (!wordLoop(p)) {
+                Token k = t[p];
+                if (k.kind == Tok::Ident || k.kind == Tok::Signal || k.kind == Tok::String) {
+                    k.text = fill(k.text, env);
+                    if (k.kind == Tok::Ident && k.text != t[p].text) loopNames[k.text] = t[p].text;
+                    // 数の語はそのまま値にもなる（ofs[{i}]、10 * {i}）
+                    char* rest = nullptr;
+                    const double v = std::strtod(k.text.c_str(), &rest);
+                    if (k.kind == Tok::Ident && std::isdigit(static_cast<unsigned char>(k.text[0]))) {
+                        if (*rest) return fail(p, "\"" + k.text + "\" is not a name (a name cannot start with a digit)");
+                        k.kind = Tok::Number;
+                        k.number = v;
+                    }
+                    if (k.kind == Tok::Ident && k.text.find('{') != std::string::npos) {
+                        return fail(p, "the {...} in \"" + k.text + "\" is not a word of an enclosing "
+                                       "'for w in a, b' (for a loop over numbers write name[i])");
+                    }
+                }
+                out.push_back(std::move(k));
+                if (out.size() > 2000000) return fail(p, "the loops make too many statements");
+                continue;
+            }
+            const std::size_t head = p;
+            std::vector<std::string> vars{t[++p].text};
+            for (++p; op(p, ","); p += 2) vars.push_back(t[p + 1].text);
+            ++p;  // in
+            std::vector<std::vector<std::string>> items(1);
+            for (; t[p].kind != Tok::Newline; ++p) {
+                if (op(p, ",")) {
+                    items.emplace_back();
+                } else if (t[p].kind == Tok::Ident || t[p].kind == Tok::Number) {
+                    items.back().push_back(fill(t[p].text, env));
+                } else {
+                    return fail(p, "expected words after 'in' (for w in fl, fr, rl, rr)");
+                }
+            }
+            for (const auto& it : items) {
+                if (it.size() != vars.size()) {
+                    return fail(head, "each item of this 'for' needs " + std::to_string(vars.size()) +
+                                      " word" + (vars.size() > 1 ? "s" : "") + ", got " + std::to_string(it.size()));
+                }
+            }
+            const std::size_t body = p + 1;
+            std::size_t q = body;
+            for (int depth = 1; q < e; ++q) {
+                if (lineStart(q) && ident(q, "end") && --depth == 0) break;
+                if (opens(q)) ++depth;
+            }
+            if (q >= e) return fail(head, "'end' is missing for this 'for'");
+            for (const auto& it : items) {
+                Env env2 = env;
+                for (std::size_t k = 0; k < vars.size(); ++k) env2[vars[k]] = it[k];
+                if (!run(body, q, env2)) return false;
+            }
+            p = q;  // end（後ろの改行は次の周で出す）
+        }
+        return true;
+    }
+};
+
+// テキスト → 字句（語の繰り返しを開いたもの）とコメント。
+bool tokenize(const std::string& text, std::vector<Token>& tokens, Comments& comments,
+              std::string& error) {
+    std::vector<Token> raw;
+    Lexer lex(text);
+    if (!lex.run(raw)) {
+        error = lex.error;
+        return false;
+    }
+    comments = std::move(lex.comments);
+    WordLoops loops{raw, tokens, comments.loopNames, {}};
+    if (!loops.run(0, raw.size(), {})) {
+        error = loops.error;
+        return false;
+    }
+    return true;
+}
+
+// 展開した名前（"f#3.y"）の、書いたままの名前。内部の変数（when#2・gate#1・_ret）は空。
+std::string shownName(const std::string& name) {
+    const std::size_t hash = name.rfind('#');
+    std::string n = name;
+    if (hash != std::string::npos) {
+        const std::size_t dot = name.find('.', hash);
+        if (dot == std::string::npos) return "";
+        n = name.substr(dot + 1);
+    }
+    return n == "_ret" ? std::string() : n;
+}
 
 // ---- 構文木 -------------------------------------------------------------------
 struct Expr {
@@ -221,6 +472,9 @@ struct Statement {
     // when ブロックの中の文: 有効の条件の変数（"when#3"）。展開の後で、この文の値を
     // 「有効な間だけ進み、無効な間は前の値を保つ」形に直す（gateStatements）。
     std::string gate;
+    // 人が読むためのもの（ノードの label / note / section になる）。
+    std::string note;
+    std::string section;
 };
 
 // for i = a, b[, step] … end（Loop）/ when 条件 … end（When）。
@@ -262,6 +516,8 @@ Statement cloneStatement(const Statement& st) {
     c.group = st.group;
     c.ctx = st.ctx;
     c.gate = st.gate;
+    c.note = st.note;
+    c.section = st.section;
     return c;
 }
 
@@ -277,6 +533,7 @@ struct Machine {
     std::vector<std::string> states;  // 番号の順（最初の状態が 0 番）
     std::vector<Transition> transitions;
     int line = 1, col = 1;
+    std::string note, section;
 };
 
 // 定数だけでできた式を畳む（Parser が for の範囲を読むのにも使う。定義は下）。
@@ -293,6 +550,7 @@ struct FuncDef {
     std::vector<std::string> outs;
     std::vector<Statement> body;
     int line = 1;
+    std::string doc;  // def の上（と右）のコメント
     bool library = false;
     // use で読んだ関数ファイル（"lib/kinematics"）。空 = この式の def か標準ライブラリ。
     std::string module;
@@ -304,7 +562,13 @@ struct ModuleDef {
     std::string name;
     std::vector<FuncDef> defs;
     std::vector<Statement> consts;
-    std::map<std::string, const FuncDef*> table;  // 本体から見える関数（同じファイル + 標準ライブラリ）
+    // 本体から見える関数（同じファイル + そのファイルが use で読むファイル + 標準ライブラリ）
+    std::map<std::string, const FuncDef*> table;
+    struct Use {
+        std::string name;
+        int line, col;
+    };
+    std::vector<Use> uses;  // このファイルの use
     std::set<std::string> constNames;
 };
 
@@ -416,7 +680,13 @@ struct Parser {
         return e;
     }
 
-    explicit Parser(const std::vector<Token>& tokens) : t(tokens) {}
+    explicit Parser(const std::vector<Token>& tokens, const Comments* c = nullptr)
+        : t(tokens), comments(c) {}
+    const Comments* comments = nullptr;
+    std::string noteOf(int line) const { return comments ? noteAt(*comments, line) : std::string(); }
+    std::string sectionOf(int line) const {
+        return comments ? sectionAt(*comments, line) : std::string();
+    }
 
     // 一番外の文ごとのエラー（1 つの文で止めずに続けて読み、全部を返す = 直す人・LLM が
     // 1 回で全部を見られる）。多すぎる時は打ち切る。
@@ -637,6 +907,8 @@ struct Parser {
     bool whenStatement(std::vector<Statement>& out, bool inFunc) {
         Statement st;
         st.line = peek().line;
+        st.note = noteOf(st.line);
+        if (!inFunc) st.section = sectionOf(st.line);
         auto b = std::make_unique<Block>();
         b->kind = Block::When;
         b->line = peek().line;
@@ -671,6 +943,8 @@ struct Parser {
         Machine m;
         m.line = peek().line;
         m.col = peek().col;
+        m.note = noteOf(m.line);
+        m.section = sectionOf(m.line);
         ++p;  // machine
         m.name = peek().text;
         if (reserved(m.name) || m.name == "_") {
@@ -875,6 +1149,8 @@ struct Parser {
         {
             Statement st;
             st.line = peek().line;
+            st.note = noteOf(st.line);
+            if (!inFunc) st.section = sectionOf(st.line);
             Target first;
             if (!target(first, inFunc)) return false;
             const std::string firstName = first.name;
@@ -915,6 +1191,7 @@ struct Parser {
     // def 名前(引数, …) = 式  /  def 名前(引数, …) -> 出力 | (出力, …) 改行 … end
     bool funcDef(FuncDef& f) {
         f.line = peek().line;
+        f.doc = noteOf(f.line);
         ++p;  // def
         if (peek().kind != Tok::Ident) return fail("expected a function name after 'def'");
         f.name = peek().text;
@@ -1284,6 +1561,7 @@ struct Value {
     std::string var;   // 後で決まる変数
     bool isConst = false;
     double number = 0.0;
+    std::string constName;  // 名前付きの定数から来た値ならその名前（ノードに名前を付ける）
 };
 
 struct Builder {
@@ -1291,7 +1569,9 @@ struct Builder {
     std::string error;
     int next = 1;
     std::map<std::string, int> inputs;  // 入力名 → in ノード
-    std::map<double, int> consts;
+    // 定数のノードは（値, 名前）ごとに 1 個 = 同じ値でも名前が違えば別（N = 9 と、ただの 9）。
+    std::map<std::pair<double, std::string>, int> consts;
+    const std::map<std::string, std::string>* constNotes = nullptr;  // 定数の名前 → コメント
     int timeNode = -1, dtNode = -1;
     const std::set<std::string>& vars;
     const ConstVars* constVars = nullptr;
@@ -1306,6 +1586,8 @@ struct Builder {
     // いま起こしている文の関数呼び出し（ノードの group）とエラーの文脈。
     std::string group;
     std::string ctx;
+    std::string section;  // いま起こしている文の見出しと行（一番外の文だけ）
+    int line = 0;
 
     Builder(FormulaGraphDesc& graph, const std::set<std::string>& variables)
         : g(graph), vars(variables) {}
@@ -1318,21 +1600,50 @@ struct Builder {
         n.name = name;
         n.params = std::move(params);
         // 入力・定数・time / dt は式全体で 1 個を使い回すので、どの呼び出しにも属さない。
-        if (kind != "in" && kind != "const" && kind != "time" && kind != "dt") n.group = group;
+        if (kind != "in" && kind != "const" && kind != "time" && kind != "dt") {
+            n.group = group;
+            if (group.empty()) {
+                n.section = section;
+                n.line = line;
+            }
+        }
         g.nodes.push_back(n);
         return n.id;
     }
-    int constNode(double v) {
-        const auto it = consts.find(v);
+    int constNode(double v, const std::string& name) {
+        const auto key = std::make_pair(v, name);
+        const auto it = consts.find(key);
         if (it != consts.end()) return it->second;
-        return consts[v] = node("const", "", {v});
+        const int id = node("const", "", {v});
+        if (!name.empty()) {
+            // 関数ファイルの定数は "@lib/x.名前"。
+            g.nodes.back().label = name[0] == '@' ? name.substr(name.rfind('.') + 1) : name;
+            if (constNotes) {
+                const auto nt = constNotes->find(name);
+                if (nt != constNotes->end()) g.nodes.back().note = nt->second;
+            }
+        }
+        return consts[key] = id;
+    }
+    // 式が名前付きの定数そのものなら、その名前（別名 a = b は元の名前まで辿る。関数の
+    // 引数 "f#3.a" は渡した側の定数の名前になり、数を直接渡したものは名前なし）。
+    std::string constNameOf(const Expr& e) const {
+        const Expr* cur = &e;
+        std::string name;
+        for (int guard = 0; cur->kind == Expr::Name && constVars && guard < 64; ++guard) {
+            const auto it = constVars->find(cur->name);
+            if (it == constVars->end()) break;
+            name = cur->name;
+            cur = it->second;
+        }
+        return name.find('#') == std::string::npos ? name : std::string();
     }
     void wire(const Value& v, int to, int port, int line) {
         if (!v.var.empty()) {
             pending.push_back(Pending{to, port, v.var, line});
             return;
         }
-        const int from = v.isConst ? constNode(v.number) : v.node;
+        const int from = v.isConst ? constNode(v.number, v.constName) : v.node;
         g.wires.push_back(FormulaWireDesc{from, 0, to, port});
     }
 
@@ -1342,6 +1653,7 @@ struct Builder {
             out = Value{};
             out.isConst = true;
             out.number = c;
+            out.constName = constNameOf(e);
             return true;
         }
         switch (e.kind) {
@@ -1548,6 +1860,20 @@ struct Expander {
     const ConstVars* topConsts = nullptr;
     std::map<std::string, std::size_t> listLens;
     std::vector<std::string> gates;  // いま中にいる when の条件の変数（内側が最後）
+    std::string curSection;          // いま開いている一番外の文の見出し
+    // 次に開く呼び出し（文の右辺そのもの）の名前とコメント。expandCall が受け取って空にする。
+    std::string callLabel, callNote;
+    void nameCall(const Statement& st) {
+        callLabel.clear();
+        callNote.clear();
+        if (!st.value || st.value->kind != Expr::UCall) return;
+        if (st.multi.empty()) {
+            if (st.target != "_ret") callLabel = st.target;
+        } else {
+            for (const Target& tg : st.multi) callLabel += (callLabel.empty() ? "" : ", ") + tg.name;
+        }
+        callNote = st.note;
+    }
 
     struct GlobalUse {
         std::string name, func, ctx;
@@ -1665,6 +1991,7 @@ struct Expander {
     // 文を出す。when の中なら印（gate）を付ける。列の値なら要素の文 name[1] … も出す。
     void push(Statement st, bool ungated = false) {
         if (!ungated && st.gate.empty() && !gates.empty()) st.gate = gates.back();
+        if (st.group.empty() && st.section.empty()) st.section = curSection;
         if (!st.isOutput && st.value && st.value->kind == Expr::List && !st.target.empty()) {
             const std::size_t n = st.value->args.size();
             listLens[st.target] = n;
@@ -1676,6 +2003,7 @@ struct Expander {
                 el.group = st.group;
                 el.ctx = st.ctx;
                 el.gate = st.gate;
+                el.section = st.section;
                 out.push_back(std::move(el));
             }
         }
@@ -1862,6 +2190,9 @@ struct Expander {
 
     // 呼び出し call（UCall）を開いて、出力の変数名を outs に返す。
     bool expandCall(Expr& call, const Scope& caller, std::vector<std::string>& outs) {
+        const std::string label = std::move(callLabel), note = std::move(callNote);
+        callLabel.clear();
+        callNote.clear();
         const auto& tbl = table(caller);
         const auto it = tbl.find(call.name);
         if (it == tbl.end()) {
@@ -1911,6 +2242,10 @@ struct Expander {
         gd.module = f.module;
         gd.params = f.params;
         gd.outputs = f.outs;
+        gd.label = label;
+        gd.note = note;
+        gd.doc = f.doc;
+        if (caller.group.empty()) gd.section = curSection;
         groups.push_back(gd);
 
         stack.push_back(f.name);
@@ -1969,6 +2304,17 @@ struct Expander {
                 if (!ok) return false;
                 continue;
             }
+            if (!b.multi.empty()) {  // a, b = f(...)
+                Statement m = cloneStatement(b);
+                m.group = sc.group;
+                m.ctx = sc.ctx;
+                if (!resolveTargets(m, sc)) return false;
+                nameCall(b);
+                std::vector<std::string> outs;
+                if (!expandCall(*m.value, sc, outs)) return false;
+                if (!assignOuts(m, outs, sc)) return false;
+                continue;
+            }
             Statement st;
             st.target = b.target;
             if (b.targetIndex) st.targetIndex = clone(*b.targetIndex);
@@ -1978,6 +2324,8 @@ struct Expander {
             if (!resolveTargets(st, sc)) return false;
             st.target = sc.prefix + st.target;
             st.value = clone(*b.value);
+            st.note = b.note;
+            nameCall(b);
             if (!rewrite(st.value, sc)) return false;
             push(std::move(st));
             if (out.size() > statementLimit) {
@@ -1987,9 +2335,33 @@ struct Expander {
         return true;
     }
 
+    // a, b = f(...) の左辺へ、呼び出しの出力（outs）を配る。
+    bool assignOuts(const Statement& st, const std::vector<std::string>& outs, const Scope& sc) {
+        if (outs.size() != st.multi.size()) {
+            const auto it = table(sc).find(st.value->name);
+            return fail(st.line, sc.ctx, st.value->name + "() returns " + std::to_string(outs.size()) +
+                                             " values (" + joinOuts(*it->second) + "), but " +
+                                             std::to_string(st.multi.size()) + " names are on the left");
+        }
+        for (std::size_t i = 0; i < outs.size(); ++i) {
+            const Target& tg = st.multi[i];
+            if (tg.name == "_") continue;
+            Statement a;
+            a.isOutput = tg.isOutput;
+            a.target = tg.isOutput ? tg.name : sc.prefix + tg.name;
+            a.line = st.line;
+            a.group = sc.group;
+            a.ctx = sc.ctx;
+            a.value = mkName(outs[i], st.line);
+            push(std::move(a));
+        }
+        return true;
+    }
+
     // 一番外の文を開く。
     bool top(Statement& st) {
         Scope sc;
+        curSection = st.section;
         if (st.block) {  // when（for は読み込みで開いてある）
             if (!rewrite(st.block->cond, sc)) return false;
             openGate(std::move(st.block->cond), st.line, "", "");
@@ -2014,6 +2386,7 @@ struct Expander {
                 return fail(st.line, sc.ctx, "the {...} in \"" + tg.name + "\" must be a constant whole number");
             }
         }
+        nameCall(st);
         if (st.multi.empty()) {
             if (!rewrite(st.value, sc)) return false;
             push(std::move(st));
@@ -2021,26 +2394,7 @@ struct Expander {
         }
         std::vector<std::string> outs;
         if (!expandCall(*st.value, sc, outs)) return false;
-        if (outs.size() != st.multi.size()) {
-            const auto it = table(sc).find(st.value->name);
-            return fail(st.line, "", st.value->name + "() returns " + std::to_string(outs.size()) +
-                                         " values (" + joinOuts(*it->second) + "), but " +
-                                         std::to_string(st.multi.size()) + " names are on the left");
-        }
-        for (std::size_t i = 0; i < outs.size(); ++i) {
-            const Target& tg = st.multi[i];
-            if (tg.name == "_") continue;
-            Statement a;
-            a.isOutput = tg.isOutput;
-            a.target = tg.name;
-            a.line = st.line;
-            a.value = std::make_unique<Expr>();
-            a.value->kind = Expr::Name;
-            a.value->name = outs[i];
-            a.value->line = st.line;
-            push(std::move(a));
-        }
-        return true;
+        return assignOuts(st, outs, sc);
     }
 };
 
@@ -2105,6 +2459,8 @@ bool desugarMachines(std::vector<Machine>& ms, std::vector<Statement>& parsed, s
             st.target = target;
             st.value = std::move(value);
             st.line = line;
+            st.section = m.section;
+            if (target == m.name) st.note = m.note;
             parsed.push_back(std::move(st));
         };
         auto time0 = [&]() { return E::mkCall("time", {}, line); };
@@ -2176,6 +2532,7 @@ bool gateStatements(std::vector<Statement>& stmts, std::string& error) {
         t.target = name;
         t.value = std::move(value);
         t.line = cur->line;
+        t.section = cur->section;
         t.group = cur->group;
         t.ctx = cur->ctx;
         extra.push_back(std::move(t));
@@ -2273,16 +2630,26 @@ bool collectFuncs(std::vector<FuncDef>& defs, std::map<std::string, const FuncDe
         }
         // 本体: 引数を書き換えない・出力を必ず書く・同じ変数を 2 回書かない。
         std::set<std::string> assigned;
-        for (const Statement& st : f.body) {
-            if (std::find(f.params.begin(), f.params.end(), st.target) != f.params.end()) {
-                error = "line " + std::to_string(st.line) + ": parameter \"" + st.target +
+        const auto assign = [&](const std::string& target, int line) {
+            if (std::find(f.params.begin(), f.params.end(), target) != f.params.end()) {
+                error = "line " + std::to_string(line) + ": parameter \"" + target +
                         "\" of " + f.name + " cannot be assigned";
                 return false;
             }
-            if (!assigned.insert(st.target).second) {
-                error = "line " + std::to_string(st.line) + ": \"" + st.target +
+            if (!assigned.insert(target).second) {
+                error = "line " + std::to_string(line) + ": \"" + target +
                         "\" is assigned twice in " + f.name;
                 return false;
+            }
+            return true;
+        };
+        for (const Statement& st : f.body) {
+            if (st.multi.empty()) {
+                if (!assign(st.target, st.line)) return false;
+                continue;
+            }
+            for (const Target& tg : st.multi) {
+                if (tg.name != "_" && !tg.index && !assign(tg.name, st.line)) return false;
             }
         }
         for (const std::string& o : f.outs) {
@@ -2305,7 +2672,8 @@ double nodeHeight(const FormulaNodeDesc& n) {
         "delay", "ratelimit", "pid", "movavg", "rand"};
     int rows = 1;
     if (const FormulaKindInfo* k = formulaKind(n.kind)) rows = std::max({1, k->inputs, k->outputs});
-    return 34.0 + 18.0 * rows + 8.0 + (withField.count(n.kind) ? 42.0 : 0.0);
+    return 34.0 + 18.0 * rows + 8.0 + (withField.count(n.kind) ? 42.0 : 0.0) +
+           (n.note.empty() ? 0.0 : 20.0);
 }
 
 // 自動の配置（Sugiyama 風の簡易版）。
@@ -2417,21 +2785,22 @@ std::string fmtNumber(double v) {
 }
 
 bool plainIdent(const std::string& s) {
-    if (s.empty() || !Lexer::identStart(s[0])) return false;
-    for (char c : s) {
-        if (!Lexer::identChar(c)) return false;
+    if (!Lexer::identLen(s, 0, true)) return false;
+    for (std::size_t i = 0; i < s.size();) {
+        const std::size_t k = Lexer::identLen(s, i);
+        if (!k) return false;
+        i += k;
     }
     return true;
 }
 bool plainSignal(const std::string& s) {
     const std::size_t colon = s.find(':');
-    if (colon == std::string::npos || colon == 0 || !Lexer::identStart(s[0])) return false;
-    for (std::size_t i = 0; i < colon; ++i) {
-        if (!Lexer::identChar(s[i])) return false;
-    }
-    for (std::size_t i = colon; i < s.size(); ++i) {
-        const char c = s[i];
-        if (!Lexer::identChar(c) && c != ':' && c != '.') return false;
+    if (colon == std::string::npos || colon == 0 || !Lexer::identLen(s, 0, true)) return false;
+    for (std::size_t i = 0; i < s.size();) {
+        std::size_t k = Lexer::identLen(s, i);
+        if (!k && i >= colon && (s[i] == ':' || s[i] == '.')) k = 1;
+        if (!k) return false;
+        i += k;
     }
     return true;
 }
@@ -2522,12 +2891,9 @@ LibState& libState() {
 
 bool parseLibrary(const std::string& text, LibSnapshot& snap, std::string& error) {
     std::vector<Token> tokens;
-    Lexer lex(text);
-    if (!lex.run(tokens)) {
-        error = lex.error;
-        return false;
-    }
-    Parser parser(tokens);
+    Comments comments;
+    if (!tokenize(text, tokens, comments, error)) return false;
+    Parser parser(tokens, &comments);
     std::vector<Statement> stray;
     if (!parser.statements(stray, &snap.defs)) {
         error = parser.errors.empty() ? parser.error : parser.errors.front();
@@ -2617,12 +2983,12 @@ bool parseModuleText(const std::string& name, const std::string& text, ModuleDef
     m.name = name;
     const std::string in = "in \"" + name + "\": ";
     std::vector<Token> tokens;
-    Lexer lex(text);
-    if (!lex.run(tokens)) {
-        error = in + lex.error;
+    Comments comments;
+    if (!tokenize(text, tokens, comments, error)) {
+        error = in + error;
         return false;
     }
-    Parser parser(tokens);
+    Parser parser(tokens, &comments);
     std::vector<Statement> stmts;
     if (!parser.statements(stmts, &m.defs)) {
         std::vector<std::string> all = parser.errors;
@@ -2630,10 +2996,13 @@ bool parseModuleText(const std::string& name, const std::string& text, ModuleDef
         error = in + (all.empty() ? std::string("cannot be read") : all.front());
         return false;
     }
-    if (!parser.uses.empty()) {
-        error = in + where(parser.uses.front().line, parser.uses.front().col) +
-                ": a library file cannot use another library";
-        return false;
+    for (const auto& u : parser.uses) {
+        if (u.name == kStdLibraryName || u.name == name) {
+            error = in + where(u.line, u.col) + ": \"" + u.name + "\" cannot be used here (the standard "
+                    "library is always available, and a file does not use itself)";
+            return false;
+        }
+        m.uses.push_back(ModuleDef::Use{u.name, u.line, u.col});
     }
     if (!parser.machines.empty()) {
         error = in + "line " + std::to_string(parser.machines.front().line) +
@@ -2729,14 +3098,11 @@ std::uint64_t formulaFilesStamp() {
 bool formulaFromText(const std::string& text, const std::string& name, FormulaGraphDesc& out,
                      std::string& error, std::vector<std::string>* warnings) {
     std::vector<Token> tokens;
-    Lexer lex(text);
-    if (!lex.run(tokens)) {
-        error = lex.error;
-        return false;
-    }
+    Comments comments;
+    if (!tokenize(text, tokens, comments, error)) return false;
     std::vector<Statement> parsed;
     std::vector<FuncDef> defs;
-    Parser parser(tokens);
+    Parser parser(tokens, &comments);
     if (!parser.statements(parsed, &defs)) {
         std::vector<std::string> all = parser.errors;
         if (!parser.error.empty()) all.push_back(parser.error);
@@ -2775,11 +3141,32 @@ bool formulaFromText(const std::string& text, const std::string& name, FormulaGr
             }
             modules.emplace(u.name, std::move(m));
         }
+        // 関数ファイルの use（ファイルからファイルを読む）。この式から見えるのは、この式が
+        // use で書いたファイルの関数だけ（direct）。
+        std::set<std::string> direct;
+        for (const auto& mv : modules) direct.insert(mv.first);
+        for (std::vector<std::string> todo(direct.begin(), direct.end()); !todo.empty();) {
+            const std::string from = todo.back();
+            todo.pop_back();
+            const std::vector<ModuleDef::Use> uses = modules.at(from).uses;
+            for (const auto& u : uses) {
+                if (modules.count(u.name)) continue;
+                ModuleDef m;
+                std::string err;
+                if (!loadModule(u.name, m, err)) {
+                    useErrors.push_back("line 1: in \"" + from + "\": " + where(u.line, u.col) + ": " + err);
+                    continue;
+                }
+                modules.emplace(u.name, std::move(m));
+                todo.push_back(u.name);
+            }
+        }
         // 見える関数の衝突: 2 つのファイル・ファイルとこの式の def で同じ名前は不可。
         std::map<std::string, std::string> owner;
         for (const auto& kv : userFuncs) owner[kv.first] = "this formula";
         for (auto& mv : modules) {
             for (const FuncDef& f : mv.second.defs) {
+                if (!direct.count(mv.first)) break;
                 const auto o = owner.find(f.name);
                 if (o != owner.end()) {
                     useErrors.push_back("function \"" + f.name + "\" is defined in both \"" + mv.first +
@@ -2789,8 +3176,13 @@ bool formulaFromText(const std::string& text, const std::string& name, FormulaGr
                 }
                 owner[f.name] = mv.first;
             }
-            // 本体から見える関数 = 同じファイル + 標準ライブラリ（同じ名前はファイルが勝つ）。
+            // 本体から見える関数 = 同じファイル + そのファイルの use + 標準ライブラリ（この順に勝つ）。
             for (const FuncDef& f : mv.second.defs) mv.second.table[f.name] = &f;
+            for (const auto& u : mv.second.uses) {
+                const auto used = modules.find(u.name);
+                if (used == modules.end()) continue;
+                for (const FuncDef& f : used->second.defs) mv.second.table.insert({f.name, &f});
+            }
             for (const auto& kv : libTable) mv.second.table.insert(kv);
         }
         if (!useErrors.empty()) {
@@ -2806,14 +3198,15 @@ bool formulaFromText(const std::string& text, const std::string& name, FormulaGr
                 st.value = clone(*c.value);
                 st.line = c.line;
                 st.ctx = " (in \"" + mv.first + "\")";
+                st.note = c.note;
                 renameModuleConsts(*st.value, mv.second);
                 stmts.push_back(std::move(st));
             }
         }
     }
     std::map<std::string, const FuncDef*> funcTable = userFuncs;
-    for (const auto& mv : modules) {
-        for (const FuncDef& f : mv.second.defs) funcTable.insert({f.name, &f});
+    for (const auto& u : parser.uses) {
+        for (const FuncDef& f : modules.at(u.name).defs) funcTable.insert({f.name, &f});
     }
     for (const auto& kv : libTable) {
         if (!funcTable.count(kv.first) && !topNames.count(kv.first)) funcTable.insert(kv);
@@ -2916,12 +3309,22 @@ bool formulaFromText(const std::string& text, const std::string& name, FormulaGr
             return false;
         }
     }
+    std::map<std::string, std::string> constNotes;
+    for (const Statement& st : stmts) {
+        if (!st.isOutput && !st.note.empty() && st.target.find('#') == std::string::npos) {
+            constNotes[st.target] = st.note;
+        }
+    }
+    b.constNotes = &constNotes;
     std::map<std::string, Value> varValue;
     std::set<std::string> listVars;  // 列 [..] の名前付きの定数（ブロックの係数にだけ使う）
     for (const Statement& st : stmts) {
         Value v;
         b.group = st.group;
         b.ctx = st.ctx;
+        b.section = st.section;
+        b.line = st.line;
+        const int firstNew = b.next;
         if (!st.isOutput && st.value->kind == Expr::List) {
             listVars.insert(st.target);
             continue;
@@ -2932,9 +3335,20 @@ bool formulaFromText(const std::string& text, const std::string& name, FormulaGr
         }
         if (st.isOutput) {
             const int o = b.node("out", st.target);
+            g.nodes.back().note = st.note;
             b.wire(v, o, 0, st.line);
         } else {
             varValue[st.target] = v;
+            // この文で作った値のノード（か、入力に付けた別名）に変数の名前とコメントを付ける。
+            if (!v.isConst && v.var.empty() && v.node > 0) {
+                FormulaNodeDesc& n = g.nodes[std::size_t(v.node - 1)];
+                const std::string shown = shownName(st.target);
+                const bool alias = n.kind == "in" && st.target.find('#') == std::string::npos;
+                if ((alias || (n.kind != "in" && v.node >= firstNew)) && n.label.empty() && !shown.empty()) {
+                    n.label = shown;
+                    if (n.note.empty()) n.note = st.note;
+                }
+            }
         }
     }
     // 変数の参照をつなぐ（別名 a = b は辿る。辿って輪になるのは代数ループ）。
@@ -2960,11 +3374,18 @@ bool formulaFromText(const std::string& text, const std::string& name, FormulaGr
             used.insert(cur);
             v = varValue[cur];
         }
-        const int from = v.isConst ? b.constNode(v.number) : v.node;
+        const int from = v.isConst ? b.constNode(v.number, v.constName) : v.node;
         g.wires.push_back(FormulaWireDesc{from, 0, pnd.to, pnd.port});
     }
     if (warnings) {
+        // 語の繰り返しで作った名前（p{i} → p1 … p6）は、どれか 1 つを使っていれば知らせない
+        std::set<std::string> usedLoops;
+        for (const auto& kv : comments.loopNames) {
+            if (used.count(kv.first)) usedLoops.insert(kv.second);
+        }
         for (const auto& kv : assignedAt) {
+            const auto loop = comments.loopNames.find(kv.first);
+            if (loop != comments.loopNames.end() && usedLoops.count(loop->second)) continue;
             double cv = 0.0;
             const Expr* ex = constVars[kv.first];
             if (ex && constValue(*ex, cv, &constVars)) continue;  // 名前付きの定数
@@ -3014,7 +3435,7 @@ bool formulaFromText(const std::string& text, const std::string& name, FormulaGr
         }
         if (it == varValue.end()) return -1;
         if (it->second.isConst) {
-            const auto c = b.consts.find(it->second.number);
+            const auto c = b.consts.find(std::make_pair(it->second.number, it->second.constName));
             return c == b.consts.end() ? -1 : c->second;
         }
         return it->second.node;
@@ -3071,10 +3492,15 @@ std::string formulaToText(const FormulaGraphDesc& graph) {
         if (kv.second->kind == "in" || kv.second->kind == "out") taken.insert(kv.second->name);
     }
     std::map<int, std::string> varName;
+    // 名前（label）を付けたノードはその名前の変数にする（重なったら番号を足す）。
+    auto labelled = [&](const FormulaNodeDesc& n) {
+        return plainIdent(n.label) && !reserved(n.label) && n.kind != "in" && n.kind != "out";
+    };
     auto nameOf = [&](int id) {
         auto it = varName.find(id);
         if (it != varName.end()) return it->second;
-        std::string n = "v" + std::to_string(id);
+        std::string n = labelled(*byId[id]) ? byId[id]->label : "v" + std::to_string(id);
+        if (taken.count(n)) n += "_" + std::to_string(id);
         while (taken.count(n)) n += "_";
         taken.insert(n);
         return varName[id] = n;
@@ -3096,8 +3522,9 @@ std::string formulaToText(const FormulaGraphDesc& graph) {
     int inlineDepth = 0;
     auto named = [&](int id) {
         const FormulaNodeDesc& n = *byId[id];
+        if (labelled(n)) return true;
         if (n.kind == "out" || inlineLeaf(n)) return false;
-        return uses[id] != 1 || feedsBreaker[id] || forced.count(id) > 0;
+        return !n.note.empty() || uses[id] != 1 || feedsBreaker[id] || forced.count(id) > 0;
     };
 
     // 式の文字列と優先順位（括弧を必要なところだけに付けるため）:
@@ -3233,6 +3660,13 @@ std::string formulaToText(const FormulaGraphDesc& graph) {
         }
     }
 
+    // コメント（note）は文の右に。
+    const auto noteText = [](const FormulaNodeDesc& n) {
+        std::string s = n.note;
+        std::replace(s.begin(), s.end(), '\n', ' ');
+        std::replace(s.begin(), s.end(), '\r', ' ');
+        return s.empty() ? s : "  # " + s;
+    };
     std::ostringstream o;
     std::set<int> written;  // 変数の文を書いたノード
     o << "# " << (graph.name.empty() ? std::string("formula") : graph.name) << "\n";
@@ -3244,10 +3678,10 @@ std::string formulaToText(const FormulaGraphDesc& graph) {
             const std::string lhs = plainIdent(n.name) && !reserved(n.name)
                                         ? "out " + n.name
                                         : nameToken(n.name);
-            o << lhs << " = " << rhs << "\n";
+            o << lhs << " = " << rhs << noteText(n) << "\n";
         } else if (named(id)) {
             written.insert(id);
-            o << nameOf(id) << " = " << body(id).s << "\n";
+            o << nameOf(id) << " = " << body(id).s << noteText(n) << "\n";
         }
     }
     // 埋め込みの上限で変数に切った値のうち、上のループが通り過ぎた後に切られたもの

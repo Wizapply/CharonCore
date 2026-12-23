@@ -62,6 +62,8 @@ xml::Element formulaElement(const FormulaGraphDesc& g) {
         e.setInt("id", n.id);
         e.set("type", n.kind);
         if (!n.name.empty()) e.set("name", n.name);
+        if (!n.label.empty()) e.set("label", n.label);
+        if (!n.note.empty()) e.set("note", n.note);
         if (!n.params.empty()) e.set("params", exactNumbers(n.params));
         const double pos[2] = {n.x, n.y};
         e.setNumbers("pos", pos, 2);
@@ -107,6 +109,8 @@ FormulaGraphDesc formulaFromXml(const xml::Element& e, xml::Warn& warn) {
             FormulaNodeDesc n;
             n.kind = c.attr("type");
             n.name = c.attr("name");
+            n.label = c.attr("label");
+            n.note = c.attr("note");
             if (!formulaKind(n.kind)) {
                 warn(label + ": node type \"" + n.kind + "\" is unknown - ignored");
                 continue;

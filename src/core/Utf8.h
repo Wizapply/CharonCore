@@ -68,6 +68,18 @@ inline std::size_t utf8PrefixLength(const std::string& s, std::size_t maxBytes) 
     return i;
 }
 
+// 名前に使える ASCII 以外の字（かな・漢字・ギリシャ文字・アクセント付きの文字など）。
+// 数式の変数名・信号名（formula/FormulaText、editor::sanitizePortName）が使う。記号・
+// 全角の英数字と括弧・空白・絵文字は含まない（半角と見分けがつかず、別の名前になるため）。
+inline bool isNameCodepoint(char32_t c) {
+    const auto in = [c](char32_t lo, char32_t hi) { return c >= lo && c <= hi; };
+    if (c == 0xD7 || c == 0xF7) return false;                       // × ÷
+    return c == 0xB5 || in(0xC0, 0x24F) || in(0x370, 0x3FF) || in(0x400, 0x52F) ||
+           c == 0x3005 || c == 0x3007 || in(0x3041, 0x3096) || in(0x30A1, 0x30FA) ||
+           in(0x30FC, 0x30FE) || in(0x3400, 0x4DBF) || in(0x4E00, 0x9FFF) ||
+           in(0xAC00, 0xD7A3) || in(0xF900, 0xFAFF) || in(0xFF66, 0xFF9F) || in(0x20000, 0x3FFFF);
+}
+
 // 文字列全体をコードポイントの列にする（不正なバイト列は U+FFFD）。
 inline std::u32string decodeUtf8(const std::string& s) {
     std::u32string out;

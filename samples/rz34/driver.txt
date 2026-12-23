@@ -2,93 +2,81 @@
 # アクセル・ブレーキ・ハンドブレーキは変数（var:throttle / var:brake / var:handbrake）にして、
 # 動弁・燃焼（valvetrain / combustion）とタイヤ・ブレーキ（chassis）が同じステップで読む
 # （この式が制御器の一覧の先頭）。
-prog = param:program
-manual = prog < 0.5
-launch = abs(prog - 1) < 0.5
-auto = prog > 1.5                 # 一定速 / 定常円旋回
-kmh = body:chassis.vfwd * 3.6     # 車体の前向きの速さ（車輪の回転からの値は空転で狂う）
+use "lib/vehicle"
+RACK_GAIN = {RACK_GAIN}           # ラックの変位 = 舵角 × これ (m/rad、gen.py が運動学から求めた値)
 
-# 全開加速（ローンチコントロール）: 選んでから 2 秒はブレーキを踏んだままアクセルも全開にし、
-# エンジンの回転を launch_rpm に保つ（ECU がアクセルを回転の PI で絞る = トルコンのストールで
-# 過給を立てておく。保つ回転は後輪のブレーキで駆動輪を止めておける範囲 = 1500 rpm。それより上では
-# トルコンのストールのトルクに後輪のブレーキが負けて後輪が回る）。2 秒でブレーキを
-# 離して全開。「止まるまで」を選んでいれば、車速が cruise_kmh に届いたらアクセルを離してフルブレーキ
-tl = timer(launch)
-hold = launch * (tl < 2)
-stopping = latch(launch * (param:launch_stop > 0.5) * (tl > 2) * (kmh > param:cruise_kmh), 1 - launch)
-thr_l = 1 - stopping
-brk_l = max(tl < 2, stopping)
-lc = clamp(pid((param:launch_rpm - joint:crank.rate * 30 / pi) * hold, 0.002, 0.004, 0, 0, 1), 0, 1)
+# ---- 運転のしかた
+program = param:program
+manual = program < 0.5
+launch = abs(program - 1) < 0.5   # 全開加速
+auto = program > 1.5              # 一定速 / 定常円旋回
+v = body:chassis.vfwd             # 車体の前向きの速さ（車輪の回転からの値は空転で狂う）
+kmh = v * 3.6
+w = joint:crank.rate              # エンジンの角速度 (rad/s)
 
-# 一定速 / 定常円旋回: 車速の PI（目標より 5 km/h 以上速いとブレーキ）
-e = param:cruise_kmh - kmh
-thr_c = pid(e * auto, 0.06, 0.03, 0, 0, 1)
-brk_c = clamp(-(e + 5) * 0.05, 0, 1) * auto
+# ---- 全開加速（ローンチコントロール）: 選んでから 2 秒はブレーキを踏んだままアクセルも全開にし、エンジンの
+# 回転を launch_rpm に保つ（ECU がアクセルを回転の PI で絞る = トルコンのストールで過給を立てておく。
+# 保つ回転は後輪のブレーキで駆動輪を止めておける範囲 = 1500 rpm）。2 秒でブレーキを離して全開。
+# 「止まるまで」を選んでいれば、車速が cruise_kmh に届いたらアクセルを離してフルブレーキ
+t_launch = timer(launch)
+waiting = launch * (t_launch < 2)
+stopping = latch(launch * (param:launch_stop > 0.5) * (t_launch > 2) * (kmh > param:cruise_kmh), 1 - launch)
+launch_brake = max(t_launch < 2, stopping)
+launch_throttle = clamp(pid((param:launch_rpm - w * 30 / pi) * waiting, 0.002, 0.004, 0, 0, 1), 0, 1)
 
-thr = select(manual, drive:throttle, select(launch, thr_l, thr_c))
-brk = select(manual, drive:brake, select(launch, brk_l, brk_c))
-str = select(manual, drive:steer, select(prog > 2.5, param:steer_cmd, 0))   # -1..1、+ = 左
+# ---- 一定速 / 定常円旋回: 車速の PI
+auto_throttle, auto_brake = cruise(auto, param:cruise_kmh, kmh, 0.06, 0.03, 0, 5)
 
-# ペダルの動き（踏む / 戻すの速さ）
-pedal = ratelimit(clamp(thr, 0, 1), 6, 8)
-brake = ratelimit(clamp(brk, 0, 1), 8, 8)
+# ---- ペダルとハンドルを選ぶ
+throttle_cmd = select(manual, drive:throttle, select(launch, 1 - stopping, auto_throttle))
+brake_cmd = select(manual, drive:brake, select(launch, launch_brake, auto_brake))
+steer_cmd = select(manual, drive:steer, select(program > 2.5, param:steer_cmd, 0))   # -1..1、+ = 左
+accel = pedal(throttle_cmd, 6, 8)
+brake = pedal(brake_cmd, 8, 8)
 
-# トラクションコントロール（TCS、制御盤の tcs）: 後輪のスリップ比（chassis が前のステップに書いた
-# var:rear_slip）を 0.12（タイヤの縦の力の山 0.11 のすぐ先 = 力はほぼ山のまま）に保つように、エンジンへの
-# アクセルを PI で絞る（比例だけで強く切ると 0 と全開を行き来して、発進で回転が沈んだ）。滑っていない
-# 間は積分が 0 に張り付く = 絞らない。ローンチコントロールで待つ間は働かせない。TCU（変速の判断）へは
-# ドライバーの踏み込みのまま渡す。
-tcs_on = (param:tcs > 0.5) * (1 - hold)
-tcs = select(tcs_on, clamp(1 + pid(min(0.12 - var:rear_slip, 0.2), 2, 25, 0, -0.9, 0), 0.1, 1), 1)
-# VDC が働いている間はさらに絞る（chassis が前のステップに書いた var:vdc_cut。切っていれば 1）。
-# ローンチコントロールで待つ間は回転を保つ絞り（lc）
-# 変速中は TCU のトルク要求（trans:jr913e.torque_request。上げ変速のイナーシャ相で 4 割絞る）にも従う
-# = エンジンの回転が落ちるときの慣性のトルクが後輪を空転させない（ECU と TCU の協調）
-throttle = select(hold, lc, pedal * tcs * trans:jr913e.torque_request * select(param:vdc > 0.5, max(var:vdc_cut, 0.2), 1))
+# ---- エンジンへのアクセル（TCS・VDC・変速中の絞りを掛けたもの）
+# TCS: 後輪のスリップ比（chassis が前のステップに書いた var:rear_slip）を 0.12 = タイヤの縦の力の山のすぐ先に
+# 保つ。ローンチで待つ間は働かせない。TCU（変速の判断）へはドライバーの踏み込みのまま渡す
+tcs = select((param:tcs > 0.5) * (1 - waiting), clamp(slip_limiter(0.12 - var:rear_slip, 0.2, 2, 25, 0.9), 0.1, 1), 1)
+vdc_cut = select(param:vdc > 0.5, max(var:vdc_cut, 0.2), 1)   # VDC が働いている間の絞り（chassis が書く）
+# 変速中は TCU のトルク要求（上げ変速で 6 割絞る）にも従う = 回転が落ちるときの慣性のトルクが後輪を空転させない
+throttle = select(waiting, launch_throttle, accel * tcs * trans:jr913e.torque_request * vdc_cut)
 var:throttle = throttle
 var:brake = brake
 var:handbrake = drive:handbrake * manual
 
-# ステアリング: 前輪の最大舵角 34 度を車速で絞る（18 m/s で半分 = 高速でハンドルが敏感すぎない）、
-# 前輪の切れる速さは 1.2 rad/s。ラックの変位 = 舵角 × {RACK_GAIN} m/rad（gen.py がサスペンションの
-# 運動学から求めた値。右の前輪の舵角）。
-vms = abs(body:chassis.vfwd)
-dmax = 0.593 / (1 + vms / 18)
-delta = ratelimit(clamp(str, -1, 1) * dmax, 1.2, 1.2)
-joint:rack.target = delta * {RACK_GAIN}
-var:steer = delta
+# ---- ステアリング（前輪の最大舵角 34 度を 18 m/s で半分に絞る。切れる速さは 1.2 rad/s）
+steer = steer_angle(steer_cmd, v, 0.593, 18, 1.2)
+joint:rack.target = steer * RACK_GAIN
+var:steer = steer
 
-# AT（JR913E）: セレクタと M レンジの段は制御盤、アクセル・ブレーキは TCU の判断（変速線・
-# キックダウン・ブレーキ中は上げない）に使う。エンジンとは常に直結（couple = 1）。
-trans:jr913e.throttle = pedal
+# ---- AT（JR913E）: アクセル・ブレーキは TCU の判断（変速線・キックダウン・ブレーキ中は上げない）に使う
+trans:jr913e.throttle = accel
 trans:jr913e.brake = brake
 trans:jr913e.select = param:shifter
 trans:jr913e.manual = param:at_manual
-trans:jr913e.couple = 1
+trans:jr913e.couple = 1           # エンジンとは常に直結
 
-# 始動とアイドル: 800 rpm を下回るとスタータ / アイドル補助がクランクを押す（ECU のアイドル
-# 制御の代わり。combustion はアクセル 0 で 900 rpm より上は燃料カット、下はアイドルの燃料）。
-w = joint:crank.rate
+# ---- 始動とアイドル: 800 rpm（83.8 rad/s）を下回るとスタータ / アイドル補助がクランクを押す
 joint:crank.target = clamp(30 * (83.8 - w), 0, 300)
 
 # ---- 計測（制御盤のグラフ）
 scope:speed_kmh = kmh
 scope:wheel_kmh = trans:jr913e.speed_kmh
-scope:rpm = w * 30 / pi
+scope:rpm = rpm(w)
 scope:turbine_rpm = trans:jr913e.turbine_rpm
+scope:gear = trans:jr913e.gear
 scope:gear_x1000 = trans:jr913e.gear * 1000
 scope:throttle = throttle
-# 実車の OBD の「絶対スロットル位置」と同じ目盛り（%）: 閉じた位置 = 11.4%・全開 = 約 50%（RZ34 の実測）。
-# モデルのスロットル 0〜1（閉〜全開）をそのまま写す = ログと並べて比べる用。
+# 実車の OBD の「絶対スロットル位置」と同じ目盛り（%）: 閉じた位置 = 11.4%・全開 = 約 50%（RZ34 の実測）
 scope:throttle_obd_pct = 11.4 + (50 - 11.4) * throttle
-scope:pedal = pedal
+scope:pedal = accel
 scope:tcs = tcs
 scope:brake = brake
-scope:steer_deg = delta * 180 / pi
+scope:steer_deg = deg(steer)
 scope:output_Nm = trans:jr913e.output_torque
 scope:axle_kNm = trans:jr913e.axle_torque / 1000
 scope:lockup = trans:jr913e.lockup
 scope:wheel_l_rpm = trans:jr913e.wheel_l_rpm
 scope:wheel_r_rpm = trans:jr913e.wheel_r_rpm
 scope:lsd_Nm = trans:jr913e.lsd_torque
-scope:gear = trans:jr913e.gear

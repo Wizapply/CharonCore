@@ -951,7 +951,12 @@
   .ndNode.fvBox { border-color: #5a7fbf; background: #1f2633; }
   .ndNode.fvBox.lib { border-color: #4f8a6a; background: #1d2a24; }
   .ndNode.fvBox.mod { border-color: #a08a4f; background: #2a2618; }
+  .ndNode.fvBox.sec { border-color: #7a86a8; background: #232733; border-width: 2px; }
   .ndNode.fvBox .ndTitleRow { cursor: grab; }
+  /* ノードと箱の下に出すコメント（1 行。全文はマウスを載せると出る） */
+  .fNote { height: 20px; line-height: 17px; padding: 0 7px 3px; box-sizing: border-box; font-size: 10.5px;
+           color: #a9c49a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ndName small { font-weight: 400; color: #8b8f99; }
   .fvLine { margin-left: auto; font-size: 10px; color: #8a90a0; padding-left: 6px; }
   /* 計算式のノードの今の値（シミュレート中。app.js の fUpdateValues） */
   .fVal { flex: 0 0 auto; margin-left: auto; padding: 0 5px; border-radius: 6px; background: #17323a; color: #9fe6d4;

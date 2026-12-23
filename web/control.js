@@ -192,6 +192,28 @@
     document.getElementById('fxDiag').innerHTML = '';
     checkFormulaText(true);
   }
+  // 数式エディタを開いて line 行目へ（0 = 先頭のまま）。
+  function openFormulaTextAt(name, line) {
+    openFormulaText(name);
+    if (line > 0) fxJump(line, 0);
+  }
+  // 見出し（# ---- …）と関数（def）の一覧。選ぶとその行へ。
+  function fxFillToc() {
+    const sel = document.getElementById('fxToc');
+    if (!sel) return;
+    let h = '<option value="">≡ 見出しへ移動…</option>';
+    document.getElementById('fxText').value.split('\n').forEach((l, i) => {
+      const head = /^\s*#\s*----\s*(.+)$/.exec(l), def = /^\s*def\s+([^\s(]+)/.exec(l);
+      if (head) h += '<option value="' + (i + 1) + '">▦ ' + ndEsc(head[1].slice(0, 50)) + '</option>';
+      else if (def) h += '<option value="' + (i + 1) + '">　ƒ ' + ndEsc(def[1]) + '</option>';
+    });
+    if (sel.dataset.html !== h) { sel.innerHTML = h; sel.dataset.html = h; }
+    sel.value = '';
+  }
+  function fxTocGo(v) {
+    document.getElementById('fxToc').value = '';
+    if (v) fxJump(parseInt(v, 10), 0);
+  }
   function closeFormulaText() {
     document.getElementById('fxEd').hidden = true;
     fxOpen = false;
@@ -204,6 +226,7 @@
   let fxCheckSeq = 0;
   let fxLastCheck = null;
   async function checkFormulaText(now) {
+    fxFillToc();
     clearTimeout(fxCheckTimer);
     if (!now) { fxCheckTimer = setTimeout(() => checkFormulaText(true), 600); return; }
     const seq = ++fxCheckSeq;

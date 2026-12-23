@@ -32,369 +32,295 @@
       <source line="# 運転: キー / ゲームパッド（drive:&lt;量&gt;）か、制御盤の「運転のしかた」（param:program）の自動運転。" />
       <source line="# 駆動の要求 var:drv（0〜1）・回生の要求 var:rgn（0〜1）・摩擦ブレーキ var:brake・舵角 var:steer を書く" />
       <source line="# （この式が制御器の一覧の先頭 = powertrain と chassis が同じステップで読む）。" />
-      <source line="prog = param:program" />
-      <source line="manual = prog &lt; 0.5" />
-      <source line="launch = abs(prog - 1) &lt; 0.5" />
-      <source line="auto = prog &gt; 1.5                 # 一定速 / 定常円旋回" />
+      <source line="use &quot;lib/vehicle&quot;" />
+      <source line="use &quot;lib/edrive&quot;" />
+      <source line="RACK_GAIN = 0.15978           # ラックの変位 = 舵角 × これ (m/rad、gen.py が運動学から求めた値)" />
+      <source line="VMAX = 262                     # 最高速 (km/h)" />
+      <source line="" />
+      <source line="# ---- 運転のしかた" />
+      <source line="program = param:program" />
+      <source line="manual = program &lt; 0.5" />
+      <source line="launch = abs(program - 1) &lt; 0.5   # 全開加速" />
+      <source line="auto = program &gt; 1.5              # 一定速 / 定常円旋回" />
       <source line="v = body:chassis.vfwd" />
       <source line="kmh = v * 3.6" />
+      <source line="reverse = abs(param:shifter - 1) &lt; 0.5" />
+      <source line="park = param:shifter &lt; 0.5        # P は全輪を摩擦ブレーキで止める" />
+      <source line="neutral = abs(param:shifter - 2) &lt; 0.5   # N は駆動も回生もしない" />
       <source line="" />
-      <source line="# 全開加速: 1 秒ブレーキで止めておき、離すと同時に全開（EV はローンチの回転合わせが要らない）。" />
+      <source line="# ---- 全開加速: 1 秒ブレーキで止めておき、離すと同時に全開（EV はローンチの回転合わせが要らない）" />
       <source line="# param:after = 車速が cruise_kmh に届いた後: 0 そのまま / 1 フルブレーキ / 2 アクセルを離す（回生だけ）" />
-      <source line="tl = timer(launch)" />
-      <source line="go = launch * (tl &gt; 1)" />
+      <source line="t_launch = timer(launch)" />
+      <source line="go = launch * (t_launch &gt; 1)" />
       <source line="reached = latch(go * (param:after &gt; 0.5) * (kmh &gt; param:cruise_kmh), 1 - launch)" />
-      <source line="drv_l = go * (1 - reached)" />
-      <source line="rgn_l = reached" />
-      <source line="brk_l = max(launch * (tl &lt;= 1), reached * (abs(param:after - 1) &lt; 0.5))" />
+      <source line="launch_drive = go * (1 - reached)" />
+      <source line="launch_brake = max(launch * (t_launch &lt;= 1), reached * (abs(param:after - 1) &lt; 0.5))" />
       <source line="" />
-      <source line="# 一定速 / 定常円旋回: 車速の PI（+ = 駆動、- = 回生。目標より 8 km/h 以上速いと摩擦ブレーキも）" />
-      <source line="e = param:cruise_kmh - kmh" />
-      <source line="u = pid(e * auto, 0.05, 0.02, 0, -0.5, 1)" />
-      <source line="brk_c = clamp(-(e + 8) * 0.05, 0, 1) * auto" />
+      <source line="# ---- 一定速 / 定常円旋回: 車速の PI（+ = 駆動、- = 回生）" />
+      <source line="speed_cmd, auto_brake = cruise(auto, param:cruise_kmh, kmh, 0.05, 0.02, -0.5, 8)" />
       <source line="" />
-      <source line="# ワンペダル: アクセルペダルの中立点 p0 より浅ければ回生、深ければ駆動。中立点は止まっていると 0、" />
-      <source line="# 40 km/h から上で 15%。ペダルから足を離しきって止まるとそのまま摩擦ブレーキで止めておく（ホールド）" />
-      <source line="acc = clamp(drive:throttle, 0, 1)" />
-      <source line="p0 = 0.15 * clamp(abs(kmh) / 40, 0, 1) * (param:regen &gt; 0.01)" />
-      <source line="drv_m = pow(clamp((acc - p0) / (1 - p0), 0, 1), 1.5)" />
-      <source line="rgn_m = clamp(1 - acc / max(p0, 0.01), 0, 1)" />
+      <source line="# ---- 手動: ワンペダル（足を離しきって止まるとそのまま摩擦ブレーキで止めておく）" />
+      <source line="pedal_drive, pedal_regen = one_pedal(clamp(drive:throttle, 0, 1), kmh, param:regen &gt; 0.01)" />
       <source line="" />
-      <source line="drv = select(manual, drv_m, select(launch, drv_l, max(u, 0)))" />
-      <source line="rgn = select(manual, rgn_m, select(launch, rgn_l, max(-u, 0) * 2))" />
-      <source line="brk = select(manual, drive:brake, select(launch, brk_l, brk_c))" />
-      <source line="str = select(manual, drive:steer, select(prog &gt; 2.5, param:steer_cmd, 0))   # -1..1、+ = 左" />
-      <source line="" />
-      <source line="# セレクタ（P R N D）: P は全輪を摩擦ブレーキで止める、N は駆動も回生もしない" />
-      <source line="park = param:shifter &lt; 0.5" />
-      <source line="rev = abs(param:shifter - 1) &lt; 0.5" />
-      <source line="neutral = abs(param:shifter - 2) &lt; 0.5" />
+      <source line="# ---- 要求を選んで出す" />
+      <source line="drive_cmd = select(manual, pedal_drive, select(launch, launch_drive, max(speed_cmd, 0)))" />
+      <source line="regen_cmd = select(manual, pedal_regen, select(launch, reached, max(-speed_cmd, 0) * 2))" />
+      <source line="brake_cmd = select(manual, drive:brake, select(launch, launch_brake, auto_brake))" />
+      <source line="steer_cmd = select(manual, drive:steer, select(program &gt; 2.5, param:steer_cmd, 0))   # -1..1、+ = 左" />
       <source line="live = 1 - max(park, neutral)" />
-      <source line="brake = ratelimit(clamp(max(brk, park), 0, 1), 8, 8)" />
+      <source line="brake = pedal(max(brake_cmd, park), 8, 8)" />
       <source line="var:brake = brake" />
       <source line="var:handbrake = drive:handbrake * manual" />
       <source line="# ブレーキを踏んでいる間は駆動しない（回生は続ける）。最高速（後退は 25 km/h）の手前 3 km/h で駆動を絞る" />
-      <source line="var:drv = ratelimit(clamp(drv, 0, 1) * live * (brk &lt; 0.05), 12, 20) * clamp((select(rev, 25, 262) - abs(kmh)) / 3, 0, 1)" />
-      <source line="var:rgn = ratelimit(clamp(rgn, 0, 1) * live * param:regen, 5, 8)" />
-      <source line="var:dir = select(rev, -1, 1)" />
+      <source line="var:drv = ratelimit(clamp(drive_cmd, 0, 1) * live * (brake_cmd &lt; 0.05), 12, 20) * clamp((select(reverse, 25, VMAX) - abs(kmh)) / 3, 0, 1)" />
+      <source line="var:rgn = ratelimit(clamp(regen_cmd, 0, 1) * live * param:regen, 5, 8)" />
+      <source line="var:dir = select(reverse, -1, 1)" />
       <source line="" />
-      <source line="# ステアリング: 前輪の最大舵角 34 度を車速で絞る（18 m/s で半分）、切れる速さは 1.2 rad/s。" />
-      <source line="# ラックの変位 = 舵角 × 0.15978 m/rad（gen.py が運動学から求めた値）" />
-      <source line="dmax = 0.593 / (1 + abs(v) / 18)" />
-      <source line="delta = ratelimit(clamp(str, -1, 1) * dmax, 1.2, 1.2)" />
-      <source line="joint:rack.target = delta * 0.15978" />
-      <source line="var:steer = delta" />
+      <source line="# ---- ステアリング（前輪の最大舵角 34 度を 18 m/s で半分に絞る。切れる速さは 1.2 rad/s）" />
+      <source line="steer = steer_angle(steer_cmd, v, 0.593, 18, 1.2)" />
+      <source line="joint:rack.target = steer * RACK_GAIN" />
+      <source line="var:steer = steer" />
       <source line="" />
+      <source line="# ---- 計測" />
       <source line="scope:drv = var:drv" />
       <source line="scope:rgn = var:rgn" />
       <source line="scope:brake = brake" />
-      <source line="scope:steer_deg = delta * 180 / pi" />
+      <source line="scope:steer_deg = deg(steer)" />
     </formula>
     <formula name="powertrain">
       <source line="# 駆動系: 電池 → インバータ → 前後のモーター → 減速機 → オープンデフ → ドライブシャフト。" />
       <source line="# 要求（driver の var:drv / var:rgn）からモーターのトルクを決め（前後の配分・スリップ制御・電池の限界）、" />
-      <source line="# 車輪に掛けるトルク var:drive_&lt;輪&gt; と、車体が受ける反作用 var:drive_react を chassis へ渡す。" />
+      <source line="# 車輪に掛けるトルク var:drive_&lt;軸&gt; と、車体が受ける反作用 var:drive_react を chassis へ渡す。" />
+      <source line="# 部品の計算は関数ファイル lib/edrive（電池・モーター・駆動ユニット）と lib/vehicle（滑り）。名前の _f / _r = 前 / 後の軸。" />
       <source line="use &quot;lib/edrive&quot;" />
       <source line="use &quot;lib/kinematics&quot;" />
-      <source line="N = 9.03                               # 減速比（1 段固定）" />
-      <source line="JM_F = 0.045; JM_R = 0.06              # ローターの慣性（減速機込み、kg m^2）" />
-      <source line="KS = 7000; CS = 60; ETA = 0.975         # ドライブシャフト 1 本・減速機の効率" />
-      <source line="TF = 219; PF = 158000; TR = 522; PR = 303000   # 前（誘導）/ 後（永久磁石）の最大トルク・最大出力" />
-      <source line="WMAX = 2150" />
-      <source line="NS = 96; QAH = 218; R0 = 0.04; R1 = 0.02; TAU1 = 15; VREF = 340" />
-      <source line="IDIS = 1200; ICHG = 450; PRGN = 85000; PAUX = 500" />
+      <source line="use &quot;lib/vehicle&quot;" />
       <source line="" />
-      <source line="wfl = -joint:hub_fl.rate; wfr = -joint:hub_fr.rate   # 車輪の角速度（前へ転がる向きが +）" />
-      <source line="wrl = -joint:hub_rl.rate; wrr = -joint:hub_rr.rate" />
+      <source line="# ---- 諸元（gen.py の値）" />
+      <source line="N = 9.03                               # 減速比（1 段固定）" />
+      <source line="TMAX_f = 219; TMAX_r = 522              # 前（誘導）/ 後（永久磁石）のモーターの最大トルク (N m)" />
+      <source line="PMAX_f = 158000; PMAX_r = 303000              # 最大出力 (W)" />
+      <source line="WMAX = 2150                             # 最高回転 (rad/s)" />
+      <source line="J_f = 0.045; J_r = 0.06                # ローターの慣性（減速機込み、kg m^2）" />
+      <source line="KCU_f = 0.3; KCU_r = 0.085          # 銅損の係数" />
+      <source line="KFE_f = 0.6; KFE_r = 1.2          # 鉄損の係数" />
+      <source line="KW_f = 0.0003; KW_r = 0.0005              # 風損の係数" />
+      <source line="KINV = 0.012                             # インバータの損失（出力に対する割合）" />
+      <source line="KS = 7000; CS = 60; ETA = 0.975         # ドライブシャフト 1 本のねじり剛性・減衰、減速機の効率" />
+      <source line="NS = 96; QAH = 218; R0 = 0.04; R1 = 0.02; TAU1 = 15   # 電池: 直列数・容量 (Ah)・内部抵抗・分極" />
+      <source line="VREF = 340                             # モーターの最大出力が出る電圧 (V)" />
+      <source line="IDIS = 1200; ICHG = 450; PRGN = 85000; PAUX = 500   # 放電 / 充電の最大電流・回生の上限・補機の電力" />
+      <source line="RIM_f = 0.3195; RIM_r = 0.3183               # タイヤの転がり半径 (m)" />
+      <source line="X_f = 1.5048; X_r = -1.3702                   # 車体の原点から車軸まで（前が +、m）" />
+      <source line="TRACK_f = 1.584; TRACK_r = 1.57  # 左右の車輪の間隔 (m)" />
+      <source line="side_L = -0.5; side_R = 0.5               # 左右の車輪の位置（TRACK に掛ける）" />
+      <source line="SPIN = 0.05                              # 見た目のローターの速さの倍率" />
+      <source line="" />
+      <source line="# ---- 車の状態" />
       <source line="v = body:chassis.vfwd" />
-      <source line="use_f = abs(param:axles - 2) &gt; 0.5        # 0 = 前後 / 1 = 前だけ / 2 = 後だけ" />
+      <source line="v_lat = body:chassis.vlat" />
+      <source line="yaw = body:chassis.wy" />
+      <source line="steer_f = var:steer; steer_r = 0" />
+      <source line="use_f = abs(param:axles - 2) &gt; 0.5        # 駆動する軸: 0 = 前後 / 1 = 前だけ / 2 = 後だけ" />
       <source line="use_r = abs(param:axles - 1) &gt; 0.5" />
       <source line="" />
-      <source line="# ---- 電池（P は下で決まる端子の電力。E は状態だけで決まるので輪にならない）" />
-      <source line="V, I, soc, E = battery(Pel, param:soc / 100, NS, QAH, R0, R1, TAU1)" />
-      <source line="# 放電の限界: 最大電流 IDIS（充電率 10% 未満で絞る）。充電の限界: ICHG と、セル 4.2 V まで" />
-      <source line="idis = IDIS * clamp(soc / 0.1, 0.05, 1)" />
-      <source line="Pdis = idis * (E - R0 * idis)" />
-      <source line="ichg = clamp((4.2 * NS - E) / R0, 0, ICHG)" />
-      <source line="Pchg = min(ichg * (E + R0 * ichg), PRGN)" />
-      <source line="Vlim = E - R0 * delay(I)" />
+      <source line="# ---- 電池（P_batt は下で決まる端子の電力。E は状態だけで決まるので輪にならない）" />
+      <source line="V, I, soc, E = battery(P_batt, param:soc / 100, NS, QAH, R0, R1, TAU1)" />
+      <source line="P_dis, P_chg, V_lim = battery_limits(soc, E, I, NS, R0, IDIS, ICHG, PRGN)" />
       <source line="" />
-      <source line="# ---- 要求（モーター軸のトルクの合計）" />
-      <source line="Lf = motor_limit(wm_f, TF, PF, WMAX, Vlim, VREF) * use_f" />
-      <source line="Lr = motor_limit(wm_r, TR, PR, WMAX, Vlim, VREF) * use_r" />
-      <source line="Treg = 1926 * 2 * 0.3183 / N          # 回生だけで減速 2 m/s^2 になるトルク" />
-      <source line="ds = var:dir" />
-      <source line="Dm = ds * var:drv * (Lf + Lr) * select(ds &lt; 0, 0.3, 1) - clamp(v / 1.5, -1, 1) * var:rgn * Treg" />
+      <source line="# ---- 要求するトルク（モーター軸の合計）" />
+      <source line="for a in f, r" />
+      <source line="  limit_{a} = motor_limit(w_motor_{a}, TMAX_{a}, PMAX_{a}, WMAX, V_lim, VREF) * use_{a}" />
+      <source line="end" />
+      <source line="T_regen = 1926 * 2 * RIM_r / N     # 回生だけで減速 2 m/s^2 になるトルク" />
+      <source line="dir = var:dir" />
+      <source line="T_cmd = dir * var:drv * (limit_f + limit_r) * select(dir &lt; 0, 0.3, 1) - clamp(v / 1.5, -1, 1) * var:rgn * T_regen" />
       <source line="" />
-      <source line="# 前後の配分: 軸の荷重（加速で後ろへ移る）の割合。駆動が軽い間は効率の良い後ろ（永久磁石）だけを使う" />
-      <source line="share = clamp(0.48 - 0.16 * var:ax_g, 0.05, 0.95)" />
+      <source line="# ---- 前後の配分: 軸の荷重（加速で後ろへ移る）の割合。駆動が軽い間は効率の良い後ろ（永久磁石）だけを使う" />
+      <source line="load_f = clamp(0.48 - 0.16 * var:ax_g, 0.05, 0.95)" />
       <source line="blend = select(var:rgn &gt; 0.01, 1, smoothstep(0.08, 0.35, var:drv))" />
-      <source line="sf = select(use_f * use_r, share * blend, use_f)" />
-      <source line="f0 = clamp(Dm * sf, -Lf, Lf)" />
-      <source line="r1 = clamp(Dm - f0, -Lr, Lr)" />
-      <source line="f1 = clamp(Dm - r1, -Lf, Lf)               # 後ろで足りないぶんは前へ" />
+      <source line="share_f = select(use_f * use_r, load_f * blend, use_f)" />
+      <source line="T_split_f, T_split_r = torque_split(T_cmd, share_f, limit_f, limit_r)" />
       <source line="" />
-      <source line="# スリップ制御（軸ごと）: 駆動は速い側の車輪のスリップ比を 0.10、回生は遅い側を -0.07 までに抑える" />
-      <source line="# （モーターのトルクを直接動かす = 摩擦ブレーキやエンジンより速い PI）。スリップは、その車輪が滑らずに転がるときの" />
-      <source line="# 周速（wheel_speed）との差で見る（車体の速さと比べると、全舵では外側の車輪が空転に見えて駆動が切れる）" />
-      <source line="vs = max(abs(v), 3)" />
-      <source line="vl = body:chassis.vlat" />
-      <source line="yaw = body:chassis.wy" />
-      <source line="s_fl = (wfl * 0.3195 - wheel_speed(v, vl, yaw, 1.5048, -1.584 / 2, var:steer)) / vs" />
-      <source line="s_fr = (wfr * 0.3195 - wheel_speed(v, vl, yaw, 1.5048, 1.584 / 2, var:steer)) / vs" />
-      <source line="s_rl = (wrl * 0.3183 - wheel_speed(v, vl, yaw, -1.3702, -1.57 / 2, 0)) / vs" />
-      <source line="s_rr = (wrr * 0.3183 - wheel_speed(v, vl, yaw, -1.3702, 1.57 / 2, 0)) / vs" />
-      <source line="slip_f = max(s_fl, s_fr)" />
-      <source line="slip_r = max(s_rl, s_rr)" />
-      <source line="lock_f = min(s_fl, s_fr)" />
-      <source line="lock_r = min(s_rl, s_rr)" />
-      <source line="fwd = ds &gt; 0" />
-      <source line="tc_f = select(param:tcs * fwd, 1 + pid(min(0.10 - slip_f, 0.1), 3, 50, 0, -0.98, 0), 1)" />
-      <source line="tc_r = select(param:tcs * fwd, 1 + pid(min(0.10 - slip_r, 0.1), 3, 50, 0, -0.98, 0), 1)" />
-      <source line="rc_f = 1 + pid(min(0.07 + lock_f, 0.1) * fwd, 5, 50, 0, -1, 0)" />
-      <source line="rc_r = 1 + pid(min(0.07 + lock_r, 0.1) * fwd, 5, 50, 0, -1, 0)" />
-      <source line="cut = select(param:vdc &gt; 0.5, var:vdc_cut, 1)" />
-      <source line="Tf1 = f1 * select(f1 * v &lt; 0, rc_f, tc_f * cut)" />
-      <source line="Tr1 = r1 * select(r1 * v &lt; 0, rc_r, tc_r * cut)" />
+      <source line="# ---- スリップ制御（軸ごと）: 駆動は速い側の車輪のスリップ比を 0.10、回生は遅い側を -0.07 までに抑える" />
+      <source line="# （モーターのトルクを直接動かす = 摩擦ブレーキやエンジンより速い PI）" />
+      <source line="for w, a, s in fl f L, fr f R, rl r L, rr r R" />
+      <source line="  w_{w} = -joint:hub_{w}.rate             # 車輪の角速度（前へ転がる向きが +）" />
+      <source line="  slip_{w} = slip_ratio(w_{w} * RIM_{a}, wheel_speed(v, v_lat, yaw, X_{a}, side_{s} * TRACK_{a}, steer_{a}), v)" />
+      <source line="end" />
+      <source line="fwd = dir &gt; 0" />
+      <source line="vdc_cut = select(param:vdc &gt; 0.5, var:vdc_cut, 1)   # 横滑り防止が働いている間の絞り（chassis が書く）" />
+      <source line="for a in f, r" />
+      <source line="  tcs_{a} = select(param:tcs * fwd, slip_limiter(0.10 - max(slip_{a}l, slip_{a}r), 0.1, 3, 50, 0.98), 1)" />
+      <source line="  regen_cut_{a} = slip_limiter((0.07 + min(slip_{a}l, slip_{a}r)) * fwd, 0.1, 5, 50, 1)" />
+      <source line="  T_grip_{a} = T_split_{a} * select(T_split_{a} * v &lt; 0, regen_cut_{a}, tcs_{a} * vdc_cut)" />
+      <source line="end" />
       <source line="" />
-      <source line="# 電池の限界に収める: 損失を引いた残りで出せる / 受けられる割合を両方のモーターに同じだけ掛ける" />
-      <source line="Pm1 = Tf1 * wm_f + Tr1 * wm_r" />
-      <source line="L1 = motor_loss(Tf1, wm_f, PF / TF, 0.3, 0.6, 0.0003, 0.012) + motor_loss(Tr1, wm_r, PR / TR, 0.085, 1.2, 0.0005, 0.012)" />
-      <source line="lim = select(Pm1 &gt; 0, clamp((Pdis - L1 - PAUX) / max(Pm1, 1), 0, 1), clamp((Pchg + L1 + PAUX) / max(-Pm1, 1), 0, 1))" />
-      <source line="Tmf = Tf1 * lim" />
-      <source line="Tmr = Tr1 * lim" />
+      <source line="# ---- 電池の限界に収める（損失を引いた残りで出せる / 受けられる割合を両方のモーターに同じだけ掛ける）" />
+      <source line="for a in f, r" />
+      <source line="  loss_want_{a} = motor_loss(T_grip_{a}, w_motor_{a}, PMAX_{a} / TMAX_{a}, KCU_{a}, KFE_{a}, KW_{a}, KINV)" />
+      <source line="end" />
+      <source line="batt_cut = power_limit(T_grip_f * w_motor_f + T_grip_r * w_motor_r, loss_want_f + loss_want_r, PAUX, P_dis, P_chg)" />
       <source line="" />
-      <source line="# ---- 駆動ユニット" />
-      <source line="Tsf, wm_f, react_f = drive_unit(Tmf, wfl, wfr, N, JM_F, KS, CS, ETA)" />
-      <source line="Tsr, wm_r, react_r = drive_unit(Tmr, wrl, wrr, N, JM_R, KS, CS, ETA)" />
-      <source line="var:drive_f = Tsf" />
-      <source line="var:drive_r = Tsr" />
+      <source line="# ---- モーターと駆動ユニット" />
+      <source line="for a in f, r" />
+      <source line="  T_motor_{a} = T_grip_{a} * batt_cut" />
+      <source line="  T_wheel_{a}, w_motor_{a}, react_{a} = drive_unit(T_motor_{a}, w_{a}l, w_{a}r, N, J_{a}, KS, CS, ETA)" />
+      <source line="  var:drive_{a} = T_wheel_{a}" />
+      <source line="  loss_{a} = motor_loss(T_motor_{a}, w_motor_{a}, PMAX_{a} / TMAX_{a}, KCU_{a}, KFE_{a}, KW_{a}, KINV)" />
+      <source line="end" />
       <source line="var:drive_react = react_f + react_r" />
-      <source line="# 回生で足りない減速（電池が満充電・止まる直前）は摩擦ブレーキで補う（車輪 1 本のトルク、前 6 : 後 4）" />
-      <source line="short = max(var:rgn * Treg - max(-(Tmf + Tmr) * sign(v), 0), 0) * N * (var:drv &lt; 0.01)" />
+      <source line="" />
+      <source line="# ---- 回生で足りない減速（電池が満充電・止まる直前）は摩擦ブレーキで補う（車輪 1 本のトルク、前 6 : 後 4）" />
+      <source line="short = max(var:rgn * T_regen - max(-(T_motor_f + T_motor_r) * sign(v), 0), 0) * N * (var:drv &lt; 0.01)" />
       <source line="var:fric_f = short * 0.3" />
       <source line="var:fric_r = short * 0.2" />
       <source line="" />
       <source line="# ---- 電力とエネルギー" />
-      <source line="Lf_w = motor_loss(Tmf, wm_f, PF / TF, 0.3, 0.6, 0.0003, 0.012)" />
-      <source line="Lr_w = motor_loss(Tmr, wm_r, PR / TR, 0.085, 1.2, 0.0005, 0.012)" />
-      <source line="Pmech = Tmf * wm_f + Tmr * wm_r" />
-      <source line="Pel = Pmech + Lf_w + Lr_w + PAUX" />
-      <source line="Eout = integrate(max(Pel, 0)) / 3600" />
-      <source line="Ein = integrate(max(-Pel, 0)) / 3600" />
+      <source line="P_mech = T_motor_f * w_motor_f + T_motor_r * w_motor_r" />
+      <source line="P_batt = P_mech + loss_f + loss_r + PAUX" />
+      <source line="used_Wh, regen_Wh = energy_Wh(P_batt)" />
       <source line="dist = integrate(abs(v))" />
       <source line="" />
-      <source line="# ---- 見た目と音: ローターは実際の 0.05 倍の速さで回す（実回転は描画のコマに対して速すぎて止まって見える）" />
-      <source line="joint:motor_f.target = -wm_f * 0.05" />
-      <source line="joint:motor_r.target = -wm_r * 0.05" />
-      <source line="audio:whine_f.pitch = clamp(abs(wm_f) / 628, 0.05, 4)" />
-      <source line="audio:whine_r.pitch = clamp(abs(wm_r) / 628, 0.05, 4)" />
-      <source line="audio:whine_f.volume = param:whine * clamp(abs(wm_f) / 60, 0, 1) * (0.05 + 0.5 * abs(Tmf) / TF)" />
-      <source line="audio:whine_r.volume = param:whine * clamp(abs(wm_r) / 60, 0, 1) * (0.05 + 0.5 * abs(Tmr) / TR)" />
+      <source line="# ---- 見た目と音（ローターは実際の SPIN 倍の速さで回す。実回転は描画のコマに対して速すぎて止まって見える）" />
+      <source line="for a in f, r" />
+      <source line="  joint:motor_{a}.target = -w_motor_{a} * SPIN" />
+      <source line="  audio:whine_{a}.pitch, audio:whine_{a}.volume = motor_sound(w_motor_{a}, T_motor_{a}, TMAX_{a}, param:whine)" />
+      <source line="end" />
       <source line="" />
-      <source line="scope:motor_f_rpm = wm_f * 30 / pi" />
-      <source line="scope:motor_r_rpm = wm_r * 30 / pi" />
-      <source line="scope:motor_f_Nm = Tmf" />
-      <source line="scope:motor_r_Nm = Tmr" />
-      <source line="scope:motor_f_kW = Tmf * wm_f / 1000" />
-      <source line="scope:motor_r_kW = Tmr * wm_r / 1000" />
-      <source line="scope:battery_kW = Pel / 1000" />
-      <source line="scope:mech_kW = Pmech / 1000" />
-      <source line="scope:loss_kW = (Lf_w + Lr_w) / 1000" />
+      <source line="# ---- 計測" />
+      <source line="for a in f, r" />
+      <source line="  scope:motor_{a}_rpm = rpm(w_motor_{a})" />
+      <source line="  scope:motor_{a}_Nm = T_motor_{a}" />
+      <source line="  scope:motor_{a}_kW = T_motor_{a} * w_motor_{a} / 1000" />
+      <source line="  scope:tcs_{a} = tcs_{a}" />
+      <source line="end" />
+      <source line="scope:battery_kW = P_batt / 1000" />
+      <source line="scope:mech_kW = P_mech / 1000" />
+      <source line="scope:loss_kW = (loss_f + loss_r) / 1000" />
       <source line="scope:battery_V = V" />
       <source line="scope:battery_A = I" />
       <source line="scope:soc_pct = soc * 100" />
-      <source line="scope:used_Wh = Eout" />
-      <source line="scope:regen_Wh = Ein" />
-      <source line="scope:Wh_per_km = select(dist &gt; 100, (Eout - Ein) / max(dist, 1) * 1000, 0)" />
+      <source line="scope:used_Wh = used_Wh" />
+      <source line="scope:regen_Wh = regen_Wh" />
+      <source line="scope:Wh_per_km = select(dist &gt; 100, (used_Wh - regen_Wh) / max(dist, 1) * 1000, 0)" />
       <source line="scope:dist_m = dist" />
-      <source line="scope:front_share_pct = 100 * abs(Tmf) / max(abs(Tmf) + abs(Tmr), 1)" />
-      <source line="scope:tcs_f = tc_f" />
-      <source line="scope:tcs_r = tc_r" />
+      <source line="scope:front_share_pct = 100 * abs(T_motor_f) / max(abs(T_motor_f) + abs(T_motor_r), 1)" />
     </formula>
     <formula name="chassis">
-      <source line="# 車台: 4 本のタイヤ（lib/tire）・駆動トルク・ブレーキ・横滑り防止・スタビライザ・空気抵抗と計測。" />
+      <source line="# 車台: 4 本のタイヤ・駆動トルク・ブレーキ・横滑り防止・スタビライザ・空気抵抗と計測。" />
       <source line="# 車輪は当たり判定を持たない剛体なので、路面との接触はここが掛けるタイヤの力だけ（路面 = y = 0）。" />
+      <source line="# 計算は関数ファイル lib/tire（タイヤ・ブレーキ）と lib/vehicle（運転支援・車体）。" />
+      <source line="# 名前の _f / _r = 前 / 後の軸、_fl _fr _rl _rr = 車輪。" />
       <source line="use &quot;lib/tire&quot;" />
       <source line="use &quot;lib/kinematics&quot;" />
-      <source line="KZ = 270000; CZ = 400           # タイヤの縦ばね (N/m)・減衰 (N s/m)" />
-      <source line="MU_F = 1.2; MU_R = 1.25   # 摩擦係数（前 / 後）" />
-      <source line="FZ0 = 4700                    # 荷重感度の基準 (N)" />
-      <source line="KPK = 0.11; APK = 0.123       # 力の山: スリップ比 / tan 滑り角" />
-      <source line="SX = 0.15; SA = 0.45           # 緩和長 (m): 縦 / 横" />
-      <source line="CRR = 0.01                    # 転がり抵抗係数" />
-      <source line="MU_ALL = clamp(param:mu, 0.05, 1)         # 路面の摩擦の倍率（濡れ・雪）" />
-      <source line="MU_LEFT = clamp(param:mu_left, 0.05, 1)   # 左の車輪だけの倍率（μ スプリット）" />
-      <source line="CB = 1500; KB = 20000          # ブレーキ: 滑っている間の減衰 (N m s/rad)・止まったときのばね (N m/rad)" />
-      <source line="ABS_ON = (param:abs &gt; 0.5) * (abs(body:chassis.vfwd) &gt; 2)" />
+      <source line="use &quot;lib/vehicle&quot;" />
       <source line="" />
-      <source line="# ---- 横滑り防止（制御盤の vdc）: 舵角と車速から目標のヨーレート（定常円 + 弱アンダー、摩擦で頭打ち）を" />
-      <source line="# 出し、実際との差と大きすぎる横滑り角を打ち消すヨーモーメントを 1 輪の制動で作る（オーバーステア =" />
-      <source line="# 外側の前輪、アンダーステア = 内側の後輪）。モーターのトルクも絞る（var:vdc_cut）" />
-      <source line="VX = body:chassis.vfwd" />
-      <source line="VL = body:chassis.vlat               # 右が +" />
-      <source line="YAW = body:chassis.wy                # 左回りが +" />
-      <source line="VA = abs(VX)" />
-      <source line="VDC_ON = (param:vdc &gt; 0.5) * (VX &gt; 3)" />
-      <source line="r_lin = VX * tan(var:steer) / (2.875 * (1 + 0.0004 * VX * VX))" />
-      <source line="r_max = 0.85 * 9.81 * 1.2 * MU_ALL / max(VA, 1)" />
-      <source line="r_ref = clamp(r_lin, -r_max, r_max)" />
-      <source line="# 横滑り角（+ = 速度が車の向きの右 = 左旋回で尻が出ている）。判定は後輪の位置で見る: 重心の横滑り角は、" />
-      <source line="# 低速の全舵では滑っていなくても 15 度を超える（後輪は車の向きにまっすぐ転がるので 0）" />
-      <source line="beta = atan2(VL, max(VA, 1))" />
-      <source line="beta_r = atan2(VL + YAW * 1.3702, max(VA, 1))" />
-      <source line="beta_x = beta_r - clamp(beta_r, -0.09, 0.09)" />
-      <source line="yaw_e = YAW - r_ref" />
-      <source line="yaw_x = yaw_e - clamp(yaw_e, -0.04, 0.04)" />
-      <source line="Mz = VDC_ON * (-9000 * yaw_x - 34000 * beta_x)" />
-      <source line="over = (yaw_e * YAW &gt; 0) + (abs(beta_x) &gt; 0) &gt; 0.5" />
-      <source line="Tv = min(abs(Mz) * 0.3195 / (1.584 / 2), 2000)" />
-      <source line="left = Mz &gt; 0" />
-      <source line="vdc_fl = Tv * left * over" />
-      <source line="vdc_fr = Tv * (1 - left) * over" />
-      <source line="vdc_rl = Tv * left * (1 - over)" />
-      <source line="vdc_rr = Tv * (1 - left) * (1 - over)" />
-      <source line="var:vdc_cut = ratelimit(clamp(1 - abs(Mz) / 3400, 0.2, 1), 2, 20)" />
+      <source line="# ---- 諸元（gen.py の値）" />
+      <source line="R_f = 0.3363; R_r = 0.3365           # タイヤの無負荷の半径 (m)" />
+      <source line="RIM_f = 0.3195; RIM_r = 0.3183       # 転がり半径（荷重でたわんだ高さ、m）" />
+      <source line="KZ = 270000; CZ = 400               # タイヤの縦ばね (N/m)・減衰 (N s/m)" />
+      <source line="FZ0 = 4700                        # 荷重感度の基準 (N)" />
+      <source line="CPX_f = 8930000; CPX_r = 10450000   # トレッドの硬さ (N/m^2): 縦" />
+      <source line="CPY_f = 7990000; CPY_r = 9350000   # トレッドの硬さ: 横" />
+      <source line="SX = 0.15; SA = 0.45               # 緩和長 (m): 縦 / 横" />
+      <source line="CRR = 0.01                        # 転がり抵抗係数" />
+      <source line="BRAKE_f = 4000; BRAKE_r = 2600   # 1 輪のブレーキの最大トルク (N m)" />
+      <source line="HAND_f = 0; HAND_r = 1800   # ハンドブレーキ（後輪だけ）" />
+      <source line="CB = 1500; KB = 20000              # ブレーキ: 滑っている間の減衰 (N m s/rad)・止まったときのばね (N m/rad)" />
+      <source line="WB = 2.875                          # ホイールベース (m)" />
+      <source line="X_f = 1.5048; X_r = -1.3702            # 車体の原点から車軸まで（前が +、m）" />
+      <source line="TRACK_f = 1.584; TRACK_r = 1.57   # 左右の車輪の間隔 (m)" />
+      <source line="ARB_f = 2841; ARB_r = 539 # スタビライザのばね (N m/rad)" />
       <source line="" />
-      <source line="# ---- 空転側のブレーキ（制御盤の blsd）: 前後ともオープンデフなので、軸の左右の速さの差（旋回ぶんを" />
-      <source line="# 引いた残り）が 0.6 m/s を超えたら、速く回っている側を制動して反対側へ駆動力を回す" />
-      <source line="def spin_brake(sp, on) = on * clamp(1500 * (sp - 0.6), 0, 2200)" />
-      <source line="BLSD_ON = (param:blsd &gt; 0.5) * (var:drv &gt; 0.03) * (var:dir &gt; 0) * (VA &lt; 30)   # 前進だけ" />
-      <source line="# 前輪は舵を切るので、左右の差から「滑らずに転がるときの差」（wheel_speed）を引く" />
-      <source line="spin_f = (joint:hub_fr.rate - joint:hub_fl.rate) * 0.3195 + wheel_speed(VX, VL, YAW, 1.5048, 1.584 / 2, var:steer) - wheel_speed(VX, VL, YAW, 1.5048, -1.584 / 2, var:steer)   # + = 左が空転" />
-      <source line="spin_r = (joint:hub_rr.rate - joint:hub_rl.rate) * 0.3183 + YAW * 1.57" />
-      <source line="blsd_fl = spin_brake(spin_f, BLSD_ON)" />
-      <source line="blsd_fr = spin_brake(-spin_f, BLSD_ON)" />
-      <source line="blsd_rl = spin_brake(spin_r, BLSD_ON)" />
-      <source line="blsd_rr = spin_brake(-spin_r, BLSD_ON)" />
-      <source line="scope:yaw_ref_dps = r_ref * 180 / pi" />
-      <source line="scope:beta_deg = beta * 180 / pi" />
-      <source line="scope:beta_r_deg = beta_r * 180 / pi" />
-      <source line="scope:vdc_Nm = Mz" />
-      <source line="scope:spin_f = spin_f" />
-      <source line="scope:spin_r = spin_r" />
+      <source line="# ---- 路面とタイヤの摩擦係数（制御盤）: 接地面の中で食いついている部分は静摩擦 mu、滑っている部分は動摩擦" />
+      <source line="# （= mu × mu_slide まで、滑りが速いほど下がる）を受ける" />
+      <source line="road = clamp(param:mu, 0.05, 1)          # 路面の倍率（濡れ・雪）" />
+      <source line="road_L = clamp(param:mu_left, 0.05, 1)   # 左の車輪だけの倍率（μ スプリット）" />
+      <source line="road_R = 1" />
+      <source line="mu_f = clamp(param:mu_f, 0.05, 2)        # 前 / 後のタイヤの静摩擦係数（乾いた路面）" />
+      <source line="mu_r = clamp(param:mu_r, 0.05, 2)" />
+      <source line="mu_slide = clamp(param:mu_slide, 0.1, 1) # 速く滑ったときの動摩擦 ÷ 静摩擦" />
       <source line="" />
-      <source line="# ---- fl" />
-      <source line="ax_fl, ay_fl, az_fl = wheel_axis(body:wheel_fl.qw, body:wheel_fl.qx, body:wheel_fl.qy, body:wheel_fl.qz)" />
-      <source line="fx_fl, fy_fl, fz_fl, tx_fl, ty_fl, tz_fl, Fz_fl, kap_fl, alpha_fl = tire(body:wheel_fl.x, body:wheel_fl.y, body:wheel_fl.z, body:wheel_fl.vx, body:wheel_fl.vy, body:wheel_fl.vz, body:wheel_fl.wx, body:wheel_fl.wy, body:wheel_fl.wz, ax_fl, ay_fl, az_fl, 0.3363, KZ, CZ, MU_F * MU_ALL * MU_LEFT, FZ0, KPK, APK, SX, SA, CRR)" />
-      <source line="abs_fl = ratelimit(select(ABS_ON, clamp(1 - 10 * max(-kap_fl - 0.12, 0), 0, 1), 1), 5, 50)" />
-      <source line="Tb_fl = wheel_brake(joint:hub_fl.rate, (var:brake * 4000 + vdc_fl + blsd_fl) * abs_fl + var:fric_f * abs_fl, CB, KB)" />
-      <source line="# 車軸（右向き）まわりのトルク: ブレーキ − 駆動（前へ転がる向き = 負）" />
-      <source line="Tw_fl = Tb_fl - var:drive_f" />
-      <source line="body:wheel_fl.fx = fx_fl" />
-      <source line="body:wheel_fl.fy = fy_fl" />
-      <source line="body:wheel_fl.fz = fz_fl" />
-      <source line="var:tire_fl.x = fx_fl" />
-      <source line="var:tire_fl.y = fy_fl" />
-      <source line="var:tire_fl.z = fz_fl" />
-      <source line="body:wheel_fl.tx = tx_fl + Tw_fl * ax_fl" />
-      <source line="body:wheel_fl.ty = ty_fl + Tw_fl * ay_fl" />
-      <source line="body:wheel_fl.tz = tz_fl + Tw_fl * az_fl" />
-      <source line="body:upright_fl.tx = -Tb_fl * ax_fl" />
-      <source line="body:upright_fl.ty = -Tb_fl * ay_fl" />
-      <source line="body:upright_fl.tz = -Tb_fl * az_fl" />
-      <source line="scope:Fz_fl_N = Fz_fl" />
-      <source line="scope:slip_fl = kap_fl" />
-      <source line="scope:alpha_fl_deg = alpha_fl * 180 / pi" />
-      <source line="# ---- fr" />
-      <source line="ax_fr, ay_fr, az_fr = wheel_axis(body:wheel_fr.qw, body:wheel_fr.qx, body:wheel_fr.qy, body:wheel_fr.qz)" />
-      <source line="fx_fr, fy_fr, fz_fr, tx_fr, ty_fr, tz_fr, Fz_fr, kap_fr, alpha_fr = tire(body:wheel_fr.x, body:wheel_fr.y, body:wheel_fr.z, body:wheel_fr.vx, body:wheel_fr.vy, body:wheel_fr.vz, body:wheel_fr.wx, body:wheel_fr.wy, body:wheel_fr.wz, ax_fr, ay_fr, az_fr, 0.3363, KZ, CZ, MU_F * MU_ALL, FZ0, KPK, APK, SX, SA, CRR)" />
-      <source line="abs_fr = ratelimit(select(ABS_ON, clamp(1 - 10 * max(-kap_fr - 0.12, 0), 0, 1), 1), 5, 50)" />
-      <source line="Tb_fr = wheel_brake(joint:hub_fr.rate, (var:brake * 4000 + vdc_fr + blsd_fr) * abs_fr + var:fric_f * abs_fr, CB, KB)" />
-      <source line="# 車軸（右向き）まわりのトルク: ブレーキ − 駆動（前へ転がる向き = 負）" />
-      <source line="Tw_fr = Tb_fr - var:drive_f" />
-      <source line="body:wheel_fr.fx = fx_fr" />
-      <source line="body:wheel_fr.fy = fy_fr" />
-      <source line="body:wheel_fr.fz = fz_fr" />
-      <source line="var:tire_fr.x = fx_fr" />
-      <source line="var:tire_fr.y = fy_fr" />
-      <source line="var:tire_fr.z = fz_fr" />
-      <source line="body:wheel_fr.tx = tx_fr + Tw_fr * ax_fr" />
-      <source line="body:wheel_fr.ty = ty_fr + Tw_fr * ay_fr" />
-      <source line="body:wheel_fr.tz = tz_fr + Tw_fr * az_fr" />
-      <source line="body:upright_fr.tx = -Tb_fr * ax_fr" />
-      <source line="body:upright_fr.ty = -Tb_fr * ay_fr" />
-      <source line="body:upright_fr.tz = -Tb_fr * az_fr" />
-      <source line="scope:Fz_fr_N = Fz_fr" />
-      <source line="scope:slip_fr = kap_fr" />
-      <source line="scope:alpha_fr_deg = alpha_fr * 180 / pi" />
-      <source line="# ---- rl" />
-      <source line="ax_rl, ay_rl, az_rl = wheel_axis(body:wheel_rl.qw, body:wheel_rl.qx, body:wheel_rl.qy, body:wheel_rl.qz)" />
-      <source line="fx_rl, fy_rl, fz_rl, tx_rl, ty_rl, tz_rl, Fz_rl, kap_rl, alpha_rl = tire(body:wheel_rl.x, body:wheel_rl.y, body:wheel_rl.z, body:wheel_rl.vx, body:wheel_rl.vy, body:wheel_rl.vz, body:wheel_rl.wx, body:wheel_rl.wy, body:wheel_rl.wz, ax_rl, ay_rl, az_rl, 0.3365, KZ, CZ, MU_R * MU_ALL * MU_LEFT, FZ0, KPK, APK, SX, SA, CRR)" />
-      <source line="abs_rl = ratelimit(select(ABS_ON, clamp(1 - 10 * max(-kap_rl - 0.12, 0), 0, 1), 1), 5, 50)" />
-      <source line="Tb_rl = wheel_brake(joint:hub_rl.rate, (var:brake * 2600 + vdc_rl + blsd_rl) * abs_rl + var:fric_r * abs_rl + var:handbrake * 1800, CB, KB)" />
-      <source line="# 車軸（右向き）まわりのトルク: ブレーキ − 駆動（前へ転がる向き = 負）" />
-      <source line="Tw_rl = Tb_rl - var:drive_r" />
-      <source line="body:wheel_rl.fx = fx_rl" />
-      <source line="body:wheel_rl.fy = fy_rl" />
-      <source line="body:wheel_rl.fz = fz_rl" />
-      <source line="var:tire_rl.x = fx_rl" />
-      <source line="var:tire_rl.y = fy_rl" />
-      <source line="var:tire_rl.z = fz_rl" />
-      <source line="body:wheel_rl.tx = tx_rl + Tw_rl * ax_rl" />
-      <source line="body:wheel_rl.ty = ty_rl + Tw_rl * ay_rl" />
-      <source line="body:wheel_rl.tz = tz_rl + Tw_rl * az_rl" />
-      <source line="body:upright_rl.tx = -Tb_rl * ax_rl" />
-      <source line="body:upright_rl.ty = -Tb_rl * ay_rl" />
-      <source line="body:upright_rl.tz = -Tb_rl * az_rl" />
-      <source line="scope:Fz_rl_N = Fz_rl" />
-      <source line="scope:slip_rl = kap_rl" />
-      <source line="scope:alpha_rl_deg = alpha_rl * 180 / pi" />
-      <source line="# ---- rr" />
-      <source line="ax_rr, ay_rr, az_rr = wheel_axis(body:wheel_rr.qw, body:wheel_rr.qx, body:wheel_rr.qy, body:wheel_rr.qz)" />
-      <source line="fx_rr, fy_rr, fz_rr, tx_rr, ty_rr, tz_rr, Fz_rr, kap_rr, alpha_rr = tire(body:wheel_rr.x, body:wheel_rr.y, body:wheel_rr.z, body:wheel_rr.vx, body:wheel_rr.vy, body:wheel_rr.vz, body:wheel_rr.wx, body:wheel_rr.wy, body:wheel_rr.wz, ax_rr, ay_rr, az_rr, 0.3365, KZ, CZ, MU_R * MU_ALL, FZ0, KPK, APK, SX, SA, CRR)" />
-      <source line="abs_rr = ratelimit(select(ABS_ON, clamp(1 - 10 * max(-kap_rr - 0.12, 0), 0, 1), 1), 5, 50)" />
-      <source line="Tb_rr = wheel_brake(joint:hub_rr.rate, (var:brake * 2600 + vdc_rr + blsd_rr) * abs_rr + var:fric_r * abs_rr + var:handbrake * 1800, CB, KB)" />
-      <source line="# 車軸（右向き）まわりのトルク: ブレーキ − 駆動（前へ転がる向き = 負）" />
-      <source line="Tw_rr = Tb_rr - var:drive_r" />
-      <source line="body:wheel_rr.fx = fx_rr" />
-      <source line="body:wheel_rr.fy = fy_rr" />
-      <source line="body:wheel_rr.fz = fz_rr" />
-      <source line="var:tire_rr.x = fx_rr" />
-      <source line="var:tire_rr.y = fy_rr" />
-      <source line="var:tire_rr.z = fz_rr" />
-      <source line="body:wheel_rr.tx = tx_rr + Tw_rr * ax_rr" />
-      <source line="body:wheel_rr.ty = ty_rr + Tw_rr * ay_rr" />
-      <source line="body:wheel_rr.tz = tz_rr + Tw_rr * az_rr" />
-      <source line="body:upright_rr.tx = -Tb_rr * ax_rr" />
-      <source line="body:upright_rr.ty = -Tb_rr * ay_rr" />
-      <source line="body:upright_rr.tz = -Tb_rr * az_rr" />
-      <source line="scope:Fz_rr_N = Fz_rr" />
-      <source line="scope:slip_rr = kap_rr" />
-      <source line="scope:alpha_rr_deg = alpha_rr * 180 / pi" />
+      <source line="# ---- 車の状態" />
+      <source line="v = body:chassis.vfwd                    # 前の速さ (m/s)" />
+      <source line="v_lat = body:chassis.vlat                # 横の速さ（右が +）" />
+      <source line="yaw = body:chassis.wy                    # ヨーレート（左回りが +）" />
+      <source line="abs_on = (param:abs &gt; 0.5) * (abs(v) &gt; 2)" />
       <source line="" />
-      <source line="# ---- スタビライザ: 左右のアームの角度の差をねじるばね（前 = ロアアーム、後 = アッパーアーム）" />
-      <source line="roll_f = joint:lower_pivot_fr.angle + joint:lower_pivot_fl.angle" />
-      <source line="roll_r = joint:upper_pivot_rr.angle + joint:upper_pivot_rl.angle" />
-      <source line="Tarb_f = -2841 * roll_f" />
-      <source line="Tarb_r = -539 * roll_r" />
-      <source line="body:lower_arm_fr.ltz = Tarb_f" />
-      <source line="body:lower_arm_fl.ltz = Tarb_f" />
-      <source line="body:upper_arm_rr.ltz = Tarb_r" />
-      <source line="body:upper_arm_rl.ltz = Tarb_r" />
-      <source line="body:chassis.ltz = -2 * (Tarb_f + Tarb_r)" />
+      <source line="# ---- 横滑り防止: 舵角と車速から出した目標のヨーレートとの差と、大きすぎる横滑り角を 1 輪の制動で打ち消す" />
+      <source line="# （モーターのトルクも絞る = var:vdc_cut）。横滑り角は後輪の位置で見る: 重心の横滑り角は、低速の全舵では滑って" />
+      <source line="# いなくても 15 度を超える（後輪は車の向きにまっすぐ転がるので 0）" />
+      <source line="yaw_ref = yaw_target(v, var:steer, WB, 0.0004, mu_f, road)" />
+      <source line="beta = side_slip(v_lat, v)               # 横滑り角（重心）" />
+      <source line="beta_r = side_slip(v_lat - yaw * X_r, v) # 横滑り角（後輪の位置）" />
+      <source line="Mz, oversteer = yaw_control((param:vdc &gt; 0.5) * (v &gt; 3), yaw, yaw_ref, beta_r, 9000, 34000)" />
+      <source line="vdc_fl, vdc_fr, vdc_rl, vdc_rr = yaw_brakes(Mz, oversteer, RIM_f, TRACK_f, 2000)" />
+      <source line="var:vdc_cut = yaw_cut(Mz, 3400)" />
+      <source line="" />
+      <source line="# ---- 空転側のブレーキ: 前後ともオープンデフなので、軸の左右の速さの差（旋回ぶんを引いた残り）が 0.6 m/s を" />
+      <source line="# 超えたら、速く回っている側を制動して反対側へ駆動力を回す（前進だけ）。前輪は舵を切るので、滑らずに転がる" />
+      <source line="# ときの差（wheel_speed）を引く" />
+      <source line="blsd_on = (param:blsd &gt; 0.5) * (var:drv &gt; 0.03) * (var:dir &gt; 0) * (abs(v) &lt; 30)" />
+      <source line="spin_f = (joint:hub_fr.rate - joint:hub_fl.rate) * RIM_f + wheel_speed(v, v_lat, yaw, X_f, TRACK_f / 2, var:steer) - wheel_speed(v, v_lat, yaw, X_f, -TRACK_f / 2, var:steer)   # + = 左が空転" />
+      <source line="spin_r = (joint:hub_rr.rate - joint:hub_rl.rate) * RIM_r + yaw * TRACK_r" />
+      <source line="for a in f, r" />
+      <source line="  blsd_{a}l = spin_brake(blsd_on, spin_{a}, 0.6, 1500, 2200)" />
+      <source line="  blsd_{a}r = spin_brake(blsd_on, -spin_{a}, 0.6, 1500, 2200)" />
+      <source line="end" />
+      <source line="" />
+      <source line="# ---- 4 本の車輪: タイヤの力・ブレーキ・駆動（w = 車輪、a = 軸、s = 左右）" />
+      <source line="for w, a, s in fl f L, fr f R, rl r L, rr r R" />
+      <source line="  ax_{w}, ay_{w}, az_{w} = wheel_axis(body:wheel_{w}.qw, body:wheel_{w}.qx, body:wheel_{w}.qy, body:wheel_{w}.qz)" />
+      <source line="  fx_{w}, fy_{w}, fz_{w}, tx_{w}, ty_{w}, tz_{w}, load_{w}, slip_{w}, alpha_{w}, slide_{w}, used_{w} = tire(body:wheel_{w}.x, body:wheel_{w}.y, body:wheel_{w}.z, body:wheel_{w}.vx, body:wheel_{w}.vy, body:wheel_{w}.vz, body:wheel_{w}.wx, body:wheel_{w}.wy, body:wheel_{w}.wz, ax_{w}, ay_{w}, az_{w}, R_{a}, KZ, CZ, mu_{a} * road * road_{s}, mu_slide, FZ0, CPX_{a}, CPY_{a}, SX, SA, CRR)" />
+      <source line="  valve_{w} = abs_valve(abs_on, slip_{w})" />
+      <source line="  T_brake_{w} = wheel_brake(joint:hub_{w}.rate, (var:brake * BRAKE_{a} + vdc_{w} + blsd_{w}) * valve_{w} + var:fric_{a} * valve_{w} + var:handbrake * HAND_{a}, CB, KB)" />
+      <source line="  T_axle_{w} = T_brake_{w} - var:drive_{a}   # 車軸（右向き）まわりのトルク: 前へ転がる向きが負" />
+      <source line="  for k in x, y, z" />
+      <source line="    body:wheel_{w}.f{k} = f{k}_{w}" />
+      <source line="    body:wheel_{w}.t{k} = t{k}_{w} + T_axle_{w} * a{k}_{w}" />
+      <source line="    body:upright_{w}.t{k} = -T_brake_{w} * a{k}_{w}   # ブレーキの反作用はナックルへ" />
+      <source line="    var:tire_{w}.{k} = f{k}_{w}              # ソフトタイヤの見た目が読む" />
+      <source line="  end" />
+      <source line="  scope:Fz_{w}_N = load_{w}" />
+      <source line="  scope:slip_{w} = slip_{w}" />
+      <source line="  scope:alpha_{w}_deg = deg(alpha_{w})" />
+      <source line="  scope:slide_{w}_pct = 100 * slide_{w}" />
+      <source line="  scope:use_{w} = used_{w}" />
+      <source line="end" />
+      <source line="" />
+      <source line="# ---- スタビライザ（前 = ロアアーム、後 = アッパーアーム。反作用は車体へ）" />
+      <source line="T_arb_f = anti_roll(joint:lower_pivot_fr.angle, joint:lower_pivot_fl.angle, ARB_f)" />
+      <source line="T_arb_r = anti_roll(joint:upper_pivot_rr.angle, joint:upper_pivot_rl.angle, ARB_r)" />
+      <source line="for s in l, r" />
+      <source line="  body:lower_arm_f{s}.ltz = T_arb_f" />
+      <source line="  body:upper_arm_r{s}.ltz = T_arb_r" />
+      <source line="end" />
+      <source line="body:chassis.ltz = -2 * (T_arb_f + T_arb_r)" />
+      <source line="" />
+      <source line="# ---- 車体に掛かる力" />
       <source line="# 駆動ユニットのケースは車体に付いている: 車輪に掛けたトルクとローターの加速の反作用（車体の横軸まわり。" />
       <source line="# 前へ転がる向き = ローカル -X）。加速で鼻先が上がる・回生で下がる" />
       <source line="body:chassis.ltx = -var:drive_react" />
+      <source line="# 空気抵抗（Cd 0.23 × 前面投影面積 2.22 m^2、重心へ）" />
+      <source line="body:chassis.fx, body:chassis.fz = air_drag(body:chassis.vx, body:chassis.vz, 1.2, 0.5106)" />
       <source line="" />
-      <source line="# ---- 空気抵抗（Cd 0.23 × 前面投影面積 2.22 m^2、車体の重心へ）" />
-      <source line="vx = body:chassis.vx" />
-      <source line="vz = body:chassis.vz" />
-      <source line="vh = sqrt(vx * vx + vz * vz)" />
-      <source line="body:chassis.fx = -0.5 * 1.2 * 0.5106 * vh * vx" />
-      <source line="body:chassis.fz = -0.5 * 1.2 * 0.5106 * vh * vz" />
-      <source line="" />
-      <source line="# ---- 計測（ロール / ピッチは四元数で組んだ向きの上下の成分から）" />
-      <source line="ax_g = lag(derivative(VX), 0.05) / 9.81" />
-      <source line="var:ax_g = ax_g" />
-      <source line="scope:speed_kmh = VX * 3.6" />
+      <source line="# ---- 計測" />
+      <source line="ax_g, ay_g = accel_g(v, yaw)" />
+      <source line="var:ax_g = ax_g                          # powertrain の前後の配分が読む" />
+      <source line="roll, pitch = roll_pitch(body:chassis.qw, body:chassis.qx, body:chassis.qy, body:chassis.qz)" />
+      <source line="scope:speed_kmh = kmh(v)" />
       <source line="scope:ax_g = ax_g" />
-      <source line="scope:ay_g = lag(YAW * VX, 0.05) / 9.81" />
-      <source line="_, rgt_y, _ = rotate_quat(body:chassis.qw, body:chassis.qx, body:chassis.qy, body:chassis.qz, 1, 0, 0)" />
-      <source line="_, fwd_y, _ = rotate_quat(body:chassis.qw, body:chassis.qx, body:chassis.qy, body:chassis.qz, 0, 0, -1)" />
-      <source line="scope:roll_deg = asin(clamp(rgt_y, -1, 1)) * 180 / pi" />
-      <source line="scope:pitch_deg = asin(clamp(fwd_y, -1, 1)) * 180 / pi" />
-      <source line="scope:yaw_rate_dps = YAW * 180 / pi" />
+      <source line="scope:ay_g = ay_g" />
+      <source line="scope:roll_deg = roll" />
+      <source line="scope:pitch_deg = pitch" />
+      <source line="scope:yaw_rate_dps = deg(yaw)" />
+      <source line="scope:yaw_ref_dps = deg(yaw_ref)" />
+      <source line="scope:beta_deg = deg(beta)" />
+      <source line="scope:beta_r_deg = deg(beta_r)" />
+      <source line="scope:vdc_Nm = Mz" />
+      <source line="scope:spin_f = spin_f" />
+      <source line="scope:spin_r = spin_r" />
       <source line="scope:ride_mm = 1000 * (body:chassis.y - initial(body:chassis.y))" />
     </formula>
     <mesh name="m3_chassis" file="models/model3/chassis.glb" scale="1" />
@@ -978,7 +904,10 @@
     <param name="abs" value="1" min="0" max="1" step="1" label="ABS" />
     <param name="vdc" value="1" min="0" max="1" step="1" label="横滑り防止" />
     <param name="blsd" value="1" min="0" max="1" step="1" label="空転側のブレーキ" />
-    <param name="mu" value="1" min="0.1" max="1" step="0.05" label="路面の摩擦（倍率。濡れ 0.7・雪 0.25）" />
+    <param name="mu_f" value="1.2" min="0.1" max="2" step="0.05" label="タイヤと路面の摩擦係数（前輪、静摩擦）" />
+    <param name="mu_r" value="1.25" min="0.1" max="2" step="0.05" label="タイヤと路面の摩擦係数（後輪、静摩擦）" />
+    <param name="mu_slide" value="0.8" min="0.3" max="1" step="0.05" label="速く滑ったときの摩擦（動摩擦 ÷ 静摩擦）" />
+    <param name="mu" value="1" min="0.1" max="1" step="0.05" label="路面の摩擦の倍率（濡れ 0.7・雪 0.25）" />
     <param name="mu_left" value="1" min="0.1" max="1" step="0.05" label="左の車輪だけの摩擦（倍率）" />
     <param name="whine" value="0.5" min="0" max="1" step="0.05" label="モーターの音量" />
     <chart title="車速 (km/h)" signals="chassis/scope:speed_kmh" span="30" />
@@ -994,6 +923,8 @@
     <chart title="駆動・回生・ブレーキの要求" signals="driver/scope:drv driver/scope:rgn driver/scope:brake" span="30" />
     <chart title="前後・横の加速度 (G)" signals="chassis/scope:ax_g chassis/scope:ay_g" span="30" />
     <chart title="接地荷重 (N)" signals="chassis/scope:Fz_fl_N chassis/scope:Fz_fr_N chassis/scope:Fz_rl_N chassis/scope:Fz_rr_N" span="30" />
+    <chart title="使っている摩擦（路面に沿う力 ÷ 接地荷重）" signals="chassis/scope:use_fl chassis/scope:use_fr chassis/scope:use_rl chassis/scope:use_rr" span="30" />
+    <chart title="接地面で滑っている割合 (%)" signals="chassis/scope:slide_fl_pct chassis/scope:slide_fr_pct chassis/scope:slide_rl_pct chassis/scope:slide_rr_pct" span="30" />
     <chart title="スリップ比" signals="chassis/scope:slip_fl chassis/scope:slip_fr chassis/scope:slip_rl chassis/scope:slip_rr" span="30" />
     <chart title="滑り角 (度)" signals="chassis/scope:alpha_fl_deg chassis/scope:alpha_fr_deg chassis/scope:alpha_rl_deg chassis/scope:alpha_rr_deg" span="30" />
     <chart title="ロール・ピッチ (度)" signals="chassis/scope:roll_deg chassis/scope:pitch_deg" span="30" />

@@ -1,120 +1,118 @@
 # 駆動系: 電池 → インバータ → 前後のモーター → 減速機 → オープンデフ → ドライブシャフト。
 # 要求（driver の var:drv / var:rgn）からモーターのトルクを決め（前後の配分・スリップ制御・電池の限界）、
-# 車輪に掛けるトルク var:drive_<輪> と、車体が受ける反作用 var:drive_react を chassis へ渡す。
+# 車輪に掛けるトルク var:drive_<軸> と、車体が受ける反作用 var:drive_react を chassis へ渡す。
+# 部品の計算は関数ファイル lib/edrive（電池・モーター・駆動ユニット）と lib/vehicle（滑り）。名前の _f / _r = 前 / 後の軸。
 use "lib/edrive"
 use "lib/kinematics"
-N = {RATIO}                               # 減速比（1 段固定）
-JM_F = {JM_F}; JM_R = {JM_R}              # ローターの慣性（減速機込み、kg m^2）
-KS = {KS}; CS = {CS}; ETA = {ETA}         # ドライブシャフト 1 本・減速機の効率
-TF = {TF}; PF = {PF}; TR = {TR}; PR = {PR}   # 前（誘導）/ 後（永久磁石）の最大トルク・最大出力
-WMAX = {WMAX}
-NS = {NS}; QAH = {QAH}; R0 = {R0}; R1 = {R1}; TAU1 = {TAU1}; VREF = {VREF}
-IDIS = {IDIS}; ICHG = {ICHG}; PRGN = {PRGN}; PAUX = {PAUX}
+use "lib/vehicle"
 
-wfl = -joint:hub_fl.rate; wfr = -joint:hub_fr.rate   # 車輪の角速度（前へ転がる向きが +）
-wrl = -joint:hub_rl.rate; wrr = -joint:hub_rr.rate
+# ---- 諸元（gen.py の値）
+N = {RATIO}                               # 減速比（1 段固定）
+TMAX_f = {TF}; TMAX_r = {TR}              # 前（誘導）/ 後（永久磁石）のモーターの最大トルク (N m)
+PMAX_f = {PF}; PMAX_r = {PR}              # 最大出力 (W)
+WMAX = {WMAX}                             # 最高回転 (rad/s)
+J_f = {JM_F}; J_r = {JM_R}                # ローターの慣性（減速機込み、kg m^2）
+KCU_f = {KCU_F}; KCU_r = {KCU_R}          # 銅損の係数
+KFE_f = {KFE_F}; KFE_r = {KFE_R}          # 鉄損の係数
+KW_f = {KW_F}; KW_r = {KW_R}              # 風損の係数
+KINV = {KINV}                             # インバータの損失（出力に対する割合）
+KS = {KS}; CS = {CS}; ETA = {ETA}         # ドライブシャフト 1 本のねじり剛性・減衰、減速機の効率
+NS = {NS}; QAH = {QAH}; R0 = {R0}; R1 = {R1}; TAU1 = {TAU1}   # 電池: 直列数・容量 (Ah)・内部抵抗・分極
+VREF = {VREF}                             # モーターの最大出力が出る電圧 (V)
+IDIS = {IDIS}; ICHG = {ICHG}; PRGN = {PRGN}; PAUX = {PAUX}   # 放電 / 充電の最大電流・回生の上限・補機の電力
+RIM_f = {RWF}; RIM_r = {RW}               # タイヤの転がり半径 (m)
+X_f = {LF}; X_r = -{LR}                   # 車体の原点から車軸まで（前が +、m）
+TRACK_f = {TRACK_F}; TRACK_r = {TRACK_R}  # 左右の車輪の間隔 (m)
+side_L = -0.5; side_R = 0.5               # 左右の車輪の位置（TRACK に掛ける）
+SPIN = {VIS}                              # 見た目のローターの速さの倍率
+
+# ---- 車の状態
 v = body:chassis.vfwd
-use_f = abs(param:axles - 2) > 0.5        # 0 = 前後 / 1 = 前だけ / 2 = 後だけ
+v_lat = body:chassis.vlat
+yaw = body:chassis.wy
+steer_f = var:steer; steer_r = 0
+use_f = abs(param:axles - 2) > 0.5        # 駆動する軸: 0 = 前後 / 1 = 前だけ / 2 = 後だけ
 use_r = abs(param:axles - 1) > 0.5
 
-# ---- 電池（P は下で決まる端子の電力。E は状態だけで決まるので輪にならない）
-V, I, soc, E = battery(Pel, param:soc / 100, NS, QAH, R0, R1, TAU1)
-# 放電の限界: 最大電流 IDIS（充電率 10% 未満で絞る）。充電の限界: ICHG と、セル 4.2 V まで
-idis = IDIS * clamp(soc / 0.1, 0.05, 1)
-Pdis = idis * (E - R0 * idis)
-ichg = clamp((4.2 * NS - E) / R0, 0, ICHG)
-Pchg = min(ichg * (E + R0 * ichg), PRGN)
-Vlim = E - R0 * delay(I)
+# ---- 電池（P_batt は下で決まる端子の電力。E は状態だけで決まるので輪にならない）
+V, I, soc, E = battery(P_batt, param:soc / 100, NS, QAH, R0, R1, TAU1)
+P_dis, P_chg, V_lim = battery_limits(soc, E, I, NS, R0, IDIS, ICHG, PRGN)
 
-# ---- 要求（モーター軸のトルクの合計）
-Lf = motor_limit(wm_f, TF, PF, WMAX, Vlim, VREF) * use_f
-Lr = motor_limit(wm_r, TR, PR, WMAX, Vlim, VREF) * use_r
-Treg = {MASS} * {AREG} * {RW} / N          # 回生だけで減速 {AREG} m/s^2 になるトルク
-ds = var:dir
-Dm = ds * var:drv * (Lf + Lr) * select(ds < 0, 0.3, 1) - clamp(v / 1.5, -1, 1) * var:rgn * Treg
+# ---- 要求するトルク（モーター軸の合計）
+for a in f, r
+  limit_{a} = motor_limit(w_motor_{a}, TMAX_{a}, PMAX_{a}, WMAX, V_lim, VREF) * use_{a}
+end
+T_regen = {MASS} * {AREG} * RIM_r / N     # 回生だけで減速 {AREG} m/s^2 になるトルク
+dir = var:dir
+T_cmd = dir * var:drv * (limit_f + limit_r) * select(dir < 0, 0.3, 1) - clamp(v / 1.5, -1, 1) * var:rgn * T_regen
 
-# 前後の配分: 軸の荷重（加速で後ろへ移る）の割合。駆動が軽い間は効率の良い後ろ（永久磁石）だけを使う
-share = clamp({FSHARE} - {HL} * var:ax_g, 0.05, 0.95)
+# ---- 前後の配分: 軸の荷重（加速で後ろへ移る）の割合。駆動が軽い間は効率の良い後ろ（永久磁石）だけを使う
+load_f = clamp({FSHARE} - {HL} * var:ax_g, 0.05, 0.95)
 blend = select(var:rgn > 0.01, 1, smoothstep(0.08, 0.35, var:drv))
-sf = select(use_f * use_r, share * blend, use_f)
-f0 = clamp(Dm * sf, -Lf, Lf)
-r1 = clamp(Dm - f0, -Lr, Lr)
-f1 = clamp(Dm - r1, -Lf, Lf)               # 後ろで足りないぶんは前へ
+share_f = select(use_f * use_r, load_f * blend, use_f)
+T_split_f, T_split_r = torque_split(T_cmd, share_f, limit_f, limit_r)
 
-# スリップ制御（軸ごと）: 駆動は速い側の車輪のスリップ比を 0.10、回生は遅い側を -0.07 までに抑える
-# （モーターのトルクを直接動かす = 摩擦ブレーキやエンジンより速い PI）。スリップは、その車輪が滑らずに転がるときの
-# 周速（wheel_speed）との差で見る（車体の速さと比べると、全舵では外側の車輪が空転に見えて駆動が切れる）
-vs = max(abs(v), 3)
-vl = body:chassis.vlat
-yaw = body:chassis.wy
-s_fl = (wfl * {RWF} - wheel_speed(v, vl, yaw, {LF}, -{TRACK_F} / 2, var:steer)) / vs
-s_fr = (wfr * {RWF} - wheel_speed(v, vl, yaw, {LF}, {TRACK_F} / 2, var:steer)) / vs
-s_rl = (wrl * {RW} - wheel_speed(v, vl, yaw, -{LR}, -{TRACK_R} / 2, 0)) / vs
-s_rr = (wrr * {RW} - wheel_speed(v, vl, yaw, -{LR}, {TRACK_R} / 2, 0)) / vs
-slip_f = max(s_fl, s_fr)
-slip_r = max(s_rl, s_rr)
-lock_f = min(s_fl, s_fr)
-lock_r = min(s_rl, s_rr)
-fwd = ds > 0
-tc_f = select(param:tcs * fwd, 1 + pid(min(0.10 - slip_f, 0.1), 3, 50, 0, -0.98, 0), 1)
-tc_r = select(param:tcs * fwd, 1 + pid(min(0.10 - slip_r, 0.1), 3, 50, 0, -0.98, 0), 1)
-rc_f = 1 + pid(min(0.07 + lock_f, 0.1) * fwd, 5, 50, 0, -1, 0)
-rc_r = 1 + pid(min(0.07 + lock_r, 0.1) * fwd, 5, 50, 0, -1, 0)
-cut = select(param:vdc > 0.5, var:vdc_cut, 1)
-Tf1 = f1 * select(f1 * v < 0, rc_f, tc_f * cut)
-Tr1 = r1 * select(r1 * v < 0, rc_r, tc_r * cut)
+# ---- スリップ制御（軸ごと）: 駆動は速い側の車輪のスリップ比を 0.10、回生は遅い側を -0.07 までに抑える
+# （モーターのトルクを直接動かす = 摩擦ブレーキやエンジンより速い PI）
+for w, a, s in fl f L, fr f R, rl r L, rr r R
+  w_{w} = -joint:hub_{w}.rate             # 車輪の角速度（前へ転がる向きが +）
+  slip_{w} = slip_ratio(w_{w} * RIM_{a}, wheel_speed(v, v_lat, yaw, X_{a}, side_{s} * TRACK_{a}, steer_{a}), v)
+end
+fwd = dir > 0
+vdc_cut = select(param:vdc > 0.5, var:vdc_cut, 1)   # 横滑り防止が働いている間の絞り（chassis が書く）
+for a in f, r
+  tcs_{a} = select(param:tcs * fwd, slip_limiter(0.10 - max(slip_{a}l, slip_{a}r), 0.1, 3, 50, 0.98), 1)
+  regen_cut_{a} = slip_limiter((0.07 + min(slip_{a}l, slip_{a}r)) * fwd, 0.1, 5, 50, 1)
+  T_grip_{a} = T_split_{a} * select(T_split_{a} * v < 0, regen_cut_{a}, tcs_{a} * vdc_cut)
+end
 
-# 電池の限界に収める: 損失を引いた残りで出せる / 受けられる割合を両方のモーターに同じだけ掛ける
-Pm1 = Tf1 * wm_f + Tr1 * wm_r
-L1 = motor_loss(Tf1, wm_f, PF / TF, {KCU_F}, {KFE_F}, {KW_F}, {KINV}) + motor_loss(Tr1, wm_r, PR / TR, {KCU_R}, {KFE_R}, {KW_R}, {KINV})
-lim = select(Pm1 > 0, clamp((Pdis - L1 - PAUX) / max(Pm1, 1), 0, 1), clamp((Pchg + L1 + PAUX) / max(-Pm1, 1), 0, 1))
-Tmf = Tf1 * lim
-Tmr = Tr1 * lim
+# ---- 電池の限界に収める（損失を引いた残りで出せる / 受けられる割合を両方のモーターに同じだけ掛ける）
+for a in f, r
+  loss_want_{a} = motor_loss(T_grip_{a}, w_motor_{a}, PMAX_{a} / TMAX_{a}, KCU_{a}, KFE_{a}, KW_{a}, KINV)
+end
+batt_cut = power_limit(T_grip_f * w_motor_f + T_grip_r * w_motor_r, loss_want_f + loss_want_r, PAUX, P_dis, P_chg)
 
-# ---- 駆動ユニット
-Tsf, wm_f, react_f = drive_unit(Tmf, wfl, wfr, N, JM_F, KS, CS, ETA)
-Tsr, wm_r, react_r = drive_unit(Tmr, wrl, wrr, N, JM_R, KS, CS, ETA)
-var:drive_f = Tsf
-var:drive_r = Tsr
+# ---- モーターと駆動ユニット
+for a in f, r
+  T_motor_{a} = T_grip_{a} * batt_cut
+  T_wheel_{a}, w_motor_{a}, react_{a} = drive_unit(T_motor_{a}, w_{a}l, w_{a}r, N, J_{a}, KS, CS, ETA)
+  var:drive_{a} = T_wheel_{a}
+  loss_{a} = motor_loss(T_motor_{a}, w_motor_{a}, PMAX_{a} / TMAX_{a}, KCU_{a}, KFE_{a}, KW_{a}, KINV)
+end
 var:drive_react = react_f + react_r
-# 回生で足りない減速（電池が満充電・止まる直前）は摩擦ブレーキで補う（車輪 1 本のトルク、前 6 : 後 4）
-short = max(var:rgn * Treg - max(-(Tmf + Tmr) * sign(v), 0), 0) * N * (var:drv < 0.01)
+
+# ---- 回生で足りない減速（電池が満充電・止まる直前）は摩擦ブレーキで補う（車輪 1 本のトルク、前 6 : 後 4）
+short = max(var:rgn * T_regen - max(-(T_motor_f + T_motor_r) * sign(v), 0), 0) * N * (var:drv < 0.01)
 var:fric_f = short * 0.3
 var:fric_r = short * 0.2
 
 # ---- 電力とエネルギー
-Lf_w = motor_loss(Tmf, wm_f, PF / TF, {KCU_F}, {KFE_F}, {KW_F}, {KINV})
-Lr_w = motor_loss(Tmr, wm_r, PR / TR, {KCU_R}, {KFE_R}, {KW_R}, {KINV})
-Pmech = Tmf * wm_f + Tmr * wm_r
-Pel = Pmech + Lf_w + Lr_w + PAUX
-Eout = integrate(max(Pel, 0)) / 3600
-Ein = integrate(max(-Pel, 0)) / 3600
+P_mech = T_motor_f * w_motor_f + T_motor_r * w_motor_r
+P_batt = P_mech + loss_f + loss_r + PAUX
+used_Wh, regen_Wh = energy_Wh(P_batt)
 dist = integrate(abs(v))
 
-# ---- 見た目と音: ローターは実際の {VIS} 倍の速さで回す（実回転は描画のコマに対して速すぎて止まって見える）
-joint:motor_f.target = -wm_f * {VIS}
-joint:motor_r.target = -wm_r * {VIS}
-audio:whine_f.pitch = clamp(abs(wm_f) / 628, 0.05, 4)
-audio:whine_r.pitch = clamp(abs(wm_r) / 628, 0.05, 4)
-audio:whine_f.volume = param:whine * clamp(abs(wm_f) / 60, 0, 1) * (0.05 + 0.5 * abs(Tmf) / TF)
-audio:whine_r.volume = param:whine * clamp(abs(wm_r) / 60, 0, 1) * (0.05 + 0.5 * abs(Tmr) / TR)
+# ---- 見た目と音（ローターは実際の SPIN 倍の速さで回す。実回転は描画のコマに対して速すぎて止まって見える）
+for a in f, r
+  joint:motor_{a}.target = -w_motor_{a} * SPIN
+  audio:whine_{a}.pitch, audio:whine_{a}.volume = motor_sound(w_motor_{a}, T_motor_{a}, TMAX_{a}, param:whine)
+end
 
-scope:motor_f_rpm = wm_f * 30 / pi
-scope:motor_r_rpm = wm_r * 30 / pi
-scope:motor_f_Nm = Tmf
-scope:motor_r_Nm = Tmr
-scope:motor_f_kW = Tmf * wm_f / 1000
-scope:motor_r_kW = Tmr * wm_r / 1000
-scope:battery_kW = Pel / 1000
-scope:mech_kW = Pmech / 1000
-scope:loss_kW = (Lf_w + Lr_w) / 1000
+# ---- 計測
+for a in f, r
+  scope:motor_{a}_rpm = rpm(w_motor_{a})
+  scope:motor_{a}_Nm = T_motor_{a}
+  scope:motor_{a}_kW = T_motor_{a} * w_motor_{a} / 1000
+  scope:tcs_{a} = tcs_{a}
+end
+scope:battery_kW = P_batt / 1000
+scope:mech_kW = P_mech / 1000
+scope:loss_kW = (loss_f + loss_r) / 1000
 scope:battery_V = V
 scope:battery_A = I
 scope:soc_pct = soc * 100
-scope:used_Wh = Eout
-scope:regen_Wh = Ein
-scope:Wh_per_km = select(dist > 100, (Eout - Ein) / max(dist, 1) * 1000, 0)
+scope:used_Wh = used_Wh
+scope:regen_Wh = regen_Wh
+scope:Wh_per_km = select(dist > 100, (used_Wh - regen_Wh) / max(dist, 1) * 1000, 0)
 scope:dist_m = dist
-scope:front_share_pct = 100 * abs(Tmf) / max(abs(Tmf) + abs(Tmr), 1)
-scope:tcs_f = tc_f
-scope:tcs_r = tc_r
+scope:front_share_pct = 100 * abs(T_motor_f) / max(abs(T_motor_f) + abs(T_motor_r), 1)

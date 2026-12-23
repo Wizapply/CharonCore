@@ -13,7 +13,8 @@
 //     <node id="1" type="in" name="joint:arm.angle" pos="40 40"/>
 //     <node id="2" type="const" params="0.5"/>
 //     <node id="3" type="sub"/>
-//     <node id="4" type="pid" params="40 10 4 -50 50 0.02"/>
+//     <node id="4" type="pid" params="40 10 4 -50 50 0.02"
+//           label="torque" note="腕を押すトルク"/>  ... 名前とコメント（任意。計算には無関係）
 //     <node id="5" type="out" name="joint:arm.target"/>
 //     <wire from="2" to="3"/>                  ... 出力 0 → 入力 0
 //     <wire from="1" to="3" port="1"/>         ... 入力 1 へ

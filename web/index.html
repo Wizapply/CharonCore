@@ -2216,6 +2216,8 @@
                   title="この式でノードのグラフを作り直す（同じ名前があれば置き換え）">✓ 適用</button>
           <select id="fxTemplate" class="strSel" onchange="insertFormulaTemplate(this.value)"
                   title="雛形の式を差し込む（いまのテキストは置き換え）"></select>
+          <select id="fxToc" class="strSel" onchange="fxTocGo(this.value)"
+                  title="見出し（# ---- 見出し）と関数（def）の行へ移動"></select>
           <select id="fxLib" class="strSel" onchange="pickFormulaLibrary(this.value)"
                   title="関数ファイル（assets/formulas/lib/*.fml。標準ライブラリ lib/std と use で読むファイル）を開いて直す。保存するとテキストの計算式は自動で起こし直される"></select>
           <button onclick="checkFormulaText(true)"
@@ -2253,6 +2255,11 @@
           機械・物理 <code>piston_disp piston_vel cyl_volume gear_speed planet_carrier
           spring_damper drag friction polytropic air_density</code>、角度・単位 <code>wrap
           wrapcycle deg rad rpm kmh</code> など。
+          <b>名前とコメント</b>: 名前は日本語も可（<code>車速 = …</code>）。変数の名前と
+          <code># コメント</code>（行の右か、すぐ上の行）はノードに出て、<code># ---- 見出し</code>
+          の区切りごとに 1 つの箱になる。<b>同じ形の式</b>は
+          <code>for w in fl, fr, rl, rr</code> … <code>load_{w} = …</code> … <code>end</code>
+          で 1 回だけ書く。
           適用するとノードのグラフに起こされ、ノードエディタでも見えます（<b>テキストが正</b>
           で保存されるのもテキスト。ノードで直すとテキストは捨てられます）。</div>
       </div><!-- /.ndWin -->

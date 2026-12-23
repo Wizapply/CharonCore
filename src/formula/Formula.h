@@ -106,6 +106,16 @@ struct FormulaNodeDesc {
     // 書かない（テキストから起こすたびに付く）。ノードエディタが呼び出しを 1 つの箱に
     // まとめるのに使う。
     std::string group;
+    // 名前とコメント（人が読むためのもの。実行には無関係で、formulaSignature にも入らない）。
+    // テキストから起こした式では、label = その値を代入した変数の名前、note = 文に付けた
+    // # コメント（起こすたびに付く）。ノードで組んだ式ではノードエディタで付け、文書の
+    // <node label note> に残る（formulaToText はその名前の変数とコメントで書き出す）。
+    std::string label;
+    std::string note;
+    // テキストの中の場所（テキストから起こしたときだけ。文書には書かない）: 見出し
+    // （# ---- 見出し）と行。一番外の文のノードだけ（関数の中のノードは空と 0）。
+    std::string section;
+    int line = 0;
 };
 
 // 関数の呼び出し 1 回ぶん（数式のテキストの def を展開したもの）。テキストから起こした
@@ -117,6 +127,10 @@ struct FormulaGroupDesc {
     int line = 0;         // 呼び出しを書いた行（数式のテキストの行）
     bool library = false; // 標準ライブラリの関数
     std::string module;   // use で読んだ関数ファイル（"lib/kinematics"）の関数ならその名前
+    std::string label;    // 値を受け取る変数の名前（"T, wm, react"。式の途中の呼び出しなら空）
+    std::string note;     // 呼び出しの文に付けたコメント
+    std::string doc;      // 関数の説明（def の上のコメント）
+    std::string section;  // 一番外から呼んだときの見出し（# ---- 見出し）
     std::vector<std::string> params;
     std::vector<std::string> outputs;
     // 引数 i / 出力 j の値を出すノードの id（-1 = 無い = 使われていない定数など）。箱へ入る

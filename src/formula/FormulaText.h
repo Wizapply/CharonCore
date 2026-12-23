@@ -37,6 +37,10 @@
 //     when 条件 … end / on 条件 … end（有効ブロック = gateStatements）、machine 名前 = 最初の状態 … end
 //     （状態機械 = desugarMachines）。書き方は FormulaSpec.cpp の「繰り返し・列・有効ブロック・状態機械」。
 //     定数どうしの計算はその場で畳む（-40 は定数 1 個）。
+//   * for w in fl, fr … end（語の繰り返し。WordLoops が字句の段階で名前の中の {w} を置き換えて並べる。
+//     変数を 2 つ以上書けば for w, a in fl f, fr f）。
+//   * 名前には日本語も使える（isNameCodepoint）。変数の名前・右と上の行のコメント・見出し（# ---- 見出し）は
+//     ノードの label / note / section になり、ノードエディタに出る（計算には関係しない）。
 //   * 関数（右の数字の引数は**定数**でなければならない = ノードの係数）:
 //       sin cos tan atan exp log sqrt abs sign(x)   min max pow atan2(a, b)
 //       clamp(x, lo, hi)  lerp(a, b, t)  select(c, a, b) = if(c, a, b)
@@ -63,6 +67,7 @@
 //     本体で読めるのは引数・本体の変数・一番外の名前付きの定数・time / dt / pi だけ
 //     （信号や変わる値は引数で渡す）。本体から出力・信号へは書けない（値を返して外で
 //     書く）。再帰は不可。定数を渡した引数はブロックの係数（pid のゲインなど）にも使える。
+//     本体の中でも a, b = f(…) と受けられる。
 //     状態を持つブロック（lag / delay / integrate / pid …）は呼び出しごとに別。
 //     実装は**展開**（呼び出しごとに本体を名前を付け替えて平らに開く）なので、実行は
 //     今までどおりのグラフ = C++ と LuaJIT の結果が一致する。起こしたノードには呼び出しの

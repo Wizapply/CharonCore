@@ -9,8 +9,10 @@
 | `gen.py` | 寸法・質量・ばねの唯一の定義と、シーン文書の生成（V6 の機構と式は `assets/scenes/v6_engine.xml` から読む） |
 | `meshes.py` | 部品のメッシュ（`assets/models/rz34/*.glb`）。サスペンションは `samples/double_wishbone/meshes.py` と同じ作り |
 | `driver.txt` | 制御器 driver の数式（運転の入力・自動運転・TCS・ステアリング・AT の入力・アイドル補助）|
-| `chassis.txt` / `chassis_tail.txt` | 制御器 chassis の数式（タイヤ・ブレーキ・ABS・VDC・ブレーキ LSD・スタビライザ・空気抵抗・計測）。4 輪ぶんのタイヤとブレーキは gen.py が間に差し込む |
+| `chassis.txt` | 制御器 chassis の数式（タイヤ・ブレーキ・ABS・VDC・ブレーキ LSD・スタビライザ・空気抵抗・計測） |
 | `../../assets/formulas/lib/tire.fml` | タイヤとブレーキの関数ファイル（`use "lib/tire"`） |
+| `../../assets/formulas/lib/vehicle.fml` | 運転の操作・スリップ制御・ABS・横滑り防止・空転側のブレーキ・車体の計算（rz34 と model3 で共用） |
+| `../../assets/formulas/lib/vr30.fml` | エンジンの諸元と吸気・燃焼・ターボ・ECU・動弁（v6_engine.xml と共用） |
 | `obd_log.py` | 実車の OBD の値を OBDLink MX+ から読んで CSV に残す（モデルと比べる用）|
 
 タイヤの見た目は車輪の剛体のソフトタイヤ（`<softtire>`、`src/components/SoftTireComponent`）。
@@ -36,6 +38,7 @@ Release/CharonCore.exe batch rz34 --until 14 --set program=1                    
 Release/CharonCore.exe batch rz34 --until 12 --set program=1 --set launch_stop=1   # 100 km/h からフルブレーキ
 Release/CharonCore.exe batch rz34 --until 16 --set program=3 --set cruise_kmh=60 --set steer_cmd=0.25   # 定常円
 Release/CharonCore.exe batch rz34 --until 10 --set program=1 --set mu_left=0.25 --sweep blsd=0,1        # μ スプリット
+Release/CharonCore.exe batch rz34 --until 7 --set program=1 --set mu_r=0.8         # 後輪の摩擦係数を下げる
 ```
 
 ## 実車の値を記録する

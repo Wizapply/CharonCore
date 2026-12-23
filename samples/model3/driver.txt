@@ -1,60 +1,57 @@
 # 運転: キー / ゲームパッド（drive:<量>）か、制御盤の「運転のしかた」（param:program）の自動運転。
 # 駆動の要求 var:drv（0〜1）・回生の要求 var:rgn（0〜1）・摩擦ブレーキ var:brake・舵角 var:steer を書く
 # （この式が制御器の一覧の先頭 = powertrain と chassis が同じステップで読む）。
-prog = param:program
-manual = prog < 0.5
-launch = abs(prog - 1) < 0.5
-auto = prog > 1.5                 # 一定速 / 定常円旋回
+use "lib/vehicle"
+use "lib/edrive"
+RACK_GAIN = {RACK_GAIN}           # ラックの変位 = 舵角 × これ (m/rad、gen.py が運動学から求めた値)
+VMAX = {VMAX}                     # 最高速 (km/h)
+
+# ---- 運転のしかた
+program = param:program
+manual = program < 0.5
+launch = abs(program - 1) < 0.5   # 全開加速
+auto = program > 1.5              # 一定速 / 定常円旋回
 v = body:chassis.vfwd
 kmh = v * 3.6
+reverse = abs(param:shifter - 1) < 0.5
+park = param:shifter < 0.5        # P は全輪を摩擦ブレーキで止める
+neutral = abs(param:shifter - 2) < 0.5   # N は駆動も回生もしない
 
-# 全開加速: 1 秒ブレーキで止めておき、離すと同時に全開（EV はローンチの回転合わせが要らない）。
+# ---- 全開加速: 1 秒ブレーキで止めておき、離すと同時に全開（EV はローンチの回転合わせが要らない）
 # param:after = 車速が cruise_kmh に届いた後: 0 そのまま / 1 フルブレーキ / 2 アクセルを離す（回生だけ）
-tl = timer(launch)
-go = launch * (tl > 1)
+t_launch = timer(launch)
+go = launch * (t_launch > 1)
 reached = latch(go * (param:after > 0.5) * (kmh > param:cruise_kmh), 1 - launch)
-drv_l = go * (1 - reached)
-rgn_l = reached
-brk_l = max(launch * (tl <= 1), reached * (abs(param:after - 1) < 0.5))
+launch_drive = go * (1 - reached)
+launch_brake = max(launch * (t_launch <= 1), reached * (abs(param:after - 1) < 0.5))
 
-# 一定速 / 定常円旋回: 車速の PI（+ = 駆動、- = 回生。目標より 8 km/h 以上速いと摩擦ブレーキも）
-e = param:cruise_kmh - kmh
-u = pid(e * auto, 0.05, 0.02, 0, -0.5, 1)
-brk_c = clamp(-(e + 8) * 0.05, 0, 1) * auto
+# ---- 一定速 / 定常円旋回: 車速の PI（+ = 駆動、- = 回生）
+speed_cmd, auto_brake = cruise(auto, param:cruise_kmh, kmh, 0.05, 0.02, -0.5, 8)
 
-# ワンペダル: アクセルペダルの中立点 p0 より浅ければ回生、深ければ駆動。中立点は止まっていると 0、
-# 40 km/h から上で 15%。ペダルから足を離しきって止まるとそのまま摩擦ブレーキで止めておく（ホールド）
-acc = clamp(drive:throttle, 0, 1)
-p0 = 0.15 * clamp(abs(kmh) / 40, 0, 1) * (param:regen > 0.01)
-drv_m = pow(clamp((acc - p0) / (1 - p0), 0, 1), 1.5)
-rgn_m = clamp(1 - acc / max(p0, 0.01), 0, 1)
+# ---- 手動: ワンペダル（足を離しきって止まるとそのまま摩擦ブレーキで止めておく）
+pedal_drive, pedal_regen = one_pedal(clamp(drive:throttle, 0, 1), kmh, param:regen > 0.01)
 
-drv = select(manual, drv_m, select(launch, drv_l, max(u, 0)))
-rgn = select(manual, rgn_m, select(launch, rgn_l, max(-u, 0) * 2))
-brk = select(manual, drive:brake, select(launch, brk_l, brk_c))
-str = select(manual, drive:steer, select(prog > 2.5, param:steer_cmd, 0))   # -1..1、+ = 左
-
-# セレクタ（P R N D）: P は全輪を摩擦ブレーキで止める、N は駆動も回生もしない
-park = param:shifter < 0.5
-rev = abs(param:shifter - 1) < 0.5
-neutral = abs(param:shifter - 2) < 0.5
+# ---- 要求を選んで出す
+drive_cmd = select(manual, pedal_drive, select(launch, launch_drive, max(speed_cmd, 0)))
+regen_cmd = select(manual, pedal_regen, select(launch, reached, max(-speed_cmd, 0) * 2))
+brake_cmd = select(manual, drive:brake, select(launch, launch_brake, auto_brake))
+steer_cmd = select(manual, drive:steer, select(program > 2.5, param:steer_cmd, 0))   # -1..1、+ = 左
 live = 1 - max(park, neutral)
-brake = ratelimit(clamp(max(brk, park), 0, 1), 8, 8)
+brake = pedal(max(brake_cmd, park), 8, 8)
 var:brake = brake
 var:handbrake = drive:handbrake * manual
 # ブレーキを踏んでいる間は駆動しない（回生は続ける）。最高速（後退は 25 km/h）の手前 3 km/h で駆動を絞る
-var:drv = ratelimit(clamp(drv, 0, 1) * live * (brk < 0.05), 12, 20) * clamp((select(rev, 25, {VMAX}) - abs(kmh)) / 3, 0, 1)
-var:rgn = ratelimit(clamp(rgn, 0, 1) * live * param:regen, 5, 8)
-var:dir = select(rev, -1, 1)
+var:drv = ratelimit(clamp(drive_cmd, 0, 1) * live * (brake_cmd < 0.05), 12, 20) * clamp((select(reverse, 25, VMAX) - abs(kmh)) / 3, 0, 1)
+var:rgn = ratelimit(clamp(regen_cmd, 0, 1) * live * param:regen, 5, 8)
+var:dir = select(reverse, -1, 1)
 
-# ステアリング: 前輪の最大舵角 34 度を車速で絞る（18 m/s で半分）、切れる速さは 1.2 rad/s。
-# ラックの変位 = 舵角 × {RACK_GAIN} m/rad（gen.py が運動学から求めた値）
-dmax = 0.593 / (1 + abs(v) / 18)
-delta = ratelimit(clamp(str, -1, 1) * dmax, 1.2, 1.2)
-joint:rack.target = delta * {RACK_GAIN}
-var:steer = delta
+# ---- ステアリング（前輪の最大舵角 34 度を 18 m/s で半分に絞る。切れる速さは 1.2 rad/s）
+steer = steer_angle(steer_cmd, v, 0.593, 18, 1.2)
+joint:rack.target = steer * RACK_GAIN
+var:steer = steer
 
+# ---- 計測
 scope:drv = var:drv
 scope:rgn = var:rgn
 scope:brake = brake
-scope:steer_deg = delta * 180 / pi
+scope:steer_deg = deg(steer)

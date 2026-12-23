@@ -7,6 +7,9 @@
 //   * その階層から呼んだ関数は 1 つの箱（左に引数、右に出力のポート）。ダブルクリックで中へ
 //   * 箱の中では、左端に引数のピン（▶）、右端に出力のピン（◀）。外の値はピンから入る
 //   * 入力・定数・time / dt のノードは式全体で共有なので、中の階層では写しとして出す
+//   * テキストに見出し（# ---- 見出し）が 2 つ以上あれば、一番外は見出しごとに 1 つの箱に
+//     まとめる（fvGraph が見出しを「呼び出し」と同じ形の仮の箱にする）
+// ノードと箱には、変数の名前（label）とコメント（note = 計算式の notes の番号）を出す。
 // 位置はこのファイルが階層ごとに並べ直す（サーバーの FormulaText.cpp の layout と同じ
 // 考え方の簡易版）。テキストが正の計算式なので、ドラッグした位置はこのページだけが
 // 覚え（サーバーへは送らない）、ノードの中身を直すと app.js の fEditAllowed が確かめる
@@ -23,12 +26,88 @@ let fvViewKey = '';
 // 関数の呼び出しを持つ計算式（テキストから起こしたもの）なら階層で見せる。
 function fvActive() {
   if (typeof ndKind === 'undefined' || ndKind !== 'formula') return false;
-  const f = currentFormula();
+  const f = fvGraph();
   return !!(f && f.groups && f.groups.length);
 }
 
-function fvLevel() {
+// 見出しを箱にしたグラフ（見出しが 2 つ未満なら元のまま）。元のノード・線・番号はそのままで、
+// 一番外のノードの group と呼び出しの parent を、見出しの仮の箱（id "s:0" …）に付け替える。
+// 箱の引数 = 見出しの外で作って中で使う値、出力 = 中で作って外で使う値（名前は変数の名前）。
+let fvGraphOf = null, fvGraphSrc = null;
+function fvGraph() {
   const f = currentFormula();
+  if (f === fvGraphSrc) return fvGraphOf;
+  fvGraphSrc = f;
+  fvGraphOf = f ? fvSectioned(f) : f;
+  return fvGraphOf;
+}
+function fvSectioned(f) {
+  const shared = (n) => !n.group && FV_SHARED.has(n.type);
+  const first = {};   // 見出し → 最初の行
+  const see = (title, line) => {
+    const t = title || '';
+    if (!(t in first) || line < first[t]) first[t] = line || 0;
+  };
+  for (const n of f.nodes || []) if (!n.group && !shared(n)) see(n.section, n.line);
+  for (const g of f.groups || []) if (!g.parent) see(g.section, g.line);
+  const titles = Object.keys(first).sort((a, b) => first[a] - first[b]);
+  if (titles.length < 2) return f;
+  const sid = {};
+  titles.forEach((t, i) => { sid[t] = 's:' + i; });
+  const nodes = (f.nodes || []).map((n) => (n.group || shared(n)) ? n
+    : Object.assign({}, n, { group: sid[n.section || ''] }));
+  const groups = (f.groups || []).map((g) => g.parent ? g
+    : Object.assign({}, g, { parent: sid[g.section || ''], top: true }));
+  const gById = {}, nById = {};
+  for (const g of groups) gById[g.id] = g;
+  for (const n of nodes) nById[n.id] = n;
+  const secOf = (id) => {
+    let c = (nById[id] || {}).group || '';
+    let guard = 0;
+    while (c && !c.startsWith('s:') && guard++ < 256) c = (gById[c] || {}).parent || '';
+    return c;
+  };
+  // 値の名前: 変数の名前か、関数の出力を受けた変数の名前。
+  const outName = {};
+  for (const g of groups) {
+    const got = (g.label || '').split(', ');
+    (g.outputNodes || []).forEach((id, j) => {
+      if (id < 0 || !g.top) return;
+      const v = got.length > j && got[j] && got[j] !== '_' ? got[j] : g.outputs[j];
+      if (!outName[id]) outName[id] = v === '_ret' ? g.func : v;
+    });
+  }
+  const nameOf = (id) => outName[id] || (nById[id] || {}).label || '値 #' + id;
+  const sec = titles.map((t, i) => ({
+    id: 's:' + i, func: t || 'はじめ', parent: '', line: first[t], isSection: true,
+    params: [], outputs: [], paramNodes: [], outputNodes: [], signals: [],
+  }));
+  const byId = {};
+  for (const s of sec) byId[s.id] = s;
+  for (const w of f.wires || []) {
+    const a = secOf(w.from), b = secOf(w.to);
+    if (!a || !b || a === b) continue;
+    if (!byId[b].paramNodes.includes(w.from)) {
+      byId[b].paramNodes.push(w.from);
+      byId[b].params.push(nameOf(w.from));
+    }
+    if (!byId[a].outputNodes.includes(w.from)) {
+      byId[a].outputNodes.push(w.from);
+      byId[a].outputs.push(nameOf(w.from));
+    }
+  }
+  for (const n of nodes) if (n.type === 'out' && byId[n.group]) byId[n.group].signals.push(n.name);
+  return Object.assign({}, f, { nodes: nodes, groups: sec.concat(groups), sectioned: true });
+}
+
+// コメント（ノードと呼び出しは計算式の notes の番号で持つ）。
+function fNoteText(i) {
+  const f = currentFormula();
+  return i === undefined || i === null || !f ? '' : ((f.notes || [])[i] || '');
+}
+
+function fvLevel() {
+  const f = fvGraph();
   if (!f) return '';
   const lv = fvLevelOf[f.name] || '';
   // 式を直して呼び出しが消えた・番号が変わったら一番外へ戻る。
@@ -163,6 +242,16 @@ function fvBuild(g, level) {
       if (s) push(s.key, s.port, 'o' + j, 0);
     });
   }
+  if (g.sectioned && !level) {  // 箱の中だけで使う入力・定数は、一番外には出さない
+    const wired = new Set();
+    for (const w of wires) { wired.add(w.from); wired.add(w.to); }
+    for (let i = items.length - 1; i >= 0; --i) {
+      if (items[i].type === 'node' && FV_SHARED.has(items[i].n.type) && !wired.has(items[i].key)) {
+        delete byKey[items[i].key];
+        items.splice(i, 1);
+      }
+    }
+  }
   const byNum = {};
   for (const it of items) byNum[it.num] = it;
   return { items: items, wires: wires, byKey: byKey, byNum: byNum, level: level };
@@ -176,6 +265,16 @@ function fvPorts(it) {
   const def = FNODE_DEF[it.n.type];
   return def ? { ins: def.ins, outs: def.outs } : { ins: [], outs: [] };
 }
+// 項目の下に出す 1 行: ノード = コメント、関数の箱 = 受け取る変数とコメント（無ければ関数の
+// 説明）、見出しの箱 = 書いている信号。
+function fvNoteOf(it) {
+  if (it.type === 'node' || it.type === 'shared') return fNoteText(it.n.note);
+  if (it.type !== 'box') return '';
+  const g = it.group;
+  if (g.isSection) return g.signals.length ? '書く: ' + g.signals.join(' ') : '';
+  const own = [g.label ? '→ ' + g.label : '', fNoteText(g.note)].filter((x) => x).join('  ');
+  return own || fNoteText(g.doc);
+}
 function fvHeight(it) {
   const p = fvPorts(it);
   const rows = Math.max(1, p.ins.length, p.outs.length);
@@ -185,6 +284,7 @@ function fvHeight(it) {
     const def = FNODE_DEF[it.n.type];
     if (def && def.param) extra = 42;
   }
+  if (fvNoteOf(it)) extra += 20;
   return 34 + 18 * rows + 8 + extra;
 }
 
@@ -264,7 +364,7 @@ function fvLayout(view) {
 }
 
 function fvCurrentView() {
-  const g = currentFormula();
+  const g = fvGraph();
   const level = fvLevel();
   const key = g.name + '@' + level + '@' + JSON.stringify(g.nodes) + JSON.stringify(g.wires) +
               JSON.stringify(g.groups);
@@ -301,7 +401,7 @@ function fvValueIds(num) {
   if (!it) return [num];
   if (it.type === 'node' || it.type === 'shared') return [it.n.id];
   if (it.type === 'box') return (it.group.outputNodes || []).filter((x) => x >= 0);
-  const f = currentFormula();
+  const f = fvGraph();
   const lg = f && fvView && fvView.level ? (f.groups || []).find((g) => g.id === fvView.level) : null;
   if (!lg) return [];
   const i = +String(it.key).slice(1);
@@ -332,13 +432,16 @@ function fvItemHtml(it) {
   let h;
   if (it.type === 'box') {
     const gr = it.group;
-    const kind = gr.library ? '標準ライブラリの関数'
+    const kind = gr.isSection ? '見出し' : gr.library ? '標準ライブラリの関数'
       : gr.module ? '関数ファイル ' + gr.module + '（use）の関数' : '数式の def';
-    h = '<div class="ndNode fml fvBox' + (gr.library ? ' lib' : gr.module ? ' mod' : '') +
+    const doc = fNoteText(gr.doc);
+    h = '<div class="ndNode fml fvBox' +
+        (gr.isSection ? ' sec' : gr.library ? ' lib' : gr.module ? ' mod' : '') +
         '" data-id="' + it.num + '" data-fvgroup="' + ndEsc(gr.id) + '" style="' + pos + '">' +
         '<div class="ndTitleRow" data-drag="' + it.num + '" title="ダブルクリックで中を開く（' +
-        ndEsc(kind) + '、' + gr.line + ' 行目から呼んだもの）">' +
-        '<span class="ndName">ƒ ' + ndEsc(gr.func) + '</span>' +
+        ndEsc(kind) + '、' + gr.line + (gr.isSection ? ' 行目から）' : ' 行目から呼んだもの）') +
+        (doc ? '&#10;' + ndEsc(doc) : '') + '">' +
+        '<span class="ndName">' + (gr.isSection ? '▦ ' : 'ƒ ') + ndEsc(gr.func) + '</span>' +
         '<span class="fvLine">' + (gr.library ? '📚' : gr.module ? '📦' : 'L' + gr.line) +
         '</span></div>';
   } else {
@@ -361,6 +464,8 @@ function fvItemHtml(it) {
   } else if (it.type === 'pin') {
     h += '<div class="ndBody fvSrc">' + ndEsc(fvSrcLabel(it.src)) + '</div>';
   }
+  const note = fvNoteOf(it);
+  if (note) h += '<div class="fNote" title="' + ndEsc(note) + '">' + ndEsc(note) + '</div>';
   p.ins.forEach((_, i) => {
     h += '<span class="ndPort fin" style="top:' + (FPORT_Y0 + i * FPORT_DY - 6) + 'px"></span>';
   });
@@ -375,7 +480,7 @@ function fvRenderCrumbs() {
   const el = document.getElementById('fvCrumbs');
   if (!el) return;
   if (!fvActive()) { el.hidden = true; el.innerHTML = ''; return; }
-  const g = currentFormula();
+  const g = fvGraph();
   const groups = {};
   for (const gr of g.groups || []) groups[gr.id] = gr;
   const chain = [];
@@ -383,13 +488,14 @@ function fvRenderCrumbs() {
   while (c && groups[c]) { chain.unshift(groups[c]); c = groups[c].parent || ''; }
   let h = '<span class="fvCrumb" onclick="fvGo(\'\')">🧮 ' + ndEsc(g.name) + '</span>';
   for (const gr of chain) {
-    h += ' › <span class="fvCrumb" onclick="fvGo(\'' + ndEsc(gr.id) + '\')">ƒ ' + ndEsc(gr.func) +
+    h += ' › <span class="fvCrumb" onclick="fvGo(\'' + ndEsc(gr.id) + '\')">' + (gr.isSection ? '▦ ' : 'ƒ ') + ndEsc(gr.func) +
          '<small>（' + (gr.library ? '標準ライブラリ' : gr.module ? '📦 ' + ndEsc(gr.module)
                        : gr.line + ' 行目') + '）</small></span>';
   }
   const tops = (g.groups || []).filter((x) => !x.parent).length;
   h += '<span class="fvHint">' + (chain.length
-    ? '左の ▶ が引数、右の ◀ が出力。外へは ' + ndEsc(chain[chain.length - 1].func) + ' の箱として見える'
+    ? '左の ▶ が入る値、右の ◀ が出る値。外へは ' + ndEsc(chain[chain.length - 1].func) + ' の箱として見える'
+    : g.sectioned ? '見出し ' + tops + ' 個を箱にまとめています（▦ = # ---- 見出し）。箱をダブルクリックで中へ'
     : '関数の呼び出し ' + tops + ' 個を箱にまとめています。箱をダブルクリックで中へ') + '</span>';
   el.innerHTML = h;
   el.hidden = false;
@@ -424,6 +530,21 @@ function fvDrawWires(posOverride) {
     h += '<path class="wire" d="' + ndWirePath(p1, p2) + '"/>';
   }
   document.getElementById('ndWires').innerHTML = h;
+}
+
+// 箱の、この計算式のテキストの中の行（ライブラリ・関数ファイルの中の呼び出しは、その外側で
+// この式から呼んだ行）。
+function fvTextLine(gr) {
+  const byId = {};
+  for (const g of (fvGraph() || {}).groups || []) byId[g.id] = g;
+  let line = gr.line;
+  for (let c = gr, guard = 0; c && guard < 256; ++guard) {
+    const p = byId[c.parent];
+    if (!p || p.isSection) return c.line;
+    if (p.library || p.module) line = p.line;
+    c = p;
+  }
+  return line;
 }
 
 // 箱のダブルクリック / 「▸ 開く」で中へ。

@@ -19,8 +19,10 @@
                   + 前後 2 本のロアリンク（車体側 universal・ナックル側 ball、コイルは後ろの
                   スプリングリンクに載る）+ 車体に留めたトーコントロールリンク。スタビライザは
                   制御器 chassis が前はロアアーム、後ろはアッパーアームへトルクで掛ける。
-     タイヤ     … 計算式の関数ファイル assets/formulas/lib/tire.fml（Pacejka の簡易 Magic
-                  Formula・摩擦円・緩和長・荷重感度、路面は y = 0 の平面）を chassis の式が 4 本
+     タイヤ     … 計算式の関数ファイル assets/formulas/lib/tire.fml（接地面の摩擦 =
+                  ブラシモデル: つぶれ量から接地面の長さと圧力を出し、食いつく部分は静摩擦・滑る部分は
+                  動摩擦。緩和長・荷重感度、路面は y = 0 の平面。摩擦係数は制御盤の mu_f / mu_r /
+                  mu_slide / mu）を chassis の式が 4 本
                   呼んで、車輪の剛体へ力とトルクを掛ける。車輪には当たり判定が無い（路面との
                   接触はこの式だけ）。車体の床下には見えない当たり判定の箱がある（腹を擦る）。
                   見た目は車輪の剛体のソフトタイヤ（<softtire>。255/40R19・275/35R19 の断面、
@@ -64,568 +66,321 @@
       <source line="# アクセル・ブレーキ・ハンドブレーキは変数（var:throttle / var:brake / var:handbrake）にして、" />
       <source line="# 動弁・燃焼（valvetrain / combustion）とタイヤ・ブレーキ（chassis）が同じステップで読む" />
       <source line="# （この式が制御器の一覧の先頭）。" />
-      <source line="prog = param:program" />
-      <source line="manual = prog &lt; 0.5" />
-      <source line="launch = abs(prog - 1) &lt; 0.5" />
-      <source line="auto = prog &gt; 1.5                 # 一定速 / 定常円旋回" />
-      <source line="kmh = body:chassis.vfwd * 3.6     # 車体の前向きの速さ（車輪の回転からの値は空転で狂う）" />
+      <source line="use &quot;lib/vehicle&quot;" />
+      <source line="RACK_GAIN = 0.15978           # ラックの変位 = 舵角 × これ (m/rad、gen.py が運動学から求めた値)" />
       <source line="" />
-      <source line="# 全開加速（ローンチコントロール）: 選んでから 2 秒はブレーキを踏んだままアクセルも全開にし、" />
-      <source line="# エンジンの回転を launch_rpm に保つ（ECU がアクセルを回転の PI で絞る = トルコンのストールで" />
-      <source line="# 過給を立てておく。保つ回転は後輪のブレーキで駆動輪を止めておける範囲 = 1500 rpm。それより上では" />
-      <source line="# トルコンのストールのトルクに後輪のブレーキが負けて後輪が回る）。2 秒でブレーキを" />
-      <source line="# 離して全開。「止まるまで」を選んでいれば、車速が cruise_kmh に届いたらアクセルを離してフルブレーキ" />
-      <source line="tl = timer(launch)" />
-      <source line="hold = launch * (tl &lt; 2)" />
-      <source line="stopping = latch(launch * (param:launch_stop &gt; 0.5) * (tl &gt; 2) * (kmh &gt; param:cruise_kmh), 1 - launch)" />
-      <source line="thr_l = 1 - stopping" />
-      <source line="brk_l = max(tl &lt; 2, stopping)" />
-      <source line="lc = clamp(pid((param:launch_rpm - joint:crank.rate * 30 / pi) * hold, 0.002, 0.004, 0, 0, 1), 0, 1)" />
+      <source line="# ---- 運転のしかた" />
+      <source line="program = param:program" />
+      <source line="manual = program &lt; 0.5" />
+      <source line="launch = abs(program - 1) &lt; 0.5   # 全開加速" />
+      <source line="auto = program &gt; 1.5              # 一定速 / 定常円旋回" />
+      <source line="v = body:chassis.vfwd             # 車体の前向きの速さ（車輪の回転からの値は空転で狂う）" />
+      <source line="kmh = v * 3.6" />
+      <source line="w = joint:crank.rate              # エンジンの角速度 (rad/s)" />
       <source line="" />
-      <source line="# 一定速 / 定常円旋回: 車速の PI（目標より 5 km/h 以上速いとブレーキ）" />
-      <source line="e = param:cruise_kmh - kmh" />
-      <source line="thr_c = pid(e * auto, 0.06, 0.03, 0, 0, 1)" />
-      <source line="brk_c = clamp(-(e + 5) * 0.05, 0, 1) * auto" />
+      <source line="# ---- 全開加速（ローンチコントロール）: 選んでから 2 秒はブレーキを踏んだままアクセルも全開にし、エンジンの" />
+      <source line="# 回転を launch_rpm に保つ（ECU がアクセルを回転の PI で絞る = トルコンのストールで過給を立てておく。" />
+      <source line="# 保つ回転は後輪のブレーキで駆動輪を止めておける範囲 = 1500 rpm）。2 秒でブレーキを離して全開。" />
+      <source line="# 「止まるまで」を選んでいれば、車速が cruise_kmh に届いたらアクセルを離してフルブレーキ" />
+      <source line="t_launch = timer(launch)" />
+      <source line="waiting = launch * (t_launch &lt; 2)" />
+      <source line="stopping = latch(launch * (param:launch_stop &gt; 0.5) * (t_launch &gt; 2) * (kmh &gt; param:cruise_kmh), 1 - launch)" />
+      <source line="launch_brake = max(t_launch &lt; 2, stopping)" />
+      <source line="launch_throttle = clamp(pid((param:launch_rpm - w * 30 / pi) * waiting, 0.002, 0.004, 0, 0, 1), 0, 1)" />
       <source line="" />
-      <source line="thr = select(manual, drive:throttle, select(launch, thr_l, thr_c))" />
-      <source line="brk = select(manual, drive:brake, select(launch, brk_l, brk_c))" />
-      <source line="str = select(manual, drive:steer, select(prog &gt; 2.5, param:steer_cmd, 0))   # -1..1、+ = 左" />
+      <source line="# ---- 一定速 / 定常円旋回: 車速の PI" />
+      <source line="auto_throttle, auto_brake = cruise(auto, param:cruise_kmh, kmh, 0.06, 0.03, 0, 5)" />
       <source line="" />
-      <source line="# ペダルの動き（踏む / 戻すの速さ）" />
-      <source line="pedal = ratelimit(clamp(thr, 0, 1), 6, 8)" />
-      <source line="brake = ratelimit(clamp(brk, 0, 1), 8, 8)" />
+      <source line="# ---- ペダルとハンドルを選ぶ" />
+      <source line="throttle_cmd = select(manual, drive:throttle, select(launch, 1 - stopping, auto_throttle))" />
+      <source line="brake_cmd = select(manual, drive:brake, select(launch, launch_brake, auto_brake))" />
+      <source line="steer_cmd = select(manual, drive:steer, select(program &gt; 2.5, param:steer_cmd, 0))   # -1..1、+ = 左" />
+      <source line="accel = pedal(throttle_cmd, 6, 8)" />
+      <source line="brake = pedal(brake_cmd, 8, 8)" />
       <source line="" />
-      <source line="# トラクションコントロール（TCS、制御盤の tcs）: 後輪のスリップ比（chassis が前のステップに書いた" />
-      <source line="# var:rear_slip）を 0.12（タイヤの縦の力の山 0.11 のすぐ先 = 力はほぼ山のまま）に保つように、エンジンへの" />
-      <source line="# アクセルを PI で絞る（比例だけで強く切ると 0 と全開を行き来して、発進で回転が沈んだ）。滑っていない" />
-      <source line="# 間は積分が 0 に張り付く = 絞らない。ローンチコントロールで待つ間は働かせない。TCU（変速の判断）へは" />
-      <source line="# ドライバーの踏み込みのまま渡す。" />
-      <source line="tcs_on = (param:tcs &gt; 0.5) * (1 - hold)" />
-      <source line="tcs = select(tcs_on, clamp(1 + pid(min(0.12 - var:rear_slip, 0.2), 2, 25, 0, -0.9, 0), 0.1, 1), 1)" />
-      <source line="# VDC が働いている間はさらに絞る（chassis が前のステップに書いた var:vdc_cut。切っていれば 1）。" />
-      <source line="# ローンチコントロールで待つ間は回転を保つ絞り（lc）" />
-      <source line="# 変速中は TCU のトルク要求（trans:jr913e.torque_request。上げ変速のイナーシャ相で 4 割絞る）にも従う" />
-      <source line="# = エンジンの回転が落ちるときの慣性のトルクが後輪を空転させない（ECU と TCU の協調）" />
-      <source line="throttle = select(hold, lc, pedal * tcs * trans:jr913e.torque_request * select(param:vdc &gt; 0.5, max(var:vdc_cut, 0.2), 1))" />
+      <source line="# ---- エンジンへのアクセル（TCS・VDC・変速中の絞りを掛けたもの）" />
+      <source line="# TCS: 後輪のスリップ比（chassis が前のステップに書いた var:rear_slip）を 0.12 = タイヤの縦の力の山のすぐ先に" />
+      <source line="# 保つ。ローンチで待つ間は働かせない。TCU（変速の判断）へはドライバーの踏み込みのまま渡す" />
+      <source line="tcs = select((param:tcs &gt; 0.5) * (1 - waiting), clamp(slip_limiter(0.12 - var:rear_slip, 0.2, 2, 25, 0.9), 0.1, 1), 1)" />
+      <source line="vdc_cut = select(param:vdc &gt; 0.5, max(var:vdc_cut, 0.2), 1)   # VDC が働いている間の絞り（chassis が書く）" />
+      <source line="# 変速中は TCU のトルク要求（上げ変速で 6 割絞る）にも従う = 回転が落ちるときの慣性のトルクが後輪を空転させない" />
+      <source line="throttle = select(waiting, launch_throttle, accel * tcs * trans:jr913e.torque_request * vdc_cut)" />
       <source line="var:throttle = throttle" />
       <source line="var:brake = brake" />
       <source line="var:handbrake = drive:handbrake * manual" />
       <source line="" />
-      <source line="# ステアリング: 前輪の最大舵角 34 度を車速で絞る（18 m/s で半分 = 高速でハンドルが敏感すぎない）、" />
-      <source line="# 前輪の切れる速さは 1.2 rad/s。ラックの変位 = 舵角 × 0.15978 m/rad（gen.py がサスペンションの" />
-      <source line="# 運動学から求めた値。右の前輪の舵角）。" />
-      <source line="vms = abs(body:chassis.vfwd)" />
-      <source line="dmax = 0.593 / (1 + vms / 18)" />
-      <source line="delta = ratelimit(clamp(str, -1, 1) * dmax, 1.2, 1.2)" />
-      <source line="joint:rack.target = delta * 0.15978" />
-      <source line="var:steer = delta" />
+      <source line="# ---- ステアリング（前輪の最大舵角 34 度を 18 m/s で半分に絞る。切れる速さは 1.2 rad/s）" />
+      <source line="steer = steer_angle(steer_cmd, v, 0.593, 18, 1.2)" />
+      <source line="joint:rack.target = steer * RACK_GAIN" />
+      <source line="var:steer = steer" />
       <source line="" />
-      <source line="# AT（JR913E）: セレクタと M レンジの段は制御盤、アクセル・ブレーキは TCU の判断（変速線・" />
-      <source line="# キックダウン・ブレーキ中は上げない）に使う。エンジンとは常に直結（couple = 1）。" />
-      <source line="trans:jr913e.throttle = pedal" />
+      <source line="# ---- AT（JR913E）: アクセル・ブレーキは TCU の判断（変速線・キックダウン・ブレーキ中は上げない）に使う" />
+      <source line="trans:jr913e.throttle = accel" />
       <source line="trans:jr913e.brake = brake" />
       <source line="trans:jr913e.select = param:shifter" />
       <source line="trans:jr913e.manual = param:at_manual" />
-      <source line="trans:jr913e.couple = 1" />
+      <source line="trans:jr913e.couple = 1           # エンジンとは常に直結" />
       <source line="" />
-      <source line="# 始動とアイドル: 800 rpm を下回るとスタータ / アイドル補助がクランクを押す（ECU のアイドル" />
-      <source line="# 制御の代わり。combustion はアクセル 0 で 900 rpm より上は燃料カット、下はアイドルの燃料）。" />
-      <source line="w = joint:crank.rate" />
+      <source line="# ---- 始動とアイドル: 800 rpm（83.8 rad/s）を下回るとスタータ / アイドル補助がクランクを押す" />
       <source line="joint:crank.target = clamp(30 * (83.8 - w), 0, 300)" />
       <source line="" />
       <source line="# ---- 計測（制御盤のグラフ）" />
       <source line="scope:speed_kmh = kmh" />
       <source line="scope:wheel_kmh = trans:jr913e.speed_kmh" />
-      <source line="scope:rpm = w * 30 / pi" />
+      <source line="scope:rpm = rpm(w)" />
       <source line="scope:turbine_rpm = trans:jr913e.turbine_rpm" />
+      <source line="scope:gear = trans:jr913e.gear" />
       <source line="scope:gear_x1000 = trans:jr913e.gear * 1000" />
       <source line="scope:throttle = throttle" />
-      <source line="# 実車の OBD の「絶対スロットル位置」と同じ目盛り（%）: 閉じた位置 = 11.4%・全開 = 約 50%（RZ34 の実測）。" />
-      <source line="# モデルのスロットル 0〜1（閉〜全開）をそのまま写す = ログと並べて比べる用。" />
+      <source line="# 実車の OBD の「絶対スロットル位置」と同じ目盛り（%）: 閉じた位置 = 11.4%・全開 = 約 50%（RZ34 の実測）" />
       <source line="scope:throttle_obd_pct = 11.4 + (50 - 11.4) * throttle" />
-      <source line="scope:pedal = pedal" />
+      <source line="scope:pedal = accel" />
       <source line="scope:tcs = tcs" />
       <source line="scope:brake = brake" />
-      <source line="scope:steer_deg = delta * 180 / pi" />
+      <source line="scope:steer_deg = deg(steer)" />
       <source line="scope:output_Nm = trans:jr913e.output_torque" />
       <source line="scope:axle_kNm = trans:jr913e.axle_torque / 1000" />
       <source line="scope:lockup = trans:jr913e.lockup" />
       <source line="scope:wheel_l_rpm = trans:jr913e.wheel_l_rpm" />
       <source line="scope:wheel_r_rpm = trans:jr913e.wheel_r_rpm" />
       <source line="scope:lsd_Nm = trans:jr913e.lsd_torque" />
-      <source line="scope:gear = trans:jr913e.gear" />
     </formula>
     <formula name="valvetrain">
-      <source line="# 動弁系: DOHC 4 バルブ。カムシャフト 4 本はクランクの半分の速さで回し（速度モータを" />
-      <source line="# 位相ロック）、吸気側は電動 VTC で位相を変える。バルブ（1 気筒の吸気 2 本 / 排気 2 本" />
-      <source line="# を 1 体ずつ）は**カムの計測角**から余弦形のリフトを求めて位置モータで動かす。" />
-      <source line="# 作用角 240 度、リフト 吸気 10 mm / 排気 9.5 mm（仮定）。" />
+      <source line="# 動弁系: DOHC 4 バルブ。カムシャフト 4 本はクランクの半分の速さで回し（速度モータを位相ロック）、吸気側は電動" />
+      <source line="# VTC で位相を変える。バルブ（1 気筒の吸気 2 本 / 排気 2 本を 1 体ずつ）は**カムの計測角**からリフトを求めて" />
+      <source line="# 位置モータで動かす。計算は関数ファイル lib/vr30。" />
+      <source line="use &quot;lib/vr30&quot;" />
+      <source line="" />
+      <source line="lift_in = 0.01; lift_ex = 0.0095   # 最大のリフト (m、仮定)" />
       <source line="throttle = clamp(var:throttle, 0, 1)   # アクセル開度（combustion と同じパラメータ）" />
-      <source line="K = 300                           # カム位相ロックのゲイン (1/s)" />
-      <source line="q = 1.0471976                    # 作用角の 1/4（カム角, rad）" />
-      <source line="Li = 0.01; Le = 0.0095" />
       <source line="th = joint:crank.angle" />
       <source line="w = joint:crank.rate" />
-      <source line="rpm = abs(w) * 30 / pi" />
-      <source line="# 吸気 VTC（クランク角, rad。負 = 進角）: 全開は低中速で進角（オーバーラップ = 掃気）、" />
-      <source line="# 高速で 0。部分負荷は遅角（ミラーサイクル = 実圧縮を減らしてポンプ損失を減らす）。" />
-      <source line="vtc_map = curve(rpm, 0, -0.17453, 1500, -0.5236, 3500, -0.5236, 5000, 0, 7000, 0)" />
-      <source line="vtc = ratelimit(lerp(0.698132, vtc_map, throttle), 5, 5)   # 電動 VTC は速い（5 rad/s）" />
-      <source line="# カムシャフトの速度モータの目標: クランクの半分の速さ + 位相のずれをゲイン K で戻す（吸気は VTC の位相を足す）" />
-      <source line="def camlock(w, th, cam) = w / 2 + K * (th / 2 - cam)" />
-      <source line="def camlock_vtc(w, th, cam, vtc) = w / 2 + K * (th / 2 + vtc / 2 - cam)" />
-      <source line="# バルブのリフト: カム角 cam をローブの中心へずらして（center）-180..180 度へ折り返し、余弦形のリフト（最大 L）" />
-      <source line="def lift(cam, center, L) -&gt; y" />
-      <source line="  d = wrap(cam + center)" />
-      <source line="  y = L * 0.5 * (1 + cos(pi * d / q)) * (abs(d) &lt; q)" />
+      <source line="" />
+      <source line="# ---- カムシャフト（R / L = 右 / 左バンク、i / e = 吸気 / 排気）" />
+      <source line="vtc = vtc_angle(abs(w) * 30 / pi, throttle)   # 吸気の位相（クランク角 rad、負 = 進角）" />
+      <source line="for b in R, L" />
+      <source line="  joint:cam{b}i.target = cam_speed_vtc(w, th, joint:cam{b}i.angle, vtc)" />
+      <source line="  joint:cam{b}e.target = cam_speed(w, th, joint:cam{b}e.angle)" />
       <source line="end" />
       <source line="" />
-      <source line="cRi = joint:camRi.angle" />
-      <source line="cRe = joint:camRe.angle" />
-      <source line="cLi = joint:camLi.angle" />
-      <source line="cLe = joint:camLe.angle" />
-      <source line="joint:camRi.target = camlock_vtc(w, th, cRi, vtc)" />
-      <source line="joint:camRe.target = camlock(w, th, cRe)" />
-      <source line="joint:camLi.target = camlock_vtc(w, th, cLi, vtc)" />
-      <source line="joint:camLe.target = camlock(w, th, cLe)" />
-      <source line="" />
-      <source line="# 気筒ごとの吸気 / 排気のバルブ（ローブの中心 = 点火順 1-2-3-4-5-6 の位相）。奇数の気筒は右バンク、" />
-      <source line="# 偶数は左バンクのカム。" />
-      <source line="ci = [2.1816616, 1.1344640, 0.0872665, -0.9599311, -2.0071286, -3.0543262]" />
-      <source line="ce = [-2.1816616, 3.0543262, 2.0071286, 0.9599311, -0.0872665, -1.1344640]" />
-      <source line="camIn = [cRi, cLi]" />
-      <source line="camEx = [cRe, cLe]" />
-      <source line="for i = 1, 6" />
-      <source line="  joint:in{i}.target = lift(camIn[2 - mod(i, 2)], ci[i], Li)" />
-      <source line="  joint:ex{i}.target = lift(camEx[2 - mod(i, 2)], ce[i], Le)" />
+      <source line="# ---- バルブ（ローブの中心 = 点火順 1-2-3-4-5-6 の位相。奇数の気筒は右バンク、偶数は左バンクのカム）" />
+      <source line="center_in = [2.1816616, 1.1344640, 0.0872665, -0.9599311, -2.0071286, -3.0543262]" />
+      <source line="center_ex = [-2.1816616, 3.0543262, 2.0071286, 0.9599311, -0.0872665, -1.1344640]" />
+      <source line="for i, b in 1 R, 2 L, 3 R, 4 L, 5 R, 6 L" />
+      <source line="  joint:in{i}.target = valve_lift(joint:cam{b}i.angle, center_in[{i}], lift_in)" />
+      <source line="  joint:ex{i}.target = valve_lift(joint:cam{b}e.angle, center_ex[{i}], lift_ex)" />
       <source line="end" />
       <source line="" />
+      <source line="# ---- 計測" />
       <source line="scope:vtc_deg = vtc * 180 / pi" />
       <source line="scope:lift_in1_mm = joint:in1.pos * 1000" />
       <source line="scope:lift_ex1_mm = joint:ex1.pos * 1000" />
     </formula>
     <formula name="combustion">
-      <source line="# VR30DDTT 風 3.0L V6 ツインターボの燃焼モデル（筒内圧 → ピストンへの力）。物理の式で組んである:" />
-      <source line="#   吸気: 閉じ込めた空気の質量 = 吸気圧 × IVC の容積 / (気体定数 × 吸気温度)。" />
-      <source line="#   燃焼: 燃料 = 空気 / 空燃比（理論空燃比より濃いぶんは酸素が足りず燃えない）、" />
-      <source line="#         発熱量 = 燃料 × 低位発熱量 × 燃焼効率 × (1 - 壁への熱損失)。" />
-      <source line="#   筒内圧: IVC から EVO までは閉じた筒。圧縮・膨張はポリトロープ p V^n = 一定、燃焼は" />
-      <source line="#         Wiebe 関数の熱放出を熱力学の第 1 法則で圧力に直す（容積 V' で熱 dQ を加えると" />
-      <source line="#         圧力が (n - 1) dQ / V' 上がり、その後 (V'/V)^n で膨張する）。重みの積分" />
-      <source line="#         Gw(psi) = ∫ (V/Vc)^(n-1) dxb は形（点火時期・燃焼期間）だけで決まるので折れ線の表にした。" />
-      <source line="#   排気: EVO の筒内の温度（状態方程式）から排気管の圧力まで膨張させた温度、背圧はタービンを" />
-      <source line="#         流れる量で決まる（タービン入口の圧力）。" />
-      <source line="#   ターボ: タービン（排気のエネルギー）とコンプレッサー（速度線: 流量が増えると圧力比が下がり、" />
-      <source line="#         チョーク流量で頭打ち）の仕事の差で軸が加速 / 減速する。吸気圧はインタークーラーと" />
-      <source line="#         マニホールドを満たす遅れ（時定数）で速度線の圧力へ近づく。" />
-      <source line="#   ECU: トルクの上限（仕様の 475 N m）になる吸気圧を、このモデルの式（1 サイクルの仕事）から" />
-      <source line="#         逆算してウェイストゲートで保つ。ターボ回転の上限も守る。過給圧の形の表は持たない。" />
-      <source line="# 係数として持つのは損失と部品の諸元だけ: 燃焼効率・壁の熱損失・吸気バルブの流れの詰まり・摩擦" />
-      <source line="# （FMEP）・排気ポートと排気管の熱損失・タービンのノズルと効率・コンプレッサーの速度線とチョーク流量・" />
-      <source line="# インタークーラーの効率・ターボ回転の上限。" />
-      <source line="# IVC / EVO はカムシャフトの**実際の角度**（ジョイントの計測値）から求める = 吸気 VTC で吸気を" />
-      <source line="# 遅く閉じれば実圧縮が減り（ミラーサイクル）、進めればオーバーラップが増えて掃気が効く。" />
-      <source line="# 寸法: ボア 86 x ストローク 86 mm、圧縮比 10.3、コンロッド 144 mm（仮定）。" />
-      <source line="throttle = clamp(var:throttle, 0, 1)   # アクセル開度（制御盤のパラメータ。走らせながら変えられる）" />
-      <source line="r = 0.043; Lr = 0.144             # クランク半径・コンロッド長 (m)" />
-      <source line="A = 0.0058088048                  # ピストン面積 (m^2)" />
-      <source line="Vc = 0.0000537158                 # すきま容積 = 行程容積 / (圧縮比 - 1) (m^3)" />
-      <source line="vevo = 0.000486227652              # EVO（下死点前 50 度）の容積 (m^3)" />
-      <source line="n = 1.32                          # ポリトロープ指数（圧縮・膨張・燃焼ガス）" />
-      <source line="ign = -0.2094395                  # 点火（燃焼開始）= 上死点前 12 度 (rad)" />
-      <source line="burn = 0.9599311                  # 燃焼期間 55 度 (rad)（Wiebe a = 5, m = 2）" />
-      <source line="Gend = 1.09299                    # Gw の燃焼後の値" />
-      <source line="Hw = 0.459818                      # 熱 1 J が IVC〜EVO で出す仕事 (J)（Gw と容積から求めた値）" />
-      <source line="ivc0 = -2.2689280             # 吸気が閉じる角（VTC 0、点火上死点から）= 下死点後 50 度" />
-      <source line="evo0 = 2.2689280              # 排気が開く角 = 下死点前 50 度" />
-      <source line="ovl0 = 0.3490659              # オーバーラップ（VTC 0）= 20 度" />
-      <source line="patm = 101325" />
-      <source line="Rg = 287                          # 空気の気体定数 (J/kg K)" />
-      <source line="LHV = 44000000                    # ガソリンの低位発熱量 (J/kg)" />
-      <source line="# ---- 損失の係数" />
-      <source line="eta_comb = 0.97               # 燃焼効率（燃え残り）" />
-      <source line="qref = 0.12; qe = 0.3           # 壁への熱損失 = qref (3000 / rpm)^qe（低回転ほど 1 サイクルが長く逃げる熱が多い）" />
-      <source line="Sp0 = 22.5; mv = 10             # 吸気バルブの流れの詰まり（平均ピストン速度 Sp0 m/s で充填が半分になる急な落ち方）" />
-      <source line="f0 = 0.4; f1 = 0.06; f2 = 0.002; f3 = 0.08   # 摩擦 FMEP (bar) = f0 + f1 Sp + f2 Sp^2 + f3 吸気圧 (bar)" />
-      <source line="kport = 0.2; Twall = 500         # 排気ポートと排気管の熱損失: 壁へ逃げる割合 1 - exp(-kport 流量^-0.2)（熱伝達率は流量の 0.8 乗 = 流量が少ないほど大きく冷える）、壁の温度 (K)" />
-      <source line="Kn = 82000; eta_t = 0.7          # タービンのノズル（大きいほど小さいタービン = 背圧が上がりよく回る）・効率" />
-      <source line="mch = 0.19                        # コンプレッサー 1 基のチョーク流量 (kg/s)" />
-      <source line="wtcap = 23500                    # ターボ回転の上限（ECU の過回転保護、rad/s = 約 224 krpm）" />
-      <source line="tman = 0.02                       # インタークーラーとマニホールドを満たす時定数 (s)" />
+      <source line="# 燃焼モデル（筒内圧 → ピストンへの力）。VR30DDTT 相当の諸元と計算は関数ファイル lib/vr30（📚 で開ける）。" />
+      <source line="# ここは 1 サイクルの流れ（吸気 → 燃焼 → 排気 → ターボ → ECU）をつなぐだけ。" />
+      <source line="# IVC / EVO はカムシャフトの**実際の角度**（ジョイントの計測値）から求める = 吸気 VTC で吸気を遅く閉じれば実圧縮が" />
+      <source line="# 減り（ミラーサイクル）、進めればオーバーラップが増えて掃気が効く。" />
+      <source line="use &quot;lib/vr30&quot;" />
       <source line="" />
-      <source line="th = joint:crank.angle            # 力は始点の姿勢でクランクへ伝わるので角度も始点の値" />
+      <source line="# ---- 運転の条件（制御盤のパラメータ。走らせながら変えられる）" />
+      <source line="throttle = clamp(var:throttle, 0, 1)        # アクセル開度" />
+      <source line="T_air = 273.15 + clamp(param:ambient, -30, 50)   # 外気温 (K)" />
+      <source line="eps = clamp(param:intercooler, 0, 0.95)       # インタークーラーの効率" />
+      <source line="afr = clamp(param:afr, 9, 18)                 # 空燃比" />
+      <source line="J_turbo = 0.00003 * clamp(param:turbo_inertia, 0.2, 5)   # タービン軸の慣性 (kg m^2。大きいほどラグが長い)" />
+      <source line="th = joint:crank.angle                        # 力は始点の姿勢でクランクへ伝わるので角度も始点の値" />
       <source line="w = joint:crank.rate" />
-      <source line="rpm = abs(w) * 30 / pi" />
-      <source line="Sp = rpm * 0.0028667              # 平均ピストン速度 (m/s)" />
-      <source line="# 400 rpm で点火、7000 rpm で燃料カット（レブリミッタ）" />
-      <source line="idle = clamp((900 - rpm) / 300, 0, 1)   # アクセルを戻したときの ECU: 900 rpm より上は燃料カット、下はアイドルの燃料（回転で絞る）" />
-      <source line="fire = (rpm &gt; 400) * (rpm &lt; 7000) * select(throttle &gt; 0.02, 1, idle)" />
+      <source line="rpm = abs(w) * 30 / pi                        # 回転数" />
+      <source line="sp = piston_speed(rpm)                        # 平均ピストン速度 (m/s)" />
       <source line="" />
-      <source line="# ---- ツインターボ（左右のバンクに 1 基ずつ。同じ物なので 1 基ぶんを解いて流量を半分にする）" />
-      <source line="# パラメータ（制御盤）: torque_limit = ECU のトルク上限 (N m)、boost = 過給圧の上限 (bar ゲージ)、" />
-      <source line="# turbo_inertia = タービン軸の慣性の倍率（大きいほどラグが長い）、intercooler = インタークーラーの" />
-      <source line="# 効率 (0..0.95)、afr = 空燃比、ambient = 外気温 (℃)。" />
-      <source line="T1 = 273.15 + clamp(param:ambient, -30, 50)   # 外気温 (K)" />
-      <source line="Tcool = T1 + 7                    # インタークーラーの冷却側（外気より少し高い）" />
-      <source line="eps = clamp(param:intercooler, 0, 0.95)" />
-      <source line="afr = clamp(param:afr, 9, 18)" />
-      <source line="Jt = 0.00003 * clamp(param:turbo_inertia, 0.2, 5)   # タービン軸の慣性 (kg m^2)" />
-      <source line="wt = integrate(dwt, 0, 26000)     # タービン軸の角速度 (rad/s)" />
-      <source line="PR = 1 + integrate((pline - PR) / tman, -0.7, 4)   # コンプレッサー出口（スロットル手前）の圧力比" />
-      <source line="pin = lerp(35000, PR * patm, throttle)   # 吸気圧 (Pa abs) = スロットルで絞った過給圧" />
-      <source line="VEv = 1 / (1 + (Sp / Sp0)^mv)     # 吸気バルブを通る流れの詰まり（高回転で急に効く）" />
-      <source line="pivc = pin * VEv                  # IVC で筒に閉じ込める圧力" />
-      <source line="pex = delay(pt3, 104000) / VEv    # 排気行程の筒内圧 = タービン入口の圧力 + 排気バルブの詰まり（前のステップの値）" />
-      <source line="# 吸気温度: 圧縮で上がり（効率 etac）、インタークーラーで冷える。流量（= 効率）と温度は" />
-      <source line="# 互いに依存するので、まず効率 0.72 で見積もった流量 ma0 から効率を決める（代数ループを切る）。" />
-      <source line="# 左右のバンクは VTC が同じなので、充填は右バンクの値（vivcR / resR）で代表する。" />
-      <source line="# コンプレッサー（圧力比 PR、効率 eff）で上がってインタークーラー（効率 eps、冷却側 Tcool）で冷えた吸気温度 (K)" />
-      <source line="def intake_temp(T1, PR, eff, eps, Tcool) -&gt; Tin" />
-      <source line="  T2 = T1 * (1 + (PR^0.2857 - 1) / eff)" />
-      <source line="  Tin = T2 - eps * (T2 - Tcool)" />
+      <source line="# ---- 吸気（充填は左右のバンクで VTC が同じなので、右バンクの値で代表する）" />
+      <source line="pin, choke, pivc = intake_pressure(PR, throttle, sp)" />
+      <source line="pex = delay(p_turbine, 104000) / choke        # 排気行程の筒内圧 = タービン入口の圧力（前のステップ）+ バルブの詰まり" />
+      <source line="Tin, eff_c = intake_temp(T_air, PR, eps, pivc, vivc_R, res_R, rpm)" />
+      <source line="for b in R, L" />
+      <source line="  ivc_{b}, evo_{b}, vivc_{b}, ovl_{b}, res_{b} = bank(joint:cam{b}i.angle, joint:cam{b}e.angle, th, pivc, pex)" />
+      <source line="  m_{b} = trapped_air(pivc, vivc_{b}, res_{b}, Tin)   # 1 気筒・1 サイクルの空気 (kg)" />
       <source line="end" />
-      <source line="# コンプレッサーの効率（1 基の流量がチョーク流量 mch に近づくと落ちる）" />
-      <source line="def compressor_eff(m) = max(0.4, 0.72 - 1.2 * max(0, m / mch - 0.75)^2)" />
-      <source line="Tin0 = intake_temp(T1, PR, 0.72, eps, Tcool)" />
-      <source line="ma0 = 6 * (pivc * vivcR - resR) / (Rg * Tin0) * rpm / 120" />
-      <source line="etac = compressor_eff(ma0 / 2)   # チョークに近づくと効率が落ちる" />
-      <source line="Tin = intake_temp(T1, PR, etac, eps, Tcool)   # 吸気温度 (K)" />
-      <source line="# 1 気筒・1 サイクルに閉じ込める新しい空気 (kg)。IVC で筒の中は吸気圧で、前のサイクルの残留ガス" />
-      <source line="# （排気上死点のすきま容積に背圧で残った分、掃気で追い出した残り）と混ざる。同じ比熱で混ぜると" />
-      <source line="# p V = R (m_air T_air + m_res T_res) なので、残留ガスのぶん（resR = (1 - 掃気) 背圧 × Vc）を引けばよい。" />
-      <source line="def trapped_air(pivc, vivc, res, Tin) = max(0, pivc * vivc - res) / (Rg * Tin)" />
-      <source line="mR = trapped_air(pivc, vivcR, resR, Tin)" />
-      <source line="mL = trapped_air(pivc, vivcL, resL, Tin)" />
-      <source line="mres = resR / (Rg * max(delay(egt, 1000), 400))   # 残留ガスの質量（右バンク）" />
-      <source line="ma = 3 * (mR + mL) * rpm / 120    # 吸気量 (kg/s)" />
-      <source line="mc = ma / 2                       # コンプレッサー 1 基の流量" />
-      <source line="# コンプレッサーの速度線: 軸の角速度 wt・1 基の流量 m で出せる圧力比（流量 0 で翼端速度の 2 乗に比例、チョーク流量で 0）" />
-      <source line="def compressor_pr(wt, m) -&gt; pr" />
-      <source line="  PR0 = 1 + 0.0000000045 * wt * wt" />
-      <source line="  pr = PR0 * max(0, 1 - (m / mch)^4)" />
-      <source line="end" />
-      <source line="pline = compressor_pr(wt, mc)" />
-      <source line="# 燃焼の熱（1 気筒・1 サイクル、J）。理論空燃比より濃いぶんの燃料は燃えない（酸素が足りない）" />
-      <source line="qloss = qref * (3000 / max(rpm, 500))^qe" />
-      <source line="def heat(fire, qloss, m, afr) = fire * eta_comb * LHV * (1 - qloss) * m / max(afr, 14.7)" />
-      <source line="QR = heat(fire, qloss, mR, afr)" />
-      <source line="QL = heat(fire, qloss, mL, afr)" />
-      <source line="# 排気温度: EVO の筒内（状態方程式）→ 排気管の圧力まで膨張 → ポートと排気管で壁へ熱が逃げる。" />
-      <source line="# 濃い混合気は燃えない燃料のぶん冷える" />
-      <source line="me = ma * (1 + 1 / afr)           # 排気の流量（空気 + 燃料）" />
-      <source line="def exhaust_temp(pivc, vivc, Q, m, mres, afr, pex, me) -&gt; egt" />
-      <source line="  pevo = pivc * (vivc / vevo)^n + (n - 1) * Q * Gend * (Vc / vevo)^(n - 1) / vevo" />
-      <source line="  Tblow = pevo * vevo / ((m * (1 + 1 / afr) + mres) * Rg) * min(1, pex / pevo)^((n - 1) / n)   # 筒から出た直後（背圧より低ければ膨張しない）" />
-      <source line="  egt = Twall + (Tblow - Twall) * exp(-kport * max(me / 2, 0.002)^(-0.2))   # 排気温度 (K) = タービン入口" />
-      <source line="end" />
-      <source line="egt = exhaust_temp(pivc, vivcR, QR, mR, mres, afr, pex, me)" />
-      <source line="# ECU: 1 サイクルの仕事 W = Q Hw + 圧縮・膨張 + 吸排気（吸気圧に比例する部分と背圧の部分）から、" />
-      <source line="# トルクの上限になる吸気圧を逆算する（今の吸気温度・背圧・掃気・摩擦で）。" />
-      <source line="Tlim = clamp(param:torque_limit, 0, 800)" />
-      <source line="Tf = (f0 + f1 * Sp + f2 * Sp * Sp + f3 * pin / 100000) * 23.856   # 摩擦トルク (N m) = FMEP × 行程容積 × 6 / 4π" />
-      <source line="# ECU: トルクの上限 Tlim（+ 摩擦 Tf）になる吸気圧を 1 サイクルの仕事の式から逆算し、過給圧の上限 boost (bar) で抑える" />
-      <source line="def ecu_target(Tlim, Tf, qloss, afr, Tin, vivc, res, pex, VEv, boost) -&gt; target" />
-      <source line="  cq = eta_comb * LHV * (1 - qloss) / max(afr, 14.7) / (Rg * Tin)" />
-      <source line="  aw = cq * vivc * Hw + vivc^n / (1 - n) * (vevo^(1 - n) - vivc^(1 - n)) + vivc - Vc" />
-      <source line="  bw = pex * (Vc - vevo) - cq * res * Hw" />
-      <source line="  target = lag(min(((Tlim + Tf) * 2.0943951 - bw) / aw / VEv, patm * (1 + boost)), 0.3)   # 背圧はウェイストゲートで変わるので ECU の中で 0.3 s のフィルタ" />
-      <source line="end" />
-      <source line="# タービン: 排気の流量 me・ウェイストゲートの開度 wg・排気温度 egt → 入口の圧力 pt3・出力 Pt (W)・1 基を通る流量 mt" />
-      <source line="def turbine(me, wg, egt) -&gt; (pt3, Pt, mt)" />
-      <source line="  wgf = 1.5 * wg / (1 + 1.5 * wg)   # タービンを素通りする排気の割合" />
-      <source line="  mt = (1 - wgf) * me / 2           # 1 基のタービンを通る流量" />
-      <source line="  pt4 = patm * 1.03                 # タービンの出口（触媒・マフラー）" />
-      <source line="  pt3 = sqrt(pt4 * pt4 + (Kn * mt)^2 * egt)   # タービンの入口 = ノズルを流れる量で決まる" />
-      <source line="  Pt = eta_t * mt * 1150 * egt * (1 - (pt4 / pt3)^0.2481)   # タービンの出力 (W)" />
-      <source line="end" />
-      <source line="target = ecu_target(Tlim, Tf, qloss, afr, Tin, vivcR, resR, pex, VEv, clamp(param:boost, 0, 2.5))   # 目標の吸気圧 (Pa abs)" />
-      <source line="wg = pid(max((PR * patm - target) / patm, (wt - wtcap) / wtcap * 3), 2, 8, 0, 0, 0.95)   # ウェイストゲートの開度" />
-      <source line="pt3, Pt, _ = turbine(me, wg, egt)" />
-      <source line="Pc = mc * 1005 * T1 * (PR^0.2857 - 1) / etac             # コンプレッサーが要る仕事 (W)" />
-      <source line="dwt = (Pt - Pc) / (Jt * max(wt, 2000))" />
-      <source line="# 炎のパーティクル（見た目だけ）: 燃えている間（点火から燃焼期間）だけ、1 回の燃焼で" />
-      <source line="# 約 60 粒（吸気圧で増減）を出す。量 = 粒子 / 秒なので、角度の幅を時間に直す（w / burn）。" />
-      <source line="flame = clamp(param:flame, 0, 1)" />
-      <source line="nflame = 60 * flame * abs(w) / burn * fire * pin / 200000" />
-      <source line="# 点火音: 燃焼が始まったステップで気筒ごとの音源を一発鳴らす（audio:fireN.trigger の立ち上がり。" />
-      <source line="# 音の頭はそのステップの時刻に割り付けられるので、6800 rpm = 340 回 / 秒でも並びが崩れない）。" />
-      <source line="# 燃料カット中（熱 0）は鳴らさない。大きさは燃やした熱（1 気筒・1 サイクル）の平方根に比例し、" />
-      <source line="# 全開（約 3.3 kJ）で 1 = 制御盤の「点火音の音量」。" />
-      <source line="snd = clamp(param:ignition_sound, 0, 1)" />
-      <source line="vR = snd * sqrt(clamp(QR / 3300, 0, 1.5))" />
-      <source line="vL = snd * sqrt(clamp(QL / 3300, 0, 1.5))" />
+      <source line="m_res = residual_mass(res_R, egt)" />
+      <source line="air = 3 * (m_R + m_L) * rpm / 120           # 吸気量 (kg/s)" />
       <source line="" />
-      <source line="# ---- 関数（同じ形の式をバンク 2 つ・気筒 6 つで使い回す）" />
-      <source line="# Wiebe 関数の熱放出の重みの積分 Gw(psi)（点火時期・燃焼期間だけで決まるので折れ線の表）" />
-      <source line="def Gw(psi) = curve(psi, -0.2094395, 0, -0.1340163, 0.002432, -0.05859318, 0.019258, 0.01682997, 0.063356, 0.09225313, 0.14398, 0.1676763, 0.26374, 0.2430994, 0.41589, 0.3185226, 0.58408, 0.3939458, 0.74525, 0.4693689, 0.88142, 0.5447921, 0.9799, 0.6202152, 1.0407, 0.6956384, 1.0724, 0.7710616, 1.0862, 0.8464847, 1.0911, 0.9219079, 1.0926, 0.997331, 1.0929, 1.072754, 1.093, 1.148177, 1.093, 1.2236, 1.093, 1.299024, 1.093, 1.374447, 1.093, 1.44987, 1.093, 1.525293, 1.093, 1.600716, 1.093, 1.676139, 1.093, 1.751563, 1.093, 1.826986, 1.093, 1.902409, 1.093)" />
-      <source line="# クランク角 x（点火上死点から, rad）での筒の容積（スライダクランク）" />
-      <source line="def volume(x) = Vc + A * (r * (1 - cos(x)) + Lr - sqrt(Lr * Lr - (r * sin(x))^2))" />
-      <source line="# カムの位相（クランク角, rad。正 = 遅角）: カムの計測角とクランクの半分の差を -360..360 度へ" />
-      <source line="def camphase(cam, th) -&gt; ph" />
-      <source line="  d = cam - th / 2" />
-      <source line="  ph = 2 * atan2(sin(d), cos(d))" />
-      <source line="end" />
-      <source line="# 1 バンクの吸排気の時期: IVC / EVO の角・IVC の容積・オーバーラップ・残留ガス（p V）" />
-      <source line="def bank(cami, came, th, pivc, pex) -&gt; (ivc, evo, vivc, ovl, res)" />
-      <source line="  phi = camphase(cami, th)" />
-      <source line="  phe = camphase(came, th)" />
-      <source line="  ivc = ivc0 + phi" />
-      <source line="  evo = evo0 + phe" />
-      <source line="  vivc = volume(ivc)   # IVC の容積" />
-      <source line="  ovl = ovl0 - phi + phe" />
-      <source line="  # 残留ガス（p V）。オーバーラップ中に吸気圧が背圧より高いと追い出せる（掃気）" />
-      <source line="  res = (1 - clamp((ovl - ovl0) / 0.7, 0, 1) * clamp((pivc - pex) / (0.1 * pivc), 0, 1)) * pex * Vc" />
-      <source line="end" />
-      <source line="# 1 気筒: 点火上死点のクランク角 ofs (rad)、バンクの向き (sx, sy) → 筒内圧・ピストンへの力・炎・点火音" />
-      <source line="def cylinder(th, ofs, sx, sy, vivc, Q, ivc, evo, pivc, pex, nflame, snd) -&gt; (p, F, flame, fire)" />
-      <source line="  psi = wrapcycle(th - ofs)     # 点火上死点からのクランク角（-360..360 度 = 1 サイクル。標準ライブラリ）" />
-      <source line="  V = volume(psi)" />
-      <source line="  pc = pivc * (vivc / V)^n + (n - 1) * Q * Gw(psi) * (Vc / V)^(n - 1) / V" />
-      <source line="  p = select(psi &gt; evo, pex, select(psi &gt; ivc, pc, pivc))" />
-      <source line="  F = (p - patm) * A" />
-      <source line="  flame = nflame * (psi &gt; ign) * (psi &lt; ign + burn)" />
-      <source line="  fire = (psi &gt; ign) * (psi &lt; ign + burn) * (Q &gt; 1) * (snd &gt; 0)" />
+      <source line="# ---- 燃焼" />
+      <source line="fire = firing(rpm, throttle)" />
+      <source line="loss = wall_loss(rpm)" />
+      <source line="Q_R = heat(fire, loss, m_R, afr)" />
+      <source line="Q_L = heat(fire, loss, m_L, afr)" />
+      <source line="" />
+      <source line="# ---- 排気とターボ" />
+      <source line="exhaust = air * (1 + 1 / afr)                 # 排気の流量 (kg/s、空気 + 燃料)" />
+      <source line="egt = exhaust_temp(pivc, vivc_R, Q_R, m_R, m_res, afr, pex, exhaust)" />
+      <source line="p_turbine, P_turbine, _ = turbine(exhaust, wg, egt)" />
+      <source line="w_turbo = turbo_shaft(P_turbine, compressor_power(air / 2, T_air, PR, eff_c), J_turbo)" />
+      <source line="PR = boost_ratio(compressor_pr(w_turbo, air / 2))" />
+      <source line="" />
+      <source line="# ---- ECU（トルクの上限になる吸気圧をウェイストゲートで保つ）" />
+      <source line="T_fric = friction_torque(sp, pin)" />
+      <source line="target = ecu_target(clamp(param:torque_limit, 0, 800), T_fric, loss, afr, Tin, vivc_R, res_R, pex, choke, clamp(param:boost, 0, 2.5))" />
+      <source line="wg = wastegate(PR, target, w_turbo)" />
+      <source line="" />
+      <source line="# ---- 6 気筒（点火順 1-2-3-4-5-6、120 度ずつ。奇数 = 右バンク、偶数 = 左バンク）" />
+      <source line="flames = flame_rate(clamp(param:flame, 0, 1), w, fire, pin)" />
+      <source line="sound = clamp(param:ignition_sound, 0, 1)" />
+      <source line="vol_R = fire_volume(sound, Q_R)" />
+      <source line="vol_L = fire_volume(sound, Q_L)" />
+      <source line="ofs = [0, 2.0943951, 4.1887902, 6.2831853, 8.3775804, 10.471975]   # 点火上死点のクランク角" />
+      <source line="for i, b in 1 R, 2 L, 3 R, 4 L, 5 R, 6 L   # i = 気筒、b = バンク" />
+      <source line="  p{i}, F{i}, emitter:flame{i}.rate, audio:fire{i}.trigger = cylinder(th, ofs[{i}], vivc_{b}, Q_{b}, ivc_{b}, evo_{b}, pivc, pex, flames, sound)" />
+      <source line="  audio:fire{i}.volume = vol_{b}" />
       <source line="end" />
       <source line="" />
-      <source line="# 右バンク（1・3・5 番）と左バンク（2・4・6 番）の吸排気の時期" />
-      <source line="ivcR, evoR, vivcR, ovlR, resR = bank(joint:camRi.angle, joint:camRe.angle, th, pivc, pex)" />
-      <source line="ivcL, evoL, vivcL, _, resL = bank(joint:camLi.angle, joint:camLe.angle, th, pivc, pex)" />
-      <source line="" />
-      <source line="# 6 気筒（点火順 1-2-3-4-5-6、120 度ずつ）。右バンクは (-0.5, -0.866)、左バンクは (0.5, -0.866) の向きに押す" />
-      <source line="p1, F1, emitter:flame1.rate, audio:fire1.trigger = cylinder(th, 0, -0.500000, -0.866025, vivcR, QR, ivcR, evoR, pivc, pex, nflame, snd)" />
-      <source line="_, F2, emitter:flame2.rate, audio:fire2.trigger = cylinder(th, 2.0943951, 0.500000, -0.866025, vivcL, QL, ivcL, evoL, pivc, pex, nflame, snd)" />
-      <source line="_, F3, emitter:flame3.rate, audio:fire3.trigger = cylinder(th, 4.1887902, -0.500000, -0.866025, vivcR, QR, ivcR, evoR, pivc, pex, nflame, snd)" />
-      <source line="p4, F4, emitter:flame4.rate, audio:fire4.trigger = cylinder(th, 6.2831853, 0.500000, -0.866025, vivcL, QL, ivcL, evoL, pivc, pex, nflame, snd)" />
-      <source line="_, F5, emitter:flame5.rate, audio:fire5.trigger = cylinder(th, 8.3775804, -0.500000, -0.866025, vivcR, QR, ivcR, evoR, pivc, pex, nflame, snd)" />
-      <source line="_, F6, emitter:flame6.rate, audio:fire6.trigger = cylinder(th, 10.471975, 0.500000, -0.866025, vivcL, QL, ivcL, evoL, pivc, pex, nflame, snd)" />
-      <source line="audio:fire1.volume = vR" />
-      <source line="audio:fire2.volume = vL" />
-      <source line="audio:fire3.volume = vR" />
-      <source line="audio:fire4.volume = vL" />
-      <source line="audio:fire5.volume = vR" />
-      <source line="audio:fire6.volume = vL" />
-      <source line="" />
-      <source line="# 機械損失（摩擦）: FMEP をクランクへ（上の Tf）。アクセルを戻したときのポンプ損失は筒内圧の" />
-      <source line="# 吸排気行程（吸気圧 &lt; 背圧）からそのまま出る。" />
-      <source line="Tfric = -Tf * clamp(w * 0.5, -1, 1)" />
-      <source line="body:crank.ltz = Tfric" />
-      <source line="Tblock_fric = -Tfric" />
-      <source line="scope:p1_bar = p1 / 100000" />
-      <source line="scope:p4_bar = p4 / 100000" />
-      <source line="scope:boost_bar = pin / 100000           # 吸気圧（マニホールド）" />
-      <source line="scope:target_bar = target / 100000       # ECU の目標の吸気圧" />
-      <source line="scope:turbo_krpm = wt * 30 / pi / 1000   # タービン軸の回転数" />
-      <source line="scope:wastegate_pct = wg * 100" />
-      <source line="scope:air_gs = ma * 1000                 # 吸気量 (g/s)" />
-      <source line="scope:fuel_gs = ma / afr * 1000          # 燃料 (g/s)" />
-      <source line="scope:charge_mg = mR * 1000000           # 1 気筒 1 回ぶんの空気 (mg)" />
-      <source line="scope:intake_C = Tin - 273.15" />
-      <source line="scope:egt_C = egt - 273.15" />
-      <source line="scope:exhaust_bar = pt3 / 100000          # タービン入口の排気圧" />
-      <source line="scope:friction_Nm = Tf" />
-      <source line="scope:ivc_deg = ivcR * 180 / pi + 360    # 吸気が閉じる角（下死点 = 180）" />
-      <source line="scope:overlap_deg = ovlR * 180 / pi" />
-      <source line="scope:rod1_kN = joint:rod1.force / 1000" />
-      <source line="" />
-      <source line="# ---- 筒内圧の力: ピストンのローカルの -Y（シリンダの軸の内向き）へ F、同じ大きさの反力を" />
+      <source line="# ---- 力の掛け先: ピストンのローカルの -Y（シリンダの軸の内向き）へ F、同じ大きさの反力を" />
       <source line="# ブロック（シリンダヘッド）へ。軸はクランクの中心線を通るので、ブロックの中心（= クランクの" />
       <source line="# 中心）まわりのモーメントは z × F u（u = シリンダの軸の向き、z = 気筒の前後の位置）。" />
-      <source line="body:piston1.lfy = -F1" />
-      <source line="body:piston2.lfy = -F2" />
-      <source line="body:piston3.lfy = -F3" />
-      <source line="body:piston4.lfy = -F4" />
-      <source line="body:piston5.lfy = -F5" />
-      <source line="body:piston6.lfy = -F6" />
+      <source line="for i in 1, 2, 3, 4, 5, 6" />
+      <source line="  body:piston{i}.lfy = -F{i}" />
+      <source line="end" />
       <source line="body:block.lfx = +0.500011 * F1 -0.500011 * F2 +0.500011 * F3 -0.500011 * F4 +0.500011 * F5 -0.500011 * F6" />
       <source line="body:block.lfy = +0.866019 * F1 +0.866019 * F2 +0.866019 * F3 +0.866019 * F4 +0.866019 * F5 +0.866019 * F6" />
       <source line="body:block.ltx = +0.1043553 * F1 +0.0827048 * F2 +0.0108252 * F3 -0.0108252 * F4 -0.0827048 * F5 -0.1043553 * F6" />
       <source line="body:block.lty = -0.0602513 * F1 +0.0477511 * F2 -0.0062501 * F3 -0.0062501 * F4 +0.0477511 * F5 -0.0602513 * F6" />
-      <source line="body:block.ltz = Tblock_fric" />
+      <source line="# 機械損失（摩擦）をクランクへ、反トルクをブロックへ" />
+      <source line="T_drag = -T_fric * clamp(w * 0.5, -1, 1)" />
+      <source line="body:crank.ltz = T_drag" />
+      <source line="body:block.ltz = -T_drag" />
+      <source line="" />
+      <source line="# ---- 計測" />
+      <source line="scope:p1_bar = p1 / 100000" />
+      <source line="scope:p4_bar = p4 / 100000" />
+      <source line="scope:boost_bar = pin / 100000                # 吸気圧（マニホールド）" />
+      <source line="scope:target_bar = target / 100000            # ECU の目標の吸気圧" />
+      <source line="scope:turbo_krpm = w_turbo * 30 / pi / 1000   # タービン軸の回転数" />
+      <source line="scope:wastegate_pct = wg * 100" />
+      <source line="scope:air_gs = air * 1000                     # 吸気量 (g/s)" />
+      <source line="scope:fuel_gs = air / afr * 1000              # 燃料 (g/s)" />
+      <source line="scope:charge_mg = m_R * 1000000               # 1 気筒 1 回ぶんの空気 (mg)" />
+      <source line="scope:intake_C = Tin - 273.15" />
+      <source line="scope:egt_C = egt - 273.15" />
+      <source line="scope:exhaust_bar = p_turbine / 100000        # タービン入口の排気圧" />
+      <source line="scope:friction_Nm = T_fric" />
+      <source line="scope:ivc_deg = ivc_R * 180 / pi + 360        # 吸気が閉じる角（下死点 = 180）" />
+      <source line="scope:overlap_deg = ovl_R * 180 / pi" />
+      <source line="scope:rod1_kN = joint:rod1.force / 1000" />
     </formula>
     <formula name="chassis">
-      <source line="# 車台: 4 本のタイヤ（関数ファイル lib/tire）・ブレーキ・スタビライザ・空気抵抗と、車の計測。" />
+      <source line="# 車台: 4 本のタイヤ・ブレーキ・横滑り防止（VDC）・ブレーキ LSD・スタビライザ・空気抵抗と計測。" />
+      <source line="# 後輪の駆動トルクは AT のシャフトが Chrono の中で直接掛ける（ここには無い）。" />
       <source line="# 車輪は当たり判定を持たない剛体なので、路面との接触はここが掛けるタイヤの力だけ（路面 = y = 0）。" />
+      <source line="# 計算は関数ファイル lib/tire（タイヤ・ブレーキ）と lib/vehicle（運転支援・車体）。" />
+      <source line="# 名前の _f / _r = 前 / 後の軸、_fl _fr _rl _rr = 車輪。" />
       <source line="use &quot;lib/tire&quot;" />
       <source line="use &quot;lib/kinematics&quot;" />
-      <source line="KZ = 260000; CZ = 400           # タイヤの縦ばね (N/m)・減衰 (N s/m)" />
-      <source line="MU_F = 1.2; MU_R = 1.3   # 摩擦係数（前 / 後）" />
-      <source line="FZ0 = 4000                    # 荷重感度の基準 (N)" />
-      <source line="KPK = 0.11; APK = 0.123       # 力の山: スリップ比 / tan 滑り角（7 度）" />
-      <source line="SX = 0.15; SA = 0.45           # 緩和長 (m): 縦 / 横" />
-      <source line="CRR = 0.012                    # 転がり抵抗係数" />
-      <source line="MU_LEFT = clamp(param:mu_left, 0.05, 1)   # 左の車輪の路面の摩擦の倍率（μ スプリット = 片側だけ凍った路面）" />
-      <source line="CB = 3000; KB = 20000          # ブレーキ: 滑っている間の減衰 (N m s/rad)・止まったときのばね (N m/rad)" />
-      <source line="# ABS（制御盤の abs）: 車速 2 m/s 以上で、その輪のスリップ比が -0.12 を超えて滑ったらブレーキを緩める" />
-      <source line="# （緩めるのは速く、戻すのはゆっくり）。止まる直前と止まった後は効かない（止まった車を抑えたまま）" />
-      <source line="ABS_ON = (param:abs &gt; 0.5) * (abs(body:chassis.vfwd) &gt; 2)" />
+      <source line="use &quot;lib/vehicle&quot;" />
       <source line="" />
-      <source line="# ---- VDC（横滑り防止、制御盤の vdc）: 舵角と車速から目標のヨーレートを出し（2 輪モデルの定常円 +" />
-      <source line="# 弱アンダー、路面の摩擦で頭打ち）、実際のヨーレートとの差と横滑り角が大きすぎる分を打ち消す" />
-      <source line="# ヨーモーメントを、4 輪の個別のブレーキで作る（左を制動 = 左へ回るモーメント）。オーバーステア" />
-      <source line="# （実際の方が多く回っている / 横滑り）は外側の前輪、アンダーステアは内側の後輪を使う。エンジンへの" />
-      <source line="# アクセルも絞る（var:vdc_cut を driver が次のステップで読む）。3 m/s 以上でだけ効く。" />
-      <source line="VX = body:chassis.vfwd" />
-      <source line="VL = body:chassis.vlat               # 右が +" />
-      <source line="YAW = body:chassis.wy                # 左回りが +" />
-      <source line="VA = abs(VX)" />
-      <source line="VDC_ON = (param:vdc &gt; 0.5) * (VA &gt; 3)" />
-      <source line="r_lin = VX * tan(var:steer) / (2.55 * (1 + 0.0004 * VX * VX))" />
-      <source line="r_max = 0.85 * 9.81 * 1.2 / max(VA, 1)" />
-      <source line="r_ref = clamp(r_lin, -r_max, r_max)" />
-      <source line="# 横滑り角（+ = 速度が車の向きの右 = 左旋回で尻が出ている）。判定は後輪の位置で見る: 重心の横滑り角は、" />
-      <source line="# 低速の全舵では滑っていなくても 15 度を超える（後輪は車の向きにまっすぐ転がるので 0）" />
-      <source line="beta = atan2(VL, max(VA, 1))" />
-      <source line="beta_r = atan2(VL + YAW * 1.1507, max(VA, 1))" />
-      <source line="beta_x = beta_r - clamp(beta_r, -0.09, 0.09)" />
-      <source line="yaw_e = YAW - r_ref" />
-      <source line="yaw_x = yaw_e - clamp(yaw_e, -0.04, 0.04)" />
-      <source line="Mz = VDC_ON * (-8000 * yaw_x - 30000 * beta_x)      # 欲しいヨーモーメント (N m、+ = 左へ)" />
-      <source line="over = (yaw_e * YAW &gt; 0) + (abs(beta_x) &gt; 0) &gt; 0.5  # オーバーステア" />
-      <source line="Tv = min(abs(Mz) * 0.343 / (1.55 / 2), 1800)   # そのモーメントを片側 1 輪の制動で出すトルク" />
-      <source line="left = Mz &gt; 0" />
-      <source line="vdc_fl = Tv * left * over" />
-      <source line="vdc_fr = Tv * (1 - left) * over" />
-      <source line="vdc_rl = Tv * left * (1 - over)" />
-      <source line="vdc_rr = Tv * (1 - left) * (1 - over)" />
-      <source line="var:vdc_cut = ratelimit(clamp(1 - abs(Mz) / 3000, 0.2, 1), 2, 20)" />
+      <source line="# ---- 諸元（gen.py の値）" />
+      <source line="R_f = 0.3433; R_r = 0.3376           # タイヤの無負荷の半径 (m)" />
+      <source line="RIM_r = 0.3229                   # 後輪の転がり半径（荷重でたわんだ高さ、m）" />
+      <source line="KZ = 260000; CZ = 400               # タイヤの縦ばね (N/m)・減衰 (N s/m)" />
+      <source line="FZ0 = 4000                        # 荷重感度の基準 (N)" />
+      <source line="CPX_f = 9052500; CPX_r = 9762500   # トレッドの硬さ (N/m^2): 縦" />
+      <source line="CPY_f = 8109000; CPY_r = 8745000   # トレッドの硬さ: 横" />
+      <source line="SX = 0.15; SA = 0.45               # 緩和長 (m): 縦 / 横" />
+      <source line="CRR = 0.012                        # 転がり抵抗係数" />
+      <source line="BRAKE_f = 3500; BRAKE_r = 2500   # 1 輪のブレーキの最大トルク (N m)" />
+      <source line="HAND_f = 0; HAND_r = 1500   # ハンドブレーキ（後輪だけ）" />
+      <source line="CB = 3000; KB = 20000              # ブレーキ: 滑っている間の減衰 (N m s/rad)・止まったときのばね (N m/rad)" />
+      <source line="WB = 2.55                          # ホイールベース (m)" />
+      <source line="X_r = -1.1507                       # 車体の原点から後ろの車軸まで（前が +、m）" />
+      <source line="TRACK_f = 1.55; TRACK_r = 1.59   # 左右の車輪の間隔 (m)" />
+      <source line="ARB_f = 2462; ARB_r = 324 # スタビライザのばね (N m/rad)" />
       <source line="" />
-      <source line="# ---- ブレーキ LSD（制御盤の blsd）: 後輪の片側が空転したら（左右の速さの差から旋回ぶんを引いた" />
-      <source line="# 残りが 1 m/s を超えたら）、速く回っている側にブレーキを掛けて、デフを通して反対側へ駆動力を回す。" />
-      <source line="# アクセルを踏んでいて 80 km/h 以下のときだけ。" />
-      <source line="vwl = -joint:hub_rl.rate * 0.3229" />
-      <source line="vwr = -joint:hub_rr.rate * 0.3229" />
-      <source line="spin = (vwl - vwr) + YAW * 1.59   # 旋回のぶん（左旋回で左が遅い）を足した差（+ = 左が空転）" />
-      <source line="BLSD_ON = (param:blsd &gt; 0.5) * (var:throttle &gt; 0.1) * (VA &lt; 22)" />
-      <source line="blsd_rl = BLSD_ON * clamp(700 * (spin - 1), 0, 1200)" />
-      <source line="blsd_rr = BLSD_ON * clamp(700 * (-spin - 1), 0, 1200)" />
-      <source line="scope:yaw_ref_dps = r_ref * 180 / pi" />
-      <source line="scope:beta_deg = beta * 180 / pi" />
-      <source line="scope:beta_r_deg = beta_r * 180 / pi" />
-      <source line="scope:vdc_Nm = Mz" />
-      <source line="scope:blsd_spin = spin" />
+      <source line="# ---- 路面とタイヤの摩擦係数（制御盤）: 接地面の中で食いついている部分は静摩擦 mu、滑っている部分は動摩擦" />
+      <source line="# （= mu × mu_slide まで、滑りが速いほど下がる）を受ける" />
+      <source line="road = clamp(param:mu, 0.05, 1)          # 路面の倍率（濡れ・雪）" />
+      <source line="road_L = clamp(param:mu_left, 0.05, 1)   # 左の車輪だけの倍率（μ スプリット）" />
+      <source line="road_R = 1" />
+      <source line="mu_f = clamp(param:mu_f, 0.05, 2)        # 前 / 後のタイヤの静摩擦係数（乾いた路面）" />
+      <source line="mu_r = clamp(param:mu_r, 0.05, 2)" />
+      <source line="mu_slide = clamp(param:mu_slide, 0.1, 1) # 速く滑ったときの動摩擦 ÷ 静摩擦" />
       <source line="" />
-      <source line="# ---- fl" />
-      <source line="ax_fl, ay_fl, az_fl = wheel_axis(body:wheel_fl.qw, body:wheel_fl.qx, body:wheel_fl.qy, body:wheel_fl.qz)" />
-      <source line="fx_fl, fy_fl, fz_fl, tx_fl, ty_fl, tz_fl, Fz_fl, kap_fl, alpha_fl = tire(body:wheel_fl.x, body:wheel_fl.y, body:wheel_fl.z, body:wheel_fl.vx, body:wheel_fl.vy, body:wheel_fl.vz, body:wheel_fl.wx, body:wheel_fl.wy, body:wheel_fl.wz, ax_fl, ay_fl, az_fl, 0.3433, KZ, CZ, MU_F * MU_LEFT, FZ0, KPK, APK, SX, SA, CRR)" />
-      <source line="abs_fl = ratelimit(select(ABS_ON, clamp(1 - 10 * max(-kap_fl - 0.12, 0), 0, 1), 1), 5, 50)" />
-      <source line="Tb_fl = wheel_brake(joint:hub_fl.rate, (var:brake * 3500 + vdc_fl) * abs_fl, CB, KB)" />
-      <source line="body:wheel_fl.fx = fx_fl" />
-      <source line="body:wheel_fl.fy = fy_fl" />
-      <source line="body:wheel_fl.fz = fz_fl" />
-      <source line="var:tire_fl.x = fx_fl" />
-      <source line="var:tire_fl.y = fy_fl" />
-      <source line="var:tire_fl.z = fz_fl" />
-      <source line="body:wheel_fl.tx = tx_fl + Tb_fl * ax_fl" />
-      <source line="body:wheel_fl.ty = ty_fl + Tb_fl * ay_fl" />
-      <source line="body:wheel_fl.tz = tz_fl + Tb_fl * az_fl" />
-      <source line="body:upright_fl.tx = -Tb_fl * ax_fl" />
-      <source line="body:upright_fl.ty = -Tb_fl * ay_fl" />
-      <source line="body:upright_fl.tz = -Tb_fl * az_fl" />
-      <source line="scope:Fz_fl_N = Fz_fl" />
-      <source line="scope:slip_fl = kap_fl" />
-      <source line="scope:alpha_fl_deg = alpha_fl * 180 / pi" />
-      <source line="# ---- fr" />
-      <source line="ax_fr, ay_fr, az_fr = wheel_axis(body:wheel_fr.qw, body:wheel_fr.qx, body:wheel_fr.qy, body:wheel_fr.qz)" />
-      <source line="fx_fr, fy_fr, fz_fr, tx_fr, ty_fr, tz_fr, Fz_fr, kap_fr, alpha_fr = tire(body:wheel_fr.x, body:wheel_fr.y, body:wheel_fr.z, body:wheel_fr.vx, body:wheel_fr.vy, body:wheel_fr.vz, body:wheel_fr.wx, body:wheel_fr.wy, body:wheel_fr.wz, ax_fr, ay_fr, az_fr, 0.3433, KZ, CZ, MU_F, FZ0, KPK, APK, SX, SA, CRR)" />
-      <source line="abs_fr = ratelimit(select(ABS_ON, clamp(1 - 10 * max(-kap_fr - 0.12, 0), 0, 1), 1), 5, 50)" />
-      <source line="Tb_fr = wheel_brake(joint:hub_fr.rate, (var:brake * 3500 + vdc_fr) * abs_fr, CB, KB)" />
-      <source line="body:wheel_fr.fx = fx_fr" />
-      <source line="body:wheel_fr.fy = fy_fr" />
-      <source line="body:wheel_fr.fz = fz_fr" />
-      <source line="var:tire_fr.x = fx_fr" />
-      <source line="var:tire_fr.y = fy_fr" />
-      <source line="var:tire_fr.z = fz_fr" />
-      <source line="body:wheel_fr.tx = tx_fr + Tb_fr * ax_fr" />
-      <source line="body:wheel_fr.ty = ty_fr + Tb_fr * ay_fr" />
-      <source line="body:wheel_fr.tz = tz_fr + Tb_fr * az_fr" />
-      <source line="body:upright_fr.tx = -Tb_fr * ax_fr" />
-      <source line="body:upright_fr.ty = -Tb_fr * ay_fr" />
-      <source line="body:upright_fr.tz = -Tb_fr * az_fr" />
-      <source line="scope:Fz_fr_N = Fz_fr" />
-      <source line="scope:slip_fr = kap_fr" />
-      <source line="scope:alpha_fr_deg = alpha_fr * 180 / pi" />
-      <source line="# ---- rl" />
-      <source line="ax_rl, ay_rl, az_rl = wheel_axis(body:wheel_rl.qw, body:wheel_rl.qx, body:wheel_rl.qy, body:wheel_rl.qz)" />
-      <source line="fx_rl, fy_rl, fz_rl, tx_rl, ty_rl, tz_rl, Fz_rl, kap_rl, alpha_rl = tire(body:wheel_rl.x, body:wheel_rl.y, body:wheel_rl.z, body:wheel_rl.vx, body:wheel_rl.vy, body:wheel_rl.vz, body:wheel_rl.wx, body:wheel_rl.wy, body:wheel_rl.wz, ax_rl, ay_rl, az_rl, 0.3376, KZ, CZ, MU_R * MU_LEFT, FZ0, KPK, APK, SX, SA, CRR)" />
-      <source line="abs_rl = ratelimit(select(ABS_ON, clamp(1 - 10 * max(-kap_rl - 0.12, 0), 0, 1), 1), 5, 50)" />
-      <source line="Tb_rl = wheel_brake(joint:hub_rl.rate, (var:brake * 2500 + vdc_rl + blsd_rl) * abs_rl + var:handbrake * 1500, CB, KB)" />
-      <source line="body:wheel_rl.fx = fx_rl" />
-      <source line="body:wheel_rl.fy = fy_rl" />
-      <source line="body:wheel_rl.fz = fz_rl" />
-      <source line="var:tire_rl.x = fx_rl" />
-      <source line="var:tire_rl.y = fy_rl" />
-      <source line="var:tire_rl.z = fz_rl" />
-      <source line="body:wheel_rl.tx = tx_rl + Tb_rl * ax_rl" />
-      <source line="body:wheel_rl.ty = ty_rl + Tb_rl * ay_rl" />
-      <source line="body:wheel_rl.tz = tz_rl + Tb_rl * az_rl" />
-      <source line="body:upright_rl.tx = -Tb_rl * ax_rl" />
-      <source line="body:upright_rl.ty = -Tb_rl * ay_rl" />
-      <source line="body:upright_rl.tz = -Tb_rl * az_rl" />
-      <source line="scope:Fz_rl_N = Fz_rl" />
-      <source line="scope:slip_rl = kap_rl" />
-      <source line="scope:alpha_rl_deg = alpha_rl * 180 / pi" />
-      <source line="# ---- rr" />
-      <source line="ax_rr, ay_rr, az_rr = wheel_axis(body:wheel_rr.qw, body:wheel_rr.qx, body:wheel_rr.qy, body:wheel_rr.qz)" />
-      <source line="fx_rr, fy_rr, fz_rr, tx_rr, ty_rr, tz_rr, Fz_rr, kap_rr, alpha_rr = tire(body:wheel_rr.x, body:wheel_rr.y, body:wheel_rr.z, body:wheel_rr.vx, body:wheel_rr.vy, body:wheel_rr.vz, body:wheel_rr.wx, body:wheel_rr.wy, body:wheel_rr.wz, ax_rr, ay_rr, az_rr, 0.3376, KZ, CZ, MU_R, FZ0, KPK, APK, SX, SA, CRR)" />
-      <source line="abs_rr = ratelimit(select(ABS_ON, clamp(1 - 10 * max(-kap_rr - 0.12, 0), 0, 1), 1), 5, 50)" />
-      <source line="Tb_rr = wheel_brake(joint:hub_rr.rate, (var:brake * 2500 + vdc_rr + blsd_rr) * abs_rr + var:handbrake * 1500, CB, KB)" />
-      <source line="body:wheel_rr.fx = fx_rr" />
-      <source line="body:wheel_rr.fy = fy_rr" />
-      <source line="body:wheel_rr.fz = fz_rr" />
-      <source line="var:tire_rr.x = fx_rr" />
-      <source line="var:tire_rr.y = fy_rr" />
-      <source line="var:tire_rr.z = fz_rr" />
-      <source line="body:wheel_rr.tx = tx_rr + Tb_rr * ax_rr" />
-      <source line="body:wheel_rr.ty = ty_rr + Tb_rr * ay_rr" />
-      <source line="body:wheel_rr.tz = tz_rr + Tb_rr * az_rr" />
-      <source line="body:upright_rr.tx = -Tb_rr * ax_rr" />
-      <source line="body:upright_rr.ty = -Tb_rr * ay_rr" />
-      <source line="body:upright_rr.tz = -Tb_rr * az_rr" />
-      <source line="scope:Fz_rr_N = Fz_rr" />
-      <source line="scope:slip_rr = kap_rr" />
-      <source line="scope:alpha_rr_deg = alpha_rr * 180 / pi" />
+      <source line="# ---- 車の状態" />
+      <source line="v = body:chassis.vfwd                    # 前の速さ (m/s)" />
+      <source line="v_lat = body:chassis.vlat                # 横の速さ（右が +）" />
+      <source line="yaw = body:chassis.wy                    # ヨーレート（左回りが +）" />
+      <source line="abs_on = (param:abs &gt; 0.5) * (abs(v) &gt; 2)" />
       <source line="" />
-      <source line="# ---- スタビライザ（アンチロールバー）: 左右のアームの角度の差をねじるばね。アームへ車体の" />
-      <source line="# 前後の軸（アームの hinge の軸 = ローカルの Z）まわりのトルク、反トルクは車体へ。前はロアアーム、" />
-      <source line="# 後ろ（マルチリンク = ロアは 2 本のリンク）はアッパーアーム。剛性 KARB_R はアッパーアームの角度で" />
-      <source line="# 出してある（gen.py の design）。右のバンプ = 右のアームの角度 +、左は −（左右で鏡写し）。" />
-      <source line="roll_f = joint:lower_pivot_fr.angle + joint:lower_pivot_fl.angle" />
-      <source line="roll_r = joint:upper_pivot_rr.angle + joint:upper_pivot_rl.angle" />
-      <source line="Tarb_f = -2462 * roll_f" />
-      <source line="Tarb_r = -324 * roll_r" />
-      <source line="body:lower_arm_fr.ltz = Tarb_f" />
-      <source line="body:lower_arm_fl.ltz = Tarb_f" />
-      <source line="body:upper_arm_rr.ltz = Tarb_r" />
-      <source line="body:upper_arm_rl.ltz = Tarb_r" />
-      <source line="body:chassis.ltz = -2 * (Tarb_f + Tarb_r)" />
+      <source line="# ---- 横滑り防止: 舵角と車速から出した目標のヨーレートとの差と、大きすぎる横滑り角を 1 輪の制動で打ち消す" />
+      <source line="# （エンジンへのアクセルも絞る = var:vdc_cut を driver が次のステップで読む）。横滑り角は後輪の位置で見る: 重心の横滑り角は、低速の全舵では滑って" />
+      <source line="# いなくても 15 度を超える（後輪は車の向きにまっすぐ転がるので 0）" />
+      <source line="yaw_ref = yaw_target(v, var:steer, WB, 0.0004, mu_f, road)" />
+      <source line="beta = side_slip(v_lat, v)               # 横滑り角（重心）" />
+      <source line="beta_r = side_slip(v_lat - yaw * X_r, v) # 横滑り角（後輪の位置）" />
+      <source line="Mz, oversteer = yaw_control((param:vdc &gt; 0.5) * (abs(v) &gt; 3), yaw, yaw_ref, beta_r, 8000, 30000)" />
+      <source line="vdc_fl, vdc_fr, vdc_rl, vdc_rr = yaw_brakes(Mz, oversteer, 0.343, TRACK_f, 1800)" />
+      <source line="var:vdc_cut = yaw_cut(Mz, 3000)" />
       <source line="" />
-      <source line="# ---- 空気抵抗（Cd 0.3557 × 前面投影面積 1.96 m^2 = 0.6972 m^2、車体の重心へ。揚力は無し）" />
-      <source line="vx = body:chassis.vx" />
-      <source line="vz = body:chassis.vz" />
-      <source line="vh = sqrt(vx * vx + vz * vz)" />
-      <source line="body:chassis.fx = -0.5 * 1.2 * 0.6972 * vh * vx" />
-      <source line="body:chassis.fz = -0.5 * 1.2 * 0.6972 * vh * vz" />
+      <source line="# ---- ブレーキ LSD: 後輪の左右の速さの差（旋回ぶんを引いた残り）が 1 m/s を超えたら、速く回っている側を制動して" />
+      <source line="# デフを通して反対側へ駆動力を回す（アクセルを踏んでいて 80 km/h 以下のときだけ）" />
+      <source line="blsd_on = (param:blsd &gt; 0.5) * (var:throttle &gt; 0.1) * (abs(v) &lt; 22)" />
+      <source line="rim_rl = -joint:hub_rl.rate * RIM_r      # 後輪の周速 (m/s)" />
+      <source line="rim_rr = -joint:hub_rr.rate * RIM_r" />
+      <source line="spin = (rim_rl - rim_rr) + yaw * TRACK_r # + = 左が空転" />
+      <source line="blsd_fl = 0; blsd_fr = 0" />
+      <source line="blsd_rl = spin_brake(blsd_on, spin, 1, 700, 1200)" />
+      <source line="blsd_rr = spin_brake(blsd_on, -spin, 1, 700, 1200)" />
+      <source line="" />
+      <source line="# ---- 後輪のスリップ比（driver の TCS が次のステップで読む）。タイヤの式の過渡スリップは止まっている間にも" />
+      <source line="# 溜まるので使わない" />
+      <source line="var:rear_slip = max(slip_ratio(rim_rl, wheel_speed(v, v_lat, yaw, X_r, -TRACK_r / 2, 0), v), slip_ratio(rim_rr, wheel_speed(v, v_lat, yaw, X_r, TRACK_r / 2, 0), v))" />
+      <source line="" />
+      <source line="# ---- 4 本の車輪: タイヤの力とブレーキ（w = 車輪、a = 軸、s = 左右）" />
+      <source line="for w, a, s in fl f L, fr f R, rl r L, rr r R" />
+      <source line="  ax_{w}, ay_{w}, az_{w} = wheel_axis(body:wheel_{w}.qw, body:wheel_{w}.qx, body:wheel_{w}.qy, body:wheel_{w}.qz)" />
+      <source line="  fx_{w}, fy_{w}, fz_{w}, tx_{w}, ty_{w}, tz_{w}, load_{w}, slip_{w}, alpha_{w}, slide_{w}, used_{w} = tire(body:wheel_{w}.x, body:wheel_{w}.y, body:wheel_{w}.z, body:wheel_{w}.vx, body:wheel_{w}.vy, body:wheel_{w}.vz, body:wheel_{w}.wx, body:wheel_{w}.wy, body:wheel_{w}.wz, ax_{w}, ay_{w}, az_{w}, R_{a}, KZ, CZ, mu_{a} * road * road_{s}, mu_slide, FZ0, CPX_{a}, CPY_{a}, SX, SA, CRR)" />
+      <source line="  valve_{w} = abs_valve(abs_on, slip_{w})" />
+      <source line="  T_brake_{w} = wheel_brake(joint:hub_{w}.rate, (var:brake * BRAKE_{a} + vdc_{w} + blsd_{w}) * valve_{w} + var:handbrake * HAND_{a}, CB, KB)" />
+      <source line="  for k in x, y, z" />
+      <source line="    body:wheel_{w}.f{k} = f{k}_{w}" />
+      <source line="    body:wheel_{w}.t{k} = t{k}_{w} + T_brake_{w} * a{k}_{w}" />
+      <source line="    body:upright_{w}.t{k} = -T_brake_{w} * a{k}_{w}   # ブレーキの反作用はナックルへ" />
+      <source line="    var:tire_{w}.{k} = f{k}_{w}              # ソフトタイヤの見た目が読む" />
+      <source line="  end" />
+      <source line="  scope:Fz_{w}_N = load_{w}" />
+      <source line="  scope:slip_{w} = slip_{w}" />
+      <source line="  scope:alpha_{w}_deg = deg(alpha_{w})" />
+      <source line="  scope:slide_{w}_pct = 100 * slide_{w}" />
+      <source line="  scope:use_{w} = used_{w}" />
+      <source line="end" />
+      <source line="" />
+      <source line="# ---- スタビライザ（前 = ロアアーム、後 = アッパーアーム。反作用は車体へ）" />
+      <source line="T_arb_f = anti_roll(joint:lower_pivot_fr.angle, joint:lower_pivot_fl.angle, ARB_f)" />
+      <source line="T_arb_r = anti_roll(joint:upper_pivot_rr.angle, joint:upper_pivot_rl.angle, ARB_r)" />
+      <source line="for s in l, r" />
+      <source line="  body:lower_arm_f{s}.ltz = T_arb_f" />
+      <source line="  body:upper_arm_r{s}.ltz = T_arb_r" />
+      <source line="end" />
+      <source line="body:chassis.ltz = -2 * (T_arb_f + T_arb_r)" />
+      <source line="" />
+      <source line="# ---- 空気抵抗（Cd 0.3557 × 前面投影面積 1.96 m^2、重心へ）" />
+      <source line="body:chassis.fx, body:chassis.fz = air_drag(body:chassis.vx, body:chassis.vz, 1.2, 0.6972)" />
       <source line="" />
       <source line="# ---- プロペラシャフト（見た目）: AT の出力軸の回転で回す" />
       <source line="joint:propshaft.target = trans:jr913e.output_rpm * pi / 30" />
       <source line="" />
-      <source line="# ---- 後輪のスリップ比（driver の TCS が次のステップで読む）: 後輪の周速と車速の差 ÷ 車速（3 m/s 以下は" />
-      <source line="# 3 m/s で割る）。タイヤの式の過渡スリップ（緩和長の状態）は止まっている間にも溜まる（ブレーキで" />
-      <source line="# 止めたまま駆動すると 1 を超えた）ので使わない" />
-      <source line="# 比べる相手は、その車輪が滑らずに転がるときの周速（lib/kinematics の wheel_speed。旋回では外側の車輪が車体より速い）" />
-      <source line="var:rear_slip = max(vwl - wheel_speed(VX, VL, YAW, -1.1507, -1.59 / 2, 0), vwr - wheel_speed(VX, VL, YAW, -1.1507, 1.59 / 2, 0)) / max(abs(VX), 3)" />
-      <source line="" />
-      <source line="# ---- 計測。ロール / ピッチは車体の右（ローカル +X）と前（ローカル -Z）の向きの上下の成分から" />
-      <source line="# （姿勢は四元数で。オイラー角は車が ±X を向くと特異点で乱れる）" />
-      <source line="v = body:chassis.vfwd" />
-      <source line="scope:speed_kmh = v * 3.6" />
-      <source line="scope:ax_g = lag(derivative(v), 0.05) / 9.81" />
-      <source line="scope:ay_g = lag(body:chassis.wy * v, 0.05) / 9.81" />
-      <source line="_, rgt_y, _ = rotate_quat(body:chassis.qw, body:chassis.qx, body:chassis.qy, body:chassis.qz, 1, 0, 0)" />
-      <source line="_, fwd_y, _ = rotate_quat(body:chassis.qw, body:chassis.qx, body:chassis.qy, body:chassis.qz, 0, 0, -1)" />
-      <source line="scope:roll_deg = asin(clamp(rgt_y, -1, 1)) * 180 / pi" />
-      <source line="scope:pitch_deg = asin(clamp(fwd_y, -1, 1)) * 180 / pi" />
-      <source line="scope:yaw_rate_dps = body:chassis.wy * 180 / pi" />
+      <source line="# ---- 計測" />
+      <source line="ax_g, ay_g = accel_g(v, yaw)" />
+      <source line="roll, pitch = roll_pitch(body:chassis.qw, body:chassis.qx, body:chassis.qy, body:chassis.qz)" />
+      <source line="scope:speed_kmh = kmh(v)" />
+      <source line="scope:ax_g = ax_g" />
+      <source line="scope:ay_g = ay_g" />
+      <source line="scope:roll_deg = roll" />
+      <source line="scope:pitch_deg = pitch" />
+      <source line="scope:yaw_rate_dps = deg(yaw)" />
+      <source line="scope:yaw_ref_dps = deg(yaw_ref)" />
+      <source line="scope:beta_deg = deg(beta)" />
+      <source line="scope:beta_r_deg = deg(beta_r)" />
+      <source line="scope:vdc_Nm = Mz" />
+      <source line="scope:blsd_spin = spin" />
       <source line="scope:ride_f_mm = 1000 * (body:chassis.y - initial(body:chassis.y))" />
     </formula>
     <mesh name="v6_crankshaft" file="models/v6/crankshaft.glb" scale="1" />
@@ -1309,6 +1064,10 @@
     <param name="abs" value="1" min="0" max="1" step="1" label="ABS" />
     <param name="vdc" value="1" min="0" max="1" step="1" label="VDC（横滑り防止）" />
     <param name="blsd" value="1" min="0" max="1" step="1" label="ブレーキ LSD" />
+    <param name="mu_f" value="1.2" min="0.1" max="2" step="0.05" label="タイヤと路面の摩擦係数（前輪、静摩擦）" />
+    <param name="mu_r" value="1.3" min="0.1" max="2" step="0.05" label="タイヤと路面の摩擦係数（後輪、静摩擦）" />
+    <param name="mu_slide" value="0.8" min="0.3" max="1" step="0.05" label="速く滑ったときの摩擦（動摩擦 ÷ 静摩擦）" />
+    <param name="mu" value="1" min="0.1" max="1" step="0.05" label="路面の摩擦の倍率（濡れ 0.7・雪 0.25）" />
     <param name="mu_left" value="1" min="0.1" max="1" step="0.05" label="左の車輪の路面の摩擦（倍率。μ スプリットの試験）" />
     <param name="launch_rpm" value="1500" min="800" max="3000" step="100" label="全開加速: ローンチコントロールで保つ回転 (rpm)" />
     <param name="launch_stop" value="0" min="0" max="1" step="1" label="全開加速: cruise_kmh でフルブレーキ" />
@@ -1329,6 +1088,8 @@
     <chart title="後輪の回転数 (rpm) 左右・LSD (N m)" signals="driver/scope:wheel_l_rpm driver/scope:wheel_r_rpm driver/scope:lsd_Nm" span="30" />
     <chart title="前後・横の加速度 (G)" signals="chassis/scope:ax_g chassis/scope:ay_g" span="30" />
     <chart title="接地荷重 (N)" signals="chassis/scope:Fz_fl_N chassis/scope:Fz_fr_N chassis/scope:Fz_rl_N chassis/scope:Fz_rr_N" span="30" />
+    <chart title="使っている摩擦（路面に沿う力 ÷ 接地荷重）" signals="chassis/scope:use_fl chassis/scope:use_fr chassis/scope:use_rl chassis/scope:use_rr" span="30" />
+    <chart title="接地面で滑っている割合 (%)" signals="chassis/scope:slide_fl_pct chassis/scope:slide_fr_pct chassis/scope:slide_rl_pct chassis/scope:slide_rr_pct" span="30" />
     <chart title="スリップ比（後輪）" signals="chassis/scope:slip_rl chassis/scope:slip_rr" span="30" />
     <chart title="滑り角 (度)" signals="chassis/scope:alpha_fl_deg chassis/scope:alpha_fr_deg chassis/scope:alpha_rl_deg chassis/scope:alpha_rr_deg" span="30" />
     <chart title="ロール・ピッチ (度)" signals="chassis/scope:roll_deg chassis/scope:pitch_deg" span="30" />

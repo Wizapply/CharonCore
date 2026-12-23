@@ -208,18 +208,10 @@
       <source line="scope:tc_torque_ratio = trans:jr913e.tc_torque_ratio"/>
       <source line="scope:lockup = trans:jr913e.lockup"/>
       <source line="scope:lockup_slip = trans:jr913e.lockup_slip"/>
-      <source line="scope:torque_A = trans:jr913e.torque_A"/>
-      <source line="scope:torque_B = trans:jr913e.torque_B"/>
-      <source line="scope:torque_C = trans:jr913e.torque_C"/>
-      <source line="scope:torque_D = trans:jr913e.torque_D"/>
-      <source line="scope:torque_E = trans:jr913e.torque_E"/>
-      <source line="scope:torque_F = trans:jr913e.torque_F"/>
-      <source line="scope:pressure_A = trans:jr913e.pressure_A"/>
-      <source line="scope:pressure_B = trans:jr913e.pressure_B"/>
-      <source line="scope:pressure_C = trans:jr913e.pressure_C"/>
-      <source line="scope:pressure_D = trans:jr913e.pressure_D"/>
-      <source line="scope:pressure_E = trans:jr913e.pressure_E"/>
-      <source line="scope:pressure_F = trans:jr913e.pressure_F"/>
+      <source line="for e in A, B, C, D, E, F                 # 締結要素"/>
+      <source line="  scope:torque_{e} = trans:jr913e.torque_{e}"/>
+      <source line="  scope:pressure_{e} = trans:jr913e.pressure_{e}"/>
+      <source line="end"/>
       <source line="scope:efficiency = trans:jr913e.efficiency"/>
       <source line="scope:accel_g = trans:jr913e.accel / 9.81"/>
       <source line="scope:torque_request = trans:jr913e.torque_request"/>
@@ -230,15 +222,10 @@
       <source line="# 6000 rpm をそのまま回すと残像にしかならないので、既定は 0.03 倍（制御盤で 0〜0.3）。"/>
       <source line="k = param:anim * pi / 30"/>
       <source line="joint:ax_engine.target = trans:jr913e.engine_rpm * k"/>
-      <source line="joint:ax_input.target = trans:jr913e.rpm_input * k"/>
-      <source line="joint:ax_c1.target = trans:jr913e.rpm_c1 * k"/>
-      <source line="joint:ax_n1.target = trans:jr913e.rpm_n1 * k"/>
-      <source line="joint:ax_s2.target = trans:jr913e.rpm_s2 * k"/>
-      <source line="joint:ax_n2.target = trans:jr913e.rpm_n2 * k"/>
-      <source line="joint:ax_output.target = trans:jr913e.rpm_output * k"/>
-      <source line="joint:ax_r3.target = trans:jr913e.rpm_r3 * k"/>
-      <source line="joint:ax_s4.target = trans:jr913e.rpm_s4 * k"/>
       <source line="joint:ax_wheel.target = trans:jr913e.wheel_rpm * k"/>
+      <source line="for s in input, c1, n1, s2, n2, output, r3, s4"/>
+      <source line="  joint:ax_{s}.target = trans:jr913e.rpm_{s} * k"/>
+      <source line="end"/>
     </formula>
     <event name="camera_control" file="events/camera_control.xml"/>
   </asset>

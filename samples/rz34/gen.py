@@ -22,8 +22,8 @@
                  載る）+ 車体に留めたトーコントロールリンク。運動学は CornerKin.solve_multilink
                  （ナックルの向きを 3 本のリンクの長さで解く）。スタビライザは制御器が前はロアアーム、
                  後ろはアッパーアームへトルクで掛ける。
-  * タイヤ     … 計算式の関数ファイル assets/formulas/lib/tire.fml（Pacejka の簡易 Magic Formula +
-                 摩擦円 + 緩和長 + 荷重感度、路面は y = 0 の平面）。車輪の剛体に力とトルクを掛ける。
+  * タイヤ     … 計算式の関数ファイル assets/formulas/lib/tire.fml（接地面の摩擦 = ブラシモデル: 食いつく
+                 部分は静摩擦・滑る部分は動摩擦 + 緩和長 + 荷重感度、路面は y = 0 の平面）。車輪の剛体に力とトルクを掛ける。
                  見た目は車輪の剛体のソフトタイヤ（<softtire>）: サイドウォールと肩のある断面の
                  質点ばねが接地で潰れて膨らみ、式の力（var:tire_<輪>.x/y/z）で接地面がずれる。
   * ブレーキ   … 制御器が車輪とナックルの間にトルク（車輪に掛けた反トルクはナックルへ）。
@@ -72,10 +72,13 @@ CHASSIS_INERTIA = (1600.0, 1800.0, 420.0)   # 車体の主慣性（x = ピッチ
 # タイヤ（lib/tire.fml の引数）
 KZ = 260000.0       # 縦ばね (N/m)
 CZ = 400.0          # 縦の減衰 (N s/m)
-MU = dict(f=1.20, r=1.30)   # 高性能の夏タイヤ（乾いた路面）
+MU = dict(f=1.20, r=1.30)   # 路面との静摩擦係数の既定値（高性能の夏タイヤ・乾いた路面。制御盤で変える）
 FZ0 = 4000.0        # 荷重感度の基準 (N)
-KPK = 0.11          # 縦の力の山のスリップ比
-APK = 0.123         # 横の力の山の tan(滑り角) = 7 度
+MU_SLIDE = 0.8      # 速く滑ったときの動摩擦 ÷ 静摩擦
+# トレッドの硬さ (N/m^2 = 接地長 1 m・変形 1 m あたり)。接地幅に比例するとして 幅 × この値 (N/m^3)。
+# 乾いた路面でスリップ比 約 0.1・滑り角 約 7 度で力が山になるように選んだ
+TREAD_X = 35.5e6
+TREAD_Y = 31.8e6
 SIGMA_X = 0.15      # 縦の緩和長 (m)
 SIGMA_A = 0.45      # 横の緩和長 (m)
 CRR = 0.012
@@ -546,35 +549,20 @@ def read_text(name):
         return f.read()
 
 
-def adapt_combustion(lines):
+def adapt_combustion(lines, v6_root):
     """v6 の combustion の式を、走る車の上で使えるように直す。
 
     * アクセルは制御器の変数 var:throttle（driver が書く）
-    * ピストンへの力はピストンのローカル（lfy = シリンダの軸の向き）で掛け、同じ大きさの
-      反力をブロック（ヘッド）へ返す（ワールドの向きで掛けると、車が向きを変えたときに
-      力が車体と一緒に回らない / 反力が無いと燃焼の力が車を押してしまう）
-    * 摩擦のトルクもクランクのローカルで掛け、反トルクをブロックへ
+    * 見出し「力の掛け先」の段を差し替える: ピストンへの力はピストンのローカル（lfy = シリンダの軸の
+      向き）で掛け、同じ大きさの反力をブロック（ヘッド）へ返す（ワールドの向きで掛けると、車が向きを
+      変えたときに力が車体と一緒に回らない / 反力が無いと燃焼の力が車を押してしまう）。摩擦のトルクも
+      クランクのローカルで掛け、反トルクをブロックへ
     """
-    out = []
-    zs = {}
-    for line in lines:
-        line = line.replace("param:throttle", "var:throttle")
-        if line.startswith("def cylinder("):
-            line = line.replace("-> (p, fx, fy, flame, fire)", "-> (p, F, flame, fire)")
-        if line.strip() in ("fx = sx * F", "fy = sy * F"):
-            continue
-        for i in range(1, 7):
-            key = f"body:piston{i}.fx, body:piston{i}.fy"
-            if key in line:
-                line = line.replace(key, f"F{i}")
-        if line.startswith("body:crank.tz = "):
-            expr = line[len("body:crank.tz = "):]
-            out.append("Tfric = " + expr)
-            out.append("body:crank.ltz = Tfric")
-            out.append("Tblock_fric = -Tfric")
-            continue
-        out.append(line)
-    return out
+    heads = [i for i, l in enumerate(lines) if l.startswith("# ----")]
+    start = next(i for i in heads if "力の掛け先" in lines[i])
+    end = next(i for i in heads if i > start)
+    out = lines[:start] + engine_reaction_lines(v6_root) + [""] + lines[end:]
+    return [l.replace("param:throttle", "var:throttle") for l in out]
 
 
 def engine_reaction_lines(v6_root):
@@ -584,14 +572,15 @@ def engine_reaction_lines(v6_root):
         n = j.get("name")
         if n.startswith("bore"):
             bores[int(n[4:])] = (vec(j, "anchor") - V6_CRANK, unit(vec(j, "axis")))
-    L = ["",
-         "# ---- 筒内圧の力: ピストンのローカルの -Y（シリンダの軸の内向き）へ F、同じ大きさの反力を",
+    L = ["# ---- 力の掛け先: ピストンのローカルの -Y（シリンダの軸の内向き）へ F、同じ大きさの反力を",
          "# ブロック（シリンダヘッド）へ。軸はクランクの中心線を通るので、ブロックの中心（= クランクの",
-         "# 中心）まわりのモーメントは z × F u（u = シリンダの軸の向き、z = 気筒の前後の位置）。"]
+         "# 中心）まわりのモーメントは z × F u（u = シリンダの軸の向き、z = 気筒の前後の位置）。",
+         "for i in 1, 2, 3, 4, 5, 6",
+         "  body:piston{i}.lfy = -F{i}",
+         "end"]
     fx, fy, tx, ty = [], [], [], []
     for i in range(1, 7):
         p, u = bores[i]
-        L.append(f"body:piston{i}.lfy = -F{i}")
         fx.append(f"{u[0]:+.6f} * F{i}")
         fy.append(f"{u[1]:+.6f} * F{i}")
         tx.append(f"{-p[2] * u[1]:+.7f} * F{i}")
@@ -600,58 +589,30 @@ def engine_reaction_lines(v6_root):
     L.append("body:block.lfy = " + " ".join(fy))
     L.append("body:block.ltx = " + " ".join(tx))
     L.append("body:block.lty = " + " ".join(ty))
-    L.append("body:block.ltz = Tblock_fric")
+    L += ["# 機械損失（摩擦）をクランクへ、反トルクをブロックへ",
+          "T_drag = -T_fric * clamp(w * 0.5, -1, 1)",
+          "body:crank.ltz = T_drag",
+          "body:block.ltz = -T_drag"]
     return L
-
-
-def corner_text(c, des):
-    """chassis の式のうち 1 輪ぶん（タイヤ・ブレーキ）。"""
-    n = c.name
-    a = c.axle
-    R = TIRE[a]["R"]
-    w = f"body:wheel_{n}"
-    extra = f" + vdc_{n}" + (f" + blsd_{n}" if a == "r" else "")
-    tmax = (f"(var:brake * {BRAKE[a]:.0f}{extra}) * abs_{n}" +
-            (f" + var:handbrake * {HANDBRAKE:.0f}" if a == "r" else ""))
-    brake = (f"abs_{n} = ratelimit(select(ABS_ON, clamp(1 - 10 * max(-kap_{n} - 0.12, 0), 0, 1), 1), 5, 50)\n"
-             f"Tb_{n} = wheel_brake(joint:hub_{n}.rate, {tmax}, CB, KB)")
-    return f"""
-# ---- {n}
-ax_{n}, ay_{n}, az_{n} = wheel_axis({w}.qw, {w}.qx, {w}.qy, {w}.qz)
-fx_{n}, fy_{n}, fz_{n}, tx_{n}, ty_{n}, tz_{n}, Fz_{n}, kap_{n}, alpha_{n} = tire({w}.x, {w}.y, {w}.z, {w}.vx, {w}.vy, {w}.vz, {w}.wx, {w}.wy, {w}.wz, ax_{n}, ay_{n}, az_{n}, {R:.4f}, KZ, CZ, MU_{a.upper()}{' * MU_LEFT' if c.side < 0 else ''}, FZ0, KPK, APK, SX, SA, CRR)
-{brake}
-{w}.fx = fx_{n}
-{w}.fy = fy_{n}
-{w}.fz = fz_{n}
-var:tire_{n}.x = fx_{n}
-var:tire_{n}.y = fy_{n}
-var:tire_{n}.z = fz_{n}
-{w}.tx = tx_{n} + Tb_{n} * ax_{n}
-{w}.ty = ty_{n} + Tb_{n} * ay_{n}
-{w}.tz = tz_{n} + Tb_{n} * az_{n}
-body:upright_{n}.tx = -Tb_{n} * ax_{n}
-body:upright_{n}.ty = -Tb_{n} * ay_{n}
-body:upright_{n}.tz = -Tb_{n} * az_{n}
-scope:Fz_{n}_N = Fz_{n}
-scope:slip_{n} = kap_{n}
-scope:alpha_{n}_deg = alpha_{n} * 180 / pi"""
 
 
 def chassis_text(car):
     des = car["des"]
-    body = "".join(corner_text(car["corners"][n], des) for n in CORNERS)
-    text = read_text("chassis.txt").rstrip("\n") + "\n" + body + "\n" + read_text("chassis_tail.txt")
+    text = read_text("chassis.txt")
     return (text.replace("{KZ}", f"{KZ:.0f}").replace("{CZ}", f"{CZ:.0f}")
-                .replace("{MU_F}", f"{MU['f']}").replace("{MU_R}", f"{MU['r']}")
-                .replace("{FZ0}", f"{FZ0:.0f}").replace("{KPK}", f"{KPK}")
-                .replace("{APK}", f"{APK}").replace("{SX}", f"{SIGMA_X}")
+                .replace("{CPX_F}", f"{TREAD_X * TIRE['f']['W']:.0f}").replace("{CPX_R}", f"{TREAD_X * TIRE['r']['W']:.0f}")
+                .replace("{CPY_F}", f"{TREAD_Y * TIRE['f']['W']:.0f}").replace("{CPY_R}", f"{TREAD_Y * TIRE['r']['W']:.0f}")
+                .replace("{FZ0}", f"{FZ0:.0f}").replace("{SX}", f"{SIGMA_X}")
                 .replace("{SA}", f"{SIGMA_A}").replace("{CRR}", f"{CRR}")
                 .replace("{KARB_F}", f"{des['f']['k_arb']:.0f}")
                 .replace("{KARB_R}", f"{des['r']['k_arb']:.0f}")
                 .replace("{CDA}", f"{CDA}").replace("{CD}", f"{CD}")
                 .replace("{AREA}", f"{FRONTAL_AREA}").replace("{RHO}", f"{RHO}")
-                .replace("{WB}", f"{WB}").replace("{MU_REF}", f"{MU['f']}")
-                .replace("{R_TIRE}", f"{TIRE['f']['R']:.3f}").replace("{TRACK}", f"{TRACK['f']}")
+                .replace("{WB}", f"{WB}")
+                .replace("{R_TIRE}", f"{TIRE['f']['R']:.3f}").replace("{TRACK_F}", f"{TRACK['f']}")
+                .replace("{R_F}", f"{TIRE['f']['R']:.4f}").replace("{R_R}", f"{TIRE['r']['R']:.4f}")
+                .replace("{BRAKE_F}", f"{BRAKE['f']:.0f}").replace("{BRAKE_R}", f"{BRAKE['r']:.0f}")
+                .replace("{HANDBRAKE}", f"{HANDBRAKE:.0f}")
                 .replace("{R_REAR}", f"{car['wc_y']['r']:.4f}")
                 .replace("{LR}", f"{ZR - car['chassis_pos'][2]:.4f}").replace("{TRACK_R}", f"{TRACK['r']}"))
 
@@ -681,8 +642,10 @@ HEADER = """フェアレディ Z（RZ34、9AT）相当の車: エンジン → A
                   + 前後 2 本のロアリンク（車体側 universal・ナックル側 ball、コイルは後ろの
                   スプリングリンクに載る）+ 車体に留めたトーコントロールリンク。スタビライザは
                   制御器 chassis が前はロアアーム、後ろはアッパーアームへトルクで掛ける。
-     タイヤ     … 計算式の関数ファイル assets/formulas/lib/tire.fml（Pacejka の簡易 Magic
-                  Formula・摩擦円・緩和長・荷重感度、路面は y = 0 の平面）を chassis の式が 4 本
+     タイヤ     … 計算式の関数ファイル assets/formulas/lib/tire.fml（接地面の摩擦 =
+                  ブラシモデル: つぶれ量から接地面の長さと圧力を出し、食いつく部分は静摩擦・滑る部分は
+                  動摩擦。緩和長・荷重感度、路面は y = 0 の平面。摩擦係数は制御盤の mu_f / mu_r /
+                  mu_slide / mu）を chassis の式が 4 本
                   呼んで、車輪の剛体へ力とトルクを掛ける。車輪には当たり判定が無い（路面との
                   接触はこの式だけ）。車体の床下には見えない当たり判定の箱がある（腹を擦る）。
                   見た目は車輪の剛体のソフトタイヤ（<softtire>。255/40R19・275/35R19 の断面、
@@ -738,8 +701,7 @@ def build_xml(car):
            for f in v6.find("asset").findall("formula")}
     formula(asset, "valvetrain", "\n".join(l.replace("param:throttle", "var:throttle")
                                            for l in v6f["valvetrain"]))
-    comb = adapt_combustion(v6f["combustion"]) + engine_reaction_lines(v6)
-    formula(asset, "combustion", "\n".join(comb))
+    formula(asset, "combustion", "\n".join(adapt_combustion(v6f["combustion"], v6)))
     formula(asset, "chassis", chassis_text(car))
     # ---- メッシュとプレハブ（エンジンは v6 のもの）
     for m in v6.find("asset").findall("mesh"):
@@ -954,6 +916,10 @@ def build_xml(car):
         dict(name="abs", value="1", min="0", max="1", step="1", label="ABS"),
         dict(name="vdc", value="1", min="0", max="1", step="1", label="VDC（横滑り防止）"),
         dict(name="blsd", value="1", min="0", max="1", step="1", label="ブレーキ LSD"),
+        dict(name="mu_f", value=f"{MU['f']}", min="0.1", max="2", step="0.05", label="タイヤと路面の摩擦係数（前輪、静摩擦）"),
+        dict(name="mu_r", value=f"{MU['r']}", min="0.1", max="2", step="0.05", label="タイヤと路面の摩擦係数（後輪、静摩擦）"),
+        dict(name="mu_slide", value=f"{MU_SLIDE}", min="0.3", max="1", step="0.05", label="速く滑ったときの摩擦（動摩擦 ÷ 静摩擦）"),
+        dict(name="mu", value="1", min="0.1", max="1", step="0.05", label="路面の摩擦の倍率（濡れ 0.7・雪 0.25）"),
         dict(name="mu_left", value="1", min="0.1", max="1", step="0.05",
              label="左の車輪の路面の摩擦（倍率。μ スプリットの試験）"),
         dict(name="launch_rpm", value="1500", min="800", max="3000", step="100",
@@ -977,6 +943,8 @@ def build_xml(car):
         ("後輪の回転数 (rpm) 左右・LSD (N m)", "driver/scope:wheel_l_rpm driver/scope:wheel_r_rpm driver/scope:lsd_Nm", 30),
         ("前後・横の加速度 (G)", "chassis/scope:ax_g chassis/scope:ay_g", 30),
         ("接地荷重 (N)", "chassis/scope:Fz_fl_N chassis/scope:Fz_fr_N chassis/scope:Fz_rl_N chassis/scope:Fz_rr_N", 30),
+        ("使っている摩擦（路面に沿う力 ÷ 接地荷重）", "chassis/scope:use_fl chassis/scope:use_fr chassis/scope:use_rl chassis/scope:use_rr", 30),
+        ("接地面で滑っている割合 (%)", "chassis/scope:slide_fl_pct chassis/scope:slide_fr_pct chassis/scope:slide_rl_pct chassis/scope:slide_rr_pct", 30),
         ("スリップ比（後輪）", "chassis/scope:slip_rl chassis/scope:slip_rr", 30),
         ("滑り角 (度)", "chassis/scope:alpha_fl_deg chassis/scope:alpha_fr_deg chassis/scope:alpha_rl_deg chassis/scope:alpha_rr_deg", 30),
         ("ロール・ピッチ (度)", "chassis/scope:roll_deg chassis/scope:pitch_deg", 30),

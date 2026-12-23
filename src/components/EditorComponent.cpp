@@ -835,7 +835,7 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
             }
             args["type"] = type;
         }
-        for (const char* key : {"x", "y", "name", "params", "value"}) {
+        for (const char* key : {"x", "y", "name", "params", "value", "label", "note"}) {
             if (msg.contains(key)) args[key] = msg[key];
         }
         EditorState::Op op;

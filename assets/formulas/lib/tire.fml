@@ -6,15 +6,20 @@
 #   接地荷重: 縦ばね + 減衰（たわみ = 半径 − 中心から路面までの車輪の面の中の距離）
 #   滑り: 過渡スリップ（緩和長）= 停止〜低速でも発散しない（止まった車がばねのように踏ん張る）。
 #         縦は σx dκ/dt + |Vx| κ = −Vsx、横は σy dα/dt + |Vx| α = Vsy（α は tan 滑り角）
-#   力: Pacejka の簡易 Magic Formula を摩擦円（相似の方法）で組み合わせる。山の位置は
-#       スリップ比 kpk・tan 滑り角 apk、高さは mu × Fz × 荷重感度（荷重が fz0 の 2 倍で 1 割減）。
+#   摩擦: 接地面で計算する（ブラシモデル）。たわみから接地面の長さ 2a を出し、圧力は前後に放物線で
+#       分布する（縁で 0、真ん中で最大）。トレッドのゴムは接地面の前の縁で路面に食いつき、後ろへ
+#       運ばれながら滑りのぶん変形する。その場所の圧力 × 静摩擦係数 mus を超えた所から後ろは滑り、
+#       動摩擦係数を受ける。動摩擦は滑る速さで下がる: 滑り始め = mus、速く滑ると mus × slide。
+#       滑りが大きいほど食いつく部分が前から短くなり、最後は接地面の全体が滑る（空転・ロック）。
+#       摩擦係数は荷重感度で下がる（荷重が fz0 の 2 倍で 1 割減）。
 #       低速（3 m/s 以下）では滑り速度に比例する減衰を足して、緩和のばねの揺れを止める。
 # 本体が読めるのは引数・本体の変数・このファイルの定数・time / dt / pi と、このファイルと
 # 標準ライブラリの関数（書式は src/formula/FormulaText.h、仕様は /camN/formula/spec）。
 
-# Magic Formula の形（C = 1.45、B = tan(pi / 2C) で山がちょうど s = 1 に来る。滑りきった所で山の約 8 割）
-MF_C = 1.45
-MF_B = 1.9326
+# 接地面の半分の長さ a = PATCH × sqrt(2 R たわみ)（1 = 変形しない円を路面で切った弦。実物はそれより短い）
+PATCH = 0.8
+# 動摩擦が下がっていく滑りの速さの目安 (m/s): mu = mus × (slide + (1 - slide) exp(-滑りの速さ / V_SLIDE))
+V_SLIDE = 8
 
 # ---- 姿勢
 # 車輪の回転軸（ワールドの単位ベクトル）= 車輪のローカルの +X を姿勢の四元数（body:<車輪>.qw qx qy qz）で
@@ -27,11 +32,13 @@ end
 
 # ---- タイヤ
 # タイヤ 1 本。p = 車輪の中心 (m)、v = 中心の速度 (m/s)、w = 車輪の角速度 (rad/s)、a = 回転軸（wheel_axis）、
-# R = 無負荷の半径 (m)、kz / cz = 縦ばね (N/m) / 減衰 (N s/m)、mu = 摩擦係数、fz0 = 荷重感度の基準 (N)、
-# kpk / apk = 縦 / 横の力が山になるスリップ比 / tan 滑り角、sx / sa = 縦 / 横の緩和長 (m)、crr = 転がり抵抗係数
+# R = 無負荷の半径 (m)、kz / cz = 縦ばね (N/m) / 減衰 (N s/m)、mus = 静摩擦係数、slide = 速く滑ったときの
+# 動摩擦係数 ÷ 静摩擦係数 (0..1)、fz0 = 荷重感度の基準 (N)、cpx / cpy = 縦 / 横のトレッドの硬さ (N/m^2 =
+# 接地長 1 m・変形 1 m あたりの力)、sx / sa = 縦 / 横の緩和長 (m)、crr = 転がり抵抗係数
 # → 車輪の重心へ掛ける力 (fx, fy, fz) とトルク (tx, ty, tz)、接地荷重 Fz (N)、スリップ比 kap（+ = 駆動）、
-#   滑り角 alpha (rad、+ = 車輪が左へ滑る)
-def tire(px, py, pz, vx, vy, vz, wx, wy, wz, ax, ay, az, R, kz, cz, mu, fz0, kpk, apk, sx, sa, crr) -> (fx, fy, fz, tx, ty, tz, Fz, kap, alpha)
+#   滑り角 alpha (rad、+ = 車輪が左へ滑る)、接地面のうち滑っている長さの割合 slip (0..1)、
+#   使っている摩擦 used = 路面に沿う力 ÷ 接地荷重
+def tire(px, py, pz, vx, vy, vz, wx, wy, wz, ax, ay, az, R, kz, cz, mus, slide, fz0, cpx, cpy, sx, sa, crr) -> (fx, fy, fz, tx, ty, tz, Fz, kap, alpha, slip, used)
   # 中心から接地点まで: 車輪の面の中の真下（d）へ、路面に届く長さ L
   c = sqrt(max(1 - ay * ay, 0.000001))
   L = max(py, 0) / c
@@ -66,20 +73,29 @@ def tire(px, py, pz, vx, vy, vz, wx, wy, wz, ax, ay, az, R, kz, cz, mu, fz0, kpk
   t0 = integrate(da, -1.5, 1.5)
   kap = clamp(k0 + dt * dk, -1.5, 1.5)
   ta = clamp(t0 + dt * da, -1.5, 1.5)
-  # Magic Formula（摩擦円 = 相似の方法）
-  sxn = kap / kpk
-  syn = ta / apk
-  s = sqrt(sxn * sxn + syn * syn + 0.000000000001)
-  D = mu * Fz * max(1 - 0.1 * (Fz / fz0 - 1), 0.5)
-  F = D * sin(MF_C * atan(MF_B * s))
+  # 接地面の摩擦。全体が食いついているときの力 E（トレッドの変形）と、摩擦の上限 D
+  a2 = PATCH * PATCH * 2 * R * max(defl, 0)
+  Ex = 2 * cpx * a2 * kap
+  Ey = -2 * cpy * a2 * ta
+  E = sqrt(Ex * Ex + Ey * Ey + 0.000001)
+  D = mus * Fz * max(1 - 0.1 * (Fz / fz0 - 1), 0.5)
+  # 食いついている長さの割合 h（前の縁から）。放物線の圧力では E = 3 D で全体が滑る
+  h = max(1 - E / max(3 * D, 0.001), 0)
+  # 滑っている部分の動摩擦（滑りの速さは接地点の材料の速度）と、そこが受け持つ荷重の割合 q
+  vs = sqrt(vsx * vsx + vsy * vsy)
+  Dk = D * (slide + (1 - slide) * exp(-vs / V_SLIDE))
+  q = 1 - h * h * (3 - 2 * h)
+  F = E * h * h + Dk * q
+  slip = (1 - h) * on
   # 低速の減衰（3 m/s で消える）と転がり抵抗
   low = clamp(1 - u / 3, 0, 1)
-  Fx0 = F * sxn / s - 1.2 * D * vsx * low
-  Fy0 = -F * syn / s - 2 * D * vsy * low
+  Fx0 = F * Ex / E - 1.2 * D * vsx * low
+  Fy0 = F * Ey / E - 2 * D * vsy * low
   # 縦と横の合力を摩擦円（大きさ D）で切る（別々に切ると斜めに滑ったとき √2 倍まで出てしまう）
   kc = min(1, D / max(sqrt(Fx0 * Fx0 + Fy0 * Fy0), 0.001))
   Fx = Fx0 * kc
   Fy = Fy0 * kc
+  used = on * sqrt(Fx * Fx + Fy * Fy) / max(Fz, 1)
   # ワールドの力（路面の法線 +Y に Fz）と、接地点に掛かる力の中心まわりのトルク（r × F）
   fx = Fx * fwx + Fy * lx
   fy = Fz

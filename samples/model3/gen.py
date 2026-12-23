@@ -61,7 +61,9 @@ CHASSIS_INERTIA = (2250.0, 2500.0, 560.0)         # 車体の主慣性（ピッ�
 # タイヤ（lib/tire.fml の引数。仮定）
 base.KZ = KZ = 270000.0
 base.CZ = CZ = 400.0
-base.MU = MU = dict(f=1.20, r=1.25)
+base.MU = MU = dict(f=1.20, r=1.25)   # 路面との静摩擦係数の既定値（制御盤で変える）
+MU_SLIDE = 0.8                        # 速く滑ったときの動摩擦 ÷ 静摩擦
+TREAD_X, TREAD_Y = 38.0e6, 34.0e6     # トレッドの硬さ ÷ 接地幅 (N/m^3)
 base.FZ0 = FZ0 = 4700.0
 base.CRR = CRR = 0.010
 
@@ -183,36 +185,6 @@ def fill(name, **kw):
     return t
 
 
-def corner_text(c):
-    n, a = c.name, c.axle
-    w = f"body:wheel_{n}"
-    tmax = (f"(var:brake * {BRAKE[a]:.0f} + vdc_{n} + blsd_{n}) * abs_{n} + var:fric_{a} * abs_{n}" +
-            (f" + var:handbrake * {HANDBRAKE:.0f}" if a == "r" else ""))
-    return f"""
-# ---- {n}
-ax_{n}, ay_{n}, az_{n} = wheel_axis({w}.qw, {w}.qx, {w}.qy, {w}.qz)
-fx_{n}, fy_{n}, fz_{n}, tx_{n}, ty_{n}, tz_{n}, Fz_{n}, kap_{n}, alpha_{n} = tire({w}.x, {w}.y, {w}.z, {w}.vx, {w}.vy, {w}.vz, {w}.wx, {w}.wy, {w}.wz, ax_{n}, ay_{n}, az_{n}, {TIRE[a]['R']:.4f}, KZ, CZ, MU_{a.upper()} * MU_ALL{' * MU_LEFT' if c.side < 0 else ''}, FZ0, KPK, APK, SX, SA, CRR)
-abs_{n} = ratelimit(select(ABS_ON, clamp(1 - 10 * max(-kap_{n} - 0.12, 0), 0, 1), 1), 5, 50)
-Tb_{n} = wheel_brake(joint:hub_{n}.rate, {tmax}, CB, KB)
-# 車軸（右向き）まわりのトルク: ブレーキ − 駆動（前へ転がる向き = 負）
-Tw_{n} = Tb_{n} - var:drive_{a}
-{w}.fx = fx_{n}
-{w}.fy = fy_{n}
-{w}.fz = fz_{n}
-var:tire_{n}.x = fx_{n}
-var:tire_{n}.y = fy_{n}
-var:tire_{n}.z = fz_{n}
-{w}.tx = tx_{n} + Tw_{n} * ax_{n}
-{w}.ty = ty_{n} + Tw_{n} * ay_{n}
-{w}.tz = tz_{n} + Tw_{n} * az_{n}
-body:upright_{n}.tx = -Tb_{n} * ax_{n}
-body:upright_{n}.ty = -Tb_{n} * ay_{n}
-body:upright_{n}.tz = -Tb_{n} * az_{n}
-scope:Fz_{n}_N = Fz_{n}
-scope:slip_{n} = kap_{n}
-scope:alpha_{n}_deg = alpha_{n} * 180 / pi"""
-
-
 def texts(car):
     des, wy = car["des"], car["wc_y"]
     driver = fill("driver.txt", VMAX=VMAX, RACK_GAIN=round(des["f"]["g_rack"], 5))
@@ -227,14 +199,16 @@ def texts(car):
                  FSHARE=FRONT_SHARE, HL=round(CG_Y / WB, 4), KCU_F=mf["kcu"], KFE_F=mf["kfe"],
                  KW_F=mf["kw"], KCU_R=mr["kcu"], KFE_R=mr["kfe"], KW_R=mr["kw"], KINV=KINV,
                  VIS=VISUAL_SPIN, **geo)
-    kw = dict(KZ=KZ, CZ=CZ, MU_F=MU["f"], MU_R=MU["r"], FZ0=FZ0, KPK=base.KPK, APK=base.APK,
-              SX=base.SIGMA_X, SA=base.SIGMA_A, CRR=CRR, WB=WB, MU_REF=MU["f"],
-              R_TIRE=round(wy["f"], 4), RWF=round(wy["f"], 4), RWR=round(wy["r"], 4),
+    kw = dict(KZ=KZ, CZ=CZ, FZ0=FZ0,
+              CPX_F=round(TREAD_X * TIRE["f"]["W"]), CPX_R=round(TREAD_X * TIRE["r"]["W"]),
+              CPY_F=round(TREAD_Y * TIRE["f"]["W"]), CPY_R=round(TREAD_Y * TIRE["r"]["W"]),
+              SX=base.SIGMA_X, SA=base.SIGMA_A, CRR=CRR, WB=WB,
+              R_F=f"{TIRE['f']['R']:.4f}", R_R=f"{TIRE['r']['R']:.4f}",
+              BRAKE_F=f"{BRAKE['f']:.0f}", BRAKE_R=f"{BRAKE['r']:.0f}", HANDBRAKE=f"{HANDBRAKE:.0f}",
+              RWF=round(wy["f"], 4), RWR=round(wy["r"], 4),
               KARB_F=round(des["f"]["k_arb"]),
               KARB_R=round(des["r"]["k_arb"]), CD=CD, AREA=FRONTAL_AREA, CDA=CDA, RHO=RHO, **geo)
-    chassis = (fill("chassis.txt", **kw) + "".join(corner_text(car["corners"][n]) for n in CORNERS)
-               + "\n" + fill("chassis_tail.txt", **kw))
-    return dict(driver=driver, powertrain=power, chassis=chassis)
+    return dict(driver=driver, powertrain=power, chassis=fill("chassis.txt", **kw))
 
 
 HEADER = """テスラ Model 3 Performance（2024〜）相当の電気自動車: 電池 → 前後 2 つのモーター → 減速機 →
@@ -275,7 +249,10 @@ PARAMS = [
     dict(name="abs", value="1", min="0", max="1", step="1", label="ABS"),
     dict(name="vdc", value="1", min="0", max="1", step="1", label="横滑り防止"),
     dict(name="blsd", value="1", min="0", max="1", step="1", label="空転側のブレーキ"),
-    dict(name="mu", value="1", min="0.1", max="1", step="0.05", label="路面の摩擦（倍率。濡れ 0.7・雪 0.25）"),
+    dict(name="mu_f", value=f"{MU['f']}", min="0.1", max="2", step="0.05", label="タイヤと路面の摩擦係数（前輪、静摩擦）"),
+    dict(name="mu_r", value=f"{MU['r']}", min="0.1", max="2", step="0.05", label="タイヤと路面の摩擦係数（後輪、静摩擦）"),
+    dict(name="mu_slide", value=f"{MU_SLIDE}", min="0.3", max="1", step="0.05", label="速く滑ったときの摩擦（動摩擦 ÷ 静摩擦）"),
+    dict(name="mu", value="1", min="0.1", max="1", step="0.05", label="路面の摩擦の倍率（濡れ 0.7・雪 0.25）"),
     dict(name="mu_left", value="1", min="0.1", max="1", step="0.05", label="左の車輪だけの摩擦（倍率）"),
     dict(name="whine", value="0.5", min="0", max="1", step="0.05", label="モーターの音量"),
 ]
@@ -294,6 +271,8 @@ CHARTS = [
     ("駆動・回生・ブレーキの要求", [D + "drv", D + "rgn", D + "brake"]),
     ("前後・横の加速度 (G)", [C + "ax_g", C + "ay_g"]),
     ("接地荷重 (N)", [C + f"Fz_{n}_N" for n in CORNERS]),
+    ("使っている摩擦（路面に沿う力 ÷ 接地荷重）", [C + f"use_{n}" for n in CORNERS]),
+    ("接地面で滑っている割合 (%)", [C + f"slide_{n}_pct" for n in CORNERS]),
     ("スリップ比", [C + f"slip_{n}" for n in CORNERS]),
     ("滑り角 (度)", [C + f"alpha_{n}_deg" for n in CORNERS]),
     ("ロール・ピッチ (度)", [C + "roll_deg", C + "pitch_deg"]),

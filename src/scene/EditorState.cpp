@@ -544,7 +544,11 @@ namespace {
 void detachFormulaText(wizengine::formula::FormulaGraphDesc& g) {
     g.source.clear();
     g.groups.clear();
-    for (auto& n : g.nodes) n.group.clear();
+    for (auto& n : g.nodes) {  // 名前とコメント（label / note）は残す
+        n.group.clear();
+        n.section.clear();
+        n.line = 0;
+    }
 }
 }  // namespace
 
@@ -572,6 +576,10 @@ bool EditorState::updateFormulaNode(const std::string& asset, int id,
             wizengine::editor::formulaNodeFromJson(patch, n));
         next.id = n.id;
         next.kind = n.kind;  // 種類はポート数を決めるので変えさせない
+        if (!a->desc.source.empty()) {  // テキストの式の名前とコメントはテキストが持つ
+            next.label = n.label;
+            next.note = n.note;
+        }
         // 位置だけの移動なら元のテキストを保つ（中身は変わらない）。
         if (next.name != n.name || next.params != n.params) detachFormulaText(a->desc);
         n = next;

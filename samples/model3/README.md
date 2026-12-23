@@ -9,9 +9,10 @@
 | `meshes.py` | 部品のメッシュ（`assets/models/model3/*.glb`）。足回りは `../rz34/meshes.py` の関数、車体・電池・駆動ユニットはここ |
 | `driver.txt` | 制御器 driver（ペダル = ワンペダル、自動運転、セレクタ、ステアリング）|
 | `powertrain.txt` | 制御器 powertrain（電池の限界・前後の配分・スリップ制御・回生・電力量）|
-| `chassis.txt` / `chassis_tail.txt` | 制御器 chassis（タイヤ・ブレーキ・ABS・横滑り防止・空転側のブレーキ・スタビライザ・空気抵抗・計測）|
+| `chassis.txt` | 制御器 chassis（タイヤ・ブレーキ・ABS・横滑り防止・空転側のブレーキ・スタビライザ・空気抵抗・計測）|
 | `../../assets/formulas/lib/edrive.fml` | 電池・モーター・駆動ユニットの関数ファイル（`use "lib/edrive"`、他の車でも使える）|
 | `../../assets/formulas/lib/tire.fml` | タイヤとブレーキ（rz34 と共用） |
+| `../../assets/formulas/lib/vehicle.fml` | 運転の操作・スリップ制御・ABS・横滑り防止・空転側のブレーキ・車体の計算（rz34 と model3 で共用） |
 
 ## 作り直し
 
@@ -33,6 +34,7 @@ Release/CharonCore.exe batch model3 --until 22 --set program=1 --set after=2    
 Release/CharonCore.exe batch model3 --until 20 --set program=2 --set cruise_kmh=100   # 電費
 Release/CharonCore.exe batch model3 --until 5  --set program=1 --set mu=0.25 --sweep tcs=0,1   # 雪道
 Release/CharonCore.exe batch model3 --until 9  --set program=1 --sweep axles=0,1,2 # 前後 / 前だけ / 後だけ
+Release/CharonCore.exe batch model3 --until 7.5 --set program=1 --set after=1 --set mu_f=0.9 --set mu_r=0.9   # 摩擦係数 0.9 の加速と制動
 ```
 
 ## 数値の出どころ
@@ -47,6 +49,9 @@ Release/CharonCore.exe batch model3 --until 9  --set program=1 --sweep axles=0,1
 
 ## 決めごと
 
+* タイヤと路面の摩擦は接地面で計算する（`lib/tire`）: つぶれ量から接地面の長さと圧力を出し、食いつく部分は
+  静摩擦（制御盤の `mu_f` / `mu_r`）、滑る部分は動摩擦（× `mu_slide` まで下がる）。路面の状態は倍率 `mu`。
+  ソフトタイヤのメッシュは見た目で、力はこの式が出す（接地面のずれは式の力から決まる）。
 * 物理は 240 Hz × 5 = 1200 Hz。タイヤの過渡スリップは 1 歩進めてから力を出す（半陰的。完全な陽解法では
   10〜20 km/h で車輪が振れ続けた）。
 * 空転・ロックの判定は、車体の速さではなく「その車輪が滑らずに転がるときの周速」（`lib/kinematics` の `wheel_speed`）と

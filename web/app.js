@@ -5044,6 +5044,17 @@
     if (!moveOnly && !(await fEditAllowed())) return;
     send('edit.fnode.set', fArgs(Object.assign({ id: id }, patch)));
   }
+  // ノードで組んだ計算式の、ノードの名前とコメント（計算には無関係。数式のテキストに
+  // 起こすと、名前は変数の名前・コメントは # コメントになる）。空にすると外す。
+  async function fNameNode(n) {
+    const v = await uiPrompt('ノードの名前（日本語も可。英数字・かな・漢字と _ だけなら、数式に起こしたとき' +
+                             '変数の名前になる）', n.label || '', { title: '名前を付ける' });
+    if (v !== null) fPatch(n.id, { label: v });
+  }
+  async function fNoteNode(n) {
+    const v = await uiPrompt('ノードのコメント', fNoteText(n.note), { title: 'コメントを付ける' });
+    if (v !== null) fPatch(n.id, { note: v });
+  }
   async function fAddNodeAt(type, x, y, name) {
     if (!currentFormula()) { newFormulaAsset(); return; }
     if (!(await fEditAllowed())) return;
@@ -5147,13 +5158,18 @@
     const title = isVar
       ? '📦 変数 ' + n.name.slice(4) + (n.type === 'in' ? ' を読む' : ' に書く')
       : isParamWrite ? '🎛 パラメータ ' + n.name.slice(6) + ' に書く'
-      : io ? (n.type === 'in' ? '入力 ' : '出力 ') + (n.name || '?') : def.label;
+      : io ? (n.type === 'in' ? '入力 ' : '出力 ') + (n.name || '?') : (n.label || def.label);
+    // 名前（label = 変数の名前）を付けたノードは、名前を見出しに、種類を小さく添える。
+    const sub = !n.label ? '' : io ? n.label : def.label;
+    const note = fNoteText(n.note);
     let h = '<div class="ndNode fml' + (io ? ' io' : '') + (isVar ? ' var' : '') +
             '" data-id="' + n.id +
             '" style="left:' + n.x + 'px;top:' + n.y + 'px">';
-    h += '<div class="ndTitleRow" data-drag="' + n.id + '" title="ドラッグで移動（' +
-         n.type + ' #' + n.id + '）">' +
-         '<span class="ndName">' + ndEsc(title) + '</span>' +
+    h += '<div class="ndTitleRow" data-drag="' + n.id + '" title="' +
+         ndEsc(title) + (sub ? '（' + ndEsc(sub) + '）' : '') + (note ? '&#10;' + ndEsc(note) : '') +
+         '&#10;ドラッグで移動（' + n.type + ' #' + n.id + (n.line ? '、数式の ' + n.line + ' 行目' : '') + '）">' +
+         '<span class="ndName">' + ndEsc(title) +
+         (sub ? ' <small>' + ndEsc(sub) + '</small>' : '') + '</span>' +
          '<span class="ndDel" title="ノードを削除" onclick="ndRemoveNode(' + n.id +
          ')">✕</span></div>';
     h += '<div class="ndPorts">';
@@ -5186,6 +5202,7 @@
            ndEsc(p.join(' ')) + '" placeholder="(制限なし)" ' +
            'onchange="fPatch(' + n.id + ',{params:this.value})">') + '</div>';
     }
+    if (note) h += '<div class="fNote" title="' + ndEsc(note) + '">' + ndEsc(note) + '</div>';
     // ポートの ●。行ごとに左（入力）と右（出力）。
     def.ins.forEach((_, i) => {
       h += '<span class="ndPort fin" data-fin="' + n.id + '" data-port="' + i +
@@ -5973,10 +5990,11 @@
           const it = fvItemFromNum(id);
           if (it && it.type === 'box') {
             showContextMenu(e, [
-              { head: 'ƒ ' + it.group.func + (it.group.library ? '（標準ライブラリ）'
-                                                              : '（' + it.group.line + ' 行目）') },
+              { head: (it.group.isSection ? '▦ ' : 'ƒ ') + it.group.func +
+                      (it.group.library ? '（標準ライブラリ）' : '（' + it.group.line + ' 行目）') },
               { label: '▸ 中を開く', onClick: () => fvGo(it.group.id) },
-              { label: '📝 数式で編集', onClick: () => openFormulaText(ndFormula) },
+              { label: '📝 数式のこの行を開く',
+                onClick: () => openFormulaTextAt(ndFormula, fvTextLine(it.group)) },
             ]);
             return;
           }
@@ -5995,11 +6013,19 @@
           const def = n ? NODE_DEF[n.kind] : null;
           if (def) head = def.icon + ' ' + def.label;
         }
-        showContextMenu(e, [
-          { head: head },
-          { label: '✕ このノードを削除', danger: true,
-            onClick: () => ndRemoveNode(id) },
-        ]);
+        const items = [{ head: head }];
+        if (ndKind === 'formula') {
+          const n = fNodeById(id), f = currentFormula();
+          if (f && f.fromText) {  // テキストの式: 名前とコメントはテキストに書く
+            items.push({ label: '📝 数式のこの行を開く' + (n && n.line ? '（' + n.line + ' 行目）' : ''),
+                         onClick: () => openFormulaTextAt(ndFormula, (n && n.line) || 0) });
+          } else if (n) {
+            items.push({ label: '🏷 名前を付ける…', onClick: () => fNameNode(n) });
+            items.push({ label: '💬 コメントを付ける…', onClick: () => fNoteNode(n) });
+          }
+        }
+        items.push({ label: '✕ このノードを削除', danger: true, onClick: () => ndRemoveNode(id) });
+        showContextMenu(e, items);
         return;
       }
       const p = canvasPos(e);

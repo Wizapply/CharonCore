@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -2582,17 +2583,30 @@ inline std::vector<double> numberList(const nlohmann::json& j) {
 }
 // ポート名（in / out の name）: 英数字と _ に加えて、制御器の信号名
 // （"joint:arm.angle" のような - control/ControlSignals.h）に使う : . - も
-// 通す。96 文字まで。
+// 通す。かな・漢字など（isNameCodepoint）も可（var:電池電力、scope:車速）。96 バイトまで。
 inline std::string sanitizePortName(const std::string& name) {
     std::string out;
-    for (const char c : name) {
+    for (std::size_t i = 0; i < name.size();) {
+        const std::size_t b = i;
+        const char32_t c = nextCodepoint(name, i);
         const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
                         (c >= '0' && c <= '9') || c == '_' || c == ':' || c == '.' ||
-                        c == '-';
-        if (ok) out.push_back(c);
-        if (out.size() >= 96) break;
+                        c == '-' || isNameCodepoint(c);
+        if (!ok) continue;
+        if (out.size() + (i - b) > 96) break;
+        out.append(name, b, i - b);
     }
     return out;
+}
+// ノードに付ける名前・コメント（1 行の文。改行と制御文字は空白に）。
+inline std::string sanitizeNoteText(std::string s, std::size_t maxBytes) {
+    for (char& c : s) {
+        if (static_cast<unsigned char>(c) < 0x20 || c == 0x7F) c = ' ';
+    }
+    const std::size_t b = s.find_first_not_of(' ');
+    if (b == std::string::npos) return {};
+    s = s.substr(b, s.find_last_not_of(' ') - b + 1);
+    return s.substr(0, utf8PrefixLength(s, maxBytes));
 }
 inline nlohmann::json toJson(const wizengine::formula::FormulaNodeDesc& n) {
     nlohmann::json j;
@@ -2603,6 +2617,9 @@ inline nlohmann::json toJson(const wizengine::formula::FormulaNodeDesc& n) {
     j["x"] = n.x;
     j["y"] = n.y;
     if (!n.group.empty()) j["group"] = n.group;  // 関数の呼び出し（FormulaGroupDesc::id）
+    if (!n.label.empty()) j["label"] = n.label;
+    if (!n.section.empty()) j["section"] = n.section;
+    if (n.line > 0) j["line"] = n.line;
     return j;
 }
 inline wizengine::formula::FormulaNodeDesc formulaNodeFromJson(
@@ -2614,6 +2631,8 @@ inline wizengine::formula::FormulaNodeDesc formulaNodeFromJson(
     if (j.contains("name") && j["name"].is_string()) {
         n.name = sanitizePortName(j["name"].get<std::string>());
     }
+    if (j.contains("label") && j["label"].is_string()) n.label = j["label"].get<std::string>();
+    if (j.contains("note") && j["note"].is_string()) n.note = j["note"].get<std::string>();
     if (j.contains("params")) n.params = numberList(j["params"]);
     if (j.contains("value") && j["value"].is_number()) {
         n.params = {j["value"].get<double>()};
@@ -2632,6 +2651,8 @@ inline wizengine::formula::FormulaNodeDesc clampFormulaNode(
     // 有限でない値（NaN と ±∞）は 0（引数の既定値）。
     for (double& v : n.params) v = clampOrFallback(v, -1e12, 1e12, 0.0);
     n.name = sanitizePortName(n.name);
+    n.label = sanitizeNoteText(n.label, 96);
+    n.note = sanitizeNoteText(n.note, 400);
     return n;
 }
 inline nlohmann::json toJson(const wizengine::formula::FormulaWireDesc& w) {
@@ -2653,8 +2674,21 @@ inline wizengine::formula::FormulaWireDesc formulaWireFromJson(const nlohmann::j
 inline nlohmann::json toJson(const wizengine::formula::FormulaGraphDesc& g) {
     nlohmann::json j;
     j["name"] = g.name;
+    // コメントは表（notes）にまとめ、ノードと呼び出しは番号で指す（同じ関数を何度も呼ぶと
+    // 同じコメントが呼び出しの数だけ並ぶため）。
+    nlohmann::json notes = nlohmann::json::array();
+    std::map<std::string, std::size_t> noteIndex;
+    const auto noteId = [&](const std::string& s) {
+        const auto it = noteIndex.emplace(s, noteIndex.size());
+        if (it.second) notes.push_back(s);
+        return it.first->second;
+    };
     j["nodes"] = nlohmann::json::array();
-    for (const auto& n : g.nodes) j["nodes"].push_back(toJson(n));
+    for (const auto& n : g.nodes) {
+        nlohmann::json e = toJson(n);
+        if (!n.note.empty()) e["note"] = noteId(n.note);
+        j["nodes"].push_back(std::move(e));
+    }
     j["wires"] = nlohmann::json::array();
     for (const auto& w : g.wires) j["wires"].push_back(toJson(w));
     // 数式の関数（def）の呼び出し（テキストから起こしたときだけ）。ノードエディタは
@@ -2673,10 +2707,15 @@ inline nlohmann::json toJson(const wizengine::formula::FormulaGraphDesc& g) {
             e["outputs"] = gd.outputs;
             e["paramNodes"] = gd.paramNodes;
             e["outputNodes"] = gd.outputNodes;
+            if (!gd.label.empty()) e["label"] = gd.label;
+            if (!gd.section.empty()) e["section"] = gd.section;
+            if (!gd.note.empty()) e["note"] = noteId(gd.note);
+            if (!gd.doc.empty()) e["doc"] = noteId(gd.doc);
             gs.push_back(std::move(e));
         }
         j["groups"] = std::move(gs);
     }
+    if (!notes.empty()) j["notes"] = std::move(notes);
     return j;
 }
 

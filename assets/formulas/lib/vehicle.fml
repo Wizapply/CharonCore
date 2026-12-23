@@ -1,0 +1,87 @@
+# 計算式の関数ファイル（use "lib/vehicle" で読む）: ジョイントで組んだ車の、運転の操作・運転支援・車体の計算。
+# タイヤは lib/tire、電気の駆動系は lib/edrive、エンジンは lib/vr30。
+# 単位は SI（角度は rad、書いてあるものだけ度）。速度は前が +、横は右が +、ヨーレートと舵角は左が +。
+# スイッチの引数 on は 1 = 働く / 0 = 休む。
+use "lib/kinematics"
+
+# ---- 運転の操作
+# ペダルの動き: 0〜1 に収めて、踏む速さ rise・戻す速さ fall（1 秒あたり）で追いかける
+def pedal(x, rise, fall) = ratelimit(clamp(x, 0, 1), rise, fall)
+# ハンドル cmd（-1〜1）→ 前輪の舵角 (rad)。最大の舵角 dmax を車速で絞り（v_half m/s で半分 = 高速で敏感すぎない）、
+# 切れる速さを rate rad/s に抑える
+def steer_angle(cmd, v, dmax, v_half, rate) = ratelimit(clamp(cmd, -1, 1) * (dmax / (1 + abs(v) / v_half)), rate, rate)
+# 車速を target (km/h) に保つ PI。u = 駆動の要求（lo〜1、負 = 減速の要求）、brake = 目標より over km/h 以上
+# 速いときのブレーキ（0〜1）
+def cruise(on, target, kmh, kp, ki, lo, over) -> (u, brake)
+  e = target - kmh
+  u = pid(e * on, kp, ki, 0, lo, 1)
+  brake = clamp(-(e + over) * 0.05, 0, 1) * on
+end
+
+# ---- 車輪の滑り
+# スリップ比: 車輪の周速 rim と、滑らずに転がるときの周速 free（lib/kinematics の wheel_speed）の差 ÷ 車速
+# （3 m/s 以下は 3 で割る）。+ = 空転、- = ロックぎみ
+def slip_ratio(rim, free, v) = (rim - free) / max(abs(v), 3)
+# 滑りを限界までに抑える絞り（トルクに掛ける 1 → 1 - cut）。margin = 限界までの余裕（限界 - 滑り）で、負になると
+# PI で絞り、戻ると開く。余裕は mmax までしか数えない（開くのが速すぎない）
+def slip_limiter(margin, mmax, kp, ki, cut) = 1 + pid(min(margin, mmax), kp, ki, 0, -cut, 0)
+# ABS の弁（ブレーキのトルクに掛ける 0〜1）: スリップ比 slip が -0.12 を超えて滑ったら緩める（緩めるのは速く、
+# 戻すのはゆっくり）
+def abs_valve(on, slip) = ratelimit(select(on, clamp(1 - 10 * max(-slip - 0.12, 0), 0, 1), 1), 5, 50)
+# 空転側のブレーキ（デフを通して反対側へ駆動力を回す）: spin = 左右の速さの差（旋回ぶんを引いた残り、+ = この車輪が
+# 空転）が free m/s を超えたぶんに比例、Tmax (N m) まで
+def spin_brake(on, spin, free, k, Tmax) = on * clamp(k * (spin - free), 0, Tmax)
+
+# ---- 横滑り防止（ヨーレートと横滑り角を見て、1 輪のブレーキで車の向きを直す）
+# 横滑り角 (rad): 横の速さ vl・前の速さ v（1 m/s 以下は 1 とみなす）。+ = 左旋回で尻が出ている
+def side_slip(vl, v) = atan2(vl, max(abs(v), 1))
+# 舵角と車速から目標のヨーレート (rad/s): 2 輪モデルの定常円（kus = 弱アンダーの強さ s^2/m^2、wb = ホイールベース）を、
+# 路面の摩擦 mu（タイヤ）× road（路面の倍率）で出せる分の 85% までに抑える
+def yaw_target(v, steer, wb, kus, mu, road) -> r
+  r_steer = v * tan(steer) / (wb * (1 + kus * v * v))
+  r_grip = 0.85 * 9.81 * mu * road / max(abs(v), 1)
+  r = clamp(r_steer, -r_grip, r_grip)
+end
+# 車の向きを直すのに欲しいヨーモーメント Mz (N m、+ = 左へ回す) と、オーバーステアか（1 / 0）。ヨーレートの
+# 差（遊び 0.04 rad/s）× k_yaw + 後輪の位置の横滑り角（遊び 0.09 rad = 約 5 度）× k_slip
+def yaw_control(on, yaw, yaw_ref, slip_r, k_yaw, k_slip) -> (Mz, over)
+  err = yaw - yaw_ref
+  side = deadzone(slip_r, -0.09, 0.09)
+  Mz = on * (-k_yaw * deadzone(err, -0.04, 0.04) - k_slip * side)
+  over = (err * yaw > 0) + (abs(side) > 0) > 0.5
+end
+# そのモーメントを 1 輪のブレーキのトルク (N m) に: 左を制動すると左へ回る。オーバーステアは外側の前輪、
+# アンダーステアは内側の後輪。R = タイヤの半径、track = 左右の車輪の間隔、Tmax = 1 輪の上限
+def yaw_brakes(Mz, over, R, track, Tmax) -> (fl, fr, rl, rr)
+  T = min(abs(Mz) * R / (track / 2), Tmax)
+  left = Mz > 0
+  fl = T * left * over
+  fr = T * (1 - left) * over
+  rl = T * left * (1 - over)
+  rr = T * (1 - left) * (1 - over)
+end
+# 横滑り防止が働いている間のアクセルの絞り（0.2〜1）。M0 = 全部絞るモーメントの目安 (N m)
+def yaw_cut(Mz, M0) = ratelimit(clamp(1 - abs(Mz) / M0, 0.2, 1), 2, 20)
+
+# ---- 車体
+# 姿勢の四元数（body:<車体>.qw qx qy qz）→ ロール角とピッチ角（**度**）。車体の右（ローカル +X）と前（-Z）の
+# 向きの上下の成分から求める（オイラー角は車が ±X を向くと特異点で乱れる）
+def roll_pitch(qw, qx, qy, qz) -> (roll, pitch)
+  _, right_y, _ = rotate_quat(qw, qx, qy, qz, 1, 0, 0)
+  _, front_y, _ = rotate_quat(qw, qx, qy, qz, 0, 0, -1)
+  roll = deg(asin(clamp(right_y, -1, 1)))
+  pitch = deg(asin(clamp(front_y, -1, 1)))
+end
+# スタビライザ: 左右のアームの角度の差（左右は鏡写しなので和）をねじるばね k (N m/rad) のトルク
+def anti_roll(right, left, k) = -k * (right + left)
+# 空気抵抗（水平の速度 vx・vz に逆らう力）。cda = 抵抗係数 × 前面投影面積 (m^2)
+def air_drag(vx, vz, rho, cda) -> (fx, fz)
+  speed = sqrt(vx * vx + vz * vz)
+  fx = -0.5 * rho * cda * speed * vx
+  fz = -0.5 * rho * cda * speed * vz
+end
+# 加速度を重力の倍数 (G) で: 前後（車速の変化を 0.05 s ならす）と横（ヨーレート × 車速）
+def accel_g(v, yaw) -> (ax, ay)
+  ax = lag(derivative(v), 0.05) / 9.81
+  ay = lag(yaw * v, 0.05) / 9.81
+end

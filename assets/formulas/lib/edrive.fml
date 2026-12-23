@@ -2,6 +2,15 @@
 # 単位は SI（角度は rad、SOC と効率は 0〜1）。角速度・トルクは「前へ転がる向き」が +。
 # 本体が読めるのは引数・本体の変数・time / dt / pi と、このファイルと標準ライブラリの関数。
 
+# ---- 運転の操作
+# ワンペダル: アクセルペダル acc（0〜1）が中立点より浅ければ回生、深ければ駆動（どちらも 0〜1）。中立点は
+# 止まっていると 0、40 km/h から上で 15%。on = 回生を使う（使わなければ中立点は 0 のまま）
+def one_pedal(acc, kmh, on) -> (drive, regen)
+  p0 = 0.15 * clamp(abs(kmh) / 40, 0, 1) * on
+  drive = pow(clamp((acc - p0) / (1 - p0), 0, 1), 1.5)
+  regen = clamp(1 - acc / max(p0, 0.01), 0, 1)
+end
+
 # ---- 電池
 # 三元系リチウムイオン 1 セルの開回路電圧 (V)。soc = 充電率 0〜1（代表的な形の折れ線）
 def cell_ocv(soc) = curve(soc, 0, 3.0, 0.05, 3.35, 0.1, 3.45, 0.2, 3.55, 0.3, 3.62, 0.4, 3.67, 0.5, 3.73, 0.6, 3.83, 0.7, 3.93, 0.8, 4.02, 0.9, 4.10, 1, 4.19)
@@ -15,6 +24,20 @@ def battery(P, soc0, ns, Q, R0, R1, tau) -> (V, I, soc, E)
   E = ns * cell_ocv(soc) - U1
   I = (E - sqrt(max(E * E - 4 * R0 * P, 0))) / (2 * R0)
   V = E - R0 * I
+end
+# 電池が今出せる / 受けられる電力と、モーターの上限を決める端子電圧。soc・E・I は battery の出力、Idis / Ichg =
+# 放電 / 充電の最大電流 (A)、Prgn = 回生で受ける電力の上限 (W)。放電は充電率 10% 未満で絞り、充電はセル 4.2 V まで
+def battery_limits(soc, E, I, ns, R0, Idis, Ichg, Prgn) -> (Pdis, Pchg, Vlim)
+  i_out = Idis * clamp(soc / 0.1, 0.05, 1)
+  Pdis = i_out * (E - R0 * i_out)
+  i_in = clamp((4.2 * ns - E) / R0, 0, Ichg)
+  Pchg = min(i_in * (E + R0 * i_in), Prgn)
+  Vlim = E - R0 * delay(I)
+end
+# 使った電力量と、回生で戻した電力量 (Wh)。P = 端子の電力 (W、+ = 放電)
+def energy_Wh(P) -> (used, regen)
+  used = integrate(max(P, 0)) / 3600
+  regen = integrate(max(-P, 0)) / 3600
 end
 
 # ---- モーター
@@ -30,6 +53,22 @@ end
 def motor_loss(T, w, wb, kcu, kfe, kw, kinv) -> P
   a = abs(w)
   P = kcu * T * T * max(1, a / wb) + kfe * a + kw * a * a + kinv * abs(T * w)
+end
+
+# 前後のモーターへのトルクの配分: 合計 T のうち share を前へ、残りを後ろへ、後ろで足りないぶん（上限 Lr を
+# 超えたぶん）は前へ戻す。Lf / Lr = 前 / 後のモーターの上限
+def torque_split(T, share, Lf, Lr) -> (Tf, Tr)
+  Tr = clamp(T - clamp(T * share, -Lf, Lf), -Lr, Lr)
+  Tf = clamp(T - Tr, -Lf, Lf)
+end
+# 電池の限界に収める割合（0〜1。全部のモーターのトルクに掛ける）。Pm = モーターの機械出力の合計、loss = 損失と
+# 補機の電力、Pdis / Pchg = 電池が出せる / 受けられる電力
+def power_limit(Pm, loss, aux, Pdis, Pchg) = select(Pm > 0, clamp((Pdis - loss - aux) / max(Pm, 1), 0, 1), clamp((Pchg + loss + aux) / max(-Pm, 1), 0, 1))
+# モーターの音の高さ（628 rad/s = 6000 rpm で元の高さ）と大きさ（回り始めてから、トルクが大きいほど）。
+# level = 全体の音量
+def motor_sound(w, T, Tmax, level) -> (pitch, volume)
+  pitch = clamp(abs(w) / 628, 0.05, 4)
+  volume = level * clamp(abs(w) / 60, 0, 1) * (0.05 + 0.5 * abs(T) / Tmax)
 end
 
 # ---- 駆動ユニット（横置き: ローター → 減速機 N → オープンデフ → 左右のドライブシャフト）
