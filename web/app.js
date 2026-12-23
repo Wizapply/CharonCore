@@ -188,8 +188,8 @@
   //
   // カメラのドラッグとホイールは「マウスの生の入力」（`mouse` = ボタン・修飾キー・
   // 移動量 px / ホイールは 1 刻み 100 px の縦の移動）として送るだけで、何に使うかは
-  // サーバーが決める: エディタは組み込みの操作、シミュレートはシーンのイベントアセット
-  // （OnMouseDrag / OnWheel。既定の camera_control が回す・平行移動・寄る）。
+  // サーバーが決める: エディタとエディタカメラは組み込みの操作、シミュレート中の他のカメラは
+  // シーンのイベントアセット（OnMouseDrag / OnWheel。付いていなければ動かない）。
   // 2 本指は右ドラッグ、ピンチはホイールとして送る。
   //
   // "Did I hit an object?" is decided by the SERVER: a press always sends a
@@ -4244,7 +4244,7 @@
     // メッセージ（シミュレートの AI と event.send が名前で送る合図）。
     onMessage:      { icon: '📨', label: 'メッセージを受けたら', trigger: true, target: 'none' },
     // マウスの入力（シミュレート中。入力が届いたその場で評価 = 一時停止中も効く）と、
-    // その量でカメラを動かすアクション（既定のアセット camera_control が使う）。
+    // その量でカメラを動かすアクション（共通イベント camera_control が使う）。
     onMouseDrag:    { icon: '🖱', label: 'ドラッグしたら', trigger: true, target: 'none' },
     onWheel:        { icon: '🛞', label: 'ホイールを回したら', trigger: true, target: 'none' },
     cameraRotate:   { icon: '🔃', label: 'カメラを回す', trigger: false, target: 'camera' },

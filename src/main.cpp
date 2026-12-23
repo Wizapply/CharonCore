@@ -1462,7 +1462,7 @@ int run(int argc, char** argv) {
                 win->lastY = e.y;
                 if (dx == 0.0 && dy == 0.0) return;
                 // ブラウザと同じくマウスの生の入力として送る（何に使うかはサーバーが決める =
-                // シミュレート中はシーンのイベントアセット。既定の camera_control は左 = 回す、
+                // シーンのイベントアセットが受ければそれ、無ければ組み込みの操作で左 = 回す、
                 // 右 / 中 = 平行移動）。ボタンの番号は GStreamer の 1 / 2 / 3 → 0 / 1 / 2。
                 post({{"cmd", "mouse"}, {"type", "drag"}, {"button", win->dragButton - 1},
                       {"ctrl", ctrl}, {"shift", e.shift}, {"alt", alt},

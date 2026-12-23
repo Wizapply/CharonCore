@@ -54,7 +54,6 @@
     <!-- カメラ追従（Camera 1）: 共通イベント。代理のボディの姿勢（車体のノードに
          当てはめた姿勢）を追うので、剛体の車と同じイベントがそのまま使える。 -->
     <event name="follow_car" file="events/follow_car.xml"/>
-    <event name="camera_control" file="events/camera_control.xml"/>
     <!-- ノード＆ビーム構造の雛形（グローバル = assets/nodebeams/softcar.xml）。 -->
     <nodebeam name="softcar" file="nodebeams/softcar.xml"/>
   </asset>
@@ -99,6 +98,5 @@
   <events>
     <event name="pickup"/>
     <event name="pickup_touch"/>
-    <event name="camera_control"/>
   </events>
 </wizengine>

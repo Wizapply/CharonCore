@@ -39,7 +39,6 @@
       <wire from="7" to="9"/>
       <wire from="8" to="9"/>
     </event>
-    <event name="camera_control" file="events/camera_control.xml"/>
   </asset>
   <worldbody>
     <ground size="10" visual="8" texture="textures/ground.png" tile="2" rgba="1 1 1 1"/>
@@ -77,6 +76,5 @@
     <event name="pickup"/>
     <event name="pickup_touch"/>
     <event name="stage1_flow"/>
-    <event name="camera_control"/>
   </events>
 </wizengine>

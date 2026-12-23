@@ -671,7 +671,7 @@ HEADER = """フェアレディ Z（RZ34、9AT）相当の車: エンジン → A
      （ローンチコントロール = 2 秒ブレーキを踏んだままアクセル全開で回転を launch_rpm に保ってから発進。
      「cruise_kmh でフルブレーキ」を入れると、その車速でフルブレーキして止まる）/ 一定速 /
      定常円旋回 の自動運転もできる。カメラ: Camera 1 = 車の後ろを追う（follow_car）、
-     Camera 2 = 車に付いて回る（マウスで回り込める）。
+     Camera 2 = 車に付いて回る（矢印キーで回り込める。マウスで回すなら camera_control を付ける）。
 
      物理は v6_engine.xml と同じ 240 Hz × 16 サブステップ = 3840 Hz（6800 rpm のクランク）。
      反復回数は 80（50 だとスピンのような大きな力のときにソルバが収束しきらず、車輪が振動して
@@ -741,9 +741,8 @@ def build_xml(car):
     for n in CORNERS:
         for k in corners[n].frames():
             mesh_prefab(f"{k}_{n}", f"rz_{k}_{n}")
-    sub(asset, "event", name="camera_control", file="events/camera_control.xml")
     sub(asset, "event", name="follow_car", file="events/follow_car.xml")
-    # 車に付いて回るカメラ（Camera 2）。方位はマウスのまま（後ろへ回るは繋いでいない）
+    # 車に付いて回るカメラ（Camera 2）。方位は決めない（後ろへ回るは繋いでいない）
     ev = sub(asset, "event", name="orbit_car")
     sub(ev, "node", id="1", type="onUpdate", pos="40 60")
     sub(ev, "node", id="2", type="cameraLookAt", pos="300 20", target="2", other="-1",
@@ -894,8 +893,7 @@ def build_xml(car):
             joint(f"hs_slide_{n}", "slide", f"hs_out_{n}", f"hs_in_{n}", 0.5 * (hi + ho), hd)
             joint(f"hs_outer_{n}", "ball", f"hs_out_{n}", f"upright_{n}", ho, hd)
 
-    ev = sub(root, "events")
-    sub(ev, "event", name="camera_control")
+    sub(root, "events")  # 空の節 = 既定の掴み（pickup）も付けない
 
     # ---- 制御
     ctl = sub(root, "control")

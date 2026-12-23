@@ -500,7 +500,6 @@
     <prefab name="hs_out_rr">
       <part name="hs_out_rr" type="mesh" mesh="m3_hs_out_rr" size="1 1 1" />
     </prefab>
-    <event name="camera_control" file="events/camera_control.xml" />
     <event name="follow_car" file="events/follow_car.xml" />
     <event name="orbit_car">
       <node id="1" type="onUpdate" pos="40 60" />
@@ -885,9 +884,7 @@
     <joint name="hs_slide_rr" type="slide" body1="hs_out_rr" body2="hs_in_rr" anchor="0.4225 0.31831 1.4375" axis="1 0 0" />
     <joint name="hs_outer_rr" type="ball" body1="hs_out_rr" body2="upright_rr" anchor="0.685 0.31831 1.4375" axis="1 0 0" />
   </equality>
-  <events>
-    <event name="camera_control" />
-  </events>
+  <events />
   <control>
     <controller formula="driver" period="0" />
     <controller formula="powertrain" period="0" />

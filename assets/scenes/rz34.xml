@@ -48,7 +48,7 @@
      （ローンチコントロール = 2 秒ブレーキを踏んだままアクセル全開で回転を launch_rpm に保ってから発進。
      「cruise_kmh でフルブレーキ」を入れると、その車速でフルブレーキして止まる）/ 一定速 /
      定常円旋回 の自動運転もできる。カメラ: Camera 1 = 車の後ろを追う（follow_car）、
-     Camera 2 = 車に付いて回る（マウスで回り込める）。
+     Camera 2 = 車に付いて回る（矢印キーで回り込める。マウスで回すなら camera_control を付ける）。
 
      物理は v6_engine.xml と同じ 240 Hz × 16 サブステップ = 3840 Hz（6800 rpm のクランク）。
      反復回数は 80（50 だとスピンのような大きな力のときにソルバが収束しきらず、車輪が振動して
@@ -590,7 +590,6 @@
     <prefab name="hs_out_rr">
       <part name="mesh" type="mesh" mesh="rz_hs_out_rr" size="1 1 1" />
     </prefab>
-    <event name="camera_control" file="events/camera_control.xml" />
     <event name="follow_car" file="events/follow_car.xml" />
     <event name="orbit_car">
       <node id="1" type="onUpdate" pos="40 60" />
@@ -1047,9 +1046,7 @@
     <joint name="hs_slide_rr" type="slide" body1="hs_out_rr" body2="hs_in_rr" anchor="0.4175 0.32293 1.275" axis="1 0 0" />
     <joint name="hs_outer_rr" type="ball" body1="hs_out_rr" body2="upright_rr" anchor="0.695 0.32293 1.275" axis="1 0 0" />
   </equality>
-  <events>
-    <event name="camera_control" />
-  </events>
+  <events />
   <control>
     <controller formula="driver" period="0" />
     <controller formula="valvetrain" period="0" />

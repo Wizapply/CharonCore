@@ -316,7 +316,6 @@ def build_xml(car):
     for n in CORNERS:
         for k in corners[n].frames():
             mesh_prefab(f"{k}_{n}", f"{k}_{n}")
-    sub(asset, "event", name="camera_control", file="events/camera_control.xml")
     sub(asset, "event", name="follow_car", file="events/follow_car.xml")
     ev = sub(asset, "event", name="orbit_car")
     sub(ev, "node", id="1", type="onUpdate", pos="40 60")
@@ -429,7 +428,7 @@ def build_xml(car):
         joint(f"hs_slide_{n}", "slide", f"hs_out_{n}", f"hs_in_{n}", 0.5 * (hi + ho), hd)
         joint(f"hs_outer_{n}", "ball", f"hs_out_{n}", f"upright_{n}", ho, hd)
 
-    sub(sub(root, "events"), "event", name="camera_control")
+    sub(root, "events")  # 空の節 = 既定の掴み（pickup）も付けない
     ctl = sub(root, "control")
     for f in ("driver", "powertrain", "chassis"):
         sub(ctl, "controller", formula=f, period="0")

@@ -1282,8 +1282,8 @@ enum class NodeKind {
     // ---- マウスの入力（シミュレート中。どのカメラのページから来たかが文脈に乗る）。
     // ブラウザと Window の窓が送る `mouse` コマンドから、**INPUT スレッドがその場で**
     // 評価する（物理のステップを待たない = 一時停止中も効き、遅れも組み込みの操作と同じ。
-    // Scene::runInputEvents）。エディタモードではイベントを通らず組み込みの操作
-    // （CameraControlComponent）。左ドラッグ（Ctrl 無し）は物を掴む方（OnGrab）で、ここへは
+    // Scene::runInputEvents）。エディタモードと、シミュレート中のエディタカメラではイベントを
+    // 通らず組み込みの操作（CameraControlComponent）。左ドラッグ（Ctrl 無し）は物を掴む方（OnGrab）で、ここへは
     // 来ない。text = 押していなければならない修飾キー（"ctrl" / "shift" / "alt" を + で
     // つなぐ。空 = 問わない）。
     OnMouseDrag,  // ドラッグした（element = ボタン "left" / "middle" / "right"、空 = どれでも）

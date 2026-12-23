@@ -163,12 +163,13 @@ PhysicsWorld.step(dt)
   （位置 = 視点ごと平行移動、回転 = pitch/yaw ⇄ elevation/azimuth。
   `Scene::cameraEditPose` が唯一の定義で、UI の数字・ギズモ・camera.set が
   揃う。ロールは無い）。**寄れるのは注視点から 10 cm まで**（`CameraObject::Config::
-  minRadius`、以前の 2 m ではエンジンの部品に寄れなかった）。**エディタのホイールは
+  minRadius`、以前の 2 m ではエンジンの部品に寄れなかった）。**ホイールは
   前進（`CameraObject::dolly`）**: 距離 1 m（`dollyStepRadius`）までは従来の倍率
   （1 刻み = 距離 × e^0.12）、それより近くても 1 m のときと同じ歩幅（約 11 cm）で進み、
   10 cm を切るぶんは注視点ごと視線の向きへ押す = 寄るほど鈍くならず、止まらずに
-  前へ進む。パンの速さも同じ 1 m を下限に見る。シミュレートのイベントの CameraZoom は
-  従来の倍率のまま（`zoom`）。near クリップは
+  前へ進む。パンの速さも同じ 1 m を下限に見る。シミュレートのイベントの CameraZoom も
+  同じ `dolly`（以前は倍率だけの `zoom` で、寄るほど鈍くなって注視点の手前で止まり、エディタと
+  動きが違った）。near クリップは
   `Renderer::setCamera` が注視点までの距離の 1/10（0.5 cm〜10 cm）に縮める =
   寄っても手前が切れない（深度は逆 Z の float なので near を小さくしても精度は
   落ちない）。**選択は EditorState の editorSel（atomic）**で、
@@ -2491,8 +2492,8 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
   ブラウザと同じ正規化座標に直す。引き寄せるのはイベントアセット = 既定の pickup）、
   Ctrl + 左ドラッグ = orbit、Ctrl + 右 / 中ドラッグ = pan、Ctrl + ホイール = zoom（窓には
   スクロールするページが無いので Ctrl 無しのホイールも zoom。どれもブラウザと同じ `mouse` の
-  生の入力として送り、シミュレート中に実際に動かすのはイベントアセット = 既定の
-  camera_control。下の「イベントアセット」の章。ホイールは 1 刻み = 100 px。
+  生の入力として送り、イベントアセットに受けるトリガーがあればそれ、無ければ組み込みの操作で
+  動かす。下の「イベントアセット」の章。ホイールは 1 刻み = 100 px。
   Windows の d3d11 / d3d12 シンクは WM_MOUSEWHEEL の値をそのまま渡す =
   1 刻み 120 なので 120 で割る。割らずに使っていたときは 1 刻みで最小 / 最大まで飛んだ）、何も押していない間は
   hover（14 Hz）、W / S / A / D・Space = drive（変わったときだけ。Ctrl 付きは送らない。
@@ -4663,7 +4664,7 @@ Inspector の切り替えと `/scene.xml` の往復・型違いの値は無視�
 2 倍になる）。掴みの種類は `pick` / `drag` の `touch`（BoxController の `setPointer(x, y, touch)` →
 `PointerGrab::touch`）、手は `PointerGrab::hand`。ノードエディタの OnGrab に「入力」（マウス /
 タッチ / 手）のチェック。知らない名前だけの source は warnings。イベントの節を持たない文書と
-全消し（`edit.clear`）は `Scene::resetEventsToDefaults()` が pickup・pickup_touch・camera_control を
+全消し（`edit.clear`）は `Scene::resetEventsToDefaults()` が pickup・pickup_touch を
 作って付ける（ライトを 1 灯も書かない文書が初期構成で開くのと同じ扱い）。同梱のシーンも pickup の
 隣に pickup_touch を持つ。source の無い古い pickup だけのシーンはタッチも pickup が引く（そこへ
 pickup_touch を足すときは pickup に `source="mouse|hand"` を書く）。確認（Windows 実機の web モード）:
@@ -4674,24 +4675,28 @@ pickup_touch を足すときは pickup に `source="mouse|hand"` を書く）。
 スワイプでは画面が動かない（いずれも adb の input motionevent で）。PC 版ビューアの窓（xr_gallery）: 左ドラッグでティーポットを掴んで持ち上げる・空振りの左ドラッグで
 向きが変わらない・右ドラッグで見回す（PostMessage でマウスを送って）。
 
-**シミュレート中のカメラのマウス操作も焼き込んでいない**（エディタモードは組み込み =
-配置作業の道具なのでスクリプトに左右させない）。ブラウザ（app.js）と Window の窓
+**カメラのマウス操作は、エディタカメラが組み込み・シミュレート中の他のカメラはイベント**
+（`CameraControlComponent::routeInput` が唯一の振り分け）: エディタモードの全カメラと、
+シミュレート中のエディタカメラ（`scene.editorCamera`）は組み込みの操作でイベントを通らない。
+シミュレート中の他のカメラは**イベントを付けたシーンだけ**動く（付いていなければ動かない =
+作者が決めた画角のまま。以前は全カメラが既定で付く `camera_control` で動いていた）。エディタの
+無い起動（Window / XR モード）は、イベントのトリガーが受ければそれ、受けなければ組み込み
+（窓が見回せなくならないように）。ブラウザ（app.js）と Window の窓
 （main.cpp）は、カメラのドラッグとホイールを**マウスの生の入力** `mouse {type: drag|wheel,
 button 0 左 / 1 中 / 2 右, ctrl, shift, alt, dx, dy}`（px。ホイールは 1 刻み = 100 px の縦の
 移動で手前へ回すと正、タッチの 2 本指 = 右ドラッグ、ピンチ = ホイール、何も掴まなかった
 1 本指 = 左ドラッグ）として送るだけで、何に使うかはサーバーが決める
-（`CameraControlComponent`、Scene.cpp）: エディタは組み込みの操作（左 = 回す・右 / 中 =
-平行移動・ホイール = 寄る）、シミュレートは `Scene::runInputEvents` が付いているアセットの
+（`CameraControlComponent`、Scene.cpp）: 組み込みの操作は左 = 回す・右 / 中 =
+平行移動・ホイール = 寄る、イベントは `Scene::runInputEvents` が付いているアセットの
 **トリガー OnMouseDrag（🖱 ドラッグしたら。`button` = left / middle / right、空 = どれでも）/
 OnWheel（🛞 ホイールを回したら）**（どちらも `keys` = 押していなければならない修飾キー
 "ctrl+shift" など、空 = 問わない。NodeDesc では element / text）へ流し、繋いだ**アクション
 CameraRotate / CameraPan / CameraZoom**（入力の量でカメラを動かす。target = カメラ番号、
 -1 = 操作したページのカメラ。`scale` = 感度の倍率、0 = 1 倍・負 = 逆向き。量の換算は
 組み込みと同じ 1 px = 0.005 rad・px のまま・1 刻み = 距離 ×e^0.12 = `kInputRotateRadPerPx` /
-`kInputZoomPerNotch`）を動かす。既定は `camera_control`（左ドラッグ → 回す、右 / 中 → 平行
-移動、ホイール → 寄る）で、`resetEventsToDefaults` が pickup と一緒に作って付け、同梱シーンは
-共通イベント `assets/events/camera_control.xml` を参照する（外せばシミュレート中はカメラが
-マウスで動かない）。**入力のトリガーは INPUT スレッドがその場で評価する**（物理のステップを
+`kInputZoomPerNotch`）を動かす。組み込みと同じ割り当て（左ドラッグ → 回す、右 / 中 → 平行
+移動、ホイール → 寄る）の共通イベント `assets/events/camera_control.xml` があり、**新規シーンにも
+同梱シーンにも付けていない** = 要るシーンでユーザーが付ける。**入力のトリガーは INPUT スレッドがその場で評価する**（物理のステップを
 待たない = 一時停止中も効き、遅れも組み込みと同じ）ので、一覧は `graphRt_`（PHYSICS 専用）と
 別の写し `inputGraph_`（graphVersion が変わったら取り直す）を持ち、**繋いだ先で動くのは
 カメラの入力アクションだけ**（他のアクションは物理の状態を触るので繋いでも何もしない）。
@@ -5582,10 +5587,10 @@ tune=zerolatency ! rtph264pay ! udpsink host=127.0.0.1 port=5000` に置き換�
 - 済: イベントアセット（Node-RED 風のノードエディタ。衝突・開始・タイマー・
   掴みのトリガーと、色・力・固定・引き寄せ・ライト・カメラ注視のアクション。
   ノードは名前付きアセットにまとめ、オブジェクト / シーン全体に何本でも
-  付けられる。マウスで掴んだ物を動かすのも既定アセット `pickup` の仕事、シミュレート中の
-  カメラのマウス操作も既定アセット `camera_control`（ドラッグ・ホイールのトリガーと、入力の
-  量でカメラを動かすアクション）の仕事で、エンジンには焼き込んでいない（エディタモードの
-  カメラ操作は組み込み）。シーンの切り替え（LoadScene。暗転のフェードの有無・秒数・色を
+  付けられる。マウスで掴んだ物を動かすのは既定アセット `pickup` の仕事、シミュレート中に
+  エディタカメラ以外をマウスで動かすのは共通イベント `camera_control`（ドラッグ・ホイールの
+  トリガーと、入力の量でカメラを動かすアクション）の仕事で、要るシーンだけが付ける
+  （エディタカメラの操作は組み込み）。シーンの切り替え（LoadScene。暗転のフェードの有無・秒数・色を
   選べる。止める・Reset で元のシーンへ戻る）もアクションの 1 つ。上の「イベントアセット」の章を参照）。
 - 済: フォトリアル描画（シーン文書の `<visual>` = 影 PCSS / MSAA / TAA /
   AO / ブルーム / スクリーン空間反射 / 被写界深度 / ビネット・物理カメラの

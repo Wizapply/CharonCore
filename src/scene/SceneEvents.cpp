@@ -152,45 +152,16 @@ ed::EventAssetDesc defaultPickupAsset(const char* name, const char* source) {
     return a;
 }
 
-// 既定のカメラ操作スクリプト（シミュレート中）。左ドラッグ = 回す、右 / 中ドラッグ =
-// 平行移動、ホイール = 寄る / 離れる。ブラウザも Window の窓も、カメラのドラッグは Ctrl を
-// 押している間だけ送る（Ctrl 無しの左ドラッグは物を掴む）ので、ここでは修飾キーを問わない
-// （タッチの 1 本指・2 本指も同じトリガーに来る）。カメラは書かない（target = -1）=
-// 入力が来たページのカメラ。エディタモードはこのアセットを通らず組み込みの操作。
-ed::EventAssetDesc defaultCameraControlAsset() {
-    ed::EventAssetDesc a;
-    a.name = kCameraEventAsset;
-    auto node = [&a](int id, ed::NodeKind kind, double x, double y,
-                     const char* button) {
-        ed::NodeDesc n;
-        n.id = id;
-        n.kind = kind;
-        n.x = x;
-        n.y = y;
-        n.element = button;
-        a.nodes.push_back(n);
-    };
-    node(1, ed::NodeKind::OnMouseDrag, 40.0, 40.0, "left");
-    node(2, ed::NodeKind::CameraRotate, 320.0, 40.0, "");
-    node(3, ed::NodeKind::OnMouseDrag, 40.0, 160.0, "right");
-    node(4, ed::NodeKind::OnMouseDrag, 40.0, 260.0, "middle");
-    node(5, ed::NodeKind::CameraPan, 320.0, 200.0, "");
-    node(6, ed::NodeKind::OnWheel, 40.0, 380.0, "");
-    node(7, ed::NodeKind::CameraZoom, 320.0, 380.0, "");
-    a.wires = {{1, 2}, {3, 5}, {4, 5}, {6, 7}};
-    return a;
-}
-
 }  // namespace
 
 void Scene::resetEventsToDefaults() {
     std::vector<ed::EventAssetDesc> assets;
     assets.push_back(defaultPickupAsset(kMouseEventAsset, "mouse|hand"));
     assets.push_back(defaultPickupAsset(kTouchEventAsset, "touch"));
-    assets.push_back(defaultCameraControlAsset());
+    // カメラのマウス操作（camera_control）は付けない: エディタカメラは組み込みで動き、他の
+    // カメラをシミュレート中に動かしたいシーンだけが自分で付ける（CameraControlComponent）。
     editor_.setEventAssets(std::move(assets),
-                           std::vector<std::string>{kMouseEventAsset, kTouchEventAsset,
-                                                    kCameraEventAsset});
+                           std::vector<std::string>{kMouseEventAsset, kTouchEventAsset});
     // オブジェクト側の付け先も落とす（アセットが総取っ替えになったので、
     // 残っていると存在しない名前を指し続ける）。
     {
@@ -616,7 +587,8 @@ bool Scene::runInputEvents(std::size_t camIndex, const InputEvent& ev) {
                             break;
                         case ed::NodeKind::CameraZoom:
                             // 縦の移動量を刻み数に直す（ホイールは 1 刻み = kWheelPxPerNotch）。
-                            cam.zoom(ev.dy / kWheelPxPerNotch * ed::kInputZoomPerNotch * k);
+                            // エディタの組み込みの操作と同じ前進（dolly）= 寄っても鈍くならない。
+                            cam.dolly(ev.dy / kWheelPxPerNotch * ed::kInputZoomPerNotch * k);
                             break;
                         default:
                             break;

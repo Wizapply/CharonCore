@@ -370,8 +370,6 @@ def build_xml(d, formula_text):
         a(f'    <prefab name="{name}">')
         L.extend(parts)
         a('    </prefab>')
-    # シミュレート中のカメラのマウス操作（共通イベント。エンジンは持たない）。
-    a('    <event name="camera_control" file="events/camera_control.xml"/>')
     a('  </asset>')
     a('  <worldbody>')
     a('    <environment hdr="env/engine_studio.hdr" intensity="22000" skybox="false"/>')
@@ -451,9 +449,7 @@ def build_xml(d, formula_text):
     for j in J:
         a("    " + j)
     a('  </equality>')
-    a('  <events>')
-    a('    <event name="camera_control"/>')
-    a('  </events>')
+    a('  <events/>')  # 空の節 = 既定の掴み（pickup）も付けない
     a('  <control>')
     a('    <controller formula="rig" period="0"/>')
     a('    <param name="mode" value="1" min="0" max="3" step="1" label="加振のしかた" options="静置|段差|正弦掃引|正弦"/>')

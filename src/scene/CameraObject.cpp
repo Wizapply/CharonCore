@@ -59,17 +59,9 @@ void CameraObject::pan(double dxPixels, double dyPixels) {
     tz_.store(tz_.load() + (-dxPixels * rz + dyPixels * uz) * k);
 }
 
-void CameraObject::zoom(double wheelDelta) {
-    // Exponential: every wheel notch scales the distance by the same factor.
-    double r = radius_.load() * std::exp(wheelDelta);
-    if (r < cfg_.minRadius) r = cfg_.minRadius;
-    if (r > cfg_.maxRadius) r = cfg_.maxRadius;
-    radius_.store(r);
-}
-
 void CameraObject::dolly(double wheelDelta) {
     if (!std::isfinite(wheelDelta) || wheelDelta == 0.0) return;
-    // 距離が dollyStepRadius 以上なら zoom と同じ（r × e^d）。それより近いときは
+    // 距離が dollyStepRadius 以上なら 1 刻みで同じ倍率（r × e^d）。それより近いときは
     // その距離にいるときと同じ歩幅で進む（倍率で縮めると寄るほど鈍くなるため）。
     const double r = radius_.load();
     const double base = std::max(r, cfg_.dollyStepRadius);
@@ -95,7 +87,7 @@ void CameraObject::dolly(double wheelDelta) {
 void CameraObject::setPose(double azimuthRad, double elevationRad,
                            double radiusMetres) {
     azim_.store(azimuthRad);
-    // 既存の操作（orbit / zoom）と同じ制限を通す。エディタの数値入力や
+    // 既存の操作（orbit / dolly）と同じ制限を通す。エディタの数値入力や
     // ギズモから来た値でも、真上を跨いで裏返ったりはしない。
     double e = elevationRad;
     if (e > cfg_.maxElevation) e = cfg_.maxElevation;

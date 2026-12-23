@@ -22,12 +22,15 @@ std::string sceneLabel(const std::string& sceneFile) {
 }
 
 // ページのカメラ操作。ブラウザと Window の窓はマウスの生の入力（`mouse`）を送るだけで、
-// それを何に使うかはモードで決まる:
-//   * エディタ … 組み込みの操作（左ドラッグ = 回す、右 / 中 = 平行移動、ホイール = 寄る）。
-//     配置作業の道具なので、シーンのスクリプトに左右させない。
-//   * シミュレート … シーンのイベントアセットの OnMouseDrag / OnWheel へ流す
-//     （Scene::runInputEvents。既定は camera_control）。外せばカメラは動かない =
-//     掴んだ物を引き寄せる pickup と同じ整理。
+// それを何に使うかはモードとカメラで決まる（routeInput）:
+//   * エディタ … どのカメラも組み込みの操作（左ドラッグ = 回す、右 / 中 = 平行移動、
+//     ホイール = 寄る）。配置作業の道具なので、シーンのスクリプトに左右させない。
+//   * シミュレートのエディタカメラ … 同じ組み込みの操作（イベントは通さない）。
+//   * シミュレートの他のカメラ … シーンのイベントアセットの OnMouseDrag / OnWheel へ流す
+//     （Scene::runInputEvents）。**付いていなければ動かない** = シーンの作者が決めた画角の
+//     まま。動かしたいシーンは共通イベント camera_control を付ける。
+//   * エディタの無い起動（Window / XR モード）… 付いていればイベント、受けるトリガーが
+//     無ければ組み込みの操作（エディタカメラが無いので、窓が見回せなくなるのを防ぐ）。
 // 矢印キー（`camera`）はどちらのモードでも組み込み。
 //
 // /input は誰でも叩けるので、どのコマンドも型を信じない（jsonNumber / jsonInt /
@@ -109,14 +112,15 @@ public:
                 scene.camera(cam).xrLook(-ev.dx * ed::kInputRotateRadPerPx,
                                          -ev.dy * ed::kInputRotateRadPerPx);
             }
-        } else if (scene.mode() == ed::AppMode::Editor) {
+        } else if (scene.mode() == ed::AppMode::Editor ||
+                   (scene.editorEnabled() && cam == scene.editorCamera())) {
             applyBuiltin(scene.camera(cam), ev);
-        } else {
-            scene.runInputEvents(cam, ev);
+        } else if (!scene.runInputEvents(cam, ev) && !scene.editorEnabled()) {
+            applyBuiltin(scene.camera(cam), ev);
         }
     }
 
-    // エディタの組み込みの操作。量の換算はイベントのカメラのアクションと同じ値
+    // 組み込みの操作。量の換算はイベントのカメラのアクションと同じ値
     // （エディタとシミュレートで手触りを揃える）。
     static void applyBuiltin(CameraObject& c, const Scene::InputEvent& ev) {
         namespace ed = wizengine::editor;
@@ -186,9 +190,8 @@ public:
                 // start of the gesture, so the decision is made here.
                 // With a mouse there is no such problem - Ctrl+drag is the
                 // camera and a plain drag that hits nothing does nothing.
-                // 移動量は px に直して左ドラッグと同じ入力として扱う（エディタは組み込み、
-                // シミュレートはイベントの OnMouseDrag = 既定の camera_control が回す）。
-                // XR カメラなら見回し。流し先と量の上限はマウスと同じ 1 か所。
+                // 移動量は px に直して左ドラッグと同じ入力として扱う。流し先（組み込みか
+                // イベントか・XR カメラの見回し）と量の上限はマウスと同じ 1 か所。
                 Scene::InputEvent ev;
                 ev.button = 0;
                 ev.dx = (x - lastPointer_[cam].x) * kTouchPxPerNdc;
