@@ -1901,6 +1901,7 @@ int run(int argc, char** argv) {
         }
         if (endpoints.empty() && windows.empty()) scene.camera(0).applyTo(renderer);
         const auto renderStart = std::chrono::steady_clock::now();
+        bool drewView = false;  // この周にどれかのビューを描いたか
         // XR モードのミラーの窓は HMD のリフレッシュ（90 Hz など）ではなく video.fps で描く。
         bool drawWindows = true;
         if (xrPaced) {
@@ -1924,6 +1925,7 @@ int run(int argc, char** argv) {
                 // 間は HMD に合わせるので渡さない）。
                 const bool earWindow = audioOut && !xrPaced && w.cam == earCam;
                 const std::size_t view = w.view;
+                drewView = true;
                 renderer.renderFrame(w.view, [&, vs, earWindow, view](const uint8_t* data,
                                                                       size_t size) {
                     if (earWindow) audioOut->setVideoLatency(0, renderer.readbackLatency(view));
@@ -1931,6 +1933,7 @@ int run(int argc, char** argv) {
                 });
             }
         } else if (endpoints.empty()) {
+            drewView = true;
             renderer.renderFrame([&](const uint8_t* data, size_t size) {
                 pushFrame(data, size);
             });
@@ -1973,6 +1976,7 @@ int run(int argc, char** argv) {
                     af.paused = tuning.paused.load();
                     audioOut->submit(camIdx, std::move(af));
                 }
+                drewView = true;
                 renderer.renderFrame(ep->viewIndex,
                                      [&](const uint8_t* data, size_t size) {
                                          // 描いてから押し込むまでの遅れ = 音をずらす量。
@@ -1984,6 +1988,9 @@ int run(int argc, char** argv) {
                                      });
             }
         }
+        // 何も描かなかった周も、積んだバッファの更新は渡す（idleWhenUnwatched = false で視聴者が
+        // いないときなど。溜め続けると落ちる）。HMD が走っている間は目の描画が渡している。
+        if (!drewView && !xrPaced) renderer.skipFrame();
         // XR: ミラーの窓の描画（ドライバのスレッドの vkQueueSubmit）が次の xrWaitFrame /
         // xrBeginFrame と重ならないように、ここで終わりまで待つ。OpenXR の Vulkan はキューの
         // 排他をアプリに求める（ランタイムが同じキューへ提出する）。

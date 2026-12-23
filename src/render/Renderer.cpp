@@ -555,6 +555,10 @@ void Renderer::renderFrame(
     renderer_->endFrame();
 }
 
+void Renderer::skipFrame() {
+    if (renderer_) renderer_->skipFrame();
+}
+
 void Renderer::finishPendingReadbacks() {
     if (!engine_) return;
     engine_->flushAndWait();  // shutdown only: every callback has now fired

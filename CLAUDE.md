@@ -5274,6 +5274,10 @@ third_parties/   サブモジュール（Chrono, Eigen, Blaze, Thrust, LuaJIT, j
   ポーリングのみ、物理スレッドも停止（アキュムレータもクリアするので復帰時に一気に進まない）。
   WebRTC のパイプラインは視聴者離脱時に破棄済みなのでエンコードも止まる。window/stream/rtsp
   モードは常時動作。
+  **1 つも描かなかった周は `Renderer::skipFrame` を呼ぶ**（main.cpp）: `applyToRenderer` は毎周
+  バッファの更新（ソフト形状・線・粒子・UI）を Filament の命令バッファ（3 MB）へ積み、それを
+  ドライバのスレッドへ渡すのは renderFrame なので、`idleWhenUnwatched = false` で視聴者がいない
+  まま回すと溢れて 10〜20 秒で落ちた（RZ34 / Model 3 = ソフトタイヤの更新が大きい）。
 - 物理スレッドは**壁時計駆動の固定タイムステップ**（アキュムレータ方式）。経過した実時間
   ぶんだけ dt 単位で進め、遅れは次のパスで取り戻す。取り戻せる上限は `kMaxCatchUp`（4）で、
   超えたぶんは捨てる＝その間はスローモーションになる。実時間との比は `/stats` の

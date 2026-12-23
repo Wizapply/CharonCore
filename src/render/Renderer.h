@@ -595,6 +595,12 @@ public:
         return viewIndex < views_.size() ? views_[viewIndex].lastLatency : 0.0;
     }
 
+    // どのビューも描かなかった周に呼ぶ（視聴者がいない・どのカメラもまだ描く番でない）。
+    // applyToRenderer は毎周バッファの更新（ソフト形状・線・粒子・UI）を命令バッファ
+    // （3 MB）へ積むが、それを描画のスレッドへ渡すのは renderFrame なので、描かないまま
+    // 回ると溢れてプロセスごと落ちる。
+    void skipFrame();
+
     // Blocks until every in-flight readback has completed. Only needed at
     // shutdown, so no buffer is freed while the GPU still owns it.
     void finishPendingReadbacks();
