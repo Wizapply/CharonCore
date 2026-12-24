@@ -336,6 +336,10 @@ void PluginWorld::setBodyEnabled(std::size_t id, bool enabled) {
 void PluginWorld::setBodyKinematic(std::size_t id, bool kinematic) {
     if (id != kInvalidId) w_->setBodyKinematic(id, kinematic);
 }
+bool PluginWorld::scaleTriangleMesh(std::size_t id, double scale, bool scaleMass) {
+    if (id == kInvalidId || !(scale > 0.0)) return false;
+    return w_->scaleTriangleMesh(id, scale, scaleMass);
+}
 double PluginWorld::bodyMass(std::size_t id) const { return w_->bodyMass(id); }
 
 chrono::ChVector3d PluginWorld::bodyVelocity(std::size_t id) const {

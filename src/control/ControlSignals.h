@@ -240,6 +240,7 @@ enum class Quantity {
     // アクチュエータ
     Target, Enabled,
     Fx, Fy, Fz, Tx, Ty, Tz, LFx, LFy, LFz, LTx, LTy, LTz,
+    MeshScale,  // body:<名前>.meshscale（三角メッシュの当たりの形の倍率、約束 v45）
     Throttle, Brake, Steer, Handbrake,
     EmitRate,
     AudioPlay, AudioTrigger, AudioVolume, AudioPitch,

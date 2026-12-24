@@ -57,6 +57,17 @@ bool PhysicsWorld::bodyKinematic(std::size_t id) const {
     return p_->kinematic.count(id) > 0;
 }
 
+bool PhysicsWorld::scaleTriangleMesh(std::size_t id, double scale, bool scaleMass) {
+    if (plugin_) return plugin_->scaleTriangleMesh(id, scale, scaleMass);
+    // 組み込みの物理は当たりの形を作り直せない（1 度だけ知らせる）。
+    static bool warned = false;
+    if (!warned) {
+        warned = true;
+        LOGW("physics", "meshscale is not supported by the built-in physics (body %zu keeps its shape)", id);
+    }
+    return false;
+}
+
 void PhysicsWorld::setBodyEnabled(std::size_t id, bool enabled) {
     if (plugin_) {
         // 状態が同じなら呼ばない（開始・Reset で全ボディに文書の値を渡すので）。

@@ -319,6 +319,11 @@ public:
     void setBodyEnabled(std::size_t id, bool enabled);
     bool bodyEnabled(std::size_t id) const;
 
+    // 三角メッシュ（addTriangleMesh）の当たりの形を作ったときの頂点の scale 倍にする（物理
+    // プラグインの約束 v45。制御器の body:<名前>.meshscale）。scaleMass なら密度を保つ（質量 scale^3 倍）。
+    // プラグインはそのまま中継する。組み込みの Chrono は形を作り直さない（false と 1 度の警告）。
+    bool scaleTriangleMesh(std::size_t id, double scale, bool scaleMass);
+
     // 削除相当。固定して地面のはるか下へ退避させ、Core では当たり判定も切って
     // 系から外す（RemoveBody）。Multicore は退避だけ（当たり判定のフラグも
     // 触らない）。どちらも番号は詰めず、ChBody のオブジェクトは名簿に残す。

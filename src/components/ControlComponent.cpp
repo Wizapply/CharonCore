@@ -1279,6 +1279,18 @@ void ControlComponent::applyOutputs(Scene& scene, Runtime& rt, double dt) {
                         b.lastApplied = v;
                         break;
                     }
+                    case ctl::Quantity::MeshScale: {
+                        // 三角メッシュの当たりの形の倍率（約束 v45）。密度を保つ（質量は倍率の 3 乗）。
+                        // 同じ値は渡し直さない。0 以下は無視する。
+                        if (!(v > 0.0)) break;
+                        if (b.applied && b.lastApplied == v) break;
+                        GameObject& o = scene.object(std::size_t(b.object));
+                        if (!o.alive || o.physId == GameObject::kInvalidId) break;
+                        if (physics.scaleTriangleMesh(o.physId, v, true)) o.meshScale = float(v);
+                        b.applied = true;
+                        b.lastApplied = v;
+                        break;
+                    }
                     default: break;
                 }
                 break;

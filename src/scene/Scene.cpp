@@ -2206,7 +2206,8 @@ void Scene::applyToRenderer() {
                  std::size_t(obj.meshIndex) < meshes_.size())
                     ? float(meshes_[std::size_t(obj.meshIndex)].desc.scale)
                     : 1.0f;
-            s = filament::math::float3{sc};
+            // 制御器で当たりの形の倍率を変えた三角メッシュ（約束 v45）は見た目も同じ倍率で描く。
+            s = filament::math::float3{sc * obj.meshScale};
         } else if (d.shape == ed::ShapeKind::Sphere) {
             s = filament::math::float3{float(d.size.x)};
         } else {
@@ -2222,9 +2223,10 @@ void Scene::applyToRenderer() {
             // 重ねる（hullCenter はボディ座標の m。scale の前に掛ける）。
             const ed::Vec3d& c = obj.hullCenter;
             if (c.x != 0.0 || c.y != 0.0 || c.z != 0.0) {
+                const float ms = obj.meshScale;
                 m = toFilament(poses[k]) *
                     filament::math::mat4f::translation(filament::math::float3{
-                        float(-c.x), float(-c.y), float(-c.z)}) *
+                        float(-c.x) * ms, float(-c.y) * ms, float(-c.z) * ms}) *
                     filament::math::mat4f::scaling(s);
             }
             renderer_.setModelInstanceTransform(obj.renderId, m);
