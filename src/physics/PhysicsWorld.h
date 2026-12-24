@@ -438,6 +438,12 @@ public:
     void setShaftClutchLimits(std::size_t net, const std::vector<double>& limit);
     void setShaftMotorSpeeds(std::size_t net, const std::vector<double>& w);
     void readShaftNetwork(std::size_t net, wizengine::physics::ShaftNetworkState& out) const;
+    // 物理プラグインのシャフト網（約束 v35。Feature::ShaftNetwork を宣言したプラグインだけ）。
+    // 上の Core の網とは別で、1 つだけ（set は置き換え、shafts が空 = 外す）。ジョイントへの
+    // 接続・電気モータはこちらだけが持つ。Core は false。
+    bool supportsPluginShaftNetwork() const;
+    bool setPluginShaftNetwork(const wizengine::physics::ShaftNetworkSpec& spec);
+    bool readPluginShaftNetwork(wizengine::physics::ShaftNetworkState& out) const;
     // 系を作り直すたびに 1 進む（作り直しで消えた物を使い手が知るため）。
     std::uint64_t systemSerial() const { return systemSerial_; }
 

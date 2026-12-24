@@ -64,7 +64,21 @@ struct ShaftNetworkSpec {
         double ratio = 1.0;
     };
 
+    // ヒンジ（Revolute）の相対回転へ結ぶ（約束 v35。物理プラグインだけ）。joint は物理の番号。
+    struct JointLink {
+        int shaft = -1;
+        std::size_t joint = static_cast<std::size_t>(-1);
+    };
+    // 直流の電気モータ（約束 v35。物理プラグインだけ）: L di/dt = V − R i − Ke ω、トルク Kt i。
+    struct ElectricMotor {
+        int shaft = -1;
+        double voltage = 0.0, resistance = 1.0, inductance = 0.0;
+        double torqueConstant = 1.0, emfConstant = 1.0;
+    };
+
     std::vector<Shaft> shafts;
+    std::vector<JointLink> jointLinks;
+    std::vector<ElectricMotor> electricMotors;
     std::vector<Planetary> planetaries;
     std::vector<Clutch> clutches;
     std::vector<Spring> springs;
@@ -81,6 +95,9 @@ struct ShaftNetworkSpec {
 // 直前のステップの結果。トルクは「その軸に掛かる」向き（N·m）。
 struct ShaftNetworkState {
     std::vector<double> w;             // 軸の角速度 (rad/s)
+    std::vector<double> angle;         // 軸の初めからの回転角 (rad)（物理プラグインの網だけ）
+    std::vector<double> motorCurrent;  // 電気モータの電流 (A)（electricMotors の並び）
+    std::vector<double> electricTorque;  // 電気モータが軸に掛けたトルク Kt i (N·m)
     std::vector<double> clutchTorque;  // クラッチが軸 a に掛けたトルク
     std::vector<double> sunTorque;     // 遊星が太陽に掛けたトルク（かみ合いの損失の見積もり）
     std::vector<double> springTorque;  // ばねが軸 b に掛けたトルク

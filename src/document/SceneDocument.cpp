@@ -2313,6 +2313,97 @@ xml::Element eventAssetElement(const EventAssetDesc& a, bool withContents = fals
 // .terrain ファイルが持つので書かない（2 か所に書くと食い違う）。表面は
 // <ground> と同じく全属性を書く（手で値を変えるときに属性名を探さずに済む）。
 // guid は空なら書かない。
+// 1 次元のシャフト網（約束 v35）。<shafts> の子に <shaft name inertia w0>・<gear a b ratio>・
+// <jointlink shaft joint>・<electricmotor shaft voltage resistance inductance torqueconstant
+// emfconstant>。部品どうしは名前で引き、名前の確かめは開始時（Scene::buildShafts）にする。
+xml::Element shaftsElement(const ShaftsDesc& s) {
+    xml::Element e("shafts");
+    for (const auto& sh : s.shafts) {
+        xml::Element c("shaft");
+        c.set("name", sh.name);
+        if (sh.inertia > 0.0) c.setNumber("inertia", sh.inertia, 9);
+        if (sh.w0 != 0.0) c.setNumber("w0", sh.w0, 9);
+        e.append(c);
+    }
+    for (const auto& g : s.gears) {
+        xml::Element c("gear");
+        c.set("a", g.a);
+        c.set("b", g.b);
+        c.setNumber("ratio", g.ratio, 9);
+        e.append(c);
+    }
+    for (const auto& l : s.jointLinks) {
+        xml::Element c("jointlink");
+        c.set("shaft", l.shaft);
+        c.set("joint", l.joint);
+        e.append(c);
+    }
+    for (const auto& m : s.motors) {
+        xml::Element c("electricmotor");
+        c.set("shaft", m.shaft);
+        c.setNumber("voltage", m.voltage, 9);
+        c.setNumber("resistance", m.resistance, 9);
+        c.setNumber("inductance", m.inductance, 9);
+        c.setNumber("torqueconstant", m.torqueConstant, 9);
+        c.setNumber("emfconstant", m.emfConstant, 9);
+        e.append(c);
+    }
+    return e;
+}
+
+ShaftsDesc shaftsFromXml(const xml::Element& e, Warn& warn) {
+    ShaftsDesc s;
+    warnUnknownChildren(e, {"shaft", "gear", "jointlink", "electricmotor"}, "<shafts>", warn);
+    for (const auto& c : e.children()) {
+        if (c.name() == "shaft") {
+            ShaftsDesc::Shaft sh;
+            sh.name = c.attr("name");
+            if (sh.name.empty()) {
+                warn("<shafts><shaft> needs name= - ignored");
+                continue;
+            }
+            sh.inertia = c.number("inertia", 0.0);
+            if (!(sh.inertia > 0.0)) sh.inertia = 0.0;
+            sh.w0 = c.number("w0", 0.0);
+            s.shafts.push_back(sh);
+        } else if (c.name() == "gear") {
+            ShaftsDesc::Gear g;
+            g.a = c.attr("a");
+            g.b = c.attr("b");
+            g.ratio = c.number("ratio", 1.0);
+            if (g.a.empty() || g.b.empty() || g.ratio == 0.0) {
+                warn("<shafts><gear> needs a=, b= and a nonzero ratio= - ignored");
+                continue;
+            }
+            s.gears.push_back(g);
+        } else if (c.name() == "jointlink") {
+            ShaftsDesc::JointLink l;
+            l.shaft = c.attr("shaft");
+            l.joint = c.attr("joint");
+            if (l.shaft.empty() || l.joint.empty()) {
+                warn("<shafts><jointlink> needs shaft= and joint= - ignored");
+                continue;
+            }
+            s.jointLinks.push_back(l);
+        } else if (c.name() == "electricmotor") {
+            ShaftsDesc::ElectricMotor m;
+            m.shaft = c.attr("shaft");
+            m.voltage = c.number("voltage", 0.0);
+            m.resistance = c.number("resistance", 1.0);
+            m.inductance = c.number("inductance", 0.0);
+            m.torqueConstant = c.number("torqueconstant", 1.0);
+            m.emfConstant = c.number("emfconstant", 1.0);
+            if (m.shaft.empty() || !(m.resistance > 0.0) || m.inductance < 0.0) {
+                warn("<shafts><electricmotor> needs shaft=, resistance > 0 and inductance >= 0 - "
+                     "ignored");
+                continue;
+            }
+            s.motors.push_back(m);
+        }
+    }
+    return s;
+}
+
 xml::Element terrainElement(const TerrainDesc& t) {
     xml::Element e("terrain");
     e.set("data", t.data);
@@ -2549,6 +2640,7 @@ xml::Element toXml(const SceneDocument& doc) {
         for (const auto& j : doc.joints) eq.append(jointElement(j, doc.bodies));
         root.append(std::move(eq));
     }
+    if (!doc.shafts.empty()) root.append(shaftsElement(doc.shafts));  // シャフト網（v35）
 
     // ルートの <events> は「ワールドに付いているイベントアセット」。中身
     // （ノード）は <asset> にあるので、ここには参照だけが並ぶ。節そのものを
@@ -2637,7 +2729,7 @@ SceneDocument fromXml(const xml::Element& root,
     }
 
     warnUnknownChildren(
-        root, {"option", "visual", "asset", "worldbody", "equality", "events", "control"},
+        root, {"option", "visual", "asset", "worldbody", "equality", "events", "control", "shafts"},
         "<wizengine>", warn);
 
     if (const xml::Element* o = root.first("option")) {
@@ -2953,6 +3045,7 @@ SceneDocument fromXml(const xml::Element& root,
             doc.joints.push_back(jointFromXml(*j, doc.bodies, warn));
         }
     }
+    if (const xml::Element* sh = root.first("shafts")) doc.shafts = shaftsFromXml(*sh, warn);
 
     // ---- プレハブの参照 ----------------------------------------------------
     for (auto& b : doc.bodies) {

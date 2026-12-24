@@ -600,6 +600,63 @@ bool PluginWorld::diggingToolState(std::size_t body, DiggingToolStats& out) {
     return true;
 }
 
+bool PluginWorld::supportsShaftNetwork() const {
+    return w_->supports(pl::Feature::ShaftNetwork);
+}
+
+bool PluginWorld::setShaftNetwork(const wizengine::physics::ShaftNetworkSpec& spec) {
+    netShafts_ = netMotors_ = 0;
+    if (!supportsShaftNetwork()) return false;
+    if (!spec.planetaries.empty() || !spec.clutches.empty() || !spec.springs.empty() ||
+        !spec.converters.empty() || !spec.motors.empty() || !spec.bodyLinks.empty() ||
+        !spec.angledGears.empty() || spec.housingBody != static_cast<std::size_t>(-1)) {
+        LOGW("physics", "plugin shaft network: only shafts, gears, joint links and electric "
+                        "motors are passed to the plugin - not set");
+        return false;
+    }
+    std::vector<pl::ShaftDesc> shafts;
+    for (const auto& s : spec.shafts) shafts.push_back(pl::ShaftDesc{s.inertia, s.w0});
+    std::vector<pl::ShaftGearDesc> gears;
+    for (const auto& g : spec.gears) gears.push_back(pl::ShaftGearDesc{g.a, g.b, g.ratio});
+    std::vector<pl::ShaftJointLinkDesc> links;
+    for (const auto& l : spec.jointLinks) links.push_back(pl::ShaftJointLinkDesc{l.shaft, l.joint});
+    std::vector<pl::ElectricMotorDesc> motors;
+    for (const auto& m : spec.electricMotors) {
+        motors.push_back(pl::ElectricMotorDesc{m.shaft, m.voltage, m.resistance, m.inductance,
+                                               m.torqueConstant, m.emfConstant});
+    }
+    pl::ShaftNetworkDesc d;
+    d.shafts = shafts.data();
+    d.shaftCount = shafts.size();
+    d.gears = gears.data();
+    d.gearCount = gears.size();
+    d.jointLinks = links.data();
+    d.jointLinkCount = links.size();
+    d.motors = motors.data();
+    d.motorCount = motors.size();
+    if (!w_->setShaftNetwork(d)) return false;
+    netShafts_ = shafts.size();
+    netMotors_ = motors.size();
+    return true;
+}
+
+bool PluginWorld::readShaftNetwork(wizengine::physics::ShaftNetworkState& out) const {
+    if (netShafts_ == 0) return false;
+    std::vector<pl::ShaftState> s(netShafts_);
+    std::vector<pl::ElectricMotorState> m(netMotors_);
+    if (!w_->shaftNetworkState(s.data(), s.size(), m.data(), m.size())) return false;
+    out = wizengine::physics::ShaftNetworkState{};
+    for (const auto& x : s) {
+        out.w.push_back(x.w);
+        out.angle.push_back(x.angle);
+    }
+    for (const auto& x : m) {
+        out.motorCurrent.push_back(x.current);
+        out.electricTorque.push_back(x.torque);
+    }
+    return true;
+}
+
 std::vector<std::size_t> PluginWorld::takeBrokenJoints() {
     std::vector<std::size_t> out;
     std::size_t buf[64];

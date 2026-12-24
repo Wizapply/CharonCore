@@ -165,6 +165,16 @@ void EditorState::setAudioListener(bool has,
 
 // ---- 水面と流体粒子 -----------------------------------------------------------
 
+wizengine::editor::ShaftsDesc EditorState::shafts() const {
+    std::lock_guard<std::mutex> lk(mutex_);
+    return shafts_;
+}
+
+void EditorState::setShafts(const wizengine::editor::ShaftsDesc& shafts) {
+    std::lock_guard<std::mutex> lk(mutex_);
+    shafts_ = shafts;
+}
+
 wizengine::editor::WaterDesc EditorState::water() const {
     std::lock_guard<std::mutex> lk(mutex_);
     return water_;
