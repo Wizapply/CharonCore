@@ -610,12 +610,12 @@ bool PluginWorld::setShaftNetwork(const wizengine::physics::ShaftNetworkSpec& sp
     if (!spec.planetaries.empty() || !spec.clutches.empty() || !spec.springs.empty() ||
         !spec.converters.empty() || !spec.motors.empty() || !spec.bodyLinks.empty() ||
         !spec.angledGears.empty() || spec.housingBody != static_cast<std::size_t>(-1)) {
-        LOGW("physics", "plugin shaft network: only shafts, gears, joint links and electric "
-                        "motors are passed to the plugin - not set");
+        LOGW("physics", "plugin shaft network: only shafts, gears, joint links, electric "
+                        "motors and engines are passed to the plugin - not set");
         return false;
     }
     std::vector<pl::ShaftDesc> shafts;
-    for (const auto& s : spec.shafts) shafts.push_back(pl::ShaftDesc{s.inertia, s.w0});
+    for (const auto& s : spec.shafts) shafts.push_back(pl::ShaftDesc{s.inertia, s.w0, s.damping});
     std::vector<pl::ShaftGearDesc> gears;
     for (const auto& g : spec.gears) gears.push_back(pl::ShaftGearDesc{g.a, g.b, g.ratio});
     std::vector<pl::ShaftJointLinkDesc> links;
@@ -625,7 +625,20 @@ bool PluginWorld::setShaftNetwork(const wizengine::physics::ShaftNetworkSpec& sp
         motors.push_back(pl::ElectricMotorDesc{m.shaft, m.voltage, m.resistance, m.inductance,
                                                m.torqueConstant, m.emfConstant});
     }
+    std::vector<pl::ShaftEngineDesc> engines;
+    for (const auto& g : spec.engines) {
+        pl::ShaftEngineDesc e;
+        e.shaft = g.shaft;
+        e.rpm = g.rpm.data();
+        e.torque = g.torque.data();
+        e.tableCount = std::min(g.rpm.size(), g.torque.size());
+        e.defaultTorque = g.defaultTorque;
+        e.throttle = g.throttle;
+        engines.push_back(e);
+    }
     pl::ShaftNetworkDesc d;
+    d.engines = engines.data();
+    d.engineCount = engines.size();
     d.shafts = shafts.data();
     d.shaftCount = shafts.size();
     d.gears = gears.data();

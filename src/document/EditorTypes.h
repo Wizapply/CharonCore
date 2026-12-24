@@ -1093,6 +1093,7 @@ struct ShaftsDesc {
         std::string name;
         double inertia = 0.0;  // kg m²。0 以下 = 物理の既定
         double w0 = 0.0;       // 初めの角速度 (rad/s)
+        double damping = 0.0;  // 角速度の減衰 (1/s)。dω/dt = −damping ω（約束 v36）
     };
     // 歯車: ω_b = ratio ω_a（負 = 逆回転）。
     struct Gear {
@@ -1109,10 +1110,19 @@ struct ShaftsDesc {
         double voltage = 0.0, resistance = 1.0, inductance = 0.0;
         double torqueConstant = 1.0, emfConstant = 1.0;
     };
+    // トルク表のエンジン（約束 v36）: 軸へのトルク = throttle × T(rpm)。T は回転数 (rpm) → トルク
+    // (N m) の折れ線（端の外は端の値）、表が空なら torque。反トルクは固定のケースへ。
+    struct Engine {
+        std::string shaft;
+        std::vector<double> rpm, torque;  // 表（同じ長さ、rpm は増える順）
+        double defaultTorque = 0.0;       // 表が空のときのトルク (N m)
+        double throttle = 1.0;            // 0〜1
+    };
     std::vector<Shaft> shafts;
     std::vector<Gear> gears;
     std::vector<JointLink> jointLinks;
     std::vector<ElectricMotor> motors;
+    std::vector<Engine> engines;
     bool empty() const { return shafts.empty(); }
 };
 
