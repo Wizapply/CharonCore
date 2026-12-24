@@ -78,7 +78,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 39;
+constexpr int kApiVersion = 40;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -213,9 +213,15 @@ struct ShaftDesc {
     double damping = 0.0;  // 角速度の減衰 (1/s): dω/dt = −damping ω（v36。剛体の速度減衰と同じ意味）
 };
 // 歯車: ω_b = ratio ω_a（負 = 逆回転）。角速度の拘束（角度の比をどこまで保つかはエンジンに任せる）。
+// 段の切り替え（v40、変速機）: ratioCount > 0 なら比は時刻の階段 ratioValue[i]（時刻 ratioTime[i] 以後、
+// 時刻は増える順で網を張ってからの秒。最初の時刻より前は ratio）。刻みの初めの時刻で引く。比が変わる刻みで
+// 角速度は拘束の撃力で新しい比へ飛ぶ（慣性の分け方はエンジンに任せる）。
 struct ShaftGearDesc {
     int a = -1, b = -1;
     double ratio = 1.0;
+    const double* ratioTime = nullptr;   // v40
+    const double* ratioValue = nullptr;  // v40（0 は使えない）
+    std::size_t ratioCount = 0;
 };
 // 単純遊星（v38）: ω_sun + k ω_ring − (1 + k) ω_carrier = 0（k = 内歯車の歯数 / 太陽の歯数）。
 // k = 1 は差動（carrier = 入力、sun・ring = 左右の出力: 入力の速度 = 出力の平均、出力のトルクは等しい）。

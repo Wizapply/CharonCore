@@ -617,7 +617,13 @@ bool PluginWorld::setShaftNetwork(const wizengine::physics::ShaftNetworkSpec& sp
     std::vector<pl::ShaftDesc> shafts;
     for (const auto& s : spec.shafts) shafts.push_back(pl::ShaftDesc{s.inertia, s.w0, s.damping});
     std::vector<pl::ShaftGearDesc> gears;
-    for (const auto& g : spec.gears) gears.push_back(pl::ShaftGearDesc{g.a, g.b, g.ratio});
+    for (const auto& g : spec.gears) {
+        pl::ShaftGearDesc gd{g.a, g.b, g.ratio};
+        gd.ratioTime = g.ratioTime.data();  // v40（表は spec が持ち、呼び出しの間だけ指す）
+        gd.ratioValue = g.ratioValue.data();
+        gd.ratioCount = std::min(g.ratioTime.size(), g.ratioValue.size());
+        gears.push_back(gd);
+    }
     std::vector<pl::ShaftPlanetaryDesc> planetaries;  // v38
     for (const auto& p : spec.planetaries) {
         planetaries.push_back(pl::ShaftPlanetaryDesc{p.carrier, p.sun, p.ring, p.k});

@@ -1096,9 +1096,12 @@ struct ShaftsDesc {
         double damping = 0.0;  // 角速度の減衰 (1/s)。dω/dt = −damping ω（約束 v36）
     };
     // 歯車: ω_b = ratio ω_a（負 = 逆回転）。
+    // ratios="時刻 比 ..."（約束 v40、変速機）: その時刻から比を切り替える階段（時刻は増える順、網を張って
+    // からの秒、最初の時刻より前は ratio）。空 = ratio の一定。
     struct Gear {
         std::string a, b;
         double ratio = 1.0;
+        std::vector<double> ratioTime, ratioValue;
     };
     // 単純遊星（約束 v38）: ω_sun + k ω_ring − (1 + k) ω_carrier = 0。k = 1 は差動
     // （carrier = 入力、sun・ring = 左右の出力。入力 = 出力の平均、出力のトルクは等しい）。
