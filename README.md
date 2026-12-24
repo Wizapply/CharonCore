@@ -339,6 +339,7 @@ cd build
 | `vehicle.xml` / `softcar.xml` / `terrain.xml` / `forest.xml` | 車両 / ソフトボディ車（ノード＆ビーム構造）/ テレインを走る |
 | `v6_engine.xml` / `at_jr913e.xml` | V6 エンジンのダイナモ試験 / 9 速 AT と車両 |
 | `planetary_gear.xml` / `double_wishbone.xml` / `control_arm.xml` | 遊星歯車 / サスペンションの加振試験 / PID の腕 |
+| `hexapod.xml` | 6 軸モーションベース（スチュワートプラットフォーム） |
 | `water.xml` / `ocean.xml` / `fluid.xml` | 水面の浮力 / 風浪の海 / 流体粒子のダム崩壊 |
 | `photoreal.xml` / `splat.xml` | 材質と描画設定の見本 / ガウシアンスプラッティング |
 | `audio.xml` / `ui.xml` | 2D / 3D の音 / Canvas の UI |

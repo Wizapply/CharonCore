@@ -1,0 +1,77 @@
+# プラットフォームの姿勢の指令を作る（中立からの変位）。出力は変数 var:cmd_<軸>（m, rad）と
+# var:lift（0 = ホームポジション、1 = 中立の高さ）。別の制御器から動かしたいときは、この制御器を
+# 無効にして同じ変数に書けばよい（シリンダを動かすのは制御器 hexapod）。
+# 各軸の限界（中立から 1 軸だけ動かしたとき、samples/hexapod/hexgeom.py の表の小さい方）
+max_surge = {MAX_surge}
+max_sway = {MAX_sway}
+max_heave = {MAX_heave}
+max_roll = {MAX_roll}
+max_pitch = {MAX_pitch}
+max_yaw = {MAX_yaw}
+
+# ---- 起動と格納（上がりきってから動かし、止めてから下ろす）
+T_lift = 4                      # ホーム ⇄ 中立にかける時間 (s)
+T_go = 1.5                      # 動きを大きくしていく / 止める時間 (s)
+power = param:power > 0.5
+up = clamp(delay(up) + select(power or delay(go) > 0, 1, -1) * dt / T_lift, 0, 1)
+go = clamp(delay(go) + select(power and up >= 1, 1, -1) * dt / T_go, 0, 1)
+var:lift = smoothstep(0, 1, up)
+fade = smoothstep(0, 1, go)
+ready = go > 0
+
+# ---- 動かし方（切り替えは 0.7 秒で混ぜる）
+mode = round(param:mode)
+def blend(on) = smoothstep(0, 1, ratelimit(on, 1.5, 1.5))
+w_manual = blend(mode == 0)
+w_demo = blend(mode == 1)
+w_sine = blend(mode == 2)
+w_wave = blend(mode == 3)
+w_ext = blend(mode == 4 and var:ext_link > 0.5)    # 途絶えたら中立へ戻る
+w_own = blend(mode != 4)
+var:ext_active = w_ext >= 1 and go >= 1
+
+# 0 手動: スライダーの値（mm・度）をなめらかに追う
+mm = 0.001
+degree = pi / 180
+def slider(x, unit) = lowpass2(x * unit, 0.8, 1)
+
+# 1 順送り: 1 軸 4 秒ずつ、限界の 80% まで正負に 1 往復（始めと終わりの速さは 0）
+T_axis = 4
+t1 = timer(w_demo > 0 and ready)
+step = mod(floor(t1 / T_axis), 6)
+tau = mod(t1, T_axis) / T_axis
+wiggle = 0.8 * sin(2 * pi * tau) * sin(pi * tau)^2 / 0.6495 * w_demo
+
+# 2 正弦: 選んだ軸を振幅（限界に対する %）と周波数で
+ph = select(w_sine > 0 and ready, delay(ph) + 2 * pi * param:freq * dt, 0)
+swing = w_sine * lowpass2(param:amp / 100, 0.8, 1) * sin(ph)
+axis = round(param:axis)
+
+# 3 合成波: 全部の軸を同時に、周期の合わない正弦の和で（荒れた路面・波の上のような動き）
+wave = w_wave * lowpass2(param:gain, 0.8, 1)
+def ride(f1, f2, p) = 0.6 * sin(2 * pi * f1 * time + p) + 0.4 * sin(2 * pi * f2 * time + 2 * p)
+ride_surge = ride(0.23, 0.71, 0.0)
+ride_sway = ride(0.19, 0.83, 1.1)
+ride_heave = ride(0.37, 1.13, 2.3)
+ride_roll = ride(0.29, 0.97, 0.7)
+ride_pitch = ride(0.31, 1.03, 1.9)
+ride_yaw = ride(0.17, 0.61, 3.1)
+
+# 4 外部入力: 制御器 external が共有メモリから受け取った値（1 軸の限界の 1.5 倍で切る。その先は
+# 制御器 hexapod が姿勢ごと可動域に収める）
+def limit(x, m) = clamp(x, -1.5 * m, 1.5 * m)
+
+# ---- 指令（k = 軸の番号）
+for w, k, unit in surge 0 mm, sway 1 mm, heave 2 mm, roll 3 degree, pitch 4 degree, yaw 5 degree
+  part_{w} = wiggle * (step == {k}) + swing * (axis == {k}) + wave * ride_{w}
+  var:cmd_{w} = fade * (w_manual * slider(param:{w}, {unit}) + w_ext * limit(var:ext_{w}, max_{w}) + max_{w} * part_{w})
+end
+
+# ---- 回転盤（無限回転。rad/s、+ = 上から見て右回り）。「外部入力」のときは共有メモリの値だけで回る
+rpm_unit = pi / 30
+var:cmd_table = fade * (w_own * param:table_rpm * rpm_unit * (param:table_mode < 0.5) + w_ext * var:ext_table * (var:ext_table_mode < 0.5))
+# 角度の指令。動かせる状態でないとき（起動中・格納中・途絶えたとき）は速さ 0 = その場で止める
+from_ext = mode == 4
+steady = go >= 1 and (not from_ext or w_ext >= 1)
+var:table_use = select(steady, select(from_ext, var:ext_table_mode, param:table_mode), 0)
+var:cmd_table_angle = select(from_ext, var:ext_table_angle, param:table_angle * degree)

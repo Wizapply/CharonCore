@@ -1,0 +1,58 @@
+# 外部入力: 外のプログラムが共有メモリに書いた姿勢の指令を受け取り、var:ext_<軸>（m, rad）に出す。
+# 使うのは制御器 motion の動かし方「外部入力」。送り手の見本は samples/hexapod/hexapod_shm.py。
+#   送る側が書く: hexapod.cmd_surge cmd_sway cmd_heave (m)、cmd_roll cmd_pitch cmd_yaw (rad)。中立からの変位。
+#                 6 つを書いた後に hexapod.count を 1 増やす（値が揃った印と、生きている印を兼ねる）
+#                 hexapod.cmd_table (rad/s) = 回転盤の速さ（+ = 右回り）。無ければ 0 = 止まったまま
+#                 hexapod.table_mode = 回転盤の指令の種類: 0 速さ / 1 向き（近い方へ回る）/ 2 通算の角度
+#                 hexapod.cmd_table_angle (rad) = 種類 1・2 の目標（0 = 開始の向き、+ = 右回り）
+#   こちらが書く: hexapod.pos_<軸> (m, rad)・pos_table (rad、折り返さない)・vel_table (rad/s)・hexapod.stroke1〜6 (m)・hexapod.link・hexapod.active・hexapod.scale
+T_lost = 0.5                    # これだけ count が変わらなければ途絶えたと見なす (s)
+
+# ---- 受信（count が変わったときだけ 6 軸をまとめて取り込む）
+count = shm:hexapod.count
+fresh = select(time > 0, count != delay(count), 0)     # 前の走行の残りの値は使わない
+age = select(fresh, 0, select(time > 0, delay(age), 1000) + dt)
+# 送られてくる間隔（ならした値。途絶えていた間は数えない）
+gap = delay(age) + dt
+period = delay(period, 0.02) + select(fresh and gap < T_lost, 0.05 * (min(gap, 0.1) - delay(period, 0.02)), 0)
+link = age < T_lost
+var:ext_link = link
+
+# 届くたびに、いまの値から新しい値へ間隔の 2 倍をかけて直線で向かう（届く時刻が揺れても止まったり急いだり
+# しない = 余計な加速度が出にくい。間隔ちょうどでつなぐと 100 Hz で送っても 26 mG の揺れが残った）。NaN と桁違いの値は無視して前の値を保つ
+def receive(raw, fresh, age, period) -> x
+  goal = select(fresh and abs(raw) < 10, raw, delay(goal))
+  start = select(fresh, delay(x), delay(start))
+  x = start + (goal - start) * min(1, (age + dt) / (2 * period))
+end
+for w in surge, sway, heave, roll, pitch, yaw
+  got_{w} = receive(shm:hexapod.cmd_{w}, fresh, age, period)
+  var:ext_{w} = lowpass2(got_{w}, param:ext_fc, 1)
+  shm:hexapod.pos_{w} = var:pose_{w}                   # いまの姿勢（制御器 hexapod の計測。1 ステップ前）
+end
+
+# 回転盤の角度: 種類 1 では 359 → 1 度のような折り返しを近い方の続きとして受ける
+def receive_angle(raw, fresh, nearest, age, period) -> x
+  was = delay(goal)
+  goal = select(fresh and abs(raw) < 1e6, select(nearest, was + wrap(raw - was), raw), was)
+  start = select(fresh, delay(x), delay(start))
+  x = start + (goal - start) * min(1, (age + dt) / (2 * period))
+end
+raw_mode = shm:hexapod.table_mode
+table_mode = select(fresh and abs(raw_mode) < 10, round(clamp(raw_mode, 0, 2)), delay(table_mode))
+var:ext_table_mode = table_mode
+var:ext_table_angle = lowpass2(receive_angle(shm:hexapod.cmd_table_angle, fresh, table_mode == 1, age, period), param:ext_fc, 1)
+var:ext_table = lowpass2(receive(shm:hexapod.cmd_table, fresh, age, period), param:ext_fc, 1)
+
+# ---- 送り返し
+shm:hexapod.pos_table = joint:table.angle
+shm:hexapod.vel_table = joint:table.rate
+for i = 1, 6
+  shm:hexapod.stroke{i} = {L_HOME} - {L_MIN} + joint:act{i}.pos     # ストローク（0 = 最も縮んだ位置）
+end
+shm:hexapod.link = link         # 1 = 指令が届いている
+shm:hexapod.active = var:ext_active                    # 1 = 中立まで上がっていて、外部入力で動いている
+shm:hexapod.scale = var:scale   # 可動域に収めるために指令を何倍にしたか（1 = そのまま）
+scope:link = link
+scope:age_ms = 1000 * min(age, 1)
+scope:period_ms = 1000 * period

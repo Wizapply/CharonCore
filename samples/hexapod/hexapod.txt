@@ -1,0 +1,109 @@
+# 姿勢の指令 → 逆運動学 → シリンダ 6 本の長さ → 直動の位置モータ。動いた結果は Chrono が解き、
+# プラットフォームの姿勢・シリンダのストローク・力を測ってスコープへ出す。
+use "lib/hexapod"
+front = {FRONT}                 # 前 = front * Z
+# ---- 寸法（m、ワールド）
+P_x = [{PX}]
+P_z = [{PZ}]
+B_x = [{BX}]
+B_z = [{BZ}]
+B_y = {BY}
+y_home = {Y_HOME}               # P 点の面の高さ: ホームポジション
+y_mid = {Y_MID}                 # 同: 中立（安全可動域の真ん中）
+L_min = {L_MIN}                 # 機械端（20.75 in）
+L_home = {L_HOME}               # ホーム = 安全可動域の下限（20.875 in）
+L_safe = {L_SAFE}               # 安全可動域の上限（29.625 in）
+L_max = {L_MAX}                 # 機械端（29.75 in）
+v_max = {V_MAX}                 # シリンダの速さの上限 (m/s、仮定)
+
+a_max = {A_MAX}                    # 同じく加速度の上限 (m/s^2、仮定)
+
+# ---- 可動域に収める: 範囲を外れる脚があれば、姿勢の指令を中立へ向けて丸ごと縮める（軸どうしの比は保つ）
+y0 = y_home + (y_mid - y_home) * var:lift
+rest = hexa_leg(0, 0, 0, 0, 0, 0, 0, y0, front, P_x[1], P_z[1], B_x[1], B_y, B_z[1])
+scale[0] = 1
+for n = 1, 4                    # 長さは倍率にほぼ比例するので、4 回で収まる
+  for i = 1, 6
+    trial[n * 10 + i] = hexa_leg(scale[n - 1], var:cmd_surge, var:cmd_sway, var:cmd_heave, var:cmd_roll, var:cmd_pitch, var:cmd_yaw, y0, front, P_x[i], P_z[i], B_x[i], B_y, B_z[i])
+    fit[n * 10 + i] = hexa_shrink(trial[n * 10 + i], rest, L_home - 1e-5, L_safe)
+  end
+  scale[n] = scale[n - 1] * min(min(min(fit[n * 10 + 1], fit[n * 10 + 2]), min(fit[n * 10 + 3], fit[n * 10 + 4])), min(fit[n * 10 + 5], fit[n * 10 + 6]))
+end
+k = scale[4]
+var:scale = k
+scope:scale_pct = 100 * k       # 指令を何 % にしたか（100 = そのまま）
+
+# ---- 逆運動学 → シリンダの長さ
+for i = 1, 6
+  want[i] = hexa_leg(k, var:cmd_surge, var:cmd_sway, var:cmd_heave, var:cmd_roll, var:cmd_pitch, var:cmd_yaw, y0, front, P_x[i], P_z[i], B_x[i], B_y, B_z[i])
+  cmd[i] = cylinder_drive(want[i], L_home, L_safe, v_max, a_max)
+  joint:act{i}.target = cmd[i] - L_home
+end
+
+# ---- 回転盤: 速さか角度の指令 → 速さと角加速度の上限を掛けて速度モータへ
+# var:table_use = 0 速さ（var:cmd_table、rad/s）/ 1 向き（var:cmd_table_angle、rad。近い方へ回る）/
+# 2 通算の角度（同じ変数。何回転目かも含めてそこまで回る）。角度 0 = 開始の向き（矢印が前）、+ = 右回り
+goal = var:cmd_table_angle
+goal_rate = select(time > 0, goal - delay(goal), 0) / dt
+to_go = goal - joint:table.angle
+table_e = select(var:table_use > 1.5, to_go, wrap(to_go))
+turn = select(var:table_use > 0.5, angle_drive(table_e, goal_rate, {TABLE_MAX}, {TABLE_ACC}), clamp(var:cmd_table, -{TABLE_MAX}, {TABLE_MAX}))
+joint:table.target = ratelimit(turn, {TABLE_ACC}, {TABLE_ACC})
+scope:table_deg = deg(wrap(joint:table.angle))        # 向き（-180..180）
+scope:table_err_deg = deg(table_e) * (var:table_use > 0.5)   # 目標の角度までの残り
+scope:table_rpm = rpm(joint:table.rate)
+scope:table_turns = joint:table.angle / (2 * pi)      # 開始からの回転の数（折り返さない）
+
+# ---- 計測: シリンダ
+for i = 1, 6
+  len[i] = L_home + joint:act{i}.pos
+  scope:stroke{i}_mm = 1000 * (len[i] - L_min)        # ストローク（0 = 最も縮んだ位置、9 in = 228.6）
+  scope:stroke{i}_in = (len[i] - L_min) / 0.0254      # 同じ値をインチで（ストロークの数え方。ホーム = 0.125、安全域の上限 = 8.875）
+  scope:force{i}_kN = joint:act{i}.force / 1000       # シリンダが受ける力の大きさ（軸の力と横の力の合力）
+end
+v = [joint:act1.vel, joint:act2.vel, joint:act3.vel, joint:act4.vel, joint:act5.vel, joint:act6.vel]
+scope:speed_max = max(maxof(v), -minof(v))
+lens = [len[1], len[2], len[3], len[4], len[5], len[6]]
+shortest = minof(lens)
+longest = maxof(lens)
+scope:margin_mm = 1000 * min(shortest - L_home, L_safe - longest)   # 安全可動域の端までの残り（いちばん少ない脚）
+check:mechanical_stroke = shortest > L_min and longest < L_max      # 機械端に当たっていない
+
+# ---- 計測: プラットフォームの姿勢（中立からの変位）
+use "lib/kinematics"
+hx, hy, hz = rotate_quat(body:platform.qw, body:platform.qx, body:platform.qy, body:platform.qz, 0, {COG}, 0)
+mx = body:platform.x - hx
+my = body:platform.y - hy
+mz = body:platform.z - hz
+roll, pitch, yaw = hexa_angles(body:platform.qw, body:platform.qx, body:platform.qy, body:platform.qz, front)
+surge = front * mz
+sway = -front * mx
+heave = my - y_mid
+for w in surge, sway, heave, roll, pitch, yaw
+  var:pose_{w} = {w}            # 制御器 external が共有メモリへ出す
+end
+scope:surge_mm = 1000 * surge
+scope:sway_mm = 1000 * sway
+scope:heave_mm = 1000 * heave
+scope:roll_deg = deg(roll)
+scope:pitch_deg = deg(pitch)
+scope:yaw_deg = deg(yaw)
+# 指令（縮めた後）とのずれ: 前のステップの指令と、いまの姿勢を比べる
+def last(x) = select(time > 0, delay(x), x)
+ex = mx - last(-front * k * var:cmd_sway)
+ey = my - last(y0 + k * var:cmd_heave)
+ez = mz - last(front * k * var:cmd_surge)
+scope:err_mm = 1000 * norm3(ex, ey, ez)
+scope:err_deg = deg(norm3(roll - last(k * var:cmd_roll), pitch - last(k * var:cmd_pitch), yaw - last(k * var:cmd_yaw)))
+
+# ---- 計測: プラットフォームの加速度 (G)。重力は含まない
+def accel(v) = lowpass(derivative(v), 30) / 9.80665
+scope:acc_surge_G = front * accel(body:platform.vz)
+scope:acc_sway_G = -front * accel(body:platform.vx)
+scope:acc_heave_G = accel(body:platform.vy)
+
+# ---- 点の名札（B1〜B6・P1〜P6）
+for i = 1, 6
+  ui:B{i}:t.visible = param:labels
+  ui:P{i}:t.visible = param:labels
+end

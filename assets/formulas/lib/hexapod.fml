@@ -1,0 +1,67 @@
+# ヘキサポッド（スチュワートプラットフォーム）の関数ファイル（use "lib/hexapod" で読む）。
+# 向きの約束: 上 = +Y、前 = front * Z（front は +1 か -1）、右 = 前 × 上。ロール = 右下がり、
+# ピッチ = 頭上げ、ヨー = 右回りが正。回す順はロール → ピッチ → ヨー（R = Ryaw Rpitch Rroll）。
+
+# ---- 姿勢
+# ロール・ピッチ・ヨー (rad) → 回転行列の 1 列目と 3 列目（P 点は 1 つの水平面に並ぶので 2 列目は要らない）
+def hexa_rotation(roll, pitch, yaw, front) -> (r11, r21, r31, r13, r23, r33)
+  a = -yaw
+  b = -front * pitch
+  c = front * roll
+  r11 = cos(a) * cos(c) + sin(a) * sin(b) * sin(c)
+  r21 = cos(b) * sin(c)
+  r31 = cos(a) * sin(b) * sin(c) - sin(a) * cos(c)
+  r13 = sin(a) * cos(b)
+  r23 = -sin(b)
+  r33 = cos(a) * cos(b)
+end
+# 姿勢の四元数（body:<名前>.qw qx qy qz）→ ロール・ピッチ・ヨー (rad)。hexa_rotation の逆
+def hexa_angles(qw, qx, qy, qz, front) -> (roll, pitch, yaw)
+  sb = clamp(2 * (qw * qx - qy * qz), -1, 1)
+  pitch = -front * atan2(sb, sqrt(max(0, 1 - sb * sb)))
+  yaw = -atan2(2 * (qx * qz + qw * qy), 1 - 2 * (qx * qx + qy * qy))
+  roll = front * atan2(2 * (qx * qy + qw * qz), 1 - 2 * (qx * qx + qz * qz))
+end
+
+# ---- 逆運動学
+# 姿勢の指令（中立からの変位 m, rad。k 倍して使う）→ シリンダ 1 本の長さ (m)。y0 = 中立での P 点の面の高さ、
+# (px, pz) = その面の中での P 点、(bx, by, bz) = B 点（ワールド）
+def hexa_leg(k, surge, sway, heave, roll, pitch, yaw, y0, front, px, pz, bx, by, bz) -> L
+  r11, r21, r31, r13, r23, r33 = hexa_rotation(k * roll, k * pitch, k * yaw, front)
+  dx = -front * k * sway + r11 * px + r13 * pz - bx
+  dy = y0 + k * heave + r21 * px + r23 * pz - by
+  dz = front * k * surge + r31 * px + r33 * pz - bz
+  L = sqrt(dx * dx + dy * dy + dz * dz)
+end
+# 脚の長さ L が lo..hi を外れているとき、中立（長さ L0）からの変化を何倍に縮めれば端に届くか（収まっていれば 1）
+def hexa_shrink(L, L0, lo, hi) -> r
+  over = max(0, hi - L0) / max(L - L0, 1e-9)
+  under = max(0, L0 - lo) / max(L0 - L, 1e-9)
+  r = select(L > hi, over, select(L < lo, under, 1))
+end
+
+# ---- シリンダの駆動
+# 目標の長さ want を、速さ vmax・加速度 amax・範囲 lo..hi の中で追う（余裕があれば遅れなし。範囲の端の手前で
+# amax の 7 割で止まれる速さまで落とす）。始めの長さは lo
+def cylinder_drive(want, lo, hi, vmax, amax) -> x
+  xp = select(time > 0, delay(x), lo)
+  wp = select(time > 0, delay(want), want)
+  e = wp - xp
+  chase = (want - wp) / dt + sign(e) * min(abs(e) / dt, sqrt(amax * abs(e)))
+  vlo = max(-vmax, -sqrt(1.4 * amax * max(0, xp - lo)))
+  vhi = min(vmax, sqrt(1.4 * amax * max(0, hi - xp)))
+  vp = delay(v)
+  v = clamp(clamp(chase, vlo, vhi), vp - amax * dt, vp + amax * dt)
+  x = clamp(xp + v * dt, lo, hi)
+end
+
+# ---- 回転盤
+# 角度のずれ e (rad) と目標の動く速さ ff (rad/s) → 回す速さ (rad/s)。速さ wmax・角加速度 acc の中で、acc の 7 割で
+# 止まれる速さまで落としながら近づき、最後はずれに比例させる（行き過ぎない）
+def angle_drive(e, ff, wmax, acc) -> w
+  a = 0.7 * acc
+  kp = 4
+  near = a / (kp * kp)
+  approach = select(abs(e) > near, sqrt(2 * a * max(0, abs(e) - near / 2)), kp * abs(e))
+  w = clamp(ff + sign(e) * approach, -wmax, wmax)
+end
