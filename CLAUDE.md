@@ -3014,6 +3014,10 @@ geom の無いボディなので慣性は `addFrame` の既定（m / 24）で、
   **v38**: `<planetary carrier sun ring k>`（単純遊星: ω_sun + k ω_ring − (1 + k) ω_carrier = 0、角速度の 1 行。
   k = 1 は差動 = carrier が入力、sun・ring が左右の出力で、入力の速度は出力の平均・出力のトルクは等しい。
   Core の AT の網の `ShaftNetworkSpec::Planetary` と同じ式）。`ShaftPlanetaryDesc` / `ShaftNetworkDesc::planetaries`。
+  **v39**: `<clutch a b torque viscosity>`（クラッチ: ω_a − ω_b = 0 の角速度の 1 行、b を省くと固定のケース =
+  ブレーキ。torque="時刻 上限 ..." で |τ| ≤ 上限（乾式: 上限より小さい間は付いて回り、超えると滑る）、
+  viscosity="時刻 c ..." で τ = c (ω_a − ω_b) の柔らかい行（粘性、c = 0 は伝えない）。どちらも折れ線で端の外は
+  端の値、省くと上限なし / 固い。時刻は網を張ってからの秒）。`ShaftClutchDesc` / `ShaftNetworkDesc::clutches`。
 - **点列を通る縄（約束 v33、`type="rope"`）**: `points="x y z x y z ..."`（ワールド座標、2 点以上）を順に通る 1 本の
   縄。`via="world body1 body1 world"` で点ごとの持ち主（`world` = 世界に固定、`body1` / `body2` = そのボディに付いて
   一緒に動く。足りない点は world）を書く。縄は区間の長さの和が `distance`（0 = 張ったときの和）を超えないように

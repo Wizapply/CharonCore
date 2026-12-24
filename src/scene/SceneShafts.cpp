@@ -67,6 +67,22 @@ void Scene::buildShafts() {
         }
         spec.planetaries.push_back(wp::ShaftNetworkSpec::Planetary{c, s, r, p.k});
     }
+    for (const auto& k : d.clutches) {
+        const int a = shaftIndex(k.a), b = k.b.empty() ? -1 : shaftIndex(k.b);
+        if (a < 0 || (!k.b.empty() && b < 0) || a == b) {
+            LOGW("scene", "shafts: clutch '%s' - '%s' refers to a missing shaft - skipped",
+                 k.a.c_str(), k.b.c_str());
+            continue;
+        }
+        wp::ShaftNetworkSpec::Clutch cl;
+        cl.a = a;
+        cl.b = b;
+        cl.torqueTime = k.torqueTime;
+        cl.torque = k.torque;
+        cl.viscosityTime = k.viscosityTime;
+        cl.viscosity = k.viscosity;
+        spec.clutches.push_back(cl);
+    }
     const auto joints = editor_.joints();
     for (const auto& l : d.jointLinks) {
         const int s = shaftIndex(l.shaft);
@@ -131,9 +147,10 @@ void Scene::buildShafts() {
         return;
     }
     LOGI("scene",
-         "shafts: %zu shafts, %zu gears, %zu planetaries, %zu joint links, %zu electric motors, "
-         "%zu engines",
-         spec.shafts.size(), spec.gears.size(), spec.planetaries.size(), spec.jointLinks.size(),
+         "shafts: %zu shafts, %zu gears, %zu planetaries, %zu clutches, %zu joint links, "
+         "%zu electric motors, %zu engines",
+         spec.shafts.size(), spec.gears.size(), spec.planetaries.size(), spec.clutches.size(),
+         spec.jointLinks.size(),
          spec.electricMotors.size(), spec.engines.size());
     std::lock_guard<std::mutex> lk(shaftMutex_);
     shaftLive_ = true;
