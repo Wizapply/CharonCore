@@ -267,6 +267,7 @@ private:
         double o[3] = {0.0, 0.0, 0.0};
         double d[3] = {0.0, -1.0, 0.0};
         double len = 100.0;
+        bool written = false;  // 開始・Reset の後に一度でも書いた（書くまでは当てず hit = 0）
         bool cast = false;  // このステップで当てた（下の 2 つが有効）
         bool hit = false;
         double res[7] = {0, 0, 0, 0, 0, 0, 0};  // dist px py pz nx ny nz

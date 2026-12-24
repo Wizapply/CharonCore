@@ -1099,6 +1099,9 @@ double ControlComponent::readSensor(Scene& scene, const Binding& b) {
 // ray:<名前>.<量>: 今の線分で当て（このステップで線分が変わっていなければ前の結果）、量を返す。
 double ControlComponent::readRay(Scene& scene, const std::string& name, const std::string& qty) {
     RayState& s = rays_[name];
+    // 開始・Reset の後にまだ一度も書いていない線分は当てない（既定の線分で偽の当たりを返さない。
+    // 制御器は入力を読んでから出力を書くので、最初のステップの最初の読みはこれに当たる）。
+    if (!s.written) return 0.0;
     if (!s.cast) {
         s.cast = true;
         s.hit = false;
@@ -1394,6 +1397,7 @@ void ControlComponent::applyOutputs(Scene& scene, Runtime& rt, double dt) {
                 double* slot = q == "ox" ? &s.o[0] : q == "oy" ? &s.o[1] : q == "oz" ? &s.o[2]
                              : q == "dx" ? &s.d[0] : q == "dy" ? &s.d[1] : q == "dz" ? &s.d[2]
                              : q == "len" ? &s.len : nullptr;
+                if (slot) s.written = true;
                 if (slot && *slot != v) {
                     *slot = v;
                     s.cast = false;
