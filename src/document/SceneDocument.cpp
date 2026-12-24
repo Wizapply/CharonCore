@@ -1196,6 +1196,7 @@ xml::Element jointElement(const JointDesc& j,
     if (j.breakForce != 0.0) e.setNumber("breakforce", j.breakForce);
     if (j.breakLateral) e.set("breakmode", "lateral");
     if (!j.enabled) e.setBool("enabled", false);
+    if (j.capture) e.setBool("capture", true);
     if (!j.release.empty()) e.set("release", j.release);
     if (j.linCompliance >= 0.0 || j.rotCompliance >= 0.0) {
         const double c[2] = {j.linCompliance, j.rotCompliance};
@@ -1379,6 +1380,8 @@ JointDesc jointFromXml(const xml::Element& e,
     }
     j.breakForce = e.number("breakforce", j.breakForce);
     j.enabled = e.boolean("enabled", j.enabled);
+    // 戻したときに今の姿勢でつなぎ直す（約束 v44）: capture="true"
+    j.capture = e.boolean("capture", j.capture);
     // 触れたら外す（約束 v42）: release="<名前>:<名前>"
     if (e.has("release")) {
         const std::string r = e.attr("release");

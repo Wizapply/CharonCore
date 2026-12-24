@@ -105,6 +105,15 @@ bool axisUsable(const chrono::ChVector3d& a) {
 std::size_t Joints::add(const JointSpec& spec) {
     const std::size_t bodyA = spec.bodyA;
     const std::size_t bodyB = spec.bodyB;
+    if (spec.capture) {
+        // 約束 v44 の「戻したら今の姿勢でつなぐ」は組み込みの物理には無い（張ったときの姿勢で戻す）
+        static bool warned = false;
+        if (!warned) {
+            warned = true;
+            LOGW("physics", "joint: capture=\"true\" is not supported by the built-in physics - "
+                 "re-enabled joints keep their authored pose");
+        }
+    }
     if (bodyA >= bodies_.count() || bodyB >= bodies_.count()) {
         LOGW("physics", "joint: body id out of range (%zu, %zu)", bodyA, bodyB);
         return kInvalidJoint;

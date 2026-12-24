@@ -69,7 +69,8 @@
 //           42 = 触れたら外す（World::addContactRelease / clearContactReleases。2 つの組の接触が
 //                その刻みの衝突判定で見つかったら、同じ刻みの解く前にジョイントを外す）、
 //           43 = 触れたら動かす（addContactRelease の wake。同じ刻みの解く前にキネマティックの
-//                ボディを動く物へ戻す。文書の <body kinematic="true" release="<名前>:<名前>">）。
+//                ボディを動く物へ戻す。文書の <body kinematic="true" release="<名前>:<名前>">）、
+//           44 = 戻したときに今の姿勢でつなぎ直す（JointDesc の captureOnEnable。文書の <joint capture="true">）。
 
 #include <cstddef>
 
@@ -83,7 +84,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 43;
+constexpr int kApiVersion = 44;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -462,6 +463,11 @@ struct JointDesc {
     // 反復法で解くエンジンだと、鎖を直接法だけで解くと摩擦が鎖の重さを支えきれず滑ることがある。
     // 持たないエンジンは無視してよい。
     FrictionSolve solve = FrictionSolve::Default;
+    // 戻したときに今の姿勢でつなぎ直す（v44）。setJointEnabled(true) で戻すとき、張ったときの 2 体の
+    // 相対の姿勢ではなく、その時の相対の姿勢を保つようにつなぐ（つなぐ点は body1 側の張ったときの点の
+    // まま）。enabled="false" で始めて、触れたら戻す吸着のグリッパなどに使う。持たないエンジンは
+    // 無視してよい（張ったときの姿勢へ引き戻す）。
+    bool captureOnEnable = false;
     // 曲線に沿うジョイントの点列（v27。ワールド座標、呼び出しの間だけ有効）・補間の張り・
     // 接線まわりの回転を止めるか。意味は上の約束。他の種類では使わない。
     const Vec3* points = nullptr;

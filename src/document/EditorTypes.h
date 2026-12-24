@@ -795,6 +795,10 @@ struct JointDesc {
     // ジョイントの解き方の希望（文書では solve="direct|iterative|both"）。0 = エンジン任せ、
     // 1 = 直接法、2 = 反復法、3 = 両方。組み込みの物理は使わない（外部の物理プラグインへ渡すだけ）。
     int solve = 0;
+    // 戻したときに今の姿勢でつなぎ直す（文書では capture="true"、約束 v44）。enabled="false" で始めて
+    // 制御器の joint:<名前>.enabled で戻すと、その時の 2 体の相対の姿勢を保つ（触れたらつかむ吸着など）。
+    // 組み込みの物理には無く、1 度警告して張ったときの姿勢で戻す。
+    bool capture = false;
     // ばね・ダンパ。Spring 種類では 2 点間のばね（k N/m, c N·s/m）。Revolute に
     // 書けば回転ばね（k N·m/rad, c N·m·s/rad、自然角 = 開始姿勢）、Prismatic
     // に書けば軸方向のばね（両体の中心間、自然長 = 開始時の距離）。0 = 無し。
@@ -2291,6 +2295,7 @@ inline nlohmann::json toJson(const JointDesc& jt) {
     j["motorMaxForce"] = jt.motorMaxForce;
     j["motorCompliance"] = jt.motorCompliance;
     j["solve"] = jt.solve;
+    if (jt.capture) j["capture"] = true;
     j["stiffness"] = jt.stiffness;
     j["damping"] = jt.damping;
     j["breakForce"] = jt.breakForce;
@@ -2349,6 +2354,7 @@ inline JointDesc jointFromJson(const nlohmann::json& j, const JointDesc& base) {
     jt.motorMaxForce = jsonNumber(j, "motorMaxForce", jt.motorMaxForce);
     jt.motorCompliance = jsonNumber(j, "motorCompliance", jt.motorCompliance);
     jt.solve = jsonInt(j, "solve", jt.solve);
+    if (j.contains("capture") && j["capture"].is_boolean()) jt.capture = j["capture"];
     jt.stiffness = jsonNumber(j, "stiffness", jt.stiffness);
     jt.damping = jsonNumber(j, "damping", jt.damping);
     jt.breakForce = jsonNumber(j, "breakForce", jt.breakForce);

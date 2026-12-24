@@ -132,6 +132,8 @@ struct JointSpec {
     double motorCompliance = -1.0;
     // 解き方の希望（0 = エンジン任せ・1 = 直接法・2 = 反復法・3 = 両方）。外部の物理プラグインへ渡すだけ。
     int solve = 0;
+    // 戻したときに今の姿勢でつなぎ直す（約束 v44）。外部の物理プラグインへ渡す。組み込みの物理には無い。
+    bool capture = false;
     // ばね・ダンパ。Spring は 2 点間（N/m, N·s/m）。Revolute は回転ばね
     // （N·m/rad, N·m·s/rad）、Prismatic は両体の中心間の直線ばね。0 = 無し。
     double stiffness = 0.0;
