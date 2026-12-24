@@ -547,6 +547,59 @@ bool PluginWorld::rayCast(const chrono::ChVector3d& origin, const chrono::ChVect
     return true;
 }
 
+bool PluginWorld::supportsDeformableTerrain() const {
+    return w_->supports(pl::Feature::DeformableTerrain);
+}
+
+bool PluginWorld::setDeformableTerrain(const DeformableTerrainSpec& spec) {
+    if (!supportsDeformableTerrain()) return false;
+    if (spec.countX < 2 || spec.countZ < 2 ||
+        spec.heights.size() != std::size_t(spec.countX) * std::size_t(spec.countZ)) {
+        return false;
+    }
+    pl::DeformableTerrainDesc d;
+    d.pose = toPl(spec.position, spec.rotation);
+    d.minX = spec.minX;
+    d.minZ = spec.minZ;
+    d.cell = spec.cell;
+    d.countX = spec.countX;
+    d.countZ = spec.countZ;
+    d.heights = spec.heights.data();
+    d.maxDepth = spec.maxDepth;
+    d.soil = spec.soil.c_str();
+    return w_->setDeformableTerrain(d);
+}
+
+std::size_t PluginWorld::terrainHeights(std::vector<double>& out, bool includeLoose) {
+    if (out.empty()) return 0;
+    return w_->terrainHeights(out.data(), out.size(), includeLoose);
+}
+
+bool PluginWorld::setDiggingTool(std::size_t body, const DiggingToolSpec& tool) {
+    if (body == kInvalidId) return false;
+    pl::DiggingToolDesc d;
+    d.cutA = toPl(tool.cutA);
+    d.cutB = toPl(tool.cutB);
+    d.topA = toPl(tool.topA);
+    d.topB = toPl(tool.topB);
+    d.direction = toPl(tool.direction);
+    d.options = tool.options.c_str();
+    return w_->setDiggingTool(body, d);
+}
+
+bool PluginWorld::diggingToolState(std::size_t body, DiggingToolStats& out) {
+    pl::DiggingToolState st;
+    if (body == kInvalidId || !w_->diggingToolState(body, st)) return false;
+    const auto v = [](const pl::Vec3& a) { return chrono::ChVector3d(a.x, a.y, a.z); };
+    out.separationForce = v(st.separationForce);
+    out.deformationForce = v(st.deformationForce);
+    out.contactForce = v(st.contactForce);
+    out.soilMass = st.soilMass;
+    out.looseMass = st.looseMass;
+    out.looseCount = st.looseCount;
+    return true;
+}
+
 std::vector<std::size_t> PluginWorld::takeBrokenJoints() {
     std::vector<std::size_t> out;
     std::size_t buf[64];

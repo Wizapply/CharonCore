@@ -1069,6 +1069,19 @@ struct TerrainDesc {
     Color3 color{0.35f, 0.45f, 0.25f};  // 単色 / テクスチャに乗す色（リニア）
     double roughness = 0.9;       // 地面と同じつや消しが既定
     double metallic = 0.0;
+    // 掘れる地面（物理プラグインの約束 v34）。deform = true のとき、掘れる地面を持つ物理なら
+    // 地面の当たりと形の変化を物理に任せ、変わった高さを描画へ戻す。持たない物理（Core）は
+    // 今までどおり動かない地面（1 度警告）。XML の <terrain deform depth soil> と子の <digger>。
+    struct Digger {
+        std::string body;                 // 掘る道具にするボディの名前
+        Vec3d cutA, cutB, topA, topB;     // 刃先・受ける面の上の縁（ボディの座標）
+        Vec3d direction;                  // 刃が土に入る向き（ボディの座標。零 = 物理任せ）
+        std::string options;              // 物理固有の設定（"名前=値" の空白区切り）
+    };
+    bool deform = false;
+    double depth = 0.0;                   // 掘れる深さ (m)。0 以下 = 物理の既定
+    std::string soil;                     // 土の種類の名前（物理が知っている名前。空 = 既定）
+    std::vector<Digger> diggers;
 };
 
 // ノイズ生成の値（fbm）。テレインの形は持たず、「ノイズで生成」の道具と、

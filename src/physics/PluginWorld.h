@@ -132,6 +132,13 @@ public:
     bool rayCast(const chrono::ChVector3d& origin, const chrono::ChVector3d& dir, double maxDist,
                  RayResult& out);
 
+    // 掘れる地面（約束 v34）。持たないプラグインは false / 0。
+    bool supportsDeformableTerrain() const;
+    bool setDeformableTerrain(const DeformableTerrainSpec& spec);
+    std::size_t terrainHeights(std::vector<double>& out, bool includeLoose);
+    bool setDiggingTool(std::size_t body, const DiggingToolSpec& tool);
+    bool diggingToolState(std::size_t body, DiggingToolStats& out);
+
 private:
     // 折れ線に沿う面の速度（v28）をプラグインへ渡す（2 点未満 = 外す）。
     void setSurfacePath(std::size_t id, const BodyOptions& options);

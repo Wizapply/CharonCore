@@ -2322,6 +2322,22 @@ xml::Element terrainElement(const TerrainDesc& t) {
     setColor(e, "rgba", t.color);
     e.setNumber("roughness", t.roughness, 4);
     e.setNumber("metallic", t.metallic, 4);
+    if (t.deform) {
+        e.setBool("deform", true);
+        if (t.depth > 0.0) e.setNumber("depth", t.depth, 6);
+        if (!t.soil.empty()) e.set("soil", t.soil);
+        for (const auto& d : t.diggers) {
+            xml::Element c("digger");
+            c.set("body", d.body);
+            const double cut[6] = {d.cutA.x, d.cutA.y, d.cutA.z, d.cutB.x, d.cutB.y, d.cutB.z};
+            const double top[6] = {d.topA.x, d.topA.y, d.topA.z, d.topB.x, d.topB.y, d.topB.z};
+            c.setNumbers("cut", cut, 6);
+            c.setNumbers("top", top, 6);
+            if (!isZero(d.direction)) setVec3(c, "dir", d.direction);
+            if (!d.options.empty()) c.set("options", d.options);
+            e.append(c);
+        }
+    }
     return e;
 }
 
@@ -2412,6 +2428,32 @@ TerrainDesc terrainFromXml(const xml::Element& e, TerrainLegacyDesc& legacy,
     t.color = getColor(e, "rgba", t.color);
     t.roughness = e.number("roughness", t.roughness);
     t.metallic = e.number("metallic", t.metallic);
+    // 掘れる地面（約束 v34）: deform="true" depth="m" soil="名前" と子の
+    // <digger body="名前" cut="x y z x y z" top="x y z x y z" dir="x y z"/>（ボディの座標）。
+    t.deform = e.boolean("deform", false);
+    t.depth = e.number("depth", 0.0);
+    if (!(t.depth > 0.0)) t.depth = 0.0;
+    t.soil = e.attr("soil");
+    for (const auto& c : e.children()) {
+        if (c.name() != "digger") continue;
+        TerrainDesc::Digger d;
+        d.body = c.attr("body");
+        double cut[6] = {0}, top[6] = {0};
+        if (d.body.empty() || c.numbers("cut", cut, 6) != 6 || c.numbers("top", top, 6) != 6) {
+            warn("<terrain><digger> needs body=, cut=\"6 numbers\" and top=\"6 numbers\" - ignored");
+            continue;
+        }
+        d.cutA = Vec3d{cut[0], cut[1], cut[2]};
+        d.cutB = Vec3d{cut[3], cut[4], cut[5]};
+        d.topA = Vec3d{top[0], top[1], top[2]};
+        d.topB = Vec3d{top[3], top[4], top[5]};
+        d.direction = getVec3(c, "dir", Vec3d{0.0, 0.0, 0.0});
+        d.options = c.attr("options");
+        t.diggers.push_back(d);
+    }
+    if (!t.deform && !t.diggers.empty()) {
+        warn("<terrain> has <digger> but not deform=\"true\" - the diggers are ignored");
+    }
     return clampTerrain(t);
 }
 

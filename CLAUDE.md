@@ -2987,6 +2987,15 @@ geom の無いボディなので慣性は `addFrame` の既定（m / 24）で、
   曲線の端から外へ出られる長さ（m。lo は axis の逆向きの端、hi は axis の向きの端の先）。外部の物理プラグイン専用で、
   組み込みの物理は 1 度警告して張らない。制御器のセンサ `joint:<名前>.pos / vel` は axis への射影のままで、曲線に
   沿った長さではない。
+- **掘れる地面（約束 v34、`<terrain deform="true">`）**: `<terrain deform="true" depth="2.5" soil="名前">` の高さ格子を、
+  `Feature::DeformableTerrain` を宣言した外部の物理プラグインが持つ「掘れる地面」として張る（`World::setDeformableTerrain`。
+  地面の当たりは物理が持ち、自前の接触は張らない）。子の `<digger body="名前" cut="x y z x y z" top="x y z x y z"
+  dir="x y z" options="名前=値 ..."/>` でそのボディを掘る道具にする（点はボディの座標。cut = 刃先、top = 受ける面の上の縁、
+  dir = 刃が入る向き、options = 物理固有の設定）。物理のパスの後（`Scene::endPhysicsPass`）に高さ（動く土を含めた値）を
+  読み戻して描画の格子を差し替え、チャンクを送り直す（`SceneTerrainDeform.cpp`）。`/cam0/scene` の `terrainDeform` に
+  地面の高さ（動く土を含めない値、行優先 `j * count + i`、地面のフレーム）・道具ごとの力（separation / deformation / contact、N）・
+  かかえる土 `soilMass`・動く土 `looseMass` / `looseCount` が出る。作り直し（Reset）は張ったときの格子から張り直す。
+  組み込みの物理は 1 度警告して今までどおり動かない地面にする。
 - **点列を通る縄（約束 v33、`type="rope"`）**: `points="x y z x y z ..."`（ワールド座標、2 点以上）を順に通る 1 本の
   縄。`via="world body1 body1 world"` で点ごとの持ち主（`world` = 世界に固定、`body1` / `body2` = そのボディに付いて
   一緒に動く。足りない点は world）を書く。縄は区間の長さの和が `distance`（0 = 張ったときの和）を超えないように
