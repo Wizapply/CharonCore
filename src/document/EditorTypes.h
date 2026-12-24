@@ -788,6 +788,9 @@ struct JointDesc {
     // モータの柔らかさ（文書では motorcompliance。speed / position モータ）。目標からのずれ / 力
     // （speed は m/s / N・rad/s / N·m、position は m / N・rad / N·m）。負 = エンジンの既定。
     double motorCompliance = -1.0;
+    // ジョイントの解き方の希望（文書では solve="direct|iterative|both"）。0 = エンジン任せ、
+    // 1 = 直接法、2 = 反復法、3 = 両方。組み込みの物理は使わない（外部の物理プラグインへ渡すだけ）。
+    int solve = 0;
     // ばね・ダンパ。Spring 種類では 2 点間のばね（k N/m, c N·s/m）。Revolute に
     // 書けば回転ばね（k N·m/rad, c N·m·s/rad、自然角 = 開始姿勢）、Prismatic
     // に書けば軸方向のばね（両体の中心間、自然長 = 開始時の距離）。0 = 無し。
@@ -885,6 +888,7 @@ inline JointDesc clampJoint(JointDesc j) {
     j.rotComplianceAxial = soft(j.rotComplianceAxial, d.rotComplianceAxial, 1.0);
     j.complianceDamping = soft(j.complianceDamping, d.complianceDamping, 1000.0);
     j.motorCompliance = soft(j.motorCompliance, d.motorCompliance, 1.0);
+    if (j.solve < 0 || j.solve > 3) j.solve = 0;
     j.linSlack = cl(j.linSlack, -1.0, 1000.0, d.linSlack);
     if (j.linSlack < 0.0) j.linSlack = -1.0;
     j.rotSlack = cl(j.rotSlack, -1.0, 180.0, d.rotSlack);
@@ -2275,6 +2279,7 @@ inline nlohmann::json toJson(const JointDesc& jt) {
     j["motorTarget2"] = jt.motorTarget2;
     j["motorMaxForce"] = jt.motorMaxForce;
     j["motorCompliance"] = jt.motorCompliance;
+    j["solve"] = jt.solve;
     j["stiffness"] = jt.stiffness;
     j["damping"] = jt.damping;
     j["breakForce"] = jt.breakForce;
@@ -2331,6 +2336,7 @@ inline JointDesc jointFromJson(const nlohmann::json& j, const JointDesc& base) {
     jt.motorTarget2 = jsonNumber(j, "motorTarget2", jt.motorTarget2);
     jt.motorMaxForce = jsonNumber(j, "motorMaxForce", jt.motorMaxForce);
     jt.motorCompliance = jsonNumber(j, "motorCompliance", jt.motorCompliance);
+    jt.solve = jsonInt(j, "solve", jt.solve);
     jt.stiffness = jsonNumber(j, "stiffness", jt.stiffness);
     jt.damping = jsonNumber(j, "damping", jt.damping);
     jt.breakForce = jsonNumber(j, "breakForce", jt.breakForce);

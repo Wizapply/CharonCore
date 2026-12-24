@@ -130,6 +130,8 @@ struct JointSpec {
     double motorMaxForce = -1.0;
     // speed / position モータの柔らかさ（目標からのずれ / 力）。負 = エンジンの既定。
     double motorCompliance = -1.0;
+    // 解き方の希望（0 = エンジン任せ・1 = 直接法・2 = 反復法・3 = 両方）。外部の物理プラグインへ渡すだけ。
+    int solve = 0;
     // ばね・ダンパ。Spring は 2 点間（N/m, N·s/m）。Revolute は回転ばね
     // （N·m/rad, N·m·s/rad）、Prismatic は両体の中心間の直線ばね。0 = 無し。
     double stiffness = 0.0;

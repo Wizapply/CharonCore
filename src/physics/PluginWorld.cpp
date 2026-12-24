@@ -470,6 +470,7 @@ std::size_t PluginWorld::addJoint(const JointSpec& spec) {
     d.motorTarget2 = spec.motorTarget2;
     d.motorMaxForce = spec.motorMaxForce;
     d.motorCompliance = spec.motorCompliance;
+    d.solve = static_cast<pl::FrictionSolve>(spec.solve >= 0 && spec.solve <= 3 ? spec.solve : 0);
     d.stiffness = spec.stiffness;
     d.damping = spec.damping;
     d.breakForce = spec.breakForce;

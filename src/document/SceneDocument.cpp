@@ -1173,6 +1173,10 @@ xml::Element jointElement(const JointDesc& j,
         if (j.motorMaxForce >= 0.0) e.setNumber("maxforce", j.motorMaxForce);
         if (j.motorCompliance >= 0.0) e.setNumber("motorcompliance", j.motorCompliance);
     }
+    if (j.solve >= 1 && j.solve <= 3) {
+        static const char* const kSolveNames[] = {"", "direct", "iterative", "both"};
+        e.set("solve", kSolveNames[j.solve]);
+    }
     if (j.stiffness != 0.0) e.setNumber("stiffness", j.stiffness);
     if (j.damping != 0.0) e.setNumber("damping", j.damping);
     if (j.kind == JointKind::Bushing) {
@@ -1344,6 +1348,15 @@ JointDesc jointFromXml(const xml::Element& e,
         j.motor != MotorMode::Position) {
         warn(label + " motorcompliance= only applies to motor=\"speed\" / \"position\" - ignored");
         j.motorCompliance = -1.0;
+    }
+    // ジョイントの解き方の希望（外部の物理プラグインへ渡す。組み込みの物理は使わない）
+    if (e.has("solve")) {
+        const std::string s = e.attr("solve");
+        if (s == "direct") j.solve = 1;
+        else if (s == "iterative") j.solve = 2;
+        else if (s == "both") j.solve = 3;
+        else if (s == "default" || s.empty()) j.solve = 0;
+        else warn(label + " solve=\"" + s + "\" is not direct / iterative / both - ignored");
     }
     j.stiffness = e.number("stiffness", j.stiffness);
     j.damping = e.number("damping", j.damping);
