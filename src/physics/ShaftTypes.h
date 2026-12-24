@@ -81,6 +81,8 @@ struct ShaftNetworkSpec {
         int shaft = -1;
         std::vector<double> rpm, torque;
         double defaultTorque = 0.0, throttle = 1.0;
+        // 回転数の制御器（v37）: targetRpm > 0 で有効。
+        double targetRpm = 0.0, pGain = 0.0, dGain = 0.0, iGain = 0.0, iRange = 0.0;
     };
 
     std::vector<Shaft> shafts;
