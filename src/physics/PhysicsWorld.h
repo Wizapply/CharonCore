@@ -356,6 +356,17 @@ public:
     void setPairContactEnabled(std::size_t a, std::size_t b, bool enabled);
     void enableAllPairContacts();
 
+    // ---- 掘れる地面（約束 v34。プラグインだけ）----
+    // 持つ物理（Feature::DeformableTerrain を宣言したプラグイン）なら true。Core（Chrono）は false
+    // = <terrain deform> は今までどおり自前の接触の動かない地面になる。
+    bool supportsDeformableTerrain() const;
+    // 高さ格子を物理が持つ掘れる地面として張る。張れたら true（以後、地面の当たりは物理が持つ）。
+    bool setDeformableTerrain(const DeformableTerrainSpec& spec);
+    // 今の高さ（setDeformableTerrain と同じ並び）。out の大きさまで書き、書いた数を返す。
+    std::size_t terrainHeights(std::vector<double>& out, bool includeLoose);
+    bool setDiggingTool(std::size_t body, const DiggingToolSpec& tool);
+    bool diggingToolState(std::size_t body, DiggingToolStats& out);
+
     // ---- ジョイント -------------------------------------------------------
     // anchor / axis はワールド座標。axis は Revolute の回転軸、Prismatic の
     // スライド方向で、それ以外では無視される。distance は Distance 専用で、

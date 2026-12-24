@@ -1400,6 +1400,10 @@ private:
     void rebuildTerrainBody();
     // 上の本体（例外をそのまま投げる）。rebuildTerrainBody からだけ呼ぶ。
     void rebuildTerrainBodyUnguarded();
+    // 掘れる地面（約束 v34。SceneTerrainDeform.cpp）。start は張れたら true（false = 動かない地面へ）。
+    bool startDeformableTerrain(std::shared_ptr<const wizengine::terrain::HeightField> field);
+    void pullDeformableTerrain();     // 物理のパスの後: 変わった高さを描画の格子へ
+    nlohmann::json deformTerrainJson() const;  // /scene の terrainDeform（張っていなければ null）
     // テレインの接触を止めて番号を手放す（番号は先に手放す）。例外は外へ
     // 出さない（LOGE）。
     void releaseTerrainContact();
@@ -1645,6 +1649,21 @@ private:
     // 系が自前の接触を扱えず張れなかった（警告済み）。この間 publish は張り直さない。
     // 張れたとき・releaseTerrainContact（外す・例外）で戻す。
     bool terrainBackendWarned_ = false;
+    // 掘れる地面（v34）。deformBase_ = 張ったときの格子、deformLiveField_ = 読み戻して差し替えた格子
+    // （作り直しで base へ戻すための目印）。deformHeights_ / deformStats_ / deformTime_ は
+    // terrainFieldMutex_ の中で読み書きする（/scene が読む）。
+    struct DeformToolStat {
+        std::string body;
+        DiggingToolStats stats;
+    };
+    bool deformLive_ = false;
+    bool terrainDeformWarned_ = false;
+    std::shared_ptr<const wizengine::terrain::HeightField> deformBase_;
+    std::shared_ptr<const wizengine::terrain::HeightField> deformLiveField_;
+    std::vector<std::pair<std::string, std::size_t>> deformTools_;
+    std::vector<double> deformHeights_;
+    std::vector<DeformToolStat> deformStats_;
+    double deformTime_ = 0.0;
     // 直前の読込の注意（loadStatusSuffix が返して消す）。物理スレッド専用。
     // テレインだけでなく、グローバルの計算式 / プレハブ・共通イベント・共用 UI の
     // 読めないファイルの注意も入る箱。

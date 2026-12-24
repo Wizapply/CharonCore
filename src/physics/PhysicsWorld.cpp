@@ -371,6 +371,22 @@ private:
 };
 }  // namespace
 
+bool PhysicsWorld::supportsDeformableTerrain() const {
+    return plugin_ && plugin_->supportsDeformableTerrain();
+}
+bool PhysicsWorld::setDeformableTerrain(const DeformableTerrainSpec& spec) {
+    return plugin_ && plugin_->setDeformableTerrain(spec);
+}
+std::size_t PhysicsWorld::terrainHeights(std::vector<double>& out, bool includeLoose) {
+    return plugin_ ? plugin_->terrainHeights(out, includeLoose) : 0;
+}
+bool PhysicsWorld::setDiggingTool(std::size_t body, const DiggingToolSpec& tool) {
+    return plugin_ && plugin_->setDiggingTool(body, tool);
+}
+bool PhysicsWorld::diggingToolState(std::size_t body, DiggingToolStats& out) {
+    return plugin_ && plugin_->diggingToolState(body, out);
+}
+
 void PhysicsWorld::setPairContactEnabled(std::size_t a, std::size_t b, bool enabled) {
     if (a == kInvalidId || b == kInvalidId || a == b) return;
     const std::pair<std::size_t, std::size_t> key{std::min(a, b), std::max(a, b)};

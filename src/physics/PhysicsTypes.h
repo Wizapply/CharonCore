@@ -3,6 +3,7 @@
 // PhysicsWorld の窓口でやり取りする値の型（Chrono の系を知らなくても使える）を集めたヘッダ。
 
 #include <cstddef>
+#include <string>
 #include <vector>
 
 #include <chrono/core/ChQuaternion.h>
@@ -305,6 +306,32 @@ struct RayResult {
     double px = 0.0, py = 0.0, pz = 0.0;   // 当たった点（ワールド）
     double nx = 0.0, ny = 0.0, nz = 0.0;   // 当たった面の外向きの単位法線（始点の側）
     std::size_t body = static_cast<std::size_t>(-1);  // 当たったボディの physId（持ち主へ寄せた後）
+};
+
+// 掘れる地面（約束 v34。PhysicsWorld::setDeformableTerrain）。格子点 (i, j) は地面のフレーム
+// （position・rotation。Y が上）で (minX + i * cell, heights[j * countX + i], minZ + j * cell)。
+// maxDepth <= 0 = エンジンの既定。soil は土の種類の名前（空 = エンジンの既定）。
+struct DeformableTerrainSpec {
+    chrono::ChVector3d position{0, 0, 0};
+    chrono::ChQuaternion<> rotation{1, 0, 0, 0};
+    double minX = 0.0, minZ = 0.0, cell = 1.0;
+    int countX = 0, countZ = 0;
+    std::vector<double> heights;
+    double maxDepth = 0.0;
+    std::string soil;
+};
+// 掘る道具（v34）。点・向きはボディの座標。cutA-cutB = 刃先、topA-topB = 受ける面の上の縁、
+// direction = 刃が土に入る向き（零 = エンジン任せ）。
+struct DiggingToolSpec {
+    chrono::ChVector3d cutA, cutB, topA, topB, direction;
+    std::string options;  // エンジン固有の設定（"名前=値" の空白区切り）
+};
+// 道具の状態（v34。直前の step の値）。力はワールドの向き (N)、質量は kg。
+struct DiggingToolStats {
+    chrono::ChVector3d separationForce, deformationForce, contactForce;
+    double soilMass = 0.0;
+    double looseMass = 0.0;
+    std::size_t looseCount = 0;
 };
 
 // 2 つの材質から接触の摩擦・反発・粘着をどう合成するか。

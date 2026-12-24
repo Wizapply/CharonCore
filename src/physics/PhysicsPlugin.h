@@ -58,7 +58,9 @@
 //           30 = 2 体の接触を実行中に切る / 戻す（World::setPairContactEnabled。その組だけ当たらない）、
 //           31 = 回転の面の速度（World::setBodySurfaceSpin。接触点ごとに 角速度 x 中心からの位置、半径の外は 0）、
 //           32 = モータの柔らかさ（JointDesc の motorCompliance。速度 / 位置モータが目標を守る固さ）、
-//           33 = 点列を通る縄（JointKind::Rope。JointDesc の points / pointCount と pointOwners）。
+//           33 = 点列を通る縄（JointKind::Rope。JointDesc の points / pointCount と pointOwners）、
+//           34 = 掘れる地面（Feature::DeformableTerrain。World::setDeformableTerrain / terrainHeights /
+//                setDiggingTool / diggingToolState）。
 
 #include <cstddef>
 
@@ -72,7 +74,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 33;
+constexpr int kApiVersion = 34;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -116,7 +118,8 @@ struct FrictionModel {
 
 // 任意の機能（v29。World::supports で聞く）。持たない機能を使う文書には Charon が 1 度警告する。
 // - AnisotropicFriction: FrictionModel の secondaryFriction / slipViscosity / slipViscosity2。
-enum class Feature : int { AnisotropicFriction = 1 };
+// - DeformableTerrain（v34）: 掘れる地面（World::setDeformableTerrain ほか）。
+enum class Feature : int { AnisotropicFriction = 1, DeformableTerrain = 2 };
 
 // 重力場（v6）。Uniform は setGravity の一様な重力（場が無い = 既定）。
 // Point: 重心から center へ向かう大きさ strength（m/s^2）の加速度。距離によらず一定。
@@ -162,6 +165,42 @@ constexpr std::size_t kInvalidBody = static_cast<std::size_t>(-1);
 constexpr std::size_t kInvalidJoint = static_cast<std::size_t>(-1);
 
 // 線分の当たり（v26、World::rayCast の結果）。
+// 掘れる地面（v34。World::setDeformableTerrain）。高さ格子は地面のフレーム（pose。Y が上）で、
+// 格子点 (i, j) の位置 = (minX + i * cell, heights[j * countX + i], minZ + j * cell)（i は +X、j は +Z の向き。
+// 行優先）。countX / countZ は格子点の数（セルの数 + 1）。heights は呼ぶ間だけ有効（エンジンが写す）。
+// maxDepth (m): 各格子点の高さから下へ掘れる深さ（0 以下 = エンジンの既定）。soil: 土の種類の名前
+// （エンジンが知っている名前。空・知らない名前 = エンジンの既定の土。知らなければ log で知らせる）。
+// 摩擦・反発などの物性はエンジンの土の値を使う（Charon の材質は渡さない）。
+struct DeformableTerrainDesc {
+    Pose pose;
+    double minX = 0.0, minZ = 0.0, cell = 1.0;
+    int countX = 0, countZ = 0;
+    const double* heights = nullptr;
+    double maxDepth = 0.0;
+    const char* soil = "";
+};
+
+// 掘る道具（v34。World::setDiggingTool）。点も向きもボディの座標（ボディの原点・向きから見た値）。
+// cutA-cutB: 刃先（土を切る一番下の線）、topA-topB: 掘る面の上の縁、direction: 刃が土に入る向き
+// （刃の底の板に沿う。零 = エンジンが決める）。刃先と上の縁の間が土を受ける面になる。
+// options: エンジン固有の設定（"名前=値" を空白区切り。空 = 既定。知らない名前は log で知らせて無視）。
+struct DiggingToolDesc {
+    Vec3 cutA, cutB, topA, topB, direction;
+    const char* options = "";
+};
+
+// 道具の状態（v34。World::diggingToolState）。力はワールドの向き (N)、道具が土から受ける力。
+// separationForce: 刃の前で切り離した土の塊から受ける力、deformationForce: 刃の前で押し固め・押しのける
+// 土から受ける力、contactForce: それ以外の地面との接触の力。持たない量は 0 のまま。
+// soilMass (kg): 道具が今かかえている・押している土の量（受ける面の中と前の土）。
+// looseMass (kg) / looseCount: 地面全体で、固い地面から外れて動いている土（粒など）の量と数。
+struct DiggingToolState {
+    Vec3 separationForce, deformationForce, contactForce;
+    double soilMass = 0.0;
+    double looseMass = 0.0;
+    std::size_t looseCount = 0;
+};
+
 struct RayHit {
     double distance = 0.0;           // 始点から当たった点までの距離 (m)
     Vec3 point;                      // 当たった点（ワールド）
@@ -571,6 +610,21 @@ public:
     // 制御器の contact:<名前>:<名前>.enabled（名前 world は地面）。呼ばれるのは step と step の間で、
     // 開始・Reset では切った組を全部 true で戻す。持たないエンジンは log で知らせて無視してよい。
     virtual void setPairContactEnabled(std::size_t a, std::size_t b, bool enabled) = 0;
+
+    // ---- 掘れる地面（v34。任意の機能 Feature::DeformableTerrain）----
+    // 文書の <terrain deform="true"> の高さ格子を、エンジンが持つ掘れる地面として張る（前のがあれば
+    // 置き換える）。物は地面に当たり、掘る道具（setDiggingTool）が地面を削ると高さが変わる。切り離された
+    // 土の扱い（粒にする・戻す）はエンジンに任せる。ボディの追加の後、最初の step の前に 1 度呼ばれる。
+    // 張れたら true。持たないエンジンは false を返す（Charon は地面を見せるだけにして 1 度警告する）。
+    virtual bool setDeformableTerrain(const DeformableTerrainDesc& desc) = 0;
+    // 今の高さを out に count 個まで書く（setDeformableTerrain と同じ並び・同じフレーム）。
+    // includeLoose = true は地面の上に乗った動く土も高さに含める（見せる用）。書いた数を返す
+    // （地面が無ければ 0）。呼ばれるのは step と step の間。
+    virtual std::size_t terrainHeights(double* out, std::size_t count, bool includeLoose) = 0;
+    // ボディ body を掘る道具にする（setDeformableTerrain の後に呼ばれる）。できたら true。
+    virtual bool setDiggingTool(std::size_t body, const DiggingToolDesc& tool) = 0;
+    // 道具の状態（直前の step の値）。道具でなければ false。
+    virtual bool diggingToolState(std::size_t body, DiggingToolState& out) = 0;
 
 protected:
     ~World() = default;  // destroy を通す

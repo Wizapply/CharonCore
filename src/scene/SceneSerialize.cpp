@@ -301,6 +301,7 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
     j["environment"] = ed::toJson(environment_);
     // テレイン（World 節の Terrain 欄とアセットパネルのタイル）。
     j.update(terrainJson());
+    j["terrainDeform"] = deformTerrainJson();  // 掘れる地面（v34）。無ければ null
     // 描画設定（Inspector の「描画」節）。文書の <visual> と同じ値。
     j["render"] = ed::toJson(render_);
     j["objects"] = nlohmann::json::array();

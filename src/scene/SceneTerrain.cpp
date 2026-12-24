@@ -414,6 +414,14 @@ void Scene::rebuildTerrainBodyUnguarded() {
         return;
     }
     terrainPhysId_ = PhysicsWorld::kInvalidId;  // 古い番号は手放す（同じ番号が返る）
+    // 掘れる地面（約束 v34）: 持つ物理なら地面の当たりは物理に任せる（自前の接触は張らない）。
+    if (terrain_.deform && physics_.supportsDeformableTerrain()) {
+        if (startDeformableTerrain(field)) return;
+    } else if (terrain_.deform && !terrainDeformWarned_) {
+        terrainDeformWarned_ = true;
+        LOGW("scene", "terrain: deform=\"true\" is not supported on the %s backend - "
+                      "the terrain stays static", physics_.backendName());
+    }
     // 材質（案 A）: 摩擦・反発・転がりは全部シーン任せ（負）。PhysicsWorld が
     // 「球 = このまま（転がり摩擦あり）/ 箱など多点の形 = 転がり・スピン 0」
     // に分ける（BB ソルバで斜面の箱が沈むため。ベンチ B1 / B2）。
