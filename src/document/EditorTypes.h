@@ -1100,6 +1100,12 @@ struct ShaftsDesc {
         std::string a, b;
         double ratio = 1.0;
     };
+    // 単純遊星（約束 v38）: ω_sun + k ω_ring − (1 + k) ω_carrier = 0。k = 1 は差動
+    // （carrier = 入力、sun・ring = 左右の出力。入力 = 出力の平均、出力のトルクは等しい）。
+    struct Planetary {
+        std::string carrier, sun, ring;
+        double k = 1.0;
+    };
     // 軸をヒンジの相対回転（body1 が body2 に対して軸まわりに回る角速度）に結ぶ。
     struct JointLink {
         std::string shaft, joint;
@@ -1124,6 +1130,7 @@ struct ShaftsDesc {
     };
     std::vector<Shaft> shafts;
     std::vector<Gear> gears;
+    std::vector<Planetary> planetaries;
     std::vector<JointLink> jointLinks;
     std::vector<ElectricMotor> motors;
     std::vector<Engine> engines;

@@ -3011,6 +3011,9 @@ geom の無いボディなので慣性は `addFrame` の既定（m / 24）で、
   **v37**: `<engine targetrpm pgain dgain igain irange>`（回転数の制御器。targetrpm > 0 で有効、刻みの前に
   e = targetrpm − rpm から要るトルク pgain e + dgain (e − 前の刻みの e) + igain clamp(Σ e dt, ±irange) を出し、
   throttle = 要るトルク / T(rpm) を 0〜1 に制限する。throttle= は初めの値）。
+  **v38**: `<planetary carrier sun ring k>`（単純遊星: ω_sun + k ω_ring − (1 + k) ω_carrier = 0、角速度の 1 行。
+  k = 1 は差動 = carrier が入力、sun・ring が左右の出力で、入力の速度は出力の平均・出力のトルクは等しい。
+  Core の AT の網の `ShaftNetworkSpec::Planetary` と同じ式）。`ShaftPlanetaryDesc` / `ShaftNetworkDesc::planetaries`。
 - **点列を通る縄（約束 v33、`type="rope"`）**: `points="x y z x y z ..."`（ワールド座標、2 点以上）を順に通る 1 本の
   縄。`via="world body1 body1 world"` で点ごとの持ち主（`world` = 世界に固定、`body1` / `body2` = そのボディに付いて
   一緒に動く。足りない点は world）を書く。縄は区間の長さの和が `distance`（0 = 張ったときの和）を超えないように
