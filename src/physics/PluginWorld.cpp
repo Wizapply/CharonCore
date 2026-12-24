@@ -607,17 +607,21 @@ bool PluginWorld::supportsShaftNetwork() const {
 bool PluginWorld::setShaftNetwork(const wizengine::physics::ShaftNetworkSpec& spec) {
     netShafts_ = netMotors_ = 0;
     if (!supportsShaftNetwork()) return false;
-    if (!spec.planetaries.empty() || !spec.clutches.empty() || !spec.springs.empty() ||
+    if (!spec.clutches.empty() || !spec.springs.empty() ||
         !spec.converters.empty() || !spec.motors.empty() || !spec.bodyLinks.empty() ||
         !spec.angledGears.empty() || spec.housingBody != static_cast<std::size_t>(-1)) {
-        LOGW("physics", "plugin shaft network: only shafts, gears, joint links, electric "
-                        "motors and engines are passed to the plugin - not set");
+        LOGW("physics", "plugin shaft network: only shafts, gears, planetaries, joint links, "
+                        "electric motors and engines are passed to the plugin - not set");
         return false;
     }
     std::vector<pl::ShaftDesc> shafts;
     for (const auto& s : spec.shafts) shafts.push_back(pl::ShaftDesc{s.inertia, s.w0, s.damping});
     std::vector<pl::ShaftGearDesc> gears;
     for (const auto& g : spec.gears) gears.push_back(pl::ShaftGearDesc{g.a, g.b, g.ratio});
+    std::vector<pl::ShaftPlanetaryDesc> planetaries;  // v38
+    for (const auto& p : spec.planetaries) {
+        planetaries.push_back(pl::ShaftPlanetaryDesc{p.carrier, p.sun, p.ring, p.k});
+    }
     std::vector<pl::ShaftJointLinkDesc> links;
     for (const auto& l : spec.jointLinks) links.push_back(pl::ShaftJointLinkDesc{l.shaft, l.joint});
     std::vector<pl::ElectricMotorDesc> motors;
@@ -648,6 +652,8 @@ bool PluginWorld::setShaftNetwork(const wizengine::physics::ShaftNetworkSpec& sp
     d.shaftCount = shafts.size();
     d.gears = gears.data();
     d.gearCount = gears.size();
+    d.planetaries = planetaries.data();
+    d.planetaryCount = planetaries.size();
     d.jointLinks = links.data();
     d.jointLinkCount = links.size();
     d.motors = motors.data();

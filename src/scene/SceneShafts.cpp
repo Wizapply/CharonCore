@@ -58,6 +58,15 @@ void Scene::buildShafts() {
         ge.ratio = g.ratio;
         spec.gears.push_back(ge);
     }
+    for (const auto& p : d.planetaries) {
+        const int c = shaftIndex(p.carrier), s = shaftIndex(p.sun), r = shaftIndex(p.ring);
+        if (c < 0 || s < 0 || r < 0 || c == s || c == r || s == r) {
+            LOGW("scene", "shafts: planetary '%s' / '%s' / '%s' needs three different shafts - skipped",
+                 p.carrier.c_str(), p.sun.c_str(), p.ring.c_str());
+            continue;
+        }
+        spec.planetaries.push_back(wp::ShaftNetworkSpec::Planetary{c, s, r, p.k});
+    }
     const auto joints = editor_.joints();
     for (const auto& l : d.jointLinks) {
         const int s = shaftIndex(l.shaft);
@@ -121,8 +130,10 @@ void Scene::buildShafts() {
         LOGW("scene", "shafts: the physics plugin did not set the shaft network");
         return;
     }
-    LOGI("scene", "shafts: %zu shafts, %zu gears, %zu joint links, %zu electric motors, %zu engines",
-         spec.shafts.size(), spec.gears.size(), spec.jointLinks.size(),
+    LOGI("scene",
+         "shafts: %zu shafts, %zu gears, %zu planetaries, %zu joint links, %zu electric motors, "
+         "%zu engines",
+         spec.shafts.size(), spec.gears.size(), spec.planetaries.size(), spec.jointLinks.size(),
          spec.electricMotors.size(), spec.engines.size());
     std::lock_guard<std::mutex> lk(shaftMutex_);
     shaftLive_ = true;
