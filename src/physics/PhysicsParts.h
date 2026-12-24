@@ -22,10 +22,20 @@
 #include "physics/TerrainContact.h"
 #include "physics/VelocityDamping.h"
 
+#include <chrono/physics/ChContactContainer.h>
+
 #include <memory>
 #include <set>
 #include <unordered_map>
 #include <utility>
+#include <vector>
+
+// 触れたら外す（約束 v42）の 1 つの決まり: 組 a と組 b の接触が初めて見つかったら joints を外す。
+struct ContactReleaseRule {
+    std::set<std::size_t> a, b;  // 持ち主の番号
+    std::vector<std::size_t> joints;
+    bool fired = false;
+};
 
 struct PhysicsWorld::Parts {
     // system だけはコンストラクタ引数（系の種類）が要るので初期化子リストに残す。
@@ -90,4 +100,8 @@ struct PhysicsWorld::Parts {
     std::shared_ptr<std::set<std::pair<std::size_t, std::size_t>>> noContact =
         std::make_shared<std::set<std::pair<std::size_t, std::size_t>>>();
     std::shared_ptr<chrono::ChCollisionSystem::NarrowphaseCallback> noContactCallback;
+    // 触れたら外す（約束 v42 の組み込み版）。組は持ち主の番号（接触の報告と同じ寄せ方）。
+    std::shared_ptr<std::vector<ContactReleaseRule>> releases =
+        std::make_shared<std::vector<ContactReleaseRule>>();
+    std::shared_ptr<chrono::ChContactContainer::AddContactCallback> releaseCallback;
 };

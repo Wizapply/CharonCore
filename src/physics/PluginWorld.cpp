@@ -536,6 +536,13 @@ void PluginWorld::setPairContactEnabled(std::size_t a, std::size_t b, bool enabl
     if (a == kInvalidId || b == kInvalidId || a == b) return;
     w_->setPairContactEnabled(a, b, enabled);
 }
+void PluginWorld::addContactRelease(const std::vector<std::size_t>& a,
+                                    const std::vector<std::size_t>& b,
+                                    const std::vector<std::size_t>& joints) {
+    if (a.empty() || b.empty() || joints.empty()) return;
+    w_->addContactRelease(a.data(), a.size(), b.data(), b.size(), joints.data(), joints.size());
+}
+void PluginWorld::clearContactReleases() { w_->clearContactReleases(); }
 
 bool PluginWorld::rayCast(const chrono::ChVector3d& origin, const chrono::ChVector3d& dir,
                           double maxDist, RayResult& out) {

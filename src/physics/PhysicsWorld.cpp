@@ -76,8 +76,10 @@ void PhysicsWorld::step(double dt) {
     p_->gravity.cancel(dt);
     p_->advanceKinematic(dt);
     p_->staticPairs.syncIfPending();
+    armContactReleases();
     p_->system.doStep(dt);
     p_->staticPairs.syncIfPending();
+    if (p_->system.backend() == PhysicsBackend::Multicore) releaseAfterStep();
     if (p_->diag.afterStep(dt, p_->joints.count())) p_->joints.logReactions();
     // 破断: 反力が閾値を超えたジョイントを外す（このステップの反力を見る）。
     p_->joints.checkBreaks();
@@ -422,6 +424,93 @@ void PhysicsWorld::setPairContactEnabled(std::size_t a, std::size_t b, bool enab
 void PhysicsWorld::enableAllPairContacts() {
     const auto pairs = *p_->noContact;  // 写し（setPairContactEnabled が消すので）
     for (const auto& k : pairs) setPairContactEnabled(k.first, k.second, true);
+}
+
+namespace {
+// 触れたら外す（約束 v42 の組み込み版）: 接触点が足されるたびに呼ばれる（衝突判定の後・解く前）。
+// 外すのは Chrono のリンクの無効化なので、同じ刻みのソルバにはもう入らない。
+class ReleaseOnContact : public chrono::ChContactContainer::AddContactCallback {
+public:
+    ReleaseOnContact(std::shared_ptr<std::vector<ContactReleaseRule>> rules,
+                     wizengine::physics::Joints& joints, const wizengine::physics::BodyRegistry& bodies,
+                     wizengine::physics::PhysicsSystem& system)
+        : rules_(std::move(rules)), joints_(joints), bodies_(bodies), system_(system) {}
+    void OnAddContact(const chrono::ChCollisionInfo& info,
+                      chrono::ChContactMaterialComposite* const) override {
+        if (!info.modelA || !info.modelB) return;
+        const std::size_t a = ownerOf(info.modelA), b = ownerOf(info.modelB);
+        if (a == PhysicsWorld::kInvalidId || b == PhysicsWorld::kInvalidId) return;
+        for (auto& r : *rules_) {
+            if (r.fired) continue;
+            if (!((r.a.count(a) && r.b.count(b)) || (r.a.count(b) && r.b.count(a)))) continue;
+            r.fired = true;
+            for (std::size_t j : r.joints) joints_.setEnabled(j, false);
+            const auto& sys = system_.sys();
+            LOGI("physics", "contact release: %zu joints released at t %.4f (bodies %zu-%zu, before solve)",
+                 r.joints.size(), sys ? sys->GetChTime() : 0.0, a, b);
+        }
+    }
+
+private:
+    std::size_t ownerOf(chrono::ChCollisionModel* m) const {
+        const auto* body = dynamic_cast<const chrono::ChBody*>(m->GetContactable());
+        if (!body) return PhysicsWorld::kInvalidId;
+        const std::size_t id = bodies_.indexOf(body);
+        return id == PhysicsWorld::kInvalidId ? id : bodies_.owner(id);
+    }
+    std::shared_ptr<std::vector<ContactReleaseRule>> rules_;
+    wizengine::physics::Joints& joints_;
+    const wizengine::physics::BodyRegistry& bodies_;
+    wizengine::physics::PhysicsSystem& system_;
+};
+}  // namespace
+
+void PhysicsWorld::addContactRelease(const std::vector<std::size_t>& a,
+                                     const std::vector<std::size_t>& b,
+                                     const std::vector<std::size_t>& joints) {
+    if (a.empty() || b.empty() || joints.empty()) return;
+    if (plugin_) return plugin_->addContactRelease(a, b, joints);
+    ContactReleaseRule r;
+    for (std::size_t id : a)
+        if (id != kInvalidId) r.a.insert(p_->bodies.owner(id));
+    for (std::size_t id : b)
+        if (id != kInvalidId) r.b.insert(p_->bodies.owner(id));
+    r.joints = joints;
+    p_->releases->push_back(std::move(r));
+}
+
+void PhysicsWorld::clearContactReleases() {
+    if (plugin_) return plugin_->clearContactReleases();
+    p_->releases->clear();
+}
+
+void PhysicsWorld::armContactReleases() {
+    if (p_->releases->empty() || p_->system.backend() == PhysicsBackend::Multicore) return;
+    const auto& sys = p_->system.sys();
+    if (!sys || !sys->GetContactContainer()) return;
+    // 系は作り直されることがあるので、step ごとに付け直す（同じものを渡すだけ）。
+    if (!p_->releaseCallback) p_->releaseCallback = std::make_shared<ReleaseOnContact>(p_->releases, p_->joints, p_->bodies, p_->system);
+    sys->GetContactContainer()->RegisterAddContactCallback(p_->releaseCallback);
+}
+
+void PhysicsWorld::releaseAfterStep() {
+    bool pending = false;
+    for (const auto& r : *p_->releases) pending = pending || !r.fired;
+    if (!pending) return;
+    static bool warned = false;
+    if (!warned) LOGW("physics", "contact release on Multicore is applied after the step (one step late)");
+    warned = true;
+    for (const auto& pr : activeContactPairs()) {
+        for (auto& r : *p_->releases) {
+            if (r.fired) continue;
+            if (!((r.a.count(pr.first) && r.b.count(pr.second)) ||
+                  (r.a.count(pr.second) && r.b.count(pr.first))))
+                continue;
+            r.fired = true;
+            for (std::size_t j : r.joints) p_->joints.setEnabled(j, false);
+            LOGI("physics", "contact release: %zu joints released after step (Multicore)", r.joints.size());
+        }
+    }
 }
 
 std::vector<std::pair<std::size_t, std::size_t>> PhysicsWorld::activeContactPairs() const {

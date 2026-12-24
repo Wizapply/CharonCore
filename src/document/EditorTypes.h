@@ -806,6 +806,11 @@ struct JointDesc {
     // 開始時に外しておく（false）。制御器の joint:<名前>.enabled で戻せる（物理プラグインの約束 v25）。
     // 開始・Reset でこの値に戻る。文書は <joint enabled="false">。
     bool enabled = true;
+    // 触れたら外す（物理プラグインの約束 v42）: "<名前>:<名前>"。2 つの組（オブジェクトの name・
+    // その名前が無ければ名前がその文字で始まる物の全部）の接触が初めて見つかった刻みに、解く前に
+    // このジョイントを外す（1 回だけ。同じ文字のジョイントはまとめて外す）。空 = 使わない。
+    // 文書は <joint release="ball:t">。
+    std::string release;
     // Gear: 変速比（シャフト 2 の角速度 / シャフト 1 の角速度）。Screw:
     // 1 回転あたりの前進 (m)。
     double ratio = 1.0;
@@ -2285,6 +2290,7 @@ inline nlohmann::json toJson(const JointDesc& jt) {
     j["breakForce"] = jt.breakForce;
     j["breakLateral"] = jt.breakLateral;
     j["enabled"] = jt.enabled;
+    if (!jt.release.empty()) j["release"] = jt.release;
     j["ratio"] = jt.ratio;
     j["epicyclic"] = jt.epicyclic;
     j["pitch"] = jt.pitch;
@@ -2342,6 +2348,7 @@ inline JointDesc jointFromJson(const nlohmann::json& j, const JointDesc& base) {
     jt.breakForce = jsonNumber(j, "breakForce", jt.breakForce);
     if (j.contains("breakLateral") && j["breakLateral"].is_boolean()) jt.breakLateral = j["breakLateral"];
     if (j.contains("enabled") && j["enabled"].is_boolean()) jt.enabled = j["enabled"];
+    if (j.contains("release") && j["release"].is_string()) jt.release = j["release"].get<std::string>();
     jt.ratio = jsonNumber(j, "ratio", jt.ratio);
     if (j.contains("epicyclic") && j["epicyclic"].is_boolean()) jt.epicyclic = j["epicyclic"];
     jt.pitch = jsonNumber(j, "pitch", jt.pitch);

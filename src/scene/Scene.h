@@ -1093,6 +1093,7 @@ private:
     std::string loadStatusSuffix(std::size_t warnCount);
     // ジョイントの端点に使う物理ボディ番号。-1 は地面。
     std::size_t jointBodyId(int objectIndex) const;
+    void buildContactReleases();  // 触れたら外す（約束 v42）。buildJoints の中から
 
     // RENDER thread: 実体のできていないオブジェクトのレンダラブルを作り、
     // 削除済みのものを片付ける。applyToRenderer の先頭から呼ぶ。

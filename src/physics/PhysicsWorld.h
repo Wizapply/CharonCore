@@ -356,6 +356,16 @@ public:
     void setPairContactEnabled(std::size_t a, std::size_t b, bool enabled);
     void enableAllPairContacts();
 
+    // ---- 触れたら外す（文書の <joint release="<a>:<b>">、約束 v42）---------------------
+    // 組 a と組 b（ボディの番号）のどれか 1 組の接触が初めて見つかった刻みに、その刻みの解く前に
+    // joints を外す（setJointEnabled(false) と同じ。1 回だけ）。Core は接触を足すときのコールバック
+    // （ChContactContainer::AddContactCallback）で外す。Multicore はコールバックが無いので step の後に
+    // 接触の組を見て外す（1 刻み遅れる。1 度警告）。プラグインはそのまま中継する。ジョイントを張り直す
+    // たびに clearContactReleases の後に足し直す。
+    void addContactRelease(const std::vector<std::size_t>& a, const std::vector<std::size_t>& b,
+                           const std::vector<std::size_t>& joints);
+    void clearContactReleases();
+
     // ---- 掘れる地面（約束 v34。プラグインだけ）----
     // 持つ物理（Feature::DeformableTerrain を宣言したプラグイン）なら true。Core（Chrono）は false
     // = <terrain deform> は今までどおり自前の接触の動かない地面になる。
@@ -507,6 +517,8 @@ public:
     TerrainContactShape terrainContactShape(std::size_t id) const;
 
 private:
+    void armContactReleases();  // 触れたら外す（v42）のコールバックを付ける（Core の step の前）
+    void releaseAfterStep();     // Multicore の代わり（step の後に接触の組を見る）
     // 担当の入れ物（Chrono の系と名簿。中身は PhysicsParts.h）。
     struct Parts;
     std::uint64_t systemSerial_ = 0;

@@ -1081,8 +1081,47 @@ void Scene::buildJoints() {
     if (!joints.empty()) {
         LOGI("editor", "joints: %zu / %zu created", made, joints.size());
     }
+    buildContactReleases();
     buildShafts();  // シャフト網（v35）はジョイントの番号を使うので、張り直すたびに張り直す
     updateJointStats();
+}
+
+// 触れたら外す（約束 v42）: release の文字が同じジョイントを 1 つの決まりにまとめ、両側の名前を
+// ボディの番号の組にする（名前の物が無ければ名前がその文字で始まる物の全部。制御器の touching と同じ）。
+void Scene::buildContactReleases() {
+    physics_.clearContactReleases();
+    const auto joints = editor_.joints();
+    std::map<std::string, std::vector<std::size_t>> groups;
+    for (std::size_t i = 0; i < joints.size(); ++i) {
+        if (joints[i].release.empty() || jointPhysIds_[i] == PhysicsWorld::kInvalidJoint) continue;
+        groups[joints[i].release].push_back(jointPhysIds_[i]);
+    }
+    for (const auto& g : groups) {
+        const auto c = g.first.find(':');
+        const std::string names[2] = {g.first.substr(0, c), g.first.substr(c + 1)};
+        std::vector<std::size_t> side[2];
+        for (int k = 0; k < 2; ++k) {
+            for (int pass = 0; pass < 2 && side[k].empty(); ++pass) {
+                for (std::size_t i = 0; i < objectCount(); ++i) {
+                    const GameObject& o = object(i);
+                    if (!o.alive) continue;
+                    const bool hit = pass == 0 ? o.desc.name == names[k]
+                                               : o.desc.name.compare(0, names[k].size(), names[k]) == 0;
+                    if (!hit) continue;
+                    const std::size_t id = bodyPhysId(int(i));
+                    if (id != GameObject::kInvalidId) side[k].push_back(id);
+                }
+            }
+        }
+        if (side[0].empty() || side[1].empty()) {
+            LOGW("editor", "joint release=\"%s\": no body named (or starting with) one side - ignored",
+                 g.first.c_str());
+            continue;
+        }
+        physics_.addContactRelease(side[0], side[1], g.second);
+        LOGI("editor", "joint release=\"%s\": %zu joints, bodies %zu / %zu", g.first.c_str(),
+             g.second.size(), side[0].size(), side[1].size());
+    }
 }
 
 void Scene::beginSimulationRun() {

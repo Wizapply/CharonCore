@@ -1186,6 +1186,7 @@ xml::Element jointElement(const JointDesc& j,
     if (j.breakForce != 0.0) e.setNumber("breakforce", j.breakForce);
     if (j.breakLateral) e.set("breakmode", "lateral");
     if (!j.enabled) e.setBool("enabled", false);
+    if (!j.release.empty()) e.set("release", j.release);
     if (j.linCompliance >= 0.0 || j.rotCompliance >= 0.0) {
         const double c[2] = {j.linCompliance, j.rotCompliance};
         e.setNumbers("compliance", c, 2);  // 片方だけ負（= 既定）もそのまま書く
@@ -1368,6 +1369,15 @@ JointDesc jointFromXml(const xml::Element& e,
     }
     j.breakForce = e.number("breakforce", j.breakForce);
     j.enabled = e.boolean("enabled", j.enabled);
+    // 触れたら外す（約束 v42）: release="<名前>:<名前>"
+    if (e.has("release")) {
+        const std::string r = e.attr("release");
+        const auto c = r.find(':');
+        if (c == std::string::npos || c == 0 || c + 1 >= r.size() || r.find(':', c + 1) != std::string::npos)
+            warn(label + " release=\"" + r + "\" needs <name>:<name> - ignored");
+        else
+            j.release = r;
+    }
     // 曲線に沿うジョイント: points="x y z x y z ..."（ワールド座標、2 点以上）・tension・twist。
     // 縄（rope）も points を使い、via="world body1 body2 .." で点ごとの持ち主を書く。
     if (j.kind == JointKind::Rope) {
