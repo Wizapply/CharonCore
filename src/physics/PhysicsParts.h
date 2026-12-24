@@ -34,6 +34,7 @@
 struct ContactReleaseRule {
     std::set<std::size_t> a, b;  // 持ち主の番号
     std::vector<std::size_t> joints;
+    std::vector<std::size_t> wake;  // 動く物へ戻すキネマティックのボディ（v43）
     bool fired = false;
 };
 

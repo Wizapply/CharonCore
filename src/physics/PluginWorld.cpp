@@ -538,9 +538,11 @@ void PluginWorld::setPairContactEnabled(std::size_t a, std::size_t b, bool enabl
 }
 void PluginWorld::addContactRelease(const std::vector<std::size_t>& a,
                                     const std::vector<std::size_t>& b,
-                                    const std::vector<std::size_t>& joints) {
-    if (a.empty() || b.empty() || joints.empty()) return;
-    w_->addContactRelease(a.data(), a.size(), b.data(), b.size(), joints.data(), joints.size());
+                                    const std::vector<std::size_t>& joints,
+                                    const std::vector<std::size_t>& wake) {
+    if (a.empty() || b.empty() || (joints.empty() && wake.empty())) return;
+    w_->addContactRelease(a.data(), a.size(), b.data(), b.size(), joints.data(), joints.size(),
+                          wake.data(), wake.size());
 }
 void PluginWorld::clearContactReleases() { w_->clearContactReleases(); }
 

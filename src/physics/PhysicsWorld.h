@@ -362,8 +362,10 @@ public:
     // （ChContactContainer::AddContactCallback）で外す。Multicore はコールバックが無いので step の後に
     // 接触の組を見て外す（1 刻み遅れる。1 度警告）。プラグインはそのまま中継する。ジョイントを張り直す
     // たびに clearContactReleases の後に足し直す。
+    // wake（v43）: 同じ刻みの解く前にキネマティックから動く物へ戻すボディ（setBodyKinematic(false)）。
     void addContactRelease(const std::vector<std::size_t>& a, const std::vector<std::size_t>& b,
-                           const std::vector<std::size_t>& joints);
+                           const std::vector<std::size_t>& joints,
+                           const std::vector<std::size_t>& wake = {});
     void clearContactReleases();
 
     // ---- 掘れる地面（約束 v34。プラグインだけ）----

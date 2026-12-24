@@ -3104,6 +3104,11 @@ geom の無いボディなので慣性は `addFrame` の既定（m / 24）で、
   止めておいた物を触れたら動かす場面に使う。組み込みの物理は Chrono の接触を足すときのコールバック
   （`ChContactContainer::AddContactCallback`、衝突判定の後・Setup の前）で外す。Multicore は step の後に接触の組を見て
   外す（1 刻み遅れる、1 度警告）。外した刻みの時刻を `contact release: ... at t` のログに出す。
+  **触れたら動かす**（約束 v43、`<body kinematic="true" release="<名前>:<名前>">`、JSON は body の `release`）:
+  同じ文字の release を持つキネマティックのボディも同じ決まりに入り、その刻みの解く前に動く物へ戻す
+  （`setBodyKinematic(false)` と同じ、速度は引き継ぐ）。当てられるまで動かない物（留めた木など）を世界への
+  ジョイントで留めると相手を押し退ける固さが変わるので、キネマティックで留めて触れたら戻す。開始・Reset で
+  キネマティックに戻る（`restoreAuthoredPoses`）。ジョイントだけ・ボディだけの決まりでもよい。
 - **自在継手のモータ**（`<joint type="universal" motor="speed|position" target="1 本目 2 本目">`。deg/s・deg、
   1 つだけなら 2 本とも同じ、force は無い）。十字軸はジョイントのフレーム（Z を axis へ最短の回転で向けたもの、
   張ったときの姿勢）の X（1 本目、body1 に付く）と Y（2 本目、body2 に付く）で、符号はヒンジと同じ

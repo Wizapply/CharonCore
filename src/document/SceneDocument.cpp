@@ -688,6 +688,7 @@ xml::Element bodyElement(const BodyDesc& b) {
     setVec3(body, "euler", b.rotation);
     body.setBool("fixed", b.fixed);
     if (b.kinematic) body.setBool("kinematic", true);
+    if (!b.release.empty()) body.set("release", b.release);
     if (!b.enabled) body.setBool("enabled", false);
     if (!b.grabbable) body.setBool("grabbable", false);
 
@@ -735,6 +736,15 @@ BodyDesc bodyFromXml(const xml::Element& e,
     b.rotation = getVec3(e, "euler", b.rotation);
     b.fixed = e.boolean("fixed", b.fixed);
     b.kinematic = e.boolean("kinematic", b.kinematic);
+    // 触れたら動かす（約束 v43）: release="<名前>:<名前>"（ジョイントの release と同じ書式）
+    if (e.has("release")) {
+        const std::string r = e.attr("release");
+        const auto c = r.find(':');
+        if (c == std::string::npos || c == 0 || c + 1 >= r.size() || r.find(':', c + 1) != std::string::npos)
+            warn("body " + b.name + " release=\"" + r + "\" needs <name>:<name> - ignored");
+        else
+            b.release = r;
+    }
     b.enabled = e.boolean("enabled", b.enabled);
     b.grabbable = e.boolean("grabbable", b.grabbable);
 

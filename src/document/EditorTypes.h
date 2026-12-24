@@ -664,6 +664,10 @@ struct BodyDesc {
     // true = キネマティック（力・重力・接触では動かず、速度 velocity / angvel と制御器の
     // body:<名前>.vx.. で進む。他の物は押す。物理プラグインの約束 v14）。fixed より勝つ。
     bool kinematic = false;
+    // 触れたら動かす（物理プラグインの約束 v43）: "<名前>:<名前>"。kinematic のときだけ効く。2 つの組の
+    // 接触が初めて見つかった刻みの解く前に動く物へ戻す（同じ文字のジョイントの release と同じ決まり）。
+    // 開始・Reset でキネマティックに戻る。空 = 使わない。文書は <body kinematic="true" release="ball:t">。
+    std::string release;
     // false = 休ませて始める（動かず何とも当たらない。制御器の body:<名前>.enabled で戻す。
     // 物理プラグインの約束 v22）。開始・Reset でこの値に戻る。
     bool enabled = true;
@@ -2117,6 +2121,7 @@ inline nlohmann::json toJson(const BodyDesc& b) {
     j["mass"] = b.mass;
     j["fixed"] = b.fixed;
     j["kinematic"] = b.kinematic;
+    if (!b.release.empty()) j["release"] = b.release;
     j["enabled"] = b.enabled;
     j["grabbable"] = b.grabbable;
     j["hullParts"] = b.hullParts;
@@ -2215,6 +2220,7 @@ inline BodyDesc bodyFromJson(const nlohmann::json& j, const BodyDesc& base) {
     b.mass = j.value("mass", b.mass);
     b.fixed = j.value("fixed", b.fixed);
     b.kinematic = j.value("kinematic", b.kinematic);
+    if (j.contains("release") && j["release"].is_string()) b.release = j["release"].get<std::string>();
     b.enabled = j.value("enabled", b.enabled);
     b.grabbable = jsonBool(j, "grabbable", b.grabbable);
     b.hullParts = j.value("hullParts", b.hullParts);

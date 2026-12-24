@@ -129,7 +129,8 @@ public:
     void setJointEnabled(std::size_t joint, bool enabled);  // v25
     void setPairContactEnabled(std::size_t a, std::size_t b, bool enabled);  // v30
     void addContactRelease(const std::vector<std::size_t>& a, const std::vector<std::size_t>& b,
-                           const std::vector<std::size_t>& joints);  // v42
+                           const std::vector<std::size_t>& joints,
+                           const std::vector<std::size_t>& wake);  // v42・v43
     void clearContactReleases();                                       // v42
 
     // 線分の当たり（約束 v26）。dir は単位ベクトル。当たったボディは持ち主へ寄せる。

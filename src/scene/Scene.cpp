@@ -944,6 +944,8 @@ void Scene::restoreAuthoredPoses() {
         // 休ませる / 戻す（約束 v22）: 制御器が変えた状態を文書の値へ戻す。置き直しの前に
         // 戻す（戻すときに速度を捨てるので、初速は下で与える）。状態が同じなら何もしない。
         physics_.setBodyEnabled(obj.physId, obj.desc.enabled);
+        // 触れたら動かす（約束 v43）で動く物へ戻したキネマティックを戻す。
+        if (obj.desc.kinematic && !obj.desc.release.empty()) physics_.setBodyKinematic(obj.physId, true);
         const ChVector3d p(obj.desc.position.x, obj.desc.position.y,
                            obj.desc.position.z);
         physics_.placeBody(obj.physId, p, quatFromEuler(obj.desc.rotation));
@@ -1091,10 +1093,17 @@ void Scene::buildJoints() {
 void Scene::buildContactReleases() {
     physics_.clearContactReleases();
     const auto joints = editor_.joints();
-    std::map<std::string, std::vector<std::size_t>> groups;
+    // release の文字 → {ジョイント, 動く物へ戻すキネマティックのボディ（約束 v43）}
+    std::map<std::string, std::pair<std::vector<std::size_t>, std::vector<std::size_t>>> groups;
     for (std::size_t i = 0; i < joints.size(); ++i) {
         if (joints[i].release.empty() || jointPhysIds_[i] == PhysicsWorld::kInvalidJoint) continue;
-        groups[joints[i].release].push_back(jointPhysIds_[i]);
+        groups[joints[i].release].first.push_back(jointPhysIds_[i]);
+    }
+    for (std::size_t i = 0; i < objectCount(); ++i) {
+        const GameObject& o = object(i);
+        if (!o.alive || !o.desc.kinematic || o.desc.release.empty()) continue;
+        const std::size_t id = bodyPhysId(int(i));
+        if (id != GameObject::kInvalidId) groups[o.desc.release].second.push_back(id);
     }
     for (const auto& g : groups) {
         const auto c = g.first.find(':');
@@ -1114,13 +1123,13 @@ void Scene::buildContactReleases() {
             }
         }
         if (side[0].empty() || side[1].empty()) {
-            LOGW("editor", "joint release=\"%s\": no body named (or starting with) one side - ignored",
+            LOGW("editor", "release=\"%s\": no body named (or starting with) one side - ignored",
                  g.first.c_str());
             continue;
         }
-        physics_.addContactRelease(side[0], side[1], g.second);
-        LOGI("editor", "joint release=\"%s\": %zu joints, bodies %zu / %zu", g.first.c_str(),
-             g.second.size(), side[0].size(), side[1].size());
+        physics_.addContactRelease(side[0], side[1], g.second.first, g.second.second);
+        LOGI("editor", "release=\"%s\": %zu joints, %zu kinematic bodies to wake, bodies %zu / %zu",
+             g.first.c_str(), g.second.first.size(), g.second.second.size(), side[0].size(), side[1].size());
     }
 }
 

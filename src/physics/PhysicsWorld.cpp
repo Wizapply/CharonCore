@@ -7,6 +7,7 @@
 #include "physics/PluginWorld.h"
 #include "core/Log.h"
 
+#include <functional>
 #include <algorithm>
 #include <set>
 
@@ -433,8 +434,8 @@ class ReleaseOnContact : public chrono::ChContactContainer::AddContactCallback {
 public:
     ReleaseOnContact(std::shared_ptr<std::vector<ContactReleaseRule>> rules,
                      wizengine::physics::Joints& joints, const wizengine::physics::BodyRegistry& bodies,
-                     wizengine::physics::PhysicsSystem& system)
-        : rules_(std::move(rules)), joints_(joints), bodies_(bodies), system_(system) {}
+                     wizengine::physics::PhysicsSystem& system, std::function<void(std::size_t)> wake)
+        : rules_(std::move(rules)), joints_(joints), bodies_(bodies), system_(system), wake_(std::move(wake)) {}
     void OnAddContact(const chrono::ChCollisionInfo& info,
                       chrono::ChContactMaterialComposite* const) override {
         if (!info.modelA || !info.modelB) return;
@@ -445,9 +446,11 @@ public:
             if (!((r.a.count(a) && r.b.count(b)) || (r.a.count(b) && r.b.count(a)))) continue;
             r.fired = true;
             for (std::size_t j : r.joints) joints_.setEnabled(j, false);
+            // v43: キネマティックを動く物へ戻す（固定を外すだけ。Setup の前なので同じ刻みに解かれる）
+            for (std::size_t id : r.wake) wake_(id);
             const auto& sys = system_.sys();
-            LOGI("physics", "contact release: %zu joints released at t %.4f (bodies %zu-%zu, before solve)",
-                 r.joints.size(), sys ? sys->GetChTime() : 0.0, a, b);
+            LOGI("physics", "contact release: %zu joints released, %zu bodies woken at t %.4f (bodies %zu-%zu, before solve)",
+                 r.joints.size(), r.wake.size(), sys ? sys->GetChTime() : 0.0, a, b);
         }
     }
 
@@ -462,20 +465,27 @@ private:
     wizengine::physics::Joints& joints_;
     const wizengine::physics::BodyRegistry& bodies_;
     wizengine::physics::PhysicsSystem& system_;
+    std::function<void(std::size_t)> wake_;
 };
 }  // namespace
 
 void PhysicsWorld::addContactRelease(const std::vector<std::size_t>& a,
                                      const std::vector<std::size_t>& b,
-                                     const std::vector<std::size_t>& joints) {
-    if (a.empty() || b.empty() || joints.empty()) return;
-    if (plugin_) return plugin_->addContactRelease(a, b, joints);
+                                     const std::vector<std::size_t>& joints,
+                                     const std::vector<std::size_t>& wake) {
+    if (a.empty() || b.empty() || (joints.empty() && wake.empty())) return;
+    if (plugin_) {
+        // 中継だけ。プラグインが戻した物の Charon 側の印（bodyKinematic）は残るが、Reset で
+        // setBodyKinematic(true) を付け直すので開始の状態はそろう。
+        return plugin_->addContactRelease(a, b, joints, wake);
+    }
     ContactReleaseRule r;
     for (std::size_t id : a)
         if (id != kInvalidId) r.a.insert(p_->bodies.owner(id));
     for (std::size_t id : b)
         if (id != kInvalidId) r.b.insert(p_->bodies.owner(id));
     r.joints = joints;
+    r.wake = wake;
     p_->releases->push_back(std::move(r));
 }
 
@@ -489,7 +499,9 @@ void PhysicsWorld::armContactReleases() {
     const auto& sys = p_->system.sys();
     if (!sys || !sys->GetContactContainer()) return;
     // 系は作り直されることがあるので、step ごとに付け直す（同じものを渡すだけ）。
-    if (!p_->releaseCallback) p_->releaseCallback = std::make_shared<ReleaseOnContact>(p_->releases, p_->joints, p_->bodies, p_->system);
+    if (!p_->releaseCallback) p_->releaseCallback = std::make_shared<ReleaseOnContact>(
+        p_->releases, p_->joints, p_->bodies, p_->system,
+        [this](std::size_t id) { setBodyKinematic(id, false); });
     sys->GetContactContainer()->RegisterAddContactCallback(p_->releaseCallback);
 }
 
@@ -508,7 +520,9 @@ void PhysicsWorld::releaseAfterStep() {
                 continue;
             r.fired = true;
             for (std::size_t j : r.joints) p_->joints.setEnabled(j, false);
-            LOGI("physics", "contact release: %zu joints released after step (Multicore)", r.joints.size());
+            for (std::size_t id : r.wake) setBodyKinematic(id, false);
+            LOGI("physics", "contact release: %zu joints released, %zu bodies woken after step (Multicore)",
+                 r.joints.size(), r.wake.size());
         }
     }
 }
