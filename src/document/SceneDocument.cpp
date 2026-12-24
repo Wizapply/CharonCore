@@ -2362,6 +2362,13 @@ xml::Element shaftsElement(const ShaftsDesc& s) {
         }
         c.setNumber("torque", g.defaultTorque, 9);
         c.setNumber("throttle", g.throttle, 9);
+        if (g.targetRpm > 0.0) {
+            c.setNumber("targetrpm", g.targetRpm, 9);
+            c.setNumber("pgain", g.pGain, 9);
+            c.setNumber("dgain", g.dGain, 9);
+            c.setNumber("igain", g.iGain, 9);
+            c.setNumber("irange", g.iRange, 9);
+        }
         e.append(c);
     }
     return e;
@@ -2432,6 +2439,11 @@ ShaftsDesc shaftsFromXml(const xml::Element& e, Warn& warn) {
             }
             g.defaultTorque = c.number("torque", 0.0);
             g.throttle = c.number("throttle", 1.0);
+            g.targetRpm = c.number("targetrpm", 0.0);  // v37: > 0 で回転数の制御器
+            g.pGain = c.number("pgain", 0.0);
+            g.dGain = c.number("dgain", 0.0);
+            g.iGain = c.number("igain", 0.0);
+            g.iRange = c.number("irange", 0.0);
             if (g.shaft.empty() || got % 2 != 0 || !sorted) {
                 warn("<shafts><engine> needs shaft= and table= as increasing rpm / torque pairs - "
                      "ignored");

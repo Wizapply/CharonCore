@@ -1117,6 +1117,10 @@ struct ShaftsDesc {
         std::vector<double> rpm, torque;  // 表（同じ長さ、rpm は増える順）
         double defaultTorque = 0.0;       // 表が空のときのトルク (N m)
         double throttle = 1.0;            // 0〜1
+        // 回転数の制御器（約束 v37）: targetRpm > 0 なら刻みごとに throttle を計算し直す。
+        // 要るトルク (N m) = pGain e + dGain (e - 前の刻みの e) + iGain clamp(∫e dt, ±iRange)、
+        // e = targetRpm - rpm。throttle = 要るトルク / T(rpm) を 0〜1 に制限する。
+        double targetRpm = 0.0, pGain = 0.0, dGain = 0.0, iGain = 0.0, iRange = 0.0;
     };
     std::vector<Shaft> shafts;
     std::vector<Gear> gears;

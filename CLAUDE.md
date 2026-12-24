@@ -3008,6 +3008,9 @@ geom の無いボディなので慣性は `addFrame` の既定（m / 24）で、
   歯車と一緒に陰に解いてよい）と `<engine shaft table torque throttle>`（トルク表のエンジン: 軸へのトルク =
   throttle × T(rpm)、`table="rpm トルク rpm トルク ..."` は rpm が増える順の折れ線で端の外は端の値、表が無ければ
   `torque` の一定。反トルクは固定のケースへ）。`ShaftEngineDesc` / `ShaftNetworkDesc::engines`。
+  **v37**: `<engine targetrpm pgain dgain igain irange>`（回転数の制御器。targetrpm > 0 で有効、刻みの前に
+  e = targetrpm − rpm から要るトルク pgain e + dgain (e − 前の刻みの e) + igain clamp(Σ e dt, ±irange) を出し、
+  throttle = 要るトルク / T(rpm) を 0〜1 に制限する。throttle= は初めの値）。
 - **点列を通る縄（約束 v33、`type="rope"`）**: `points="x y z x y z ..."`（ワールド座標、2 点以上）を順に通る 1 本の
   縄。`via="world body1 body1 world"` で点ごとの持ち主（`world` = 世界に固定、`body1` / `body2` = そのボディに付いて
   一緒に動く。足りない点は world）を書く。縄は区間の長さの和が `distance`（0 = 張ったときの和）を超えないように

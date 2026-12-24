@@ -634,6 +634,11 @@ bool PluginWorld::setShaftNetwork(const wizengine::physics::ShaftNetworkSpec& sp
         e.tableCount = std::min(g.rpm.size(), g.torque.size());
         e.defaultTorque = g.defaultTorque;
         e.throttle = g.throttle;
+        e.targetRpm = g.targetRpm;
+        e.pGain = g.pGain;
+        e.dGain = g.dGain;
+        e.iGain = g.iGain;
+        e.iRange = g.iRange;
         engines.push_back(e);
     }
     pl::ShaftNetworkDesc d;

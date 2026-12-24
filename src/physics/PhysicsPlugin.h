@@ -63,7 +63,8 @@
 //                setDiggingTool / diggingToolState）、
 //           35 = 1 次元のシャフト網（Feature::ShaftNetwork。World::setShaftNetwork / shaftNetworkState。
 //                軸・歯車・ヒンジの相対回転への接続・直流の電気モータ）、
-//           36 = シャフト網の軸の速度減衰（ShaftDesc の damping）とトルク表のエンジン（ShaftEngineDesc）。
+//           36 = シャフト網の軸の速度減衰（ShaftDesc の damping）とトルク表のエンジン（ShaftEngineDesc）、
+//           37 = エンジンの回転数の制御器（ShaftEngineDesc の targetRpm / pGain / dGain / iGain / iRange）。
 
 #include <cstddef>
 
@@ -77,7 +78,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 36;
+constexpr int kApiVersion = 37;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -240,6 +241,12 @@ struct ShaftEngineDesc {
     std::size_t tableCount = 0;
     double defaultTorque = 0.0;
     double throttle = 1.0;
+    // 回転数の制御器（v37）: targetRpm > 0 なら刻みの前に throttle を計算し直す（throttle は初めの値）。
+    // e = targetRpm - 今の rpm、要るトルク (N m) = pGain e + dGain (e - 前の刻みの e)
+    //   + iGain clamp(Σ e dt, -iRange, iRange)、throttle = clamp(要るトルク / T(rpm), 0, 1)
+    // （T(rpm) が 0 以下なら 1）。単位は rpm と N m。
+    double targetRpm = 0.0;
+    double pGain = 0.0, dGain = 0.0, iGain = 0.0, iRange = 0.0;
 };
 // 配列は呼び出しの間だけ有効。
 struct ShaftNetworkDesc {
