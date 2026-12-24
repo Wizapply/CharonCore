@@ -778,6 +778,7 @@ void Scene::stepPhysics(double dt) {
 void Scene::endPhysicsPass() {
     const double wall = wizengine::steadyNowSeconds();
     pullDeformableTerrain();  // 掘れる地面（v34）の高さを描画の格子へ（張っていなければ何もしない）
+    pullShafts();             // シャフト網（v35）の状態（張っていなければ何もしない）
     // 流体粒子の位置（描画が補間する 2 フレームと同じ区切りで写す。ロックの外で
     // Chrono から読む = 物理スレッドなので触ってよい）。
     std::vector<std::vector<float>> fluidPts;
@@ -1080,6 +1081,7 @@ void Scene::buildJoints() {
     if (!joints.empty()) {
         LOGI("editor", "joints: %zu / %zu created", made, joints.size());
     }
+    buildShafts();  // シャフト網（v35）はジョイントの番号を使うので、張り直すたびに張り直す
     updateJointStats();
 }
 

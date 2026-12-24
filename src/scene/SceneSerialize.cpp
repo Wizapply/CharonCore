@@ -302,6 +302,7 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
     // テレイン（World 節の Terrain 欄とアセットパネルのタイル）。
     j.update(terrainJson());
     j["terrainDeform"] = deformTerrainJson();  // 掘れる地面（v34）。無ければ null
+    j["shafts"] = shaftsJson();                // シャフト網（v35）。無ければ null
     // 描画設定（Inspector の「描画」節）。文書の <visual> と同じ値。
     j["render"] = ed::toJson(render_);
     j["objects"] = nlohmann::json::array();
@@ -701,6 +702,7 @@ ed::SceneDocument Scene::document() {
         doc.cables.push_back(c);
     }
     // 水面と流体粒子（単一要素。番号を持たないので付け替えは無い）。
+    doc.shafts = editor_.shafts();  // シャフト網（v35。名前で引くので付け替えは無い）
     doc.hasWater = editor_.hasWater();
     doc.water = editor_.water();
     doc.hasFluid = editor_.hasFluid();
@@ -984,6 +986,7 @@ void Scene::loadDocument(const ed::SceneDocument& doc, bool keepSameTerrain) {
     // 水面と流体粒子（節が無い文書は無し）。系の種類は末尾の syncBackend が見る。
     editor_.setWater(doc.hasWater, doc.hasWater ? doc.water : ed::WaterDesc{});
     editor_.setFluid(doc.hasFluid, doc.hasFluid ? doc.fluid : ed::FluidDesc{});
+    editor_.setShafts(doc.shafts);  // シャフト網（v35）。無い文書は空
 
     // イベントアセット。中身のノードの対象番号は、ジョイントと同じく今回
     // 足されたぶんの先頭（base / lightBase）だけずらす（カメラはスロット
@@ -1224,6 +1227,7 @@ std::string Scene::appendDocument(const ed::SceneDocument& doc) {
     // （持っていなければ今のまま）。
     if (doc.hasWater) editor_.setWater(true, doc.water);
     if (doc.hasFluid) editor_.setFluid(true, doc.fluid);
+    if (!doc.shafts.empty()) editor_.setShafts(doc.shafts);  // シャフト網（v35）も同じ扱い
     // UI は後ろへ足す（共用 UI とフォントは名前が重ならないものだけ）。読めない
     // 共用 UI と名前の重なった物は loadUiFromDocument が LOGW に出し、件数を注意に返す。
     // 取込はイベントを入れないので、Canvas の先頭の番号は使わない。

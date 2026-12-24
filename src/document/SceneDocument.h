@@ -375,6 +375,8 @@ struct SceneDocument {
     std::vector<CameraPose> cameras;
     std::vector<BodyDesc> bodies;
     std::vector<JointDesc> joints;
+    // 1 次元のシャフト網（最上位の <shafts>、約束 v35）。軸が無ければ無し。
+    ShaftsDesc shafts;
     // ケーブル（<worldbody> の <cable>）。端の bodyA / bodyB はオブジェクト
     // 番号（-1 = 地面、-2 = 自由端）。
     std::vector<CableDesc> cables;

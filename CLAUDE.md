@@ -2996,6 +2996,14 @@ geom の無いボディなので慣性は `addFrame` の既定（m / 24）で、
   地面の高さ（動く土を含めない値、行優先 `j * count + i`、地面のフレーム）・道具ごとの力（separation / deformation / contact、N）・
   かかえる土 `soilMass`・動く土 `looseMass` / `looseCount` が出る。作り直し（Reset）は張ったときの格子から張り直す。
   組み込みの物理は 1 度警告して今までどおり動かない地面にする。
+- **1 次元のシャフト網（約束 v35、最上位の `<shafts>`）**: `<shaft name inertia w0>`（回転の 1 自由度。inertia 0 =
+  物理の既定）・`<gear a b ratio>`（ω_b = ratio ω_a、負 = 逆回転）・`<jointlink shaft joint>`（軸をヒンジの相対回転に
+  結ぶ。joint は `<equality>` の hinge の名前）・`<electricmotor shaft voltage resistance inductance torqueconstant
+  emfconstant>`（L di/dt = V − R i − Ke ω、トルク Kt i）。`Feature::ShaftNetwork` を宣言したプラグインへ
+  `World::setShaftNetwork` で渡す（`Scene::buildShafts`、buildJoints の最後 = ジョイントを張り直すたび）。
+  `/cam0/scene` の `shafts` に軸ごとの `w` / `angle` とモータごとの `current` / `torque` が出る（`SceneShafts.cpp`）。
+  AT の Chrono のシャフト網（`addShaftNetwork`）とは別の口（`setPluginShaftNetwork`）で、AT の作り直しに消されない。
+  組み込みの物理は 1 度警告して無視する（ジョイントへの接続・電気モータは Core の網に無い）。
 - **点列を通る縄（約束 v33、`type="rope"`）**: `points="x y z x y z ..."`（ワールド座標、2 点以上）を順に通る 1 本の
   縄。`via="world body1 body1 world"` で点ごとの持ち主（`world` = 世界に固定、`body1` / `body2` = そのボディに付いて
   一緒に動く。足りない点は world）を書く。縄は区間の長さの和が `distance`（0 = 張ったときの和）を超えないように

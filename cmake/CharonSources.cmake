@@ -128,6 +128,7 @@ set(WIZ_SCENE_SOURCES
     ${CHARON_ROOT}/src/scene/SceneTerrainScatterBody.cpp
     ${CHARON_ROOT}/src/scene/SceneTerrainSculpt.cpp
     ${CHARON_ROOT}/src/scene/SceneTerrainDeform.cpp
+    ${CHARON_ROOT}/src/scene/SceneShafts.cpp
     ${CHARON_ROOT}/src/scene/SceneUiEvents.cpp
     ${CHARON_ROOT}/src/scene/SceneUiPlane.cpp
     ${CHARON_ROOT}/src/scene/SceneXr.cpp

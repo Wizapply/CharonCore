@@ -1404,6 +1404,10 @@ private:
     bool startDeformableTerrain(std::shared_ptr<const wizengine::terrain::HeightField> field);
     void pullDeformableTerrain();     // 物理のパスの後: 変わった高さを描画の格子へ
     nlohmann::json deformTerrainJson() const;  // /scene の terrainDeform（張っていなければ null）
+    // 1 次元のシャフト網（約束 v35。SceneShafts.cpp）。build は buildJoints の最後から呼ぶ。
+    void buildShafts();
+    void pullShafts();                  // 物理のパスの後: 軸とモータの状態を読み戻す
+    nlohmann::json shaftsJson() const;  // /scene の shafts（張っていなければ null）
     // テレインの接触を止めて番号を手放す（番号は先に手放す）。例外は外へ
     // 出さない（LOGE）。
     void releaseTerrainContact();
@@ -1664,6 +1668,13 @@ private:
     std::vector<double> deformHeights_;
     std::vector<DeformToolStat> deformStats_;
     double deformTime_ = 0.0;
+    // シャフト網（v35）。shaftMutex_ の中で読み書きする（/scene が読む）。shaftWarned_ は物理スレッドだけ。
+    mutable std::mutex shaftMutex_;
+    bool shaftLive_ = false;
+    bool shaftWarned_ = false;
+    std::vector<std::string> shaftNames_;        // 張った軸の名前（網の並び）
+    std::vector<std::string> shaftMotorShafts_;  // 電気モータが回す軸の名前（モータの並び）
+    wizengine::physics::ShaftNetworkState shaftState_;
     // 直前の読込の注意（loadStatusSuffix が返して消す）。物理スレッド専用。
     // テレインだけでなく、グローバルの計算式 / プレハブ・共通イベント・共用 UI の
     // 読めないファイルの注意も入る箱。

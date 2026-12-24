@@ -1084,6 +1084,38 @@ struct TerrainDesc {
     std::vector<Digger> diggers;
 };
 
+// 1 次元のシャフト網（物理プラグインの約束 v35。XML の <shafts>）。回転の 1 自由度を持つ軸を
+// 歯車でつなぎ、ヒンジ（type="hinge"）の相対回転へ結び、電気モータで回す。部品どうしは名前で
+// 引く（軸は <shaft name>、ジョイントは <equality> の <joint name>）。持たない物理（Core）は
+// 何もしない（1 度警告）。
+struct ShaftsDesc {
+    struct Shaft {
+        std::string name;
+        double inertia = 0.0;  // kg m²。0 以下 = 物理の既定
+        double w0 = 0.0;       // 初めの角速度 (rad/s)
+    };
+    // 歯車: ω_b = ratio ω_a（負 = 逆回転）。
+    struct Gear {
+        std::string a, b;
+        double ratio = 1.0;
+    };
+    // 軸をヒンジの相対回転（body1 が body2 に対して軸まわりに回る角速度）に結ぶ。
+    struct JointLink {
+        std::string shaft, joint;
+    };
+    // 直流の電気モータ: L di/dt = V − R i − Ke ω、軸へのトルク Kt i（反トルクは固定のケースへ）。
+    struct ElectricMotor {
+        std::string shaft;
+        double voltage = 0.0, resistance = 1.0, inductance = 0.0;
+        double torqueConstant = 1.0, emfConstant = 1.0;
+    };
+    std::vector<Shaft> shafts;
+    std::vector<Gear> gears;
+    std::vector<JointLink> jointLinks;
+    std::vector<ElectricMotor> motors;
+    bool empty() const { return shafts.empty(); }
+};
+
 // ノイズ生成の値（fbm）。テレインの形は持たず、「ノイズで生成」の道具と、
 // 旧形式の <terrain>（data 無し、seed などを属性に持つ文書）の互換読込が使う。
 // 既定値は src/terrain の TerrainParams と揃えてある（octaves 0 = 平ら）。

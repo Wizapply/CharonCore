@@ -173,6 +173,9 @@ public:
     // 文書の単一要素。has = false は「無い」（節を書かない文書）。書き換えるたびに
     // 版番号が進む（FluidComponent が浮力の設定・水面と粒子の見た目を取り直す合図）。
     // 流体粒子の実体（Chrono）はシミュレート開始で作る（Scene::buildFluid）。
+    // 1 次元のシャフト網（最上位の <shafts>、約束 v35）。文書の読み書きで丸ごと入れ替える。
+    wizengine::editor::ShaftsDesc shafts() const;
+    void setShafts(const wizengine::editor::ShaftsDesc& shafts);
     wizengine::editor::WaterDesc water() const;
     bool hasWater() const;
     void setWater(bool has, const wizengine::editor::WaterDesc& water);
@@ -496,6 +499,7 @@ private:
     wizengine::editor::AudioListenerDesc audioListener_;            // mutex_ の下
     bool hasAudioListener_ = false;
     std::atomic<std::uint64_t> audioVersion_{0};
+    wizengine::editor::ShaftsDesc shafts_;  // mutex_ の下
     wizengine::editor::WaterDesc water_;  // mutex_ の下
     bool hasWater_ = false;
     std::atomic<std::uint64_t> waterVersion_{0};
