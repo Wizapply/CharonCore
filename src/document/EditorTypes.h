@@ -1106,6 +1106,15 @@ struct ShaftsDesc {
         std::string carrier, sun, ring;
         double k = 1.0;
     };
+    // クラッチ（約束 v39）: 軸 a と b（空 = 固定のケース = ブレーキ）の角速度を合わせる 1 行。
+    // 伝えるトルクの上限 |τ| ≤ torque(t)。viscosity の表があれば τ = viscosity(t) (ω_a − ω_b) の
+    // 柔らかい行（0 = 伝えない = 切れている）。どちらも「時刻 値 時刻 値 ...」の折れ線（端の外は端の
+    // 値）、空 = 上限なし / 固い。時刻は網を張ってからの秒（開始時に張るのでふつうは simTime）。
+    struct Clutch {
+        std::string a, b;
+        std::vector<double> torqueTime, torque;
+        std::vector<double> viscosityTime, viscosity;
+    };
     // 軸をヒンジの相対回転（body1 が body2 に対して軸まわりに回る角速度）に結ぶ。
     struct JointLink {
         std::string shaft, joint;
@@ -1131,6 +1140,7 @@ struct ShaftsDesc {
     std::vector<Shaft> shafts;
     std::vector<Gear> gears;
     std::vector<Planetary> planetaries;
+    std::vector<Clutch> clutches;  // v39
     std::vector<JointLink> jointLinks;
     std::vector<ElectricMotor> motors;
     std::vector<Engine> engines;

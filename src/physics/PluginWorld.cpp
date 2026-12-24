@@ -607,11 +607,11 @@ bool PluginWorld::supportsShaftNetwork() const {
 bool PluginWorld::setShaftNetwork(const wizengine::physics::ShaftNetworkSpec& spec) {
     netShafts_ = netMotors_ = 0;
     if (!supportsShaftNetwork()) return false;
-    if (!spec.clutches.empty() || !spec.springs.empty() ||
+    if (!spec.springs.empty() ||
         !spec.converters.empty() || !spec.motors.empty() || !spec.bodyLinks.empty() ||
         !spec.angledGears.empty() || spec.housingBody != static_cast<std::size_t>(-1)) {
-        LOGW("physics", "plugin shaft network: only shafts, gears, planetaries, joint links, "
-                        "electric motors and engines are passed to the plugin - not set");
+        LOGW("physics", "plugin shaft network: only shafts, gears, planetaries, clutches, joint "
+                        "links, electric motors and engines are passed to the plugin - not set");
         return false;
     }
     std::vector<pl::ShaftDesc> shafts;
@@ -621,6 +621,19 @@ bool PluginWorld::setShaftNetwork(const wizengine::physics::ShaftNetworkSpec& sp
     std::vector<pl::ShaftPlanetaryDesc> planetaries;  // v38
     for (const auto& p : spec.planetaries) {
         planetaries.push_back(pl::ShaftPlanetaryDesc{p.carrier, p.sun, p.ring, p.k});
+    }
+    std::vector<pl::ShaftClutchDesc> clutches;  // v39（表は spec が持ち、呼び出しの間だけ指す）
+    for (const auto& c : spec.clutches) {
+        pl::ShaftClutchDesc k;
+        k.a = c.a;
+        k.b = c.b;
+        k.torqueTime = c.torqueTime.data();
+        k.torque = c.torque.data();
+        k.torqueCount = std::min(c.torqueTime.size(), c.torque.size());
+        k.viscosityTime = c.viscosityTime.data();
+        k.viscosity = c.viscosity.data();
+        k.viscosityCount = std::min(c.viscosityTime.size(), c.viscosity.size());
+        clutches.push_back(k);
     }
     std::vector<pl::ShaftJointLinkDesc> links;
     for (const auto& l : spec.jointLinks) links.push_back(pl::ShaftJointLinkDesc{l.shaft, l.joint});
@@ -654,6 +667,8 @@ bool PluginWorld::setShaftNetwork(const wizengine::physics::ShaftNetworkSpec& sp
     d.gearCount = gears.size();
     d.planetaries = planetaries.data();
     d.planetaryCount = planetaries.size();
+    d.clutches = clutches.data();
+    d.clutchCount = clutches.size();
     d.jointLinks = links.data();
     d.jointLinkCount = links.size();
     d.motors = motors.data();

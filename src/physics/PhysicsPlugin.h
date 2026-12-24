@@ -78,7 +78,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 38;
+constexpr int kApiVersion = 39;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -224,6 +224,18 @@ struct ShaftPlanetaryDesc {
     int carrier = -1, sun = -1, ring = -1;
     double k = 1.0;
 };
+// クラッチ（v39）: ω_a − ω_b = 0 の角速度の 1 行（b = -1 は動かない世界 = ブレーキ）。伝えるトルクは
+// |τ| ≤ torque(t)（表が空なら上限なし）。viscosity の表があれば τ = viscosity(t) (ω_a − ω_b) の柔らかい行
+// （値 0 = 伝えない、表が空なら固い）。表は時刻（増える順、網を張ってからの秒）と値の組の折れ線で、端の外は端の値。
+struct ShaftClutchDesc {
+    int a = -1, b = -1;
+    const double* torqueTime = nullptr;
+    const double* torque = nullptr;
+    std::size_t torqueCount = 0;
+    const double* viscosityTime = nullptr;
+    const double* viscosity = nullptr;
+    std::size_t viscosityCount = 0;
+};
 // 軸を Revolute のジョイント joint の相対回転（a が b に対して軸まわりに回る角速度、角度の向きは
 // jointAngle と同じ）に結ぶ: 軸の角速度 = ジョイントの相対角速度。軸に掛かるトルクはジョイントの
 // 2 体へ反対向きに返る。
@@ -269,6 +281,8 @@ struct ShaftNetworkDesc {
     std::size_t engineCount = 0;
     const ShaftPlanetaryDesc* planetaries = nullptr;  // v38
     std::size_t planetaryCount = 0;
+    const ShaftClutchDesc* clutches = nullptr;  // v39
+    std::size_t clutchCount = 0;
 };
 struct ShaftState {
     double angle = 0.0;  // 初めからの回転角 (rad)

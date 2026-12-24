@@ -2314,7 +2314,7 @@ xml::Element eventAssetElement(const EventAssetDesc& a, bool withContents = fals
 // <ground> と同じく全属性を書く（手で値を変えるときに属性名を探さずに済む）。
 // guid は空なら書かない。
 // 1 次元のシャフト網（約束 v35）。<shafts> の子に <shaft name inertia w0>・<gear a b ratio>・
-// <planetary carrier sun ring k>（v38）・<jointlink shaft joint>・<electricmotor shaft voltage resistance inductance torqueconstant
+// <planetary carrier sun ring k>（v38）・<clutch a b torque viscosity>（v39）・<jointlink shaft joint>・<electricmotor shaft voltage resistance inductance torqueconstant
 // emfconstant>・<engine shaft table torque throttle>（v36。<shaft> の damping も v36）。部品どうしは名前で引き、名前の確かめは開始時（Scene::buildShafts）にする。
 xml::Element shaftsElement(const ShaftsDesc& s) {
     xml::Element e("shafts");
@@ -2339,6 +2339,25 @@ xml::Element shaftsElement(const ShaftsDesc& s) {
         c.set("sun", p.sun);
         c.set("ring", p.ring);
         c.setNumber("k", p.k, 9);
+        e.append(c);
+    }
+    // クラッチ（v39）: torque= / viscosity= は「時刻 値 ...」の組。空なら書かない。
+    auto pairs = [](const std::vector<double>& t, const std::vector<double>& v) {
+        std::vector<double> out;
+        for (std::size_t i = 0; i < t.size() && i < v.size(); ++i) {
+            out.push_back(t[i]);
+            out.push_back(v[i]);
+        }
+        return out;
+    };
+    for (const auto& k : s.clutches) {
+        xml::Element c("clutch");
+        c.set("a", k.a);
+        if (!k.b.empty()) c.set("b", k.b);
+        const auto tq = pairs(k.torqueTime, k.torque);
+        if (!tq.empty()) c.setNumbers("torque", tq.data(), tq.size());
+        const auto vs = pairs(k.viscosityTime, k.viscosity);
+        if (!vs.empty()) c.setNumbers("viscosity", vs.data(), vs.size());
         e.append(c);
     }
     for (const auto& l : s.jointLinks) {
@@ -2384,7 +2403,7 @@ xml::Element shaftsElement(const ShaftsDesc& s) {
 
 ShaftsDesc shaftsFromXml(const xml::Element& e, Warn& warn) {
     ShaftsDesc s;
-    warnUnknownChildren(e, {"shaft", "gear", "planetary", "jointlink", "electricmotor", "engine"}, "<shafts>",
+    warnUnknownChildren(e, {"shaft", "gear", "planetary", "clutch", "jointlink", "electricmotor", "engine"}, "<shafts>",
                         warn);
     for (const auto& c : e.children()) {
         if (c.name() == "shaft") {
@@ -2421,6 +2440,30 @@ ShaftsDesc shaftsFromXml(const xml::Element& e, Warn& warn) {
                 continue;
             }
             s.planetaries.push_back(p);
+        } else if (c.name() == "clutch") {
+            // v39: torque= / viscosity= は「時刻 値 時刻 値 ...」（時刻は増える順、値は 0 以上）。
+            ShaftsDesc::Clutch k;
+            k.a = c.attr("a");
+            k.b = c.attr("b");
+            bool good = !k.a.empty() && k.a != k.b;
+            auto readPairs = [&](const char* name, std::vector<double>& t, std::vector<double>& v) {
+                std::vector<double> buf(2 * 1024, 0.0);
+                const std::size_t got = c.numbers(name, buf.data(), buf.size());
+                if (got % 2 != 0) good = false;
+                for (std::size_t i = 0; i + 1 < got; i += 2) {
+                    if ((!t.empty() && !(buf[i] > t.back())) || buf[i + 1] < 0.0) good = false;
+                    t.push_back(buf[i]);
+                    v.push_back(buf[i + 1]);
+                }
+            };
+            readPairs("torque", k.torqueTime, k.torque);
+            readPairs("viscosity", k.viscosityTime, k.viscosity);
+            if (!good) {
+                warn("<shafts><clutch> needs a= (and b= other than a, empty = brake) and torque= / "
+                     "viscosity= as increasing time / non-negative value pairs - ignored");
+                continue;
+            }
+            s.clutches.push_back(k);
         } else if (c.name() == "jointlink") {
             ShaftsDesc::JointLink l;
             l.shaft = c.attr("shaft");
