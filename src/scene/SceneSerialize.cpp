@@ -236,9 +236,14 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
     // Objects. Positions come from the shared pose snapshot, so this never
     // touches the physics world from the HTTP thread.
     std::vector<BodyTransform> poses;
+    std::vector<std::vector<float>> softNodes;  // 四面体のソフトボディの頂点（v46）
     {
         std::lock_guard<std::mutex> pl(poseMutex_);
         poses = latestPoses_;
+        softNodes.resize(latestSoft_.size());
+        for (std::size_t i = 0; i < latestSoft_.size() && i < boxes_.size(); ++i) {
+            if (boxes_[i].desc.hasSoft && boxes_[i].desc.soft.isTetra()) softNodes[i] = latestSoft_[i];
+        }
         // この姿勢のシミュレーション時刻。/stats の simTime を別に読むと 1 往復
         // ぶんずれるので、外から測るときはこちらを使う。
         j["poseTime"] = latestPoseTime_;
@@ -560,6 +565,8 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
         if (!boxes_[i].desc.prefab.empty()) e["prefab"] = boxes_[i].desc.prefab;
         if (boxes_[i].desc.hasVehicle) e["vehicle"] = true;
         if (boxes_[i].desc.hasSoft) e["soft"] = true;  // 階層一覧の 🫧
+        // 四面体のソフトボディは頂点のワールドの位置も（3 個で 1 点、作ったときの頂点の順）。
+        if (i < softNodes.size() && !softNodes[i].empty()) e["nodes"] = softNodes[i];
         if (!boxes_[i].desc.nodebeam.empty()) e["nodebeam"] = boxes_[i].desc.nodebeam;  // 🕸
         j["objects"].push_back(e);
     }

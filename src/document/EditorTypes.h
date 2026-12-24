@@ -412,6 +412,18 @@ struct SoftDesc {
     double shear = 1.0;          // せん断ばね（対角線）の倍率。0 で無し
     double bend = 0.5;           // 曲げばね（1 個おき）の倍率。0 で無し
     int iterations = 2;          // 1 ステップあたりのばね反復（ガウス・ザイデル）
+    // 四面体のソフトボディ（<soft type="tetra">、物理プラグインの約束 v46）。tets が空で
+    // なければ格子ではなく、ボディのローカルの頂点（3 個で 1 点）と四面体（4 個で 1 つの頂点番号）
+    // の連続体（有限要素）としてプラグインへ渡す。組み込みの物理は作れず剛体へ倒す（警告）。
+    // 上の格子の欄は使わない。young はヤング率 (Pa)、poisson はポアソン比、density は kg/m^3、
+    // dampingTime は内部の減衰の時間 (s、負ならエンジンの既定)。
+    std::vector<double> tetVertices;
+    std::vector<int> tets;
+    double young = 1.0e6;
+    double poisson = 0.3;
+    double density = 1000.0;
+    double dampingTime = -1.0;
+    bool isTetra() const { return !tets.empty(); }
 };
 
 // ソフトボディの常識的な範囲。粒子数は n^3 で効くので上限を低めに置く
@@ -427,13 +439,31 @@ inline SoftDesc clampSoft(SoftDesc s) {
     s.bend = cl(s.bend, 0.0, 4.0, d.bend);
     if (s.iterations < 1) s.iterations = 1;
     if (s.iterations > 10) s.iterations = 10;
+    // 四面体: 範囲外の頂点番号の四面体・端数の数は捨てる。
+    if (s.isTetra()) {
+        s.tetVertices.resize(s.tetVertices.size() / 3 * 3);
+        const int nv = int(s.tetVertices.size() / 3);
+        std::vector<int> kept;
+        for (std::size_t i = 0; i + 3 < s.tets.size(); i += 4) {
+            bool ok = true;
+            for (std::size_t k = 0; k < 4; ++k) ok = ok && s.tets[i + k] >= 0 && s.tets[i + k] < nv;
+            if (ok) kept.insert(kept.end(), s.tets.begin() + long(i), s.tets.begin() + long(i) + 4);
+        }
+        s.tets = std::move(kept);
+        s.young = cl(s.young, 1.0, 1.0e12, d.young);
+        s.poisson = cl(s.poisson, 0.0, 0.49, d.poisson);
+        s.density = cl(s.density, 1.0, 1.0e5, d.density);
+        if (!std::isfinite(s.dampingTime)) s.dampingTime = d.dampingTime;
+    }
     return s;
 }
 
 inline bool operator==(const SoftDesc& a, const SoftDesc& b) {
     return a.resolution == b.resolution && a.stiffness == b.stiffness &&
            a.damping == b.damping && a.shear == b.shear && a.bend == b.bend &&
-           a.iterations == b.iterations;
+           a.iterations == b.iterations && a.tetVertices == b.tetVertices && a.tets == b.tets &&
+           a.young == b.young && a.poisson == b.poisson && a.density == b.density &&
+           a.dampingTime == b.dampingTime;
 }
 inline bool operator!=(const SoftDesc& a, const SoftDesc& b) { return !(a == b); }
 
@@ -2070,6 +2100,15 @@ inline nlohmann::json toJson(const SoftDesc& s, bool enabled) {
     j["shear"] = s.shear;
     j["bend"] = s.bend;
     j["iterations"] = s.iterations;
+    if (s.isTetra()) {
+        j["type"] = "tetra";
+        j["vertices"] = s.tetVertices;
+        j["tets"] = s.tets;
+        j["young"] = s.young;
+        j["poisson"] = s.poisson;
+        j["density"] = s.density;
+        j["dampingtime"] = s.dampingTime;
+    }
     return j;
 }
 // 送られてきたキーだけ上書き（部分更新）。enabled は呼び出し側が受け取る。
@@ -2082,6 +2121,19 @@ inline SoftDesc softFromJson(const nlohmann::json& j, const SoftDesc& base) {
     s.shear = jsonNumber(j, "shear", s.shear);
     s.bend = jsonNumber(j, "bend", s.bend);
     s.iterations = jsonInt(j, "iterations", s.iterations);
+    // 四面体（v46）: 頂点・四面体の配列は送られてきたときだけ丸ごと替える。
+    const auto vit = j.find("vertices");
+    const auto tit = j.find("tets");
+    if (vit != j.end() && vit->is_array() && tit != j.end() && tit->is_array()) {
+        s.tetVertices.clear();
+        s.tets.clear();
+        for (const auto& v : *vit) s.tetVertices.push_back(v.is_number() ? v.get<double>() : 0.0);
+        for (const auto& t : *tit) s.tets.push_back(t.is_number_integer() ? t.get<int>() : -1);
+    }
+    s.young = jsonNumber(j, "young", s.young);
+    s.poisson = jsonNumber(j, "poisson", s.poisson);
+    s.density = jsonNumber(j, "density", s.density);
+    s.dampingTime = jsonNumber(j, "dampingtime", s.dampingTime);
     return clampSoft(s);
 }
 

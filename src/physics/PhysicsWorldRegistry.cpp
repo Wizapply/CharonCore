@@ -1,5 +1,6 @@
 // ボディの追加の中継（本体は BodyFactory）と退場の順番（名簿は BodyRegistry）。
 
+#include "core/Log.h"
 #include "physics/PhysicsParts.h"
 #include "physics/PluginWorld.h"
 
@@ -72,7 +73,12 @@ std::size_t PhysicsWorld::addConvexParts(const std::vector<std::vector<chrono::C
 
 std::size_t PhysicsWorld::addSoftBody(const SoftBodySpec& spec, const chrono::ChVector3d& pos,
                                       const chrono::ChQuaternion<>& rot) {
-    if (plugin_) return kInvalidId;  // プラグインはソフトボディを持たない（約束 v1）
+    // プラグインは格子のソフトボディを持たない（約束 v1）。四面体（v46）だけ渡す。
+    if (plugin_) return plugin_->addSoftTetra(spec, pos, rot);
+    if (!spec.tetrahedra.empty()) {
+        LOGW("physics", "tetrahedral soft body needs a physics plugin - not created");
+        return kInvalidId;
+    }
     return p_->soft.add(spec, pos, rot);
 }
 

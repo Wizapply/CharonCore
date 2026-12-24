@@ -232,17 +232,20 @@ std::size_t PhysicsWorld::sleepingCount() const { return p_->sleeping.count(); }
 // ---- ソフトボディ（本体は SoftBodies）-----------------------------------------
 
 bool PhysicsWorld::isSoftBody(std::size_t id) const {
-    if (plugin_) return false;
+    if (plugin_) return plugin_->isSoftBody(id);  // 四面体のソフトボディ（v46）
     return p_->soft.isRoot(id);
 }
 
 std::size_t PhysicsWorld::softParticleCount(std::size_t id) const {
-    if (plugin_) return 0;
+    if (plugin_) return plugin_->softNodeCount(id);
     return p_->soft.particleCount(id);
 }
 
 void PhysicsWorld::softParticlePositions(std::size_t id, std::vector<float>& out) const {
-    if (plugin_) { out.clear(); return; }
+    if (plugin_) {
+        plugin_->softNodePositions(id, out);
+        return;
+    }
     p_->soft.particlePositions(id, out);
 }
 

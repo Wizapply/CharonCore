@@ -2,6 +2,7 @@
 
 // PhysicsWorld の窓口でやり取りする値の型（Chrono の系を知らなくても使える）を集めたヘッダ。
 
+#include <array>
 #include <cstddef>
 #include <string>
 #include <vector>
@@ -379,6 +380,13 @@ struct SoftBodySpec {
     int iterations = 2;
     bool fixed = false;
     BodyOptions options;  // 物性・レイヤ・重力（全粒子に同じ）
+    // 四面体の連続体（v46。空でなければ rest = 頂点、ばね・半径・粒子の質量は使わない）。
+    // 物理プラグインだけが作れる（組み込みの物理は kInvalidId を返す）。
+    std::vector<std::array<int, 4>> tetrahedra;
+    double young = 1.0e6;       // ヤング率 (Pa)
+    double poisson = 0.3;       // ポアソン比
+    double density = 1000.0;    // kg/m^3
+    double dampingTime = -1.0;  // 内部の減衰の時間 (s)。負 = エンジンの既定
 };
 
 // addJoint が作れなかったときに返す番号。

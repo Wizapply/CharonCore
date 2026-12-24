@@ -34,11 +34,68 @@ double dist(const Vec3& a, const Vec3& b) {
     return std::sqrt(dx * dx + dy * dy + dz * dz);
 }
 
+// 四面体のソフトボディ（v46）: 粒子 = 頂点、ばね無し。描画の表面は 1 つの四面体にしか
+// 属さない面（外の面）で、面ごとに頂点を分けて平らに見せる。四面体の向き（det の符号）は
+// 頂点の並びによらないよう、ここで外向きの巻きに揃える。
+Lattice buildTetra(const editor::SoftDesc& soft) {
+    Lattice l;
+    l.n = 0;
+    const std::size_t nv = soft.tetVertices.size() / 3;
+    l.rest.reserve(nv);
+    for (std::size_t i = 0; i < nv; ++i) {
+        l.rest.push_back({soft.tetVertices[i * 3], soft.tetVertices[i * 3 + 1],
+                          soft.tetVertices[i * 3 + 2]});
+    }
+    l.radius = 0.0;
+    struct Face {
+        std::array<int, 3> key;  // 並べ替えた頂点番号（同じ面を見つける）
+        std::array<int, 3> tri;  // 外向きの巻き
+    };
+    std::vector<Face> faces;
+    double volume = 0.0;
+    for (std::size_t i = 0; i + 3 < soft.tets.size(); i += 4) {
+        int a = soft.tets[i], b = soft.tets[i + 1], c = soft.tets[i + 2], d = soft.tets[i + 3];
+        const Vec3 &pa = l.rest[a], &pb = l.rest[b], &pc = l.rest[c], &pd = l.rest[d];
+        const Vec3 e1{pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]};
+        const Vec3 e2{pc[0] - pa[0], pc[1] - pa[1], pc[2] - pa[2]};
+        const Vec3 e3{pd[0] - pa[0], pd[1] - pa[1], pd[2] - pa[2]};
+        const double det = e1[0] * (e2[1] * e3[2] - e2[2] * e3[1]) -
+                           e1[1] * (e2[0] * e3[2] - e2[2] * e3[0]) +
+                           e1[2] * (e2[0] * e3[1] - e2[1] * e3[0]);
+        volume += std::abs(det) / 6.0;
+        if (det < 0.0) std::swap(b, c);  // det > 0 に揃える
+        // det > 0 の四面体の外向きの面。
+        const std::array<std::array<int, 3>, 4> tris{{{a, c, b}, {a, b, d}, {a, d, c}, {b, c, d}}};
+        for (const auto& t : tris) {
+            Face f{t, t};
+            std::sort(f.key.begin(), f.key.end());
+            faces.push_back(f);
+        }
+    }
+    std::vector<int> order(faces.size());
+    for (std::size_t i = 0; i < order.size(); ++i) order[i] = int(i);
+    std::sort(order.begin(), order.end(), [&](int x, int y) { return faces[x].key < faces[y].key; });
+    for (std::size_t i = 0; i < order.size();) {
+        std::size_t j = i + 1;
+        while (j < order.size() && faces[order[j]].key == faces[order[i]].key) ++j;
+        if (j - i == 1) {  // 1 つの四面体だけの面 = 外の面
+            for (const int p : faces[order[i]].tri) {
+                l.indices.push_back(std::uint32_t(l.surface.size()));
+                l.surface.push_back(p);
+            }
+        }
+        i = j;
+    }
+    l.particleMass = nv ? soft.density * volume / double(nv) : 0.0;  // 見積もりの表示用
+    return l;
+}
+
 }  // namespace
 
 Lattice build(const editor::BodyDesc& descIn) {
     const editor::BodyDesc desc = editor::clampBody(descIn);
     const editor::SoftDesc soft = editor::clampSoft(desc.soft);
+    if (soft.isTetra()) return buildTetra(soft);
     Lattice l;
     const int n = soft.resolution;
     l.n = n;

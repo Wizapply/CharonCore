@@ -677,6 +677,20 @@ void appendBodyChildren(xml::Element& body, const BodyDesc& b) {
         soft.setNumber("shear", b.soft.shear);
         soft.setNumber("bend", b.soft.bend);
         soft.setInt("iterations", b.soft.iterations);
+        if (b.soft.isTetra()) {
+            soft.set("type", "tetra");
+            soft.setNumbers("vertices", b.soft.tetVertices.data(), b.soft.tetVertices.size());
+            std::string ts;
+            for (std::size_t i = 0; i < b.soft.tets.size(); ++i) {
+                if (i) ts += ' ';
+                ts += std::to_string(b.soft.tets[i]);
+            }
+            soft.set("tets", std::move(ts));
+            soft.setNumber("young", b.soft.young);
+            soft.setNumber("poisson", b.soft.poisson);
+            soft.setNumber("density", b.soft.density);
+            if (b.soft.dampingTime >= 0.0) soft.setNumber("dampingtime", b.soft.dampingTime);
+        }
         body.append(std::move(soft));
     }
 }
@@ -878,6 +892,27 @@ BodyDesc bodyFromXml(const xml::Element& e,
                 b.soft.shear = c.number("shear", b.soft.shear);
                 b.soft.bend = c.number("bend", b.soft.bend);
                 b.soft.iterations = c.integer("iterations", b.soft.iterations);
+                // 四面体（v46）: vertices = 3 個で 1 点（ボディのローカル）、tets = 4 個で 1 つの頂点番号。
+                if (c.attr("type") == "tetra") {
+                    std::istringstream vs(c.attr("vertices"));
+                    for (double x; vs >> x;) b.soft.tetVertices.push_back(x);
+                    std::istringstream ts(c.attr("tets"));
+                    for (int k; ts >> k;) b.soft.tets.push_back(k);
+                    b.soft.young = c.number("young", b.soft.young);
+                    b.soft.poisson = c.number("poisson", b.soft.poisson);
+                    b.soft.density = c.number("density", b.soft.density);
+                    b.soft.dampingTime = c.number("dampingtime", b.soft.dampingTime);
+                    const std::size_t want = b.soft.tets.size() / 4;
+                    if (b.soft.tets.empty() || b.soft.tetVertices.size() < 12) {
+                        warn("<body name=\"" + label +
+                             "\">: <soft type=\"tetra\"> needs vertices and tets - lattice is used");
+                        b.soft.tets.clear();
+                        b.soft.tetVertices.clear();
+                    } else if (clampSoft(b.soft).tets.size() / 4 != want) {
+                        warn("<body name=\"" + label +
+                             "\">: <soft type=\"tetra\"> has tets with bad vertex numbers - dropped");
+                    }
+                }
                 const SoftDesc clamped = clampSoft(b.soft);
                 if (clamped.resolution != b.soft.resolution) {
                     warn("<body name=\"" + label + "\">: <soft res=\"" +

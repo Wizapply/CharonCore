@@ -56,7 +56,8 @@ struct Lattice {
 };
 
 // 設計値から格子を作る。desc.hasSoft を見ない（呼ぶ側が判断する）。
-// 形は Box か Sphere（Model は Box として扱う）。
+// 形は Box か Sphere（Model は Box として扱う）。desc.soft が四面体（isTetra、v46）なら
+// 粒子 = 頂点・ばね無し・半径 0 で、表面は外の面（面ごとに頂点を分けた平らな面）。
 Lattice build(const editor::BodyDesc& desc);
 
 // 粒子の現在位置（ワールド、3 個で 1 粒子・particleCount ぶん）から描画用の

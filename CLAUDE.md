@@ -4255,6 +4255,19 @@ Box / Soft Ball** タイルと Inspector の「🫧 ソフトボディ」節（�
 付けるのは「＋ コンポーネントを追加」→ 🫧 ソフトボディ = `edit.set {soft: true}`、外すのは節の
 「🗑 ソフトボディを外す」= `{soft: false}`、数値は edit.set の `soft` キー 1 個で部分更新）。
 
+- **四面体のソフトボディ（物理プラグインの約束 v46）**: `<soft type="tetra" young="8e4" poisson="0.15"
+  density="1000" [dampingtime="0.033"] vertices="x y z ..." tets="a b c d ...">`。vertices はボディの
+  ローカルの頂点（3 個で 1 点）、tets は 4 個で 1 つの四面体の頂点番号（向きはどちらでもよい）。
+  格子の欄（res など）は使わず、`SoftDesc::tetVertices / tets / young / poisson / density / dampingTime`
+  に入る（JSON も同じ名前、`"type": "tetra"`）。`softlattice::build` は粒子 = 頂点・ばね無し・半径 0 の
+  Lattice を返し、描画の表面は外の面（1 つの四面体だけに属する面）を面ごとに頂点を分けた平らな面で張る。
+  物理は `SoftBodySpec::tetrahedra` 付きで `addSoftBody` → `PluginWorld::addSoftTetra` →
+  `World::addSoftTetra`（有限要素などの解き方はエンジン）。頂点は `World::softNodePositions` で毎刻み
+  読み戻し、今の格子と同じ `softParticlePositions` → `latestSoft_` の道で描く。`/cam0/scene` の objects は
+  四面体のソフトボディにだけ `nodes`（頂点のワールドの位置、3 個で 1 点）を付ける。
+  **組み込みの物理は作れない**（`tetrahedral soft body needs a physics plugin` の警告の後、geom の形の
+  剛体に倒れる）。プラグインも作れなければ同じく剛体。
+
 - **格子は `softlattice::build(desc)` の純粋な計算**（Chrono も Filament も
   知らない）。1 軸 `res` 個（2〜8 = 8〜512 粒子）で、箱は各辺を n 等分した
   セルの中心、球は同じ格子を殻ごとに球へ写したもの（spherified cube。殻

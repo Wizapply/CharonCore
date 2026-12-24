@@ -340,6 +340,47 @@ bool PluginWorld::scaleTriangleMesh(std::size_t id, double scale, bool scaleMass
     if (id == kInvalidId || !(scale > 0.0)) return false;
     return w_->scaleTriangleMesh(id, scale, scaleMass);
 }
+std::size_t PluginWorld::addSoftTetra(const SoftBodySpec& spec, const chrono::ChVector3d& pos,
+                                      const chrono::ChQuaternion<>& rot) {
+    if (spec.tetrahedra.empty() || spec.rest.size() < 4) return kInvalidId;
+    std::vector<pl::Vec3> pts;
+    pts.reserve(spec.rest.size());
+    for (const auto& p : spec.rest) pts.push_back(toPl(p));
+    std::vector<int> idx;
+    idx.reserve(spec.tetrahedra.size() * 4);
+    for (const auto& t : spec.tetrahedra) idx.insert(idx.end(), t.begin(), t.end());
+    pl::SoftTetraDesc d;
+    d.vertices = pts.data();
+    d.vertexCount = pts.size();
+    d.tetrahedra = idx.data();
+    d.tetraCount = spec.tetrahedra.size();
+    d.youngsModulus = spec.young;
+    d.poissonsRatio = spec.poisson;
+    d.density = spec.density;
+    d.dampingTime = spec.dampingTime;
+    const std::size_t id = w_->addSoftTetra(d, toPl(pos, rot), spec.fixed);
+    if (id == pl::kInvalidBody) return kInvalidId;
+    softNodes_[id] = pts.size();
+    return withOptions(id, spec.options);
+}
+bool PluginWorld::isSoftBody(std::size_t id) const { return softNodes_.count(id) != 0; }
+std::size_t PluginWorld::softNodeCount(std::size_t id) const {
+    const auto it = softNodes_.find(id);
+    return it == softNodes_.end() ? 0 : it->second;
+}
+void PluginWorld::softNodePositions(std::size_t id, std::vector<float>& out) const {
+    out.clear();
+    const std::size_t n = softNodeCount(id);
+    if (n == 0) return;
+    std::vector<pl::Vec3> p(n);
+    const std::size_t got = std::min(n, w_->softNodePositions(id, p.data(), n));
+    out.resize(got * 3);
+    for (std::size_t i = 0; i < got; ++i) {
+        out[i * 3] = float(p[i].x);
+        out[i * 3 + 1] = float(p[i].y);
+        out[i * 3 + 2] = float(p[i].z);
+    }
+}
 double PluginWorld::bodyMass(std::size_t id) const { return w_->bodyMass(id); }
 
 chrono::ChVector3d PluginWorld::bodyVelocity(std::size_t id) const {
