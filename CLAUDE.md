@@ -3018,6 +3018,9 @@ geom の無いボディなので慣性は `addFrame` の既定（m / 24）で、
   ブレーキ。torque="時刻 上限 ..." で |τ| ≤ 上限（乾式: 上限より小さい間は付いて回り、超えると滑る）、
   viscosity="時刻 c ..." で τ = c (ω_a − ω_b) の柔らかい行（粘性、c = 0 は伝えない）。どちらも折れ線で端の外は
   端の値、省くと上限なし / 固い。時刻は網を張ってからの秒）。`ShaftClutchDesc` / `ShaftNetworkDesc::clutches`。
+  **v40**: `<gear a b ratio ratios>`（変速機: ratios="時刻 比 ..." でその時刻から比を切り替える階段。最初の時刻より
+  前は ratio、時刻は網を張ってからの秒。刻みの初めの時刻で引き、比が変わる刻みで角速度は拘束の撃力で新しい比へ
+  飛ぶ）。`ShaftGearDesc::ratioTime / ratioValue / ratioCount`。Core の AT の網は読まない。
 - **点列を通る縄（約束 v33、`type="rope"`）**: `points="x y z x y z ..."`（ワールド座標、2 点以上）を順に通る 1 本の
   縄。`via="world body1 body1 world"` で点ごとの持ち主（`world` = 世界に固定、`body1` / `body2` = そのボディに付いて
   一緒に動く。足りない点は world）を書く。縄は区間の長さの和が `distance`（0 = 張ったときの和）を超えないように

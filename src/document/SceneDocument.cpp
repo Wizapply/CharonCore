@@ -2331,6 +2331,12 @@ xml::Element shaftsElement(const ShaftsDesc& s) {
         c.set("a", g.a);
         c.set("b", g.b);
         c.setNumber("ratio", g.ratio, 9);
+        std::vector<double> rs;  // v40: ratios="時刻 比 ..."
+        for (std::size_t i = 0; i < g.ratioTime.size() && i < g.ratioValue.size(); ++i) {
+            rs.push_back(g.ratioTime[i]);
+            rs.push_back(g.ratioValue[i]);
+        }
+        if (!rs.empty()) c.setNumbers("ratios", rs.data(), rs.size());
         e.append(c);
     }
     for (const auto& p : s.planetaries) {
@@ -2424,8 +2430,22 @@ ShaftsDesc shaftsFromXml(const xml::Element& e, Warn& warn) {
             g.a = c.attr("a");
             g.b = c.attr("b");
             g.ratio = c.number("ratio", 1.0);
-            if (g.a.empty() || g.b.empty() || g.ratio == 0.0) {
-                warn("<shafts><gear> needs a=, b= and a nonzero ratio= - ignored");
+            // v40: ratios="時刻 比 時刻 比 ..."（時刻は増える順、比は 0 以外）。
+            bool goodRatios = true;
+            {
+                std::vector<double> buf(2 * 1024, 0.0);
+                const std::size_t got = c.numbers("ratios", buf.data(), buf.size());
+                if (got % 2 != 0) goodRatios = false;
+                for (std::size_t i = 0; i + 1 < got; i += 2) {
+                    if ((!g.ratioTime.empty() && !(buf[i] > g.ratioTime.back())) || buf[i + 1] == 0.0)
+                        goodRatios = false;
+                    g.ratioTime.push_back(buf[i]);
+                    g.ratioValue.push_back(buf[i + 1]);
+                }
+            }
+            if (g.a.empty() || g.b.empty() || g.ratio == 0.0 || !goodRatios) {
+                warn("<shafts><gear> needs a=, b=, a nonzero ratio= and ratios= as increasing time / "
+                     "nonzero ratio pairs - ignored");
                 continue;
             }
             s.gears.push_back(g);
