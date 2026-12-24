@@ -306,15 +306,17 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
         out = SignalRef{Source::Ray, target, Quantity::Ray, qty};
         return true;
     }
-    if (kind == "contact" && !sensor) {
+    if (kind == "contact") {
         // 2 体の名前を : で区切る（式の名前に使える文字は英数字・_・:・. だけ）: contact:<名前>:<名前>.enabled（world = 地面）。
+        // センサは contact:<名前>:<名前>.touching（名前はオブジェクト・world・名前の頭が同じ物の組）。
+        const char* want = sensor ? "touching" : "enabled";
         const std::size_t slash = target.find(':');
         if (slash == std::string::npos || slash == 0 || slash + 1 >= target.size() ||
-            target.find(':', slash + 1) != std::string::npos || qty != "enabled") {
-            error = "\"" + name + "\": needs contact:<name>:<name>.enabled (world = the ground)";
+            target.find(':', slash + 1) != std::string::npos || qty != want) {
+            error = "\"" + name + "\": needs contact:<name>:<name>." + want + " (world = the ground)";
             return false;
         }
-        out = SignalRef{Source::Contact, target, Quantity::Enabled, ""};
+        out = SignalRef{Source::Contact, target, Quantity::Enabled, sensor ? "touching" : ""};
         return true;
     }
     if (kind == "trans") {
@@ -411,6 +413,10 @@ const std::vector<std::string>& sensorQuantities(Source source) {
     if (source == Source::Air) return airSensorNames();
     if (source == Source::Gravity) return gravityNames();
     if (source == Source::Ray) return raySensorNames();
+    if (source == Source::Contact) {
+        static const std::vector<std::string> contact = {"touching"};
+        return contact;
+    }
     static const std::vector<std::string> body = names(bodySensors());
     static const std::vector<std::string> joint = names(jointSensors());
     static const std::vector<std::string> vehicle = names(vehicleSensors());

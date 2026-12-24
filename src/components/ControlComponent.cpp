@@ -317,6 +317,7 @@ void ControlComponent::onPhysicsStep(Scene& scene, double dt) {
     jointStatsFetched_ = false;
     for (auto& kv : rays_) kv.second.cast = false;  // 前のステップの後に物が動いた
     airFetched_ = false;
+    contactPairsFetched_ = false;
     airWrites_ = wizengine::fluid::AirOverride{};
     clearGravityWrites();
     // 表の再生時刻: 前のステップにどの制御器も書かなかった表はシミュレートの時間。
@@ -779,6 +780,35 @@ void ControlComponent::bind(Scene& scene, Runtime& rt, Binding& b, bool sensor) 
             // contact:<a>:<b>.enabled。名前はオブジェクトの name、world は地面（-1）。
             const std::size_t slash = r.target.find(':');
             const std::string names[2] = {r.target.substr(0, slash), r.target.substr(slash + 1)};
+            if (sensor) {
+                // touching: 名前のオブジェクトが無ければ、名前がその文字で始まる物を全部 1 つの組にする。
+                for (int k = 0; k < 2; ++k) {
+                    std::vector<int>& side = b.contactSide[k];
+                    side.clear();
+                    if (names[k] == "world") {
+                        side.push_back(-1);
+                        continue;
+                    }
+                    for (std::size_t i = 0; i < scene.objectCount(); ++i) {
+                        const GameObject& o = scene.object(i);
+                        if (o.alive && o.desc.name == names[k]) side.push_back(int(i));
+                    }
+                    if (side.empty()) {
+                        for (std::size_t i = 0; i < scene.objectCount(); ++i) {
+                            const GameObject& o = scene.object(i);
+                            if (o.alive && o.desc.name.compare(0, names[k].size(), names[k]) == 0)
+                                side.push_back(int(i));
+                        }
+                    }
+                    if (side.empty()) {
+                        rt.warnings.push_back(label + ": no object named (or starting with) \"" + names[k] +
+                                              "\" - reads 0");
+                        return;
+                    }
+                }
+                b.ok = true;
+                return;
+            }
             int idx[2] = {-1, -1};
             for (int k = 0; k < 2; ++k) {
                 if (names[k] == "world") continue;
@@ -1091,7 +1121,29 @@ double ControlComponent::readSensor(Scene& scene, const Binding& b) {
             return scene.gravityFieldNow(gravityIndex(r.sub));
         case ctl::Source::Ray:
             return readRay(scene, r.target, r.sub);
-        case ctl::Source::Contact: return 0.0;  // アクチュエータだけ
+        case ctl::Source::Contact: {
+            // touching: 直前の物理ステップの接触の組に、両側の組の 1 つずつが入っているか
+            if (!contactPairsFetched_) {
+                contactPairsFetched_ = true;
+                contactPairs_ = scene.physics().activeContactPairs();
+            }
+            std::vector<std::size_t> ids[2];
+            for (int k = 0; k < 2; ++k) {
+                for (int o : b.contactSide[k]) {
+                    const std::size_t id = scene.bodyPhysId(o);
+                    if (id != GameObject::kInvalidId) ids[k].push_back(id);
+                }
+            }
+            auto has = [](const std::vector<std::size_t>& v, std::size_t id) {
+                return std::find(v.begin(), v.end(), id) != v.end();
+            };
+            for (const auto& pr : contactPairs_) {
+                if ((has(ids[0], pr.first) && has(ids[1], pr.second)) ||
+                    (has(ids[0], pr.second) && has(ids[1], pr.first)))
+                    return 1.0;
+            }
+            return 0.0;
+        }
     }
     return 0.0;
 }

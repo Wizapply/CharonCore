@@ -1868,7 +1868,10 @@ Simulink の置き換えを目指す仕組みの第 1 段。**ノード式（�
   （CSV の時系列。下の「時系列の表」）、`air:<量>`（空気。
   下の「流体」の章の空気の項）、`gravity:<量>`（重力場の cx cy cz strength）、`ray:<名前>.hit dist px py pz nx ny nz`
   （線分の当たり。線分はアクチュエータ `ray:<名前>.ox oy oz dx dy dz len` で書き、読んだときに直前のステップの後の姿勢で
-  全部のボディに当てて一番近い当たりを返す。法線は始点の側を向く。テレインは当てない。Core は Chrono の RayHit、プラグインは約束 v26）。
+  全部のボディに当てて一番近い当たりを返す。法線は始点の側を向く。テレインは当てない。Core は Chrono の RayHit、プラグインは約束 v26）、
+  `contact:<名前>:<名前>.touching`（直前の物理ステップで 2 体が触れていたら 1。`PhysicsWorld::activeContactPairs` を
+  ステップごとに 1 度読む = Core もプラグインも同じ。world = 地面、その名前の物が無ければ名前がその文字で始まる物を
+  全部 1 つの組にする。読むのはステップの後なので、触れた刻みの次の刻みに効く）。
   アクチュエータ: `audiogroup:<グループ>.volume`（`<audiosource group>` の音源をまとめて「文書の音量 ×
   この値」に。書くのをやめると戻る）、`joint:<名前>.target`（モータの目標値）、`joint:<名前>.enabled`（ジョイントを外す / 戻す、約束 v25）、`contact:<名前>:<名前>.enabled`（2 体の接触を切る / 戻す、world = 地面、約束 v30）、`body:<名前>.fx fy fz
   tx ty tz`（ワールド）/ `lfx lfy lfz ltx lty ltz`（ローカル）、

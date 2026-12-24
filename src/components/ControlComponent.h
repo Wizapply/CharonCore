@@ -129,6 +129,8 @@ private:
         bool ok = false;
         int object = -1;  // オブジェクト番号（body / vehicle / contact の 1 つ目。contact は -1 = 地面）
         int object2 = -1; // contact の 2 つ目のオブジェクト番号（-1 = 地面）
+        // contact:<a>:<b>.touching の両側の組（オブジェクト番号、-1 = 地面。名前の頭が同じ物を全部）
+        std::vector<int> contactSide[2];
         int joint = -1;   // 文書のジョイント番号
         int emitter = -1; // エミッタの番号（emitter:<名前>）
         int audio = -1;   // オーディオソースの番号（audio:<名前>）
@@ -291,6 +293,9 @@ private:
     // 終わりに Scene::setAirOverride へまとめて渡す（毎ステップ作り直す = 書く制御器が
     // 無くなれば文書の値へ戻る）。
     bool airFetched_ = false;
+    // contact:<a>:<b>.touching が読む直前の物理ステップの接触の組（physId、ステップごとに 1 度だけ取る）
+    bool contactPairsFetched_ = false;
+    std::vector<std::pair<std::size_t, std::size_t>> contactPairs_;
     wizengine::fluid::AirState airState_;
     wizengine::fluid::AirOverride airWrites_;
     // このステップに書いた重力場（cx cy cz strength、NaN = 書いていない）。
