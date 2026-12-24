@@ -2315,7 +2315,7 @@ xml::Element eventAssetElement(const EventAssetDesc& a, bool withContents = fals
 // guid は空なら書かない。
 // 1 次元のシャフト網（約束 v35）。<shafts> の子に <shaft name inertia w0>・<gear a b ratio>・
 // <jointlink shaft joint>・<electricmotor shaft voltage resistance inductance torqueconstant
-// emfconstant>。部品どうしは名前で引き、名前の確かめは開始時（Scene::buildShafts）にする。
+// emfconstant>・<engine shaft table torque throttle>（v36。<shaft> の damping も v36）。部品どうしは名前で引き、名前の確かめは開始時（Scene::buildShafts）にする。
 xml::Element shaftsElement(const ShaftsDesc& s) {
     xml::Element e("shafts");
     for (const auto& sh : s.shafts) {
@@ -2323,6 +2323,7 @@ xml::Element shaftsElement(const ShaftsDesc& s) {
         c.set("name", sh.name);
         if (sh.inertia > 0.0) c.setNumber("inertia", sh.inertia, 9);
         if (sh.w0 != 0.0) c.setNumber("w0", sh.w0, 9);
+        if (sh.damping > 0.0) c.setNumber("damping", sh.damping, 9);
         e.append(c);
     }
     for (const auto& g : s.gears) {
@@ -2348,12 +2349,28 @@ xml::Element shaftsElement(const ShaftsDesc& s) {
         c.setNumber("emfconstant", m.emfConstant, 9);
         e.append(c);
     }
+    for (const auto& g : s.engines) {
+        xml::Element c("engine");
+        c.set("shaft", g.shaft);
+        if (!g.rpm.empty()) {
+            std::vector<double> v;
+            for (std::size_t i = 0; i < g.rpm.size() && i < g.torque.size(); ++i) {
+                v.push_back(g.rpm[i]);
+                v.push_back(g.torque[i]);
+            }
+            c.setNumbers("table", v.data(), v.size());
+        }
+        c.setNumber("torque", g.defaultTorque, 9);
+        c.setNumber("throttle", g.throttle, 9);
+        e.append(c);
+    }
     return e;
 }
 
 ShaftsDesc shaftsFromXml(const xml::Element& e, Warn& warn) {
     ShaftsDesc s;
-    warnUnknownChildren(e, {"shaft", "gear", "jointlink", "electricmotor"}, "<shafts>", warn);
+    warnUnknownChildren(e, {"shaft", "gear", "jointlink", "electricmotor", "engine"}, "<shafts>",
+                        warn);
     for (const auto& c : e.children()) {
         if (c.name() == "shaft") {
             ShaftsDesc::Shaft sh;
@@ -2365,6 +2382,8 @@ ShaftsDesc shaftsFromXml(const xml::Element& e, Warn& warn) {
             sh.inertia = c.number("inertia", 0.0);
             if (!(sh.inertia > 0.0)) sh.inertia = 0.0;
             sh.w0 = c.number("w0", 0.0);
+            sh.damping = c.number("damping", 0.0);
+            if (!(sh.damping > 0.0)) sh.damping = 0.0;
             s.shafts.push_back(sh);
         } else if (c.name() == "gear") {
             ShaftsDesc::Gear g;
@@ -2399,6 +2418,26 @@ ShaftsDesc shaftsFromXml(const xml::Element& e, Warn& warn) {
                 continue;
             }
             s.motors.push_back(m);
+        } else if (c.name() == "engine") {
+            // table="rpm トルク rpm トルク ..."（rpm は増える順）。表が無ければ torque= の一定。
+            ShaftsDesc::Engine g;
+            g.shaft = c.attr("shaft");
+            std::vector<double> v(2 * 256, 0.0);
+            const std::size_t got = c.numbers("table", v.data(), v.size());
+            bool sorted = true;
+            for (std::size_t i = 0; i + 1 < got; i += 2) {
+                if (!g.rpm.empty() && !(v[i] > g.rpm.back())) sorted = false;
+                g.rpm.push_back(v[i]);
+                g.torque.push_back(v[i + 1]);
+            }
+            g.defaultTorque = c.number("torque", 0.0);
+            g.throttle = c.number("throttle", 1.0);
+            if (g.shaft.empty() || got % 2 != 0 || !sorted) {
+                warn("<shafts><engine> needs shaft= and table= as increasing rpm / torque pairs - "
+                     "ignored");
+                continue;
+            }
+            s.engines.push_back(g);
         }
     }
     return s;

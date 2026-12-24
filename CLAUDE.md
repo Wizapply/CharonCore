@@ -3004,6 +3004,10 @@ geom の無いボディなので慣性は `addFrame` の既定（m / 24）で、
   `/cam0/scene` の `shafts` に軸ごとの `w` / `angle` とモータごとの `current` / `torque` が出る（`SceneShafts.cpp`）。
   AT の Chrono のシャフト網（`addShaftNetwork`）とは別の口（`setPluginShaftNetwork`）で、AT の作り直しに消されない。
   組み込みの物理は 1 度警告して無視する（ジョイントへの接続・電気モータは Core の網に無い）。
+  **v36**: `<shaft damping>`（角速度の減衰 1/s、dω/dt = −damping ω。プラグインは軸と世界の間の粘性として
+  歯車と一緒に陰に解いてよい）と `<engine shaft table torque throttle>`（トルク表のエンジン: 軸へのトルク =
+  throttle × T(rpm)、`table="rpm トルク rpm トルク ..."` は rpm が増える順の折れ線で端の外は端の値、表が無ければ
+  `torque` の一定。反トルクは固定のケースへ）。`ShaftEngineDesc` / `ShaftNetworkDesc::engines`。
 - **点列を通る縄（約束 v33、`type="rope"`）**: `points="x y z x y z ..."`（ワールド座標、2 点以上）を順に通る 1 本の
   縄。`via="world body1 body1 world"` で点ごとの持ち主（`world` = 世界に固定、`body1` / `body2` = そのボディに付いて
   一緒に動く。足りない点は world）を書く。縄は区間の長さの和が `distance`（0 = 張ったときの和）を超えないように

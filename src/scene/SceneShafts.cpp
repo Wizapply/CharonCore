@@ -42,6 +42,7 @@ void Scene::buildShafts() {
         wp::ShaftNetworkSpec::Shaft sh;
         sh.inertia = s.inertia;
         sh.w0 = s.w0;
+        sh.damping = s.damping;
         spec.shafts.push_back(sh);
     }
     for (const auto& g : d.gears) {
@@ -93,6 +94,21 @@ void Scene::buildShafts() {
         spec.electricMotors.push_back(em);
         motorShafts.push_back(m.shaft);
     }
+    for (const auto& g : d.engines) {
+        const int s = shaftIndex(g.shaft);
+        if (s < 0) {
+            LOGW("scene", "shafts: engine on '%s' refers to a missing shaft - skipped",
+                 g.shaft.c_str());
+            continue;
+        }
+        wp::ShaftNetworkSpec::Engine en;
+        en.shaft = s;
+        en.rpm = g.rpm;
+        en.torque = g.torque;
+        en.defaultTorque = g.defaultTorque;
+        en.throttle = g.throttle;
+        spec.engines.push_back(en);
+    }
     // 空の網でも呼ぶ = 前の網を外す。
     const bool ok = physics_.setPluginShaftNetwork(spec);
     if (spec.shafts.empty()) return;
@@ -100,9 +116,9 @@ void Scene::buildShafts() {
         LOGW("scene", "shafts: the physics plugin did not set the shaft network");
         return;
     }
-    LOGI("scene", "shafts: %zu shafts, %zu gears, %zu joint links, %zu electric motors",
+    LOGI("scene", "shafts: %zu shafts, %zu gears, %zu joint links, %zu electric motors, %zu engines",
          spec.shafts.size(), spec.gears.size(), spec.jointLinks.size(),
-         spec.electricMotors.size());
+         spec.electricMotors.size(), spec.engines.size());
     std::lock_guard<std::mutex> lk(shaftMutex_);
     shaftLive_ = true;
     shaftNames_ = std::move(names);
