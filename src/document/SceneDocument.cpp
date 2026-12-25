@@ -2449,6 +2449,36 @@ xml::Element shaftsElement(const ShaftsDesc& s) {
         c.setNumber("diameter", k.diameter);
         e.append(c);
     }
+    // 油圧の網（v48）。
+    if (s.tankPressure != 0.0) e.setNumber("tankpressure", s.tankPressure, 9);
+    for (const auto& n : s.hydraulicNodes) {
+        xml::Element c("hydraulicnode");
+        c.set("name", n.name);
+        c.setNumber("compliance", n.compliance, 9);
+        if (n.pressure != 0.0) c.setNumber("pressure", n.pressure, 9);
+        e.append(c);
+    }
+    for (const auto& p : s.pipes) {
+        xml::Element c("pipe");
+        c.set("name", p.name);
+        c.set("from", p.from);
+        c.set("to", p.to);
+        c.setNumber("length", p.length, 9);
+        c.setNumber("diameter", p.diameter, 9);
+        c.setNumber("density", p.density, 9);
+        c.setNumber("viscosity", p.viscosity, 9);
+        if (p.flow != 0.0) c.setNumber("flow", p.flow, 9);
+        e.append(c);
+    }
+    for (const auto& p : s.pumps) {
+        xml::Element c("pump");
+        if (!p.name.empty()) c.set("name", p.name);
+        c.set("shaft", p.shaft);
+        c.set("from", p.from);
+        c.set("to", p.to);
+        c.setNumber("displacement", p.displacement, 9);
+        e.append(c);
+    }
     for (const auto& l : s.jointLinks) {
         xml::Element c("jointlink");
         c.set("shaft", l.shaft);
@@ -2493,9 +2523,57 @@ xml::Element shaftsElement(const ShaftsDesc& s) {
 ShaftsDesc shaftsFromXml(const xml::Element& e, Warn& warn) {
     ShaftsDesc s;
     warnUnknownChildren(e, {"shaft", "gear", "planetary", "clutch", "torqueconverter", "jointlink", "electricmotor",
-                         "engine"}, "<shafts>",
+                         "engine", "hydraulicnode", "pipe", "pump"}, "<shafts>",
                         warn);
+    s.tankPressure = e.number("tankpressure", 0.0);  // v48
     for (const auto& c : e.children()) {
+        if (c.name() == "hydraulicnode") {
+            ShaftsDesc::HydraulicNode n;
+            n.name = c.attr("name");
+            n.compliance = c.number("compliance", 1.0e-10);
+            n.pressure = c.number("pressure", 0.0);
+            if (n.name.empty() || n.name == "tank" || !(n.compliance > 0.0)) {
+                warn("<shafts><hydraulicnode> needs name= (not \"tank\") and compliance > 0 - ignored");
+                continue;
+            }
+            s.hydraulicNodes.push_back(n);
+            continue;
+        }
+        if (c.name() == "pipe") {
+            ShaftsDesc::Pipe p;
+            p.name = c.attr("name");
+            p.from = c.attr("from");
+            p.to = c.attr("to");
+            p.length = c.number("length", 1.0);
+            p.diameter = c.number("diameter", 0.01);
+            p.density = c.number("density", 800.0);
+            p.viscosity = c.number("viscosity", 1.0e-5);
+            p.flow = c.number("flow", 0.0);
+            if (p.name.empty() || p.from.empty() || p.to.empty() || p.from == p.to || !(p.length > 0.0) ||
+                !(p.diameter > 0.0) || !(p.density > 0.0) || p.viscosity < 0.0) {
+                warn("<shafts><pipe> needs name=, from= / to= (different nodes or \"tank\"), length > 0, "
+                     "diameter > 0, density > 0 and viscosity >= 0 - ignored");
+                continue;
+            }
+            s.pipes.push_back(p);
+            continue;
+        }
+        if (c.name() == "pump") {
+            ShaftsDesc::Pump p;
+            p.name = c.attr("name");
+            p.shaft = c.attr("shaft");
+            p.from = c.attr("from");
+            p.to = c.attr("to");
+            if (p.from.empty()) p.from = "tank";
+            p.displacement = c.number("displacement", 0.0);
+            if (p.shaft.empty() || p.to.empty() || p.from == p.to || !(p.displacement > 0.0)) {
+                warn("<shafts><pump> needs shaft=, to= (from= defaults to \"tank\", different from to=) and "
+                     "displacement > 0 - ignored");
+                continue;
+            }
+            s.pumps.push_back(p);
+            continue;
+        }
         if (c.name() == "shaft") {
             ShaftsDesc::Shaft sh;
             sh.name = c.attr("name");

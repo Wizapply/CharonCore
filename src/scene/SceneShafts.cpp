@@ -2,6 +2,8 @@
 // 引き直して物理へ張り（buildShafts。ジョイントを張るたびに buildJoints の最後から呼ぶ）、物理の
 // パスの後に軸の角速度・角度とモータの電流・トルクを読み戻す（pullShafts）。/scene の shafts に出す。
 // 持たない物理（Core）では 1 度警告して何もしない。
+#include <algorithm>
+
 #include "scene/SceneInternal.h"
 
 using namespace scene_detail;
@@ -14,6 +16,9 @@ void Scene::buildShafts() {
         shaftLive_ = false;
         shaftNames_.clear();
         shaftMotorShafts_.clear();
+        shaftNodeNames_.clear();
+        shaftPipeNames_.clear();
+        shaftPumpNames_.clear();
         shaftState_ = wp::ShaftNetworkState{};
     }
     if (!physics_.supportsPluginShaftNetwork()) {
@@ -103,6 +108,53 @@ void Scene::buildShafts() {
         tc.diameter = k.diameter;
         spec.torqueConverters.push_back(tc);
     }
+    // 油圧の網（v48）: 節点の名前を番号へ（"tank" = -1）。
+    std::vector<std::string> nodeNames, pipeNames, pumpNames;
+    for (const auto& n : d.hydraulicNodes) {
+        if (std::find(nodeNames.begin(), nodeNames.end(), n.name) != nodeNames.end()) {
+            LOGW("scene", "shafts: hydraulicnode '%s' is defined twice - the second is ignored", n.name.c_str());
+            continue;
+        }
+        nodeNames.push_back(n.name);
+        spec.hydraulicNodes.push_back(wp::ShaftNetworkSpec::HydraulicNode{n.compliance, n.pressure});
+    }
+    // 戻り: -1 = タンク、-2 = 見つからない。
+    auto nodeIndex = [&](const std::string& name) -> int {
+        if (name == "tank") return -1;
+        for (std::size_t i = 0; i < nodeNames.size(); ++i) {
+            if (nodeNames[i] == name) return int(i);
+        }
+        return -2;
+    };
+    for (const auto& p : d.pipes) {
+        const int a = nodeIndex(p.from), b = nodeIndex(p.to);
+        if (a == -2 || b == -2 || a == b) {
+            LOGW("scene", "shafts: pipe '%s' (%s - %s) refers to a missing node or connects a node to itself - skipped",
+                 p.name.c_str(), p.from.c_str(), p.to.c_str());
+            continue;
+        }
+        wp::ShaftNetworkSpec::Pipe pp;
+        pp.from = a;
+        pp.to = b;
+        pp.length = p.length;
+        pp.diameter = p.diameter;
+        pp.density = p.density;
+        pp.viscosity = p.viscosity;
+        pp.flow = p.flow;
+        spec.pipes.push_back(pp);
+        pipeNames.push_back(p.name);
+    }
+    for (const auto& p : d.pumps) {
+        const int s = shaftIndex(p.shaft), a = nodeIndex(p.from), b = nodeIndex(p.to);
+        if (s < 0 || a == -2 || b == -2 || a == b) {
+            LOGW("scene", "shafts: pump on '%s' (%s - %s) refers to a missing shaft or node - skipped",
+                 p.shaft.c_str(), p.from.c_str(), p.to.c_str());
+            continue;
+        }
+        spec.pumps.push_back(wp::ShaftNetworkSpec::Pump{s, a, b, p.displacement});
+        pumpNames.push_back(p.name.empty() ? p.shaft : p.name);
+    }
+    spec.tankPressure = d.tankPressure;
     const auto joints = editor_.joints();
     for (const auto& l : d.jointLinks) {
         const int s = shaftIndex(l.shaft);
@@ -161,21 +213,25 @@ void Scene::buildShafts() {
     }
     // 空の網でも呼ぶ = 前の網を外す。
     const bool ok = physics_.setPluginShaftNetwork(spec);
-    if (spec.shafts.empty()) return;
+    if (spec.shafts.empty() && spec.hydraulicNodes.empty() && spec.pipes.empty()) return;
     if (!ok) {
         LOGW("scene", "shafts: the physics plugin did not set the shaft network");
         return;
     }
     LOGI("scene",
          "shafts: %zu shafts, %zu gears, %zu planetaries, %zu clutches, %zu joint links, "
-         "%zu electric motors, %zu engines",
+         "%zu electric motors, %zu engines, %zu hydraulic nodes, %zu pipes, %zu pumps",
          spec.shafts.size(), spec.gears.size(), spec.planetaries.size(), spec.clutches.size(),
          spec.jointLinks.size(),
-         spec.electricMotors.size(), spec.engines.size());
+         spec.electricMotors.size(), spec.engines.size(), spec.hydraulicNodes.size(), spec.pipes.size(),
+         spec.pumps.size());
     std::lock_guard<std::mutex> lk(shaftMutex_);
     shaftLive_ = true;
     shaftNames_ = std::move(names);
     shaftMotorShafts_ = std::move(motorShafts);
+    shaftNodeNames_ = std::move(nodeNames);
+    shaftPipeNames_ = std::move(pipeNames);
+    shaftPumpNames_ = std::move(pumpNames);
 }
 
 void Scene::pullShafts() {
@@ -210,6 +266,26 @@ nlohmann::json Scene::shaftsJson() const {
         m["current"] = i < shaftState_.motorCurrent.size() ? shaftState_.motorCurrent[i] : 0.0;
         m["torque"] = i < shaftState_.electricTorque.size() ? shaftState_.electricTorque[i] : 0.0;
         j["motors"].push_back(m);
+    }
+    if (!shaftNodeNames_.empty() || !shaftPipeNames_.empty()) {  // 油圧（v48）
+        nlohmann::json h;
+        h["nodes"] = nlohmann::json::array();
+        for (std::size_t i = 0; i < shaftNodeNames_.size(); ++i) {
+            h["nodes"].push_back({{"name", shaftNodeNames_[i]},
+                                  {"pressure", i < shaftState_.nodePressure.size() ? shaftState_.nodePressure[i] : 0.0}});
+        }
+        h["pipes"] = nlohmann::json::array();
+        for (std::size_t i = 0; i < shaftPipeNames_.size(); ++i) {
+            h["pipes"].push_back({{"name", shaftPipeNames_[i]},
+                                  {"flow", i < shaftState_.pipeFlow.size() ? shaftState_.pipeFlow[i] : 0.0}});
+        }
+        h["pumps"] = nlohmann::json::array();
+        for (std::size_t i = 0; i < shaftPumpNames_.size(); ++i) {
+            h["pumps"].push_back({{"name", shaftPumpNames_[i]},
+                                  {"flow", i < shaftState_.pumpFlow.size() ? shaftState_.pumpFlow[i] : 0.0},
+                                  {"torque", i < shaftState_.pumpTorque.size() ? shaftState_.pumpTorque[i] : 0.0}});
+        }
+        j["hydraulics"] = h;
     }
     return j;
 }

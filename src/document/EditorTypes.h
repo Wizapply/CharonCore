@@ -1200,10 +1200,33 @@ struct ShaftsDesc {
         double density = 890.0, diameter = 0.0;
     };
     std::vector<TorqueConverter> torqueConverters;  // v47
+    // 油圧の網（約束 v48）: 節点（圧力を 1 つ持つ接合点。柔らかさ compliance m^3/Pa = 溜まる体積 / 圧力）、
+    // パイプ（流量 m^3/s を持つ。流体の慣性 ρL/A と層流の抵抗 128 ρν L / (π d^4)）、軸で回すポンプ
+    // （流量 = displacement ω、軸へ −displacement (P_to − P_from)）。端の名前 "tank" はタンク（圧力 tankPressure）。
+    struct HydraulicNode {
+        std::string name;
+        double compliance = 1.0e-10;  // m^3/Pa
+        double pressure = 0.0;        // 初めの圧力 (Pa)
+    };
+    struct Pipe {
+        std::string name, from, to;
+        double length = 1.0, diameter = 0.01;  // m
+        double density = 800.0;                // kg/m^3
+        double viscosity = 1.0e-5;             // 動粘度 m^2/s
+        double flow = 0.0;                     // 初めの流量 (m^3/s、from → to が正)
+    };
+    struct Pump {
+        std::string name, shaft, from, to;
+        double displacement = 0.0;  // m^3/rad
+    };
+    std::vector<HydraulicNode> hydraulicNodes;  // v48
+    std::vector<Pipe> pipes;                    // v48
+    std::vector<Pump> pumps;                    // v48
+    double tankPressure = 0.0;                  // v48（Pa）
     std::vector<JointLink> jointLinks;
     std::vector<ElectricMotor> motors;
     std::vector<Engine> engines;
-    bool empty() const { return shafts.empty(); }
+    bool empty() const { return shafts.empty() && hydraulicNodes.empty() && pipes.empty(); }
 };
 
 // ノイズ生成の値（fbm）。テレインの形は持たず、「ノイズで生成」の道具と、

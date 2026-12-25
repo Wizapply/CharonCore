@@ -3030,6 +3030,14 @@ geom の無いボディなので慣性は `addFrame` の既定（m / 24）で、
   geometry= / efficiency= は「速度比 値 ...」の折れ線（2 組以上、速度比は増える順、端の外は端の 2 点の直線）、
   density の既定 890 kg/m^3、diameter は必須。刻みの前の角速度で計算して陽に掛ける。ロックアップは無い）。
   `ShaftTorqueConverterDesc` / `ShaftNetworkDesc::torqueConverters`。Core の AT の網の Converter とは別。
+  **v48**: 油圧の網。`<shafts tankpressure>` の子に `<hydraulicnode name compliance pressure>`（圧力を 1 つ持つ接合点。
+  compliance = 溜まる体積 / 圧力 m^3/Pa、既定 1e-10）・`<pipe name from to length diameter density viscosity flow>`
+  （流量を持つ管。流体の慣性 ρL/A と層流の抵抗 R = 128 ρν L / (π d^4)、ν は動粘度、既定 密度 800・ν 1e-5、flow は初めの
+  流量で from → to が正）・`<pump name shaft from to displacement>`（軸で回すポンプ: 流量 displacement ω、軸へ
+  −displacement (P_to − P_from)）。from / to の `tank` はタンク（圧力 tankpressure で一定、既定 0、pump の from の既定）。
+  式は節点 compliance dP/dt = Σ入 − Σ出、パイプ (ρL/A) dQ/dt = P_from − P_to − R Q。キャビテーションは扱わない（負圧も出る）。
+  /scene の `shafts.hydraulics` に nodes（pressure）・pipes（flow）・pumps（flow・torque）。軸の無い油圧だけの網も張れる。
+  `HydraulicNodeDesc` / `HydraulicPipeDesc` / `HydraulicPumpDesc`、`World::hydraulicState`。Core の網は読まない。
 - **点列を通る縄（約束 v33、`type="rope"`）**: `points="x y z x y z ..."`（ワールド座標、2 点以上）を順に通る 1 本の
   縄。`via="world body1 body1 world"` で点ごとの持ち主（`world` = 世界に固定、`body1` / `body2` = そのボディに付いて
   一緒に動く。足りない点は world）を書く。縄は区間の長さの和が `distance`（0 = 張ったときの和）を超えないように

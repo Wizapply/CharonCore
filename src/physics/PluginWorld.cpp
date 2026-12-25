@@ -662,6 +662,7 @@ bool PluginWorld::supportsShaftNetwork() const {
 
 bool PluginWorld::setShaftNetwork(const wizengine::physics::ShaftNetworkSpec& spec) {
     netShafts_ = netMotors_ = 0;
+    netNodes_ = netPipes_ = netPumps_ = 0;
     if (!supportsShaftNetwork()) return false;
     if (!spec.springs.empty() ||
         !spec.converters.empty() || !spec.motors.empty() || !spec.bodyLinks.empty() ||
@@ -735,7 +736,22 @@ bool PluginWorld::setShaftNetwork(const wizengine::physics::ShaftNetworkSpec& sp
         e.iRange = g.iRange;
         engines.push_back(e);
     }
+    std::vector<pl::HydraulicNodeDesc> nodes;  // v48
+    for (const auto& n : spec.hydraulicNodes) nodes.push_back(pl::HydraulicNodeDesc{n.compliance, n.pressure});
+    std::vector<pl::HydraulicPipeDesc> pipes;
+    for (const auto& p : spec.pipes) {
+        pipes.push_back(pl::HydraulicPipeDesc{p.from, p.to, p.length, p.diameter, p.density, p.viscosity, p.flow});
+    }
+    std::vector<pl::HydraulicPumpDesc> pumps;
+    for (const auto& p : spec.pumps) pumps.push_back(pl::HydraulicPumpDesc{p.shaft, p.from, p.to, p.displacement});
     pl::ShaftNetworkDesc d;
+    d.hydraulicNodes = nodes.data();
+    d.hydraulicNodeCount = nodes.size();
+    d.pipes = pipes.data();
+    d.pipeCount = pipes.size();
+    d.pumps = pumps.data();
+    d.pumpCount = pumps.size();
+    d.tankPressure = spec.tankPressure;
     d.engines = engines.data();
     d.engineCount = engines.size();
     d.shafts = shafts.data();
@@ -755,11 +771,14 @@ bool PluginWorld::setShaftNetwork(const wizengine::physics::ShaftNetworkSpec& sp
     if (!w_->setShaftNetwork(d)) return false;
     netShafts_ = shafts.size();
     netMotors_ = motors.size();
+    netNodes_ = nodes.size();
+    netPipes_ = pipes.size();
+    netPumps_ = pumps.size();
     return true;
 }
 
 bool PluginWorld::readShaftNetwork(wizengine::physics::ShaftNetworkState& out) const {
-    if (netShafts_ == 0) return false;
+    if (netShafts_ == 0 && netNodes_ == 0 && netPipes_ == 0) return false;
     std::vector<pl::ShaftState> s(netShafts_);
     std::vector<pl::ElectricMotorState> m(netMotors_);
     if (!w_->shaftNetworkState(s.data(), s.size(), m.data(), m.size())) return false;
@@ -771,6 +790,19 @@ bool PluginWorld::readShaftNetwork(wizengine::physics::ShaftNetworkState& out) c
     for (const auto& x : m) {
         out.motorCurrent.push_back(x.current);
         out.electricTorque.push_back(x.torque);
+    }
+    if (netNodes_ + netPipes_ + netPumps_ > 0) {  // 油圧（v48）
+        std::vector<double> p(netNodes_);
+        std::vector<pl::HydraulicPipeState> q(netPipes_);
+        std::vector<pl::HydraulicPumpState> u(netPumps_);
+        if (w_->hydraulicState(p.data(), p.size(), q.data(), q.size(), u.data(), u.size())) {
+            out.nodePressure = p;
+            for (const auto& x : q) out.pipeFlow.push_back(x.flow);
+            for (const auto& x : u) {
+                out.pumpFlow.push_back(x.flow);
+                out.pumpTorque.push_back(x.torque);
+            }
+        }
     }
     return true;
 }

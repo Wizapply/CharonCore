@@ -160,6 +160,7 @@ public:
 private:
     // 張ったシャフト網の軸と電気モータの数（readShaftNetwork が読む数。0 = 網が無い）。
     std::size_t netShafts_ = 0, netMotors_ = 0;
+    std::size_t netNodes_ = 0, netPipes_ = 0, netPumps_ = 0;  // 油圧（v48）
     // 折れ線に沿う面の速度（v28）をプラグインへ渡す（2 点未満 = 外す）。
     void setSurfacePath(std::size_t id, const BodyOptions& options);
     // 回転の面の速度（v31）をプラグインへ渡す（角速度が零 = 外す）。
