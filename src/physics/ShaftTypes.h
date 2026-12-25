@@ -82,6 +82,14 @@ struct ShaftNetworkSpec {
         double voltage = 0.0, resistance = 1.0, inductance = 0.0;
         double torqueConstant = 1.0, emfConstant = 1.0;
     };
+    // 燃焼エンジン（約束 v51。物理プラグインだけ）: 平均値エンジンモデル。値の意味は EditorTypes.h と同じ。
+    struct CombustionEngine {
+        int shaft = -1;
+        double displacement = 0.0, maxTorque = 0.0, maxTorqueRpm = 0.0, idleRpm = 0.0, maxRpm = 0.0;
+        double cfr0 = 0.97, cfr1 = 0.15, cfr2 = 0.05, airFuel = 14.6, heatValue = 42.5e6;
+        double volumetric = 0.92, volumetricCurve = 0.9, idleAngle = 10.0, maxAngle = 90.0, revolutions = 2.0;
+        std::vector<double> throttleTime, throttle;
+    };
     // トルク表のエンジン（約束 v36。物理プラグインだけ）: トルク = throttle × T(rpm)。
     struct Engine {
         int shaft = -1;
@@ -143,6 +151,7 @@ struct ShaftNetworkSpec {
     std::vector<JointLink> jointLinks;
     std::vector<ElectricMotor> electricMotors;
     std::vector<Engine> engines;
+    std::vector<CombustionEngine> combustionEngines;  // v51
     std::vector<Planetary> planetaries;
     std::vector<Clutch> clutches;
     std::vector<Spring> springs;

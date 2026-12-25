@@ -2562,12 +2562,33 @@ xml::Element shaftsElement(const ShaftsDesc& s) {
         }
         e.append(c);
     }
+    for (const auto& g : s.combustionEngines) {  // v51
+        xml::Element c("combustionengine");
+        c.set("shaft", g.shaft);
+        c.setNumber("displacement", g.displacement, 9);
+        c.setNumber("maxtorque", g.maxTorque, 9);
+        c.setNumber("maxtorquerpm", g.maxTorqueRpm, 9);
+        c.setNumber("idlerpm", g.idleRpm, 9);
+        c.setNumber("maxrpm", g.maxRpm, 9);
+        const double cfr[3] = {g.cfr0, g.cfr1, g.cfr2};
+        c.setNumbers("friction", cfr, 3);
+        c.setNumber("airfuel", g.airFuel, 9);
+        c.setNumber("heatvalue", g.heatValue, 9);
+        c.setNumber("volumetric", g.volumetric, 9);
+        c.setNumber("volumetriccurve", g.volumetricCurve, 9);
+        c.setNumber("idleangle", g.idleAngle, 9);
+        c.setNumber("maxangle", g.maxAngle, 9);
+        c.setNumber("revolutions", g.revolutions, 9);
+        const auto th = pairs(g.throttleTime, g.throttle);
+        if (!th.empty()) c.setNumbers("throttle", th.data(), th.size());
+        e.append(c);
+    }
     return e;
 }
 
 ShaftsDesc shaftsFromXml(const xml::Element& e, Warn& warn) {
     ShaftsDesc s;
-    warnUnknownChildren(e, {"shaft", "gear", "planetary", "clutch", "torqueconverter", "jointlink", "electricmotor",
+    warnUnknownChildren(e, {"shaft", "gear", "planetary", "clutch", "torqueconverter", "jointlink", "electricmotor", "combustionengine",
                          "engine", "hydraulicnode", "pipe", "pump", "cylinder", "reliefvalve", "spoolvalve"},
                         "<shafts>",
                         warn);
@@ -2851,6 +2872,51 @@ ShaftsDesc shaftsFromXml(const xml::Element& e, Warn& warn) {
                 continue;
             }
             s.engines.push_back(g);
+        } else if (c.name() == "combustionengine") {
+            // v51: friction="cfr0 cfr1 cfr2"（bar）、throttle="時刻 値 時刻 値 ..."（時刻は増える順、値は 0〜1）。
+            ShaftsDesc::CombustionEngine g;
+            g.shaft = c.attr("shaft");
+            g.displacement = c.number("displacement", 0.0);
+            g.maxTorque = c.number("maxtorque", 0.0);
+            g.maxTorqueRpm = c.number("maxtorquerpm", 0.0);
+            g.idleRpm = c.number("idlerpm", 0.0);
+            g.maxRpm = c.number("maxrpm", 0.0);
+            double cfr[3] = {g.cfr0, g.cfr1, g.cfr2};
+            const std::size_t nf = c.numbers("friction", cfr, 3);
+            if (nf == 3) {
+                g.cfr0 = cfr[0];
+                g.cfr1 = cfr[1];
+                g.cfr2 = cfr[2];
+            }
+            g.airFuel = c.number("airfuel", g.airFuel);
+            g.heatValue = c.number("heatvalue", g.heatValue);
+            g.volumetric = c.number("volumetric", g.volumetric);
+            g.volumetricCurve = c.number("volumetriccurve", g.volumetricCurve);
+            g.idleAngle = c.number("idleangle", g.idleAngle);
+            g.maxAngle = c.number("maxangle", g.maxAngle);
+            g.revolutions = c.number("revolutions", g.revolutions);
+            bool good = !g.shaft.empty() && g.displacement > 0.0 && g.maxTorque > 0.0 && g.maxTorqueRpm > 0.0 &&
+                        g.idleRpm > 0.0 && g.idleRpm < g.maxTorqueRpm && g.maxRpm >= 0.0 &&
+                        (nf == 0 || nf == 3) && g.airFuel > 0.0 && g.heatValue > 0.0 && g.volumetric > 0.0 &&
+                        g.volumetricCurve >= 0.0 && g.idleAngle >= 0.0 && g.maxAngle > g.idleAngle &&
+                        g.maxAngle <= 90.0 && g.revolutions > 0.0;
+            std::vector<double> buf(2 * 1024, 0.0);
+            const std::size_t got = c.numbers("throttle", buf.data(), buf.size());
+            if (got % 2 != 0) good = false;
+            for (std::size_t i = 0; i + 1 < got; i += 2) {
+                if ((!g.throttleTime.empty() && !(buf[i] > g.throttleTime.back())) || buf[i + 1] < 0.0 ||
+                    buf[i + 1] > 1.0)
+                    good = false;
+                g.throttleTime.push_back(buf[i]);
+                g.throttle.push_back(buf[i + 1]);
+            }
+            if (!good) {
+                warn("<shafts><combustionengine> needs shaft=, displacement > 0, maxtorque > 0, "
+                     "0 < idlerpm < maxtorquerpm, idleangle < maxangle <= 90, friction= as 3 numbers and "
+                     "throttle= as increasing time / 0..1 pairs - ignored");
+                continue;
+            }
+            s.combustionEngines.push_back(g);
         }
     }
     return s;

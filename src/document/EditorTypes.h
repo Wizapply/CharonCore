@@ -1175,6 +1175,21 @@ struct ShaftsDesc {
         double voltage = 0.0, resistance = 1.0, inductance = 0.0;
         double torqueConstant = 1.0, emfConstant = 1.0;
     };
+    // 燃焼エンジン（約束 v51）: 平均値エンジンモデル（吸気の圧力の微分方程式）で軸 shaft を回す。
+    // 式と内部の係数の決め方は PhysicsPlugin.h の ShaftCombustionEngineDesc。throttle は「時刻 値 ...」の折れ線。
+    struct CombustionEngine {
+        std::string shaft;
+        double displacement = 0.0;                    // 排気量 (m^3)
+        double maxTorque = 0.0, maxTorqueRpm = 0.0;   // 全開で maxTorqueRpm のときのトルク (N m)
+        double idleRpm = 0.0;                         // スロットル 0・負荷なしで釣り合う回転数
+        double maxRpm = 0.0;                          // 越えたら止まる（0 = 止めない）
+        double cfr0 = 0.97, cfr1 = 0.15, cfr2 = 0.05; // 摩擦の平均有効圧 (bar) の係数
+        double airFuel = 14.6, heatValue = 42.5e6;    // 空燃比・燃料の発熱量 (J/kg)
+        double volumetric = 0.92, volumetricCurve = 0.9;  // 体積効率の最大と曲がり
+        double idleAngle = 10.0, maxAngle = 90.0;     // 絞りの開き (度)
+        double revolutions = 2.0;                     // 1 周期の回転数（4 ストローク = 2）
+        std::vector<double> throttleTime, throttle;   // 時刻 (s) とスロットル 0〜1
+    };
     // トルク表のエンジン（約束 v36）: 軸へのトルク = throttle × T(rpm)。T は回転数 (rpm) → トルク
     // (N m) の折れ線（端の外は端の値）、表が空なら torque。反トルクは固定のケースへ。
     struct Engine {
@@ -1254,6 +1269,7 @@ struct ShaftsDesc {
     std::vector<JointLink> jointLinks;
     std::vector<ElectricMotor> motors;
     std::vector<Engine> engines;
+    std::vector<CombustionEngine> combustionEngines;  // v51
     bool empty() const { return shafts.empty() && hydraulicNodes.empty() && pipes.empty(); }
 };
 

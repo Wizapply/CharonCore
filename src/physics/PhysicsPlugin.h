@@ -81,7 +81,8 @@
 //           49 = 油圧のシリンダ・流量を抑えるパイプ・リリーフ弁（HydraulicCylinderDesc /
 //                HydraulicReliefValveDesc、HydraulicPipeDesc::maxFlow / pumping と World::hydraulicDeviceState。
 //                文書の <shafts><cylinder> / <reliefvalve>、<pipe maxflow pumping>）、
-//           50 = 油圧のスプール弁（HydraulicSpoolValveDesc。文書の <shafts><spoolvalve><stage>）。
+//           50 = 油圧のスプール弁（HydraulicSpoolValveDesc。文書の <shafts><spoolvalve><stage>）、
+//           51 = 燃焼エンジン（平均値エンジンモデル、ShaftCombustionEngineDesc。文書の <shafts><combustionengine>）。
 
 #include <cstddef>
 
@@ -95,7 +96,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 50;
+constexpr int kApiVersion = 51;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -380,6 +381,38 @@ struct HydraulicReliefValveState {  // v49
     double flow = 0.0;  // 逃がした流量の和 (m^3/s)
     int open = 0;       // 開いている逃がし道の数
 };
+// 燃焼エンジン（v51。軸 shaft を回す、反トルクは固定のケース = 世界へ）: 平均値エンジンモデル。状態は
+// 吸気の圧力 p（Pa）と軸の角速度 ω（rad/s）。rpm = 60 ω / 2π、n = ω / 2π（回転/s）。定数は p_a = 101325 Pa・
+// T_a = 298 K（外気）、T_im = 300 K、R = 287 J/(kg K)、γ = 1.4、吸気の容積 V_im = 1.1 displacement。
+//   dp/dt = R T_im / V_im (m_at - m_ac)
+//   m_at = p_a / sqrt(R T_a) A_max (1 - cos α) Ψ(p / p_a)（絞りを通る空気）
+//     Ψ(Π) = sqrt(2γ/(γ-1) (Π^(2/γ) - Π^((γ+1)/γ)))、Π < (2/(γ+1))^(γ/(γ-1)) は臨界の値、
+//     Π > 0.99 は Ψ(0.99) から Π = 1 で 0 になる直線（Π ≥ 1 は 0）
+//   m_ac = ν(rpm) displacement n p / (revolutions R T_im)（シリンダへ入る空気）
+//     ν(rpm) = volumetric max(0.05, 1 - volumetricCurve (rpm / maxTorqueRpm - 1)^2)
+//   軸へのトルク M = m_ac heatValue η / (airFuel ω)（= ω に依らない形で計算する）
+//                    - displacement / (2π revolutions) (1e5 (cfr0 + cfr1 k + cfr2 k^2) + p_a - p)、k = rpm / 1000
+//   絞りの開き α = idleAngle + throttle(t) (maxAngle - idleAngle)（度で与える、throttle は 0〜1 に丸める）
+// 公開しない係数 A_max（絞りの最大の面積）と η（熱効率）は、網を張るときに次の 2 つの釣り合いから決める:
+//   (1) α = idleAngle・rpm = idleRpm で dp/dt = 0 の p のとき M = 0（スロットル 0・負荷なしで idleRpm に釣り合う）
+//   (2) α = maxAngle・rpm = maxTorqueRpm で dp/dt = 0 の p のとき M = maxTorque
+// p は初め (1) の圧力。刻みごとに刻みの前の ω で p を陰的 Euler で進め、新しい p の M を陽に掛ける。
+// ω の初めは軸の w0（ふつう idleRpm に合わせる）。rpm > maxRpm（> 0 のとき）になったら止まり、以後 M = 0。
+// throttle は (throttleTime[i], throttle[i]) の折れ線（時刻は網を張ってからの秒・増える順、端の外は端の値、
+// 空なら 0）。
+struct ShaftCombustionEngineDesc {
+    int shaft = -1;
+    double displacement = 0.0;  // m^3
+    double maxTorque = 0.0, maxTorqueRpm = 0.0, idleRpm = 0.0, maxRpm = 0.0;
+    double cfr0 = 0.97, cfr1 = 0.15, cfr2 = 0.05;  // bar
+    double airFuel = 14.6, heatValue = 42.5e6;
+    double volumetric = 0.92, volumetricCurve = 0.9;
+    double idleAngle = 10.0, maxAngle = 90.0;  // 度
+    double revolutions = 2.0;
+    const double* throttleTime = nullptr;
+    const double* throttle = nullptr;
+    std::size_t throttleCount = 0;
+};
 // 配列は呼び出しの間だけ有効。
 struct ShaftNetworkDesc {
     const ShaftDesc* shafts = nullptr;
@@ -410,6 +443,8 @@ struct ShaftNetworkDesc {
     std::size_t reliefValveCount = 0;
     const HydraulicSpoolValveDesc* spoolValves = nullptr;  // v50
     std::size_t spoolValveCount = 0;
+    const ShaftCombustionEngineDesc* combustionEngines = nullptr;  // v51
+    std::size_t combustionEngineCount = 0;
     double tankPressure = 0.0;  // v48（Pa）
 };
 struct ShaftState {

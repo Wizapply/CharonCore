@@ -280,6 +280,34 @@ void Scene::buildShafts() {
         en.iRange = g.iRange;
         spec.engines.push_back(en);
     }
+    for (const auto& g : d.combustionEngines) {  // v51
+        const int s = shaftIndex(g.shaft);
+        if (s < 0) {
+            LOGW("scene", "shafts: combustionengine on '%s' refers to a missing shaft - skipped",
+                 g.shaft.c_str());
+            continue;
+        }
+        wp::ShaftNetworkSpec::CombustionEngine en;
+        en.shaft = s;
+        en.displacement = g.displacement;
+        en.maxTorque = g.maxTorque;
+        en.maxTorqueRpm = g.maxTorqueRpm;
+        en.idleRpm = g.idleRpm;
+        en.maxRpm = g.maxRpm;
+        en.cfr0 = g.cfr0;
+        en.cfr1 = g.cfr1;
+        en.cfr2 = g.cfr2;
+        en.airFuel = g.airFuel;
+        en.heatValue = g.heatValue;
+        en.volumetric = g.volumetric;
+        en.volumetricCurve = g.volumetricCurve;
+        en.idleAngle = g.idleAngle;
+        en.maxAngle = g.maxAngle;
+        en.revolutions = g.revolutions;
+        en.throttleTime = g.throttleTime;
+        en.throttle = g.throttle;
+        spec.combustionEngines.push_back(en);
+    }
     // 空の網でも呼ぶ = 前の網を外す。
     const bool ok = physics_.setPluginShaftNetwork(spec);
     if (spec.shafts.empty() && spec.hydraulicNodes.empty() && spec.pipes.empty()) return;
@@ -289,10 +317,10 @@ void Scene::buildShafts() {
     }
     LOGI("scene",
          "shafts: %zu shafts, %zu gears, %zu planetaries, %zu clutches, %zu joint links, "
-         "%zu electric motors, %zu engines, %zu hydraulic nodes, %zu pipes, %zu pumps",
+         "%zu electric motors, %zu engines (+%zu combustion), %zu hydraulic nodes, %zu pipes, %zu pumps",
          spec.shafts.size(), spec.gears.size(), spec.planetaries.size(), spec.clutches.size(),
          spec.jointLinks.size(),
-         spec.electricMotors.size(), spec.engines.size(), spec.hydraulicNodes.size(), spec.pipes.size(),
+         spec.electricMotors.size(), spec.engines.size(), spec.combustionEngines.size(), spec.hydraulicNodes.size(), spec.pipes.size(),
          spec.pumps.size());
     std::lock_guard<std::mutex> lk(shaftMutex_);
     shaftLive_ = true;

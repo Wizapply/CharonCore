@@ -3052,6 +3052,15 @@ geom の無いボディなので慣性は `addFrame` の既定（m / 24）で、
   口どうしがつながって 1 つの圧力を持つ（損失・慣性の無い合流。体積を保つので、つないだ刻みの圧力は柔らかさで重みを
   付けた平均）。組に入らない口・最初の段より前はすべて閉じる（その節点へ入るパイプは行き止まり）。切り替えは刻みの
   始めの時刻で決める。/scene には出さない（段は文書と時刻で決まる）。`HydraulicSpoolValveDesc`。
+  **v51**: 燃焼エンジン `<combustionengine shaft displacement maxtorque maxtorquerpm idlerpm maxrpm friction airfuel
+  heatvalue volumetric volumetriccurve idleangle maxangle revolutions throttle>`（平均値エンジンモデル: 吸気の圧力 p の
+  微分方程式 dp/dt = R T_im / V_im (絞りを通る流量 − シリンダへ入る流量) と、軸へのトルク = 図示トルク − 摩擦
+  （friction="cfr0 cfr1 cfr2" の平均有効圧 bar、既定 0.97 0.15 0.05）− ポンプ損失。絞りの開き = idleangle（既定 10 度）
+  + throttle (maxangle（既定 90）− idleangle) で、スロットル 0 でも閉じ切らない = アイドルとエンジンブレーキが式から出る。
+  throttle= は「時刻 値 ...」の折れ線（0〜1、空なら 0）。公開しない絞りの最大面積と熱効率は「スロットル 0・負荷なしで
+  idlerpm に釣り合う」「全開・maxtorquerpm で maxtorque」の 2 条件で決める。体積効率は volumetric（既定 0.92）を頂点に
+  maxtorquerpm で最大の 2 次式（曲がり volumetriccurve、既定 0.9）。rpm > maxrpm（> 0）で止まる。p の初めはアイドルの
+  釣り合い、軸の初めの速さは `<shaft w0>`。式の全部は `ShaftCombustionEngineDesc` のコメント。/scene には軸の w だけ）。
 - **点列を通る縄（約束 v33、`type="rope"`）**: `points="x y z x y z ..."`（ワールド座標、2 点以上）を順に通る 1 本の
   縄。`via="world body1 body1 world"` で点ごとの持ち主（`world` = 世界に固定、`body1` / `body2` = そのボディに付いて
   一緒に動く。足りない点は world）を書く。縄は区間の長さの和が `distance`（0 = 張ったときの和）を超えないように

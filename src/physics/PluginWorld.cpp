@@ -736,6 +736,30 @@ bool PluginWorld::setShaftNetwork(const wizengine::physics::ShaftNetworkSpec& sp
         e.iRange = g.iRange;
         engines.push_back(e);
     }
+    std::vector<pl::ShaftCombustionEngineDesc> combustion;  // v51（時刻表は spec が持ち、呼び出しの間だけ指す）
+    for (const auto& g : spec.combustionEngines) {
+        pl::ShaftCombustionEngineDesc e;
+        e.shaft = g.shaft;
+        e.displacement = g.displacement;
+        e.maxTorque = g.maxTorque;
+        e.maxTorqueRpm = g.maxTorqueRpm;
+        e.idleRpm = g.idleRpm;
+        e.maxRpm = g.maxRpm;
+        e.cfr0 = g.cfr0;
+        e.cfr1 = g.cfr1;
+        e.cfr2 = g.cfr2;
+        e.airFuel = g.airFuel;
+        e.heatValue = g.heatValue;
+        e.volumetric = g.volumetric;
+        e.volumetricCurve = g.volumetricCurve;
+        e.idleAngle = g.idleAngle;
+        e.maxAngle = g.maxAngle;
+        e.revolutions = g.revolutions;
+        e.throttleTime = g.throttleTime.data();
+        e.throttle = g.throttle.data();
+        e.throttleCount = std::min(g.throttleTime.size(), g.throttle.size());
+        combustion.push_back(e);
+    }
     std::vector<pl::HydraulicNodeDesc> nodes;  // v48
     for (const auto& n : spec.hydraulicNodes) nodes.push_back(pl::HydraulicNodeDesc{n.compliance, n.pressure});
     std::vector<pl::HydraulicPipeDesc> pipes;
@@ -776,6 +800,8 @@ bool PluginWorld::setShaftNetwork(const wizengine::physics::ShaftNetworkSpec& sp
     d.tankPressure = spec.tankPressure;
     d.engines = engines.data();
     d.engineCount = engines.size();
+    d.combustionEngines = combustion.data();
+    d.combustionEngineCount = combustion.size();
     d.shafts = shafts.data();
     d.shaftCount = shafts.size();
     d.gears = gears.data();
