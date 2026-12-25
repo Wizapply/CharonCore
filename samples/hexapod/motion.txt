@@ -27,7 +27,7 @@ w_demo = blend(mode == 1)
 w_sine = blend(mode == 2)
 w_wave = blend(mode == 3)
 w_ext = blend(mode == 4 and var:ext_link > 0.5)    # 途絶えたら中立へ戻る
-w_own = blend(mode != 4)
+w_own = blend(mode < 4)
 var:ext_active = w_ext >= 1 and go >= 1
 
 # 0 手動: スライダーの値（mm・度）をなめらかに追う
@@ -73,5 +73,6 @@ var:cmd_table = fade * (w_own * param:table_rpm * rpm_unit * (param:table_mode <
 # 角度の指令。動かせる状態でないとき（起動中・格納中・途絶えたとき）は速さ 0 = その場で止める
 from_ext = mode == 4
 steady = go >= 1 and (not from_ext or w_ext >= 1)
-var:table_use = select(steady, select(from_ext, var:ext_table_mode, param:table_mode), 0)
-var:cmd_table_angle = select(from_ext, var:ext_table_angle, param:table_angle * degree)
+from_csv = mode == 5 and power      # 5 CSV 再生: シリンダの長さと回転盤の角度は制御器 csv が決める（姿勢の指令は中立）
+var:table_use = select(from_csv, 2, select(steady, select(from_ext, var:ext_table_mode, param:table_mode), 0))
+var:cmd_table_angle = select(from_csv, var:csv_yaw, select(from_ext, var:ext_table_angle, param:table_angle * degree))

@@ -10,7 +10,8 @@ cd samples/hexapod
 python hexgeom.py          # 設計値との照合・可動範囲・継手の振れの表
 python meshes.py --check   # 部品どうしの食い込み（ホーム / 中立 / 最大伸び / 各軸の限界）
 python meshes.py           # 部品の .glb → assets/models/hexapod/
-python gen.py              # シーン文書 → assets/scenes/hexapod.xml
+python gen.py              # シーン文書 → assets/scenes/hexapod.xml、CSV の見本 → assets/data/hexapod_sample.csv
+python csv_player.py       # CSV を選んで再生する窓（下の「CSV 再生」）
 ```
 
 | ファイル | 中身 |
@@ -18,6 +19,8 @@ python gen.py              # シーン文書 → assets/scenes/hexapod.xml
 | `hexgeom.py` | 寸法と仮定の**唯一の定義**、逆運動学 |
 | `external.txt` | 制御器 `external`: 共有メモリの姿勢の指令 → `var:ext_<軸>`、状態の送り返し |
 | `hexapod_shm.py` | 外から姿勢を送る / 状態を読む見本（標準ライブラリだけ） |
+| `csv_player.py` | CSV を選んでスタート / ストップ / リセットする窓（標準ライブラリだけ） |
+| `csv.txt` | 制御器 `csv`: CSV の再生（時刻・先頭へ戻る動き）→ シリンダの伸び `var:csv_len1`〜`6` と `var:csv_yaw` |
 | `motion.txt` | 制御器 `motion`: 動かし方 → 姿勢の指令 `var:cmd_<軸>`（m, rad）と `var:lift` |
 | `hexapod.txt` | 制御器 `hexapod`: 姿勢の指令 → 逆運動学 → シリンダ 6 本、計測 |
 | `assets/formulas/lib/hexapod.fml` | 上の式が使う関数（回転・脚の長さ・縮小・シリンダの駆動） |
@@ -74,6 +77,30 @@ python gen.py              # シーン文書 → assets/scenes/hexapod.xml
   縮んだ位置で、ストロークの数え方と同じ（ホーム 0.125 in、安全可動域の上限 8.875 in、全伸び 9 in）。
 - `scope:force*_kN` は Chrono の反力の大きさ（軸の力と横の力の合力）。
 
+## CSV 再生
+
+```bash
+python csv_player.py                # 窓が開く。「起動する」→「CSV を選ぶ…」→「スタート」
+python csv_player.py motion.csv     # CSV を選んだ状態で開く
+```
+
+| 列 | 中身 |
+|---|---|
+| `Time (s)` | 増えていく時刻。間隔は自由（30 fps でなくてよい） |
+| `DOF_1 Extension (in)` 〜 `DOF_6 Extension (in)` | シリンダの伸び（インチ）。0 = ホームポジション、8.75 = 安全可動域の上限 |
+| `Yaw (deg)` | 回転盤の角度。+ = 上から見て右回り。何回転でもよく、359 → 1 のような折り返しは窓が続きの角度に直す |
+
+- ほかの列は読み飛ばす。見本は `assets/data/hexapod_sample.csv`（`gen.py` が作る合成の動き、24 秒）。
+- ストップ = その場で一時停止（スタートで続きから）、リセット = 先頭の姿勢へ 2 秒で戻る。最後まで流した後の
+  スタートは先頭から。再生中に別の CSV を選ぶと、止まって新しい先頭へ移る。
+- DOF_1〜6 = 脚 1〜6（DOF_1 = B1・P1 のシリンダ）。逆回りの番号（脚 1, 6, 5, 4, 3, 2）で書かれた CSV は、窓の
+  「番号の対応」で切り替える。**「0 = ホームポジション」は仮定**。
+- 可動域と速さの上限を超える CSV は窓に注意が出る。超えたぶんは端で止まる / 遅れて付いていく。
+- しくみ: 窓は HTTP で CSV をシーンの表 `motion` に読み込ませ、パラメータ `csv_play` / `csv_reset` を変えるだけ
+  （共有メモリは使わない）。制御盤の「動かし方」を「CSV 再生」にすれば、窓なしでも同じ操作ができる。
+- 行の間は 10 Hz のローパスでならし、そのぶん先を読んで遅れを打ち消す（遅れ約 2 ms）。
+- 画面を誰も見ていないとシミュレータは休む。窓の「画面を開く」で表示しておく。
+
 ## 外部入力（共有メモリ）
 
 config.json の `sharedMemory.enabled` を true にして起動し（同梱の config.json は false）、制御盤の
@@ -126,4 +153,6 @@ python hexapod_shm.py watch                 # 送らずに状態を見る
   通算 720 度・途中での途絶（その場で止まる）と再接続・NaN も確認。
 - 外部入力: 上下 50 mm・0.5 Hz を 100 / 60 / 30 Hz（送る間隔の揺れ ±5 / 15 / 30%）で送って、本来の
   動きに無い加速度は rms 約 7 mG。送信なし・途絶・再接続・NaN・範囲外の指令・読めない CSV も確認。
+- CSV 再生: 見本の 24 秒で、CSV の値とのずれはシリンダ 0.3 mm 以下・回転盤 0.002 度以下。窓のボタンで途中の
+  ストップ・再開・再生中のリセットと差し替え・終わりからの再スタート・エディタへ戻した後のスタートを確認。
 - HMD（`CharonCore xr hexapod`）は未確認。

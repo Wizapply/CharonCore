@@ -2,9 +2,9 @@
 """ヘキサポッドの見本シーン（assets/scenes/hexapod.xml）を作る。
 
 寸法は hexgeom.pyが唯一の定義、制御器の式は motion.txt と
-hexapod.txt と external.txt（{…} に寸法を埋める）、見た目は meshes.py。
+hexapod.txt と external.txt と csv.txt（{…} に寸法を埋める）、見た目は meshes.py。
 
-  python gen.py            # ../../assets/scenes/hexapod.xml を書く
+  python gen.py            # ../../assets/scenes/hexapod.xml と assets/data/hexapod_sample.csv を書く
 """
 import math
 import os
@@ -16,6 +16,7 @@ from hexgeom import unit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "..", "assets", "scenes", "hexapod.xml")
+SAMPLE_CSV = "data/hexapod_sample.csv"
 PLATFORM_COG = g.P_TO_TOP - g.RING_T / 2
 
 
@@ -91,6 +92,24 @@ def fill(name, lim):
     return t
 
 
+def sample_csv():
+    """CSV 再生の見本（合成した動き）: ホームから上がり、揺れながら回転盤が 1 回転して、ホームへ戻る 24 秒。"""
+    def ease(x):
+        x = min(1.0, max(0.0, x))
+        return x * x * x * (x * (6 * x - 15) + 10)
+    out = ["Frame (@30FPS),Time (s)," + ",".join(f"DOF_{i} Extension (in)" for i in range(1, 7)) + ",Yaw (deg)"]
+    for n in range(24 * 30 + 1):
+        t = n / 30
+        up, on = ease(t / 4) * ease((24 - t) / 4), ease((t - 4) / 2) * ease((20 - t) / 2)
+        wave = lambda a, f, p=0.0: on * a * math.sin(2 * math.pi * f * t + p)
+        c, R = g.pose(surge=wave(0.03, 0.25), sway=wave(0.03, 0.2, 1), heave=wave(0.03, 0.4, 2), roll=wave(0.07, 0.3),
+                      pitch=wave(0.07, 0.23, 1), yaw=wave(0.04, 0.17), y0=g.Y_HOME + (g.Y_MID - g.Y_HOME) * up)
+        ext = (g.lengths(c, R) - g.L_HOME) / g.INCH
+        assert ext.min() > -1e-3 and ext.max() < 8.75
+        out.append(f"{n},{t:.6f}," + ",".join(f"{max(0.0, x):.6f}" for x in ext) + f",{360 * ease((t - 5) / 14):.4f}")
+    return "\n".join(out) + "\n"
+
+
 def build():
     lim = limits()
     I_cyl, I_rod, I_ring, I_table = inertias()
@@ -129,7 +148,7 @@ def build():
     a('    <postprocess ssao="true" bloom="0.03" vignette="0.15"/>')
     a('  </visual>')
     a('  <asset>')
-    for name in ("external", "motion", "hexapod"):
+    for name in ("external", "csv", "motion", "hexapod"):
         a(f'    <formula name="{name}">')
         for line in fill(name + ".txt", lim).rstrip("\n").split("\n"):
             a(f'      <source line="{esc(line)}"/>')
@@ -204,10 +223,14 @@ def build():
     a('  <events/>')
     a('  <control>')
     a('    <controller formula="external" period="0"/>')
+    a('    <controller formula="csv" period="0"/>')
     a('    <controller formula="motion" period="0"/>')
     a('    <controller formula="hexapod" period="0"/>')
     a('    <param name="power" value="1" min="0" max="1" step="1" label="起動（切ると止めてホームへ下ろす）"/>')
-    a('    <param name="mode" value="1" min="0" max="4" step="1" label="動かし方" options="手動|1 軸ずつ順送り|正弦|合成波|外部入力（共有メモリ）"/>')
+    a('    <param name="mode" value="1" min="0" max="5" step="1" label="動かし方" options="手動|1 軸ずつ順送り|正弦|合成波|外部入力（共有メモリ）|CSV 再生"/>')
+    a('    <param name="csv_play" value="0" min="0" max="1" step="1" label="CSV: 再生（切ると一時停止）"/>')
+    a('    <param name="csv_reset" value="0" min="0" max="1" step="1" label="CSV: 先頭へ戻す"/>')
+    a('    <param name="csv_order" value="0" min="0" max="1" step="1" label="CSV: DOF とシリンダの対応" options="DOF_1〜6 = 脚 1〜6|DOF_1〜6 = 脚 1, 6, 5, 4, 3, 2"/>')
     names = dict(surge="前後（+ 前）", sway="左右（+ 右）", heave="上下（+ 上）",
                  roll="ロール（+ 右下がり）", pitch="ピッチ（+ 頭上げ）", yaw="ヨー（+ 右回り）")
     for k in g.AXES:
@@ -240,6 +263,8 @@ def build():
     a(f'    <chart title="指令の縮小 (%、100 = そのまま)" signals="{sig("scale_pct")}" span="30"/>')
     a(f'    <chart title="プラットフォームの加速度 (G)" signals="{sig("acc_surge_G", "acc_sway_G", "acc_heave_G")}" span="30"/>')
     a(f'    <chart title="指令とのずれ (mm・度)" signals="{sig("err_mm", "err_deg")}" span="30"/>')
+    a(f'    <chart title="シリンダの目標の長さとのずれ (mm)" signals="{sig("length_err_mm")}" span="30"/>')
+    a(f'    <table name="motion" file="{SAMPLE_CSV}" rate="30" time="Time (s)"/>')
     a('  </control>')
     a('</wizengine>')
     return "\n".join(L) + "\n"
@@ -249,3 +274,7 @@ if __name__ == "__main__":
     with open(OUT, "w", encoding="utf-8", newline="\n") as f:
         f.write(build())
     print("wrote", os.path.relpath(OUT))
+    out = os.path.join(HERE, "..", "..", "assets", SAMPLE_CSV)
+    with open(out, "w", encoding="utf-8", newline="\n") as f:
+        f.write(sample_csv())
+    print("wrote", os.path.relpath(out))

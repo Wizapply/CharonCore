@@ -33,9 +33,11 @@ k = scale[4]
 var:scale = k
 scope:scale_pct = 100 * k       # 指令を何 % にしたか（100 = そのまま）
 
-# ---- 逆運動学 → シリンダの長さ
+# ---- 逆運動学 → シリンダの長さ（「CSV 再生」のときは制御器 csv の長さをそのまま使う）
+w_csv = var:csv_w
 for i = 1, 6
-  want[i] = hexa_leg(k, var:cmd_surge, var:cmd_sway, var:cmd_heave, var:cmd_roll, var:cmd_pitch, var:cmd_yaw, y0, front, P_x[i], P_z[i], B_x[i], B_y, B_z[i])
+  pose_len[i] = hexa_leg(k, var:cmd_surge, var:cmd_sway, var:cmd_heave, var:cmd_roll, var:cmd_pitch, var:cmd_yaw, y0, front, P_x[i], P_z[i], B_x[i], B_y, B_z[i])
+  want[i] = pose_len[i] + w_csv * (L_home + var:csv_len{i} - pose_len[i])
   cmd[i] = cylinder_drive(want[i], L_home, L_safe, v_max, a_max)
   joint:act{i}.target = cmd[i] - L_home
 end
@@ -61,6 +63,10 @@ for i = 1, 6
   scope:stroke{i}_in = (len[i] - L_min) / 0.0254      # 同じ値をインチで（ストロークの数え方。ホーム = 0.125、安全域の上限 = 8.875）
   scope:force{i}_kN = joint:act{i}.force / 1000       # シリンダが受ける力の大きさ（軸の力と横の力の合力）
 end
+for i = 1, 6                    # 目標の長さとのずれ（前のステップの目標と、いまの長さ）
+  off[i] = abs(len[i] - select(time > 0, delay(want[i]), len[i]))
+end
+scope:length_err_mm = 1000 * max(max(max(off[1], off[2]), max(off[3], off[4])), max(off[5], off[6]))
 v = [joint:act1.vel, joint:act2.vel, joint:act3.vel, joint:act4.vel, joint:act5.vel, joint:act6.vel]
 scope:speed_max = max(maxof(v), -minof(v))
 lens = [len[1], len[2], len[3], len[4], len[5], len[6]]
@@ -93,8 +99,9 @@ def last(x) = select(time > 0, delay(x), x)
 ex = mx - last(-front * k * var:cmd_sway)
 ey = my - last(y0 + k * var:cmd_heave)
 ez = mz - last(front * k * var:cmd_surge)
-scope:err_mm = 1000 * norm3(ex, ey, ez)
-scope:err_deg = deg(norm3(roll - last(k * var:cmd_roll), pitch - last(k * var:cmd_pitch), yaw - last(k * var:cmd_yaw)))
+by_pose = w_csv <= 0             # CSV 再生中は姿勢の指令が無いので 0 を出す
+scope:err_mm = by_pose * 1000 * norm3(ex, ey, ez)
+scope:err_deg = by_pose * deg(norm3(roll - last(k * var:cmd_roll), pitch - last(k * var:cmd_pitch), yaw - last(k * var:cmd_yaw)))
 
 # ---- 計測: プラットフォームの加速度 (G)。重力は含まない
 def accel(v) = lowpass(derivative(v), 30) / 9.80665

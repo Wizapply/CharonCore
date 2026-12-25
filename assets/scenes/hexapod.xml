@@ -89,6 +89,71 @@
       <source line="scope:age_ms = 1000 * min(age, 1)"/>
       <source line="scope:period_ms = 1000 * period"/>
     </formula>
+    <formula name="csv">
+      <source line="# CSV 再生: 表 motion（シリンダ 6 本の伸びと回転盤の角度の CSV）を流す。動かし方「CSV 再生」のときだけ使う。"/>
+      <source line="# 列: Time (s)、DOF_1〜DOF_6 Extension (in、0 = ホームポジション)、Yaw (deg、+ = 上から見て右回り、折り返さない)"/>
+      <source line="# 操作: param:csv_play（1 = 再生、0 = その場で一時停止。最後まで流すと 0 に戻る）、param:csv_reset（1 にすると先頭へ戻る）"/>
+      <source line="fc = 10                         # 行の間の折れ線をならすローパス (Hz)。遅れるぶんは先を読んで打ち消す"/>
+      <source line="ahead = sqrt(2) / (2 * pi * fc)"/>
+      <source line="T_back = 2                      # 先頭の姿勢へ移る時間 (s)"/>
+      <source line="inch = 0.0254"/>
+      <source line="s_max = 0.752475 - 0.530225     # 安全可動域の上限（8.75 in）"/>
+      <source line="T_end = table:motion.duration"/>
+      <source line=""/>
+      <source line="in_use = round(param:mode) == 5 and param:power &gt; 0.5"/>
+      <source line="w = smoothstep(0, 1, ratelimit(in_use, 0.5, 0.5))      # 他の動かし方との切り替え（2 秒で混ぜる）"/>
+      <source line="play = in_use and param:csv_play &gt; 0.5 and T_end &gt; 0"/>
+      <source line=""/>
+      <source line="# ---- 先頭へ移るきっかけ: 使い始め・リセット・ファイルの差し替え・最後まで流した後のスタート"/>
+      <source line="swap = increased(table:motion.changes)"/>
+      <source line="reset = rising(param:csv_reset)"/>
+      <source line="begin = rising(in_use) or swap or reset or (rising(play) and delay(at_end))"/>
+      <source line="since = select(begin, 0, delay(since) + dt)"/>
+      <source line="m = smoothstep(0, T_back, since)"/>
+      <source line="armed = select(begin, 0, select(m &gt;= 1 and w &gt;= 1 and abs(goal_yaw - joint:table.angle) &lt; 0.01, 1, delay(armed)))"/>
+      <source line=""/>
+      <source line="# ---- 再生の時刻 t（止める / 途中から再開するときは 0.4 秒で速さを変える。先頭からはすぐ流す）"/>
+      <source line="run = play and armed and not delay(at_end)"/>
+      <source line="r_was = delay(r)"/>
+      <source line="r = select(begin or not in_use, 0, select(run and delay(t) &lt;= 0, 1, clamp(run, r_was - 2.5 * dt, r_was + 2.5 * dt)))"/>
+      <source line="t = select(begin, 0, min(delay(t) + r * dt, T_end))"/>
+      <source line="at_end = t &gt;= T_end"/>
+      <source line="table:motion.time = min(t + r * (ahead + dt), T_end)"/>
+      <source line="finish = at_end and not delay(at_end)"/>
+      <source line="param:csv_play = select(swap or reset or finish, 0, param:csv_play)"/>
+      <source line="param:csv_reset = select(delay(param:csv_reset) &gt; 0.5, 0, param:csv_reset)"/>
+      <source line=""/>
+      <source line="# ---- シリンダの伸び（m、0 = ホームポジション）。先頭へ移る間は、動いていた速さを落としながら寄せる"/>
+      <source line="def approach(x, begin, m, since) -&gt; s"/>
+      <source line="  was = delay(s)"/>
+      <source line="  s0 = select(begin, was, delay(s0))"/>
+      <source line="  v0 = select(begin, clamp((was - delay(was)) / dt, -0.6, 0.6), delay(v0))"/>
+      <source line="  coast = s0 + v0 * 0.2 * (1 - exp(-since / 0.2))"/>
+      <source line="  s = coast + (x - coast) * m"/>
+      <source line="end"/>
+      <source line="# 脚 n に使う列: DOF_n か、逆回りの番号（DOF_1〜6 = 脚 1, 6, 5, 4, 3, 2）"/>
+      <source line="other = round(param:csv_order) == 1"/>
+      <source line="for n, k in 1 1, 2 6, 3 5, 4 4, 5 3, 6 2"/>
+      <source line="  dof[{n}] = clamp(select(other, table:motion.DOF_{k}_Extension__in_, table:motion.DOF_{n}_Extension__in_) * inch, 0, s_max)"/>
+      <source line="  var:csv_len{n} = lowpass2(approach(dof[{n}], begin, m, since), fc, 0.7071)"/>
+      <source line="end"/>
+      <source line=""/>
+      <source line="# ---- 回転盤の角度（rad）。先頭へ戻るときは何回転したかを足して近い方へ回る"/>
+      <source line="yaw = rad(table:motion.Yaw__deg_)"/>
+      <source line="turns = select(delay(begin), round((joint:table.angle - yaw) / (2 * pi)), delay(turns))"/>
+      <source line="goal_yaw = select(in_use, select(begin, delay(goal_yaw), yaw + 2 * pi * turns), joint:table.angle)"/>
+      <source line="var:csv_yaw = lowpass2(goal_yaw, fc, 0.7071)"/>
+      <source line=""/>
+      <source line="# ---- 外の窓（csv_player.py）が読む状態"/>
+      <source line="var:csv_w = w"/>
+      <source line="var:csv_time = t"/>
+      <source line="# 0 使っていない / 1 先頭へ移動中 / 2 止まっている / 3 再生中 / 4 最後まで流した"/>
+      <source line="var:csv_state = select(in_use, select(armed, select(run or r &gt; 0, 3, select(at_end, 4, 2)), 1), 0)"/>
+      <source line="var:lim_stroke_in = s_max / inch"/>
+      <source line="var:lim_speed_in = 0.6 / inch"/>
+      <source line="var:lim_table_dps = deg(3.141593)"/>
+      <source line="scope:csv_time = t"/>
+    </formula>
     <formula name="motion">
       <source line="# プラットフォームの姿勢の指令を作る（中立からの変位）。出力は変数 var:cmd_&lt;軸&gt;（m, rad）と"/>
       <source line="# var:lift（0 = ホームポジション、1 = 中立の高さ）。別の制御器から動かしたいときは、この制御器を"/>
@@ -119,7 +184,7 @@
       <source line="w_sine = blend(mode == 2)"/>
       <source line="w_wave = blend(mode == 3)"/>
       <source line="w_ext = blend(mode == 4 and var:ext_link &gt; 0.5)    # 途絶えたら中立へ戻る"/>
-      <source line="w_own = blend(mode != 4)"/>
+      <source line="w_own = blend(mode &lt; 4)"/>
       <source line="var:ext_active = w_ext &gt;= 1 and go &gt;= 1"/>
       <source line=""/>
       <source line="# 0 手動: スライダーの値（mm・度）をなめらかに追う"/>
@@ -165,8 +230,9 @@
       <source line="# 角度の指令。動かせる状態でないとき（起動中・格納中・途絶えたとき）は速さ 0 = その場で止める"/>
       <source line="from_ext = mode == 4"/>
       <source line="steady = go &gt;= 1 and (not from_ext or w_ext &gt;= 1)"/>
-      <source line="var:table_use = select(steady, select(from_ext, var:ext_table_mode, param:table_mode), 0)"/>
-      <source line="var:cmd_table_angle = select(from_ext, var:ext_table_angle, param:table_angle * degree)"/>
+      <source line="from_csv = mode == 5 and power      # 5 CSV 再生: シリンダの長さと回転盤の角度は制御器 csv が決める（姿勢の指令は中立）"/>
+      <source line="var:table_use = select(from_csv, 2, select(steady, select(from_ext, var:ext_table_mode, param:table_mode), 0))"/>
+      <source line="var:cmd_table_angle = select(from_csv, var:csv_yaw, select(from_ext, var:ext_table_angle, param:table_angle * degree))"/>
     </formula>
     <formula name="hexapod">
       <source line="# 姿勢の指令 → 逆運動学 → シリンダ 6 本の長さ → 直動の位置モータ。動いた結果は Chrono が解き、"/>
@@ -204,9 +270,11 @@
       <source line="var:scale = k"/>
       <source line="scope:scale_pct = 100 * k       # 指令を何 % にしたか（100 = そのまま）"/>
       <source line=""/>
-      <source line="# ---- 逆運動学 → シリンダの長さ"/>
+      <source line="# ---- 逆運動学 → シリンダの長さ（「CSV 再生」のときは制御器 csv の長さをそのまま使う）"/>
+      <source line="w_csv = var:csv_w"/>
       <source line="for i = 1, 6"/>
-      <source line="  want[i] = hexa_leg(k, var:cmd_surge, var:cmd_sway, var:cmd_heave, var:cmd_roll, var:cmd_pitch, var:cmd_yaw, y0, front, P_x[i], P_z[i], B_x[i], B_y, B_z[i])"/>
+      <source line="  pose_len[i] = hexa_leg(k, var:cmd_surge, var:cmd_sway, var:cmd_heave, var:cmd_roll, var:cmd_pitch, var:cmd_yaw, y0, front, P_x[i], P_z[i], B_x[i], B_y, B_z[i])"/>
+      <source line="  want[i] = pose_len[i] + w_csv * (L_home + var:csv_len{i} - pose_len[i])"/>
       <source line="  cmd[i] = cylinder_drive(want[i], L_home, L_safe, v_max, a_max)"/>
       <source line="  joint:act{i}.target = cmd[i] - L_home"/>
       <source line="end"/>
@@ -232,6 +300,10 @@
       <source line="  scope:stroke{i}_in = (len[i] - L_min) / 0.0254      # 同じ値をインチで（ストロークの数え方。ホーム = 0.125、安全域の上限 = 8.875）"/>
       <source line="  scope:force{i}_kN = joint:act{i}.force / 1000       # シリンダが受ける力の大きさ（軸の力と横の力の合力）"/>
       <source line="end"/>
+      <source line="for i = 1, 6                    # 目標の長さとのずれ（前のステップの目標と、いまの長さ）"/>
+      <source line="  off[i] = abs(len[i] - select(time &gt; 0, delay(want[i]), len[i]))"/>
+      <source line="end"/>
+      <source line="scope:length_err_mm = 1000 * max(max(max(off[1], off[2]), max(off[3], off[4])), max(off[5], off[6]))"/>
       <source line="v = [joint:act1.vel, joint:act2.vel, joint:act3.vel, joint:act4.vel, joint:act5.vel, joint:act6.vel]"/>
       <source line="scope:speed_max = max(maxof(v), -minof(v))"/>
       <source line="lens = [len[1], len[2], len[3], len[4], len[5], len[6]]"/>
@@ -264,8 +336,9 @@
       <source line="ex = mx - last(-front * k * var:cmd_sway)"/>
       <source line="ey = my - last(y0 + k * var:cmd_heave)"/>
       <source line="ez = mz - last(front * k * var:cmd_surge)"/>
-      <source line="scope:err_mm = 1000 * norm3(ex, ey, ez)"/>
-      <source line="scope:err_deg = deg(norm3(roll - last(k * var:cmd_roll), pitch - last(k * var:cmd_pitch), yaw - last(k * var:cmd_yaw)))"/>
+      <source line="by_pose = w_csv &lt;= 0             # CSV 再生中は姿勢の指令が無いので 0 を出す"/>
+      <source line="scope:err_mm = by_pose * 1000 * norm3(ex, ey, ez)"/>
+      <source line="scope:err_deg = by_pose * deg(norm3(roll - last(k * var:cmd_roll), pitch - last(k * var:cmd_pitch), yaw - last(k * var:cmd_yaw)))"/>
       <source line=""/>
       <source line="# ---- 計測: プラットフォームの加速度 (G)。重力は含まない"/>
       <source line="def accel(v) = lowpass(derivative(v), 30) / 9.80665"/>
@@ -401,10 +474,14 @@
   <events/>
   <control>
     <controller formula="external" period="0"/>
+    <controller formula="csv" period="0"/>
     <controller formula="motion" period="0"/>
     <controller formula="hexapod" period="0"/>
     <param name="power" value="1" min="0" max="1" step="1" label="起動（切ると止めてホームへ下ろす）"/>
-    <param name="mode" value="1" min="0" max="4" step="1" label="動かし方" options="手動|1 軸ずつ順送り|正弦|合成波|外部入力（共有メモリ）"/>
+    <param name="mode" value="1" min="0" max="5" step="1" label="動かし方" options="手動|1 軸ずつ順送り|正弦|合成波|外部入力（共有メモリ）|CSV 再生"/>
+    <param name="csv_play" value="0" min="0" max="1" step="1" label="CSV: 再生（切ると一時停止）"/>
+    <param name="csv_reset" value="0" min="0" max="1" step="1" label="CSV: 先頭へ戻す"/>
+    <param name="csv_order" value="0" min="0" max="1" step="1" label="CSV: DOF とシリンダの対応" options="DOF_1〜6 = 脚 1〜6|DOF_1〜6 = 脚 1, 6, 5, 4, 3, 2"/>
     <param name="surge" value="0" min="-145" max="180" step="1" label="手動: 前後（+ 前） mm"/>
     <param name="sway" value="0" min="-150" max="150" step="1" label="手動: 左右（+ 右） mm"/>
     <param name="heave" value="0" min="-180" max="145" step="1" label="手動: 上下（+ 上） mm"/>
@@ -432,5 +509,7 @@
     <chart title="指令の縮小 (%、100 = そのまま)" signals="hexapod/scope:scale_pct" span="30"/>
     <chart title="プラットフォームの加速度 (G)" signals="hexapod/scope:acc_surge_G hexapod/scope:acc_sway_G hexapod/scope:acc_heave_G" span="30"/>
     <chart title="指令とのずれ (mm・度)" signals="hexapod/scope:err_mm hexapod/scope:err_deg" span="30"/>
+    <chart title="シリンダの目標の長さとのずれ (mm)" signals="hexapod/scope:length_err_mm" span="30"/>
+    <table name="motion" file="data/hexapod_sample.csv" rate="30" time="Time (s)"/>
   </control>
 </wizengine>
