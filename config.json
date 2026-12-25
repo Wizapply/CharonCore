@@ -19,6 +19,7 @@
   "server": {
     "mode": "web",               // web | window | stream | rtsp | xr（HMD。OpenXR）
     "httpPort": 8080,            // ブラウザの UI（全カメラで 1 ポート、/cam0/ ...）
+    "httpLocalOnly": false,      // true = この PC の中からだけつなげる（LAN の他の機器からは見えない）
     "streamHost": "127.0.0.1",   // mode = stream の送り先
     "streamPort": 5000,
     "rtspUrl": "rtsp://127.0.0.1:8554/wiz"  // mode = rtsp の送り先
@@ -32,7 +33,13 @@
     // 2.. = 残りを左から（起動ログの "monitor N:" に一覧）。0 / 書かない = OS 任せ。
     // Windows と Linux の X11 で効く（Wayland だけの環境では効かない）。
     // 例: [1, 2] = カメラ 0 を主モニター、カメラ 1 を 2 台目に（fullscreen ならそこで全画面）
-    "monitors": []
+    "monitors": [],
+    // 始めの窓の大きさ（枠を除いた中身）。描画の解像度（video）は変わらず、窓に合わせて拡大 /
+    // 縮小して出す。-1 = 画面サイズ（タスクバーを除く。両方 -1 = 最大化。タスクバーも隠すなら
+    // fullscreen）。0 = もう片方から縦横比で決める、両方 0 = 映像と同じ大きさ。画面に収まらない
+    // ぶんは縮める。Windows では画面の拡大率が掛かる（150 % なら 1280 -> 1920 画素）
+    "width": 0,
+    "height": 0
   },
 
   // Window / OpenXR モードの音（このマシンの音声デバイスへ出す）。web モードの音は

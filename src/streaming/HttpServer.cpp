@@ -65,8 +65,8 @@ std::string trimmed(const std::string& s) {
 
 constexpr std::chrono::seconds HttpServer::kViewerTimeout;
 
-HttpListener::HttpListener(int port, std::size_t maxPayload)
-    : port_(port), server_(std::make_unique<httplib::Server>()) {
+HttpListener::HttpListener(int port, std::size_t maxPayload, bool localOnly)
+    : port_(port), localOnly_(localOnly), server_(std::make_unique<httplib::Server>()) {
     if (maxPayload > 0) server_->set_payload_max_length(maxPayload);
     // 大きなファイルのアップロードが途中で切れないように、読みの待ちを延ばす
     // （既定 5 秒は 1 回の読みの待ちなので、普通の回線なら十分だが余裕を持たせる）。
@@ -92,7 +92,7 @@ void HttpListener::start() {
         });
     }
     thread_ = std::thread([this] {
-        if (!server_->listen("0.0.0.0", port_)) {
+        if (!server_->listen(localOnly_ ? "127.0.0.1" : "0.0.0.0", port_)) {
             LOGE("http", "listen on port %d ended with an error (is the port in use?)", port_);
         }
     });

@@ -155,7 +155,8 @@ class HttpListener {
 public:
     // maxPayload: 受け付ける本文の上限（バイト。0 = cpp-httplib の既定）。アセットの
     // アップロードがいちばん大きい（assetupload::kMaxUploadBytes）。
-    explicit HttpListener(int port, std::size_t maxPayload = 0);
+    // localOnly: この PC の中からだけつなげる（127.0.0.1）。
+    explicit HttpListener(int port, std::size_t maxPayload = 0, bool localOnly = false);
     ~HttpListener();
 
     HttpListener(const HttpListener&) = delete;
@@ -168,6 +169,7 @@ public:
 
 private:
     int port_;
+    bool localOnly_ = false;
     std::string firstPrefix_;
     std::unique_ptr<httplib::Server> server_;
     std::thread thread_;

@@ -236,6 +236,7 @@ bool parseAppConfig(const std::string& text, AppConfig& cfg,
     auto& sv = cfg.server;
     r.str("server.mode", sv.mode, {"web", "window", "stream", "rtsp", "xr"});
     r.integer("server.httpPort", sv.httpPort, 1, 65535);
+    r.boolean("server.httpLocalOnly", sv.httpLocalOnly);
     r.str("server.streamHost", sv.streamHost);
     r.integer("server.streamPort", sv.streamPort, 1, 65535);
     r.str("server.rtspUrl", sv.rtspUrl);
@@ -245,6 +246,8 @@ bool parseAppConfig(const std::string& text, AppConfig& cfg,
     r.boolean("window.hideCursor", cfg.window.hideCursor);
     r.boolean("window.allCameras", cfg.window.allCameras);
     r.intList("window.monitors", cfg.window.monitors, 0, 16, 0);
+    r.integer("window.width", cfg.window.width, -1, 7680);
+    r.integer("window.height", cfg.window.height, -1, 4320);
 
     // ---- audio（Window / OpenXR モードのローカルの音）----
     r.boolean("audio.enabled", cfg.audio.enabled);

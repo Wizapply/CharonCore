@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cstdlib>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -22,6 +23,7 @@
 
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace {
 bool hasElement(const char* factory) {
@@ -140,12 +142,23 @@ VideoStreamer::VideoStreamer(OutputMode mode, int width, int height, int fps,
                      window.monitor, mons.size());
             }
         }
+        // 始めの窓の大きさ（決めるのは窓が見つかってから = maintainWindow）。
+        if (window.width != 0 || window.height != 0) {
+            if (canFind) {
+                wantW_ = window.width;
+                wantH_ = window.height;
+                placed_ = false;
+            } else {
+                LOGW("video", "window size: needs Windows or X11 (DISPLAY) - the sink decides it");
+            }
+        }
         const bool canFullscreen = fullscreenProp_ || x11_ != nullptr;
         if (window.fullscreen) {
             if (!canFullscreen) {
                 LOGW("video", "this video sink has no fullscreen mode - starting windowed");
-            } else if (hasTarget_ || x11_) {
-                // 全画面は窓のいるモニターに広がるので、そのモニターへ動かしてから。X11 は
+            } else if (!placed_ || x11_) {
+                // 全画面は窓のいるモニターに広がるので、そのモニターへ動かしてから（大きさも
+                // 先に決める = 全画面をやめるとその大きさに戻る）。X11 は
                 // 窓が出て（map されて）からでないとウィンドウマネージャが頼みを受けない。
                 fullscreenPending_ = true;
             } else {
@@ -302,6 +315,16 @@ std::vector<MonitorInfo> VideoStreamer::monitors() {
     return out;
 }
 
+void VideoStreamer::contentSize(int maxW, int maxH, int& w, int& h) const {
+    w = wantW_ < 0 ? maxW : std::min(wantW_, maxW);
+    h = wantH_ < 0 ? maxH : std::min(wantH_, maxH);
+    // 0 = もう片方から映像の縦横比で。
+    if (w == 0) w = std::min(maxW, h * width_ / height_);
+    if (h == 0) h = std::min(maxH, w * height_ / width_);
+    w = std::max(1, w);
+    h = std::max(1, h);
+}
+
 void VideoStreamer::maintainWindow() {
     if (!videosink_) return;
 #ifdef _WIN32
@@ -360,6 +383,15 @@ void VideoStreamer::maintainWindow() {
             }
             return;
         }
+        // シンクの窓は無地のアイコンなので、exe のアイコン（CharonCore.rc の 1 番）を付ける。
+        for (const auto [which, metric] : {std::pair{ICON_BIG, SM_CXICON}, std::pair{ICON_SMALL, SM_CXSMICON}}) {
+            const int px = GetSystemMetrics(metric);
+            if (HANDLE icon = LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON,
+                                         px, px, LR_SHARED)) {
+                SendMessageTimeoutW(hwnd, WM_SETICON, WPARAM(which), reinterpret_cast<LPARAM>(icon),
+                                    SMTO_ABORTIFHUNG, 50, nullptr);
+            }
+        }
     }
     // 送るだけ（SetWindowText は窓のスレッドへ同期で送られ、窓が詰まると待つ）。
     {
@@ -371,23 +403,54 @@ void VideoStreamer::maintainWindow() {
         }
     }
     if (!placed_) {
+        if (!hasTarget_) {  // モニターの指定なし: 窓の出たモニターで大きさだけ決める
+            MONITORINFO mi{};
+            mi.cbSize = sizeof(mi);
+            GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mi);
+            target_.x = mi.rcMonitor.left;
+            target_.y = mi.rcMonitor.top;
+            target_.width = mi.rcMonitor.right - mi.rcMonitor.left;
+            target_.height = mi.rcMonitor.bottom - mi.rcMonitor.top;
+            target_.workX = mi.rcWork.left;
+            target_.workY = mi.rcWork.top;
+            target_.workW = mi.rcWork.right - mi.rcWork.left;
+            target_.workH = mi.rcWork.bottom - mi.rcWork.top;
+            target_.name = "(current)";
+            hasTarget_ = true;
+        }
+        // 外枠の大きさ: 指定があれば中身 + 枠、無ければ今のまま。作業領域に収まるように縮める。
+        // 最大化は、モニターへ着いてから窓に頼む（大きさは窓が決める）。
+        RECT r{}, c{};
+        GetWindowRect(hwnd, &r);
+        GetClientRect(hwnd, &c);
+        const int curW = r.right - r.left, curH = r.bottom - r.top;
+        int w = std::min(curW, target_.workW), h = std::min(curH, target_.workH);
+        bool sized = true;
+        if (wantMaximize()) {
+            sized = IsZoomed(hwnd) != FALSE;
+        } else if (wantSize()) {
+            const int frameW = curW - int(c.right), frameH = curH - int(c.bottom);
+            contentSize(target_.workW - frameW, target_.workH - frameH, w, h);
+            w += frameW;
+            h += frameH;
+            sized = std::abs(curW - w) <= 1 && std::abs(curH - h) <= 1;
+        }
         const POINT center{target_.x + target_.width / 2, target_.y + target_.height / 2};
         const HMONITOR wantMon = MonitorFromPoint(center, MONITOR_DEFAULTTONEAREST);
-        if (MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) == wantMon) {
+        const bool there = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) == wantMon;
+        if (sized && there) {
             placed_ = true;
-            LOGI("video", "window \"%s\" is on monitor %s", title_.c_str(),
-                 target_.name.c_str());
+            LOGI("video", "window \"%s\" is on monitor %s (%ldx%ld)", title_.c_str(),
+                 target_.name.c_str(), c.right, c.bottom);
         } else if (++placeTries_ > 20) {
             placed_ = true;
-            LOGW("video", "could not move the window \"%s\" to monitor %s", title_.c_str(),
-                 target_.name.c_str());
+            LOGW("video", "could not place the window \"%s\" on monitor %s (%ldx%ld)",
+                 title_.c_str(), target_.name.c_str(), c.right, c.bottom);
+        } else if (there && wantMaximize()) {
+            ShowWindowAsync(hwnd, SW_MAXIMIZE);
+            return;
         } else {
-            // 大きさは今のまま（作業領域に収まるように縮める）で、作業領域の中央へ。
-            // 非同期 = 窓のスレッドを待たない。着いたかは次の回に確かめる。
-            RECT r{};
-            GetWindowRect(hwnd, &r);
-            const int w = std::min(int(r.right - r.left), target_.workW);
-            const int h = std::min(int(r.bottom - r.top), target_.workH);
+            // 作業領域の中央へ。非同期 = 窓のスレッドを待たない。着いたかは次の回に確かめる。
             const int x = target_.workX + (target_.workW - w) / 2;
             const int y = target_.workY + (target_.workH - h) / 2;
             SetWindowPos(hwnd, nullptr, x, y, w, h,
@@ -428,16 +491,24 @@ void VideoStreamer::maintainWindow() {
     // 位置は map のときに置き直される）。
     if (!x11_->viewable(xwin_)) return;
     if (!placed_) {
-        if (x11_->isOn(xwin_, target_)) {
+        if (!hasTarget_) {  // モニターの指定なし: 窓の出たモニターで大きさだけ決める
+            for (const MonitorInfo& m : x11_->monitors()) {
+                if (target_.workW == 0 || x11_->isOn(xwin_, m)) target_ = m;
+            }
+            hasTarget_ = true;
+        }
+        int w = 0, h = 0;  // 0 = 大きさは今のまま
+        if (wantSize()) contentSize(target_.workW, target_.workH, w, h);
+        if (x11_->isOn(xwin_, target_) && x11_->isSized(xwin_, target_, w, h)) {
             placed_ = true;
             LOGI("video", "window \"%s\" is on monitor %s", title_.c_str(),
                  target_.name.c_str());
         } else if (++placeTries_ > 20) {
             placed_ = true;
-            LOGW("video", "could not move the window \"%s\" to monitor %s", title_.c_str(),
+            LOGW("video", "could not place the window \"%s\" on monitor %s", title_.c_str(),
                  target_.name.c_str());
         } else {
-            x11_->moveToCenter(xwin_, target_);
+            x11_->moveToCenter(xwin_, target_, w, h);
             return;
         }
     }

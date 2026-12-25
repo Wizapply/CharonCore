@@ -37,6 +37,9 @@ struct AppConfig {
         // OpenXR が使えなければ window として走る）。
         std::string mode = "web";
         int httpPort = 8080;               // ブラウザの UI（全カメラで 1 ポート）
+        // true = この PC の中からだけつなげる（127.0.0.1 で待ち受ける。LAN から見えず、
+        // Windows のファイアウォールの確認も出ない）。
+        bool httpLocalOnly = false;
         std::string streamHost = "127.0.0.1";  // mode = stream の送り先
         int streamPort = 5000;
         std::string rtspUrl = "rtsp://127.0.0.1:8554/wiz";  // mode = rtsp
@@ -52,6 +55,10 @@ struct AppConfig {
         // カメラ N の窓を出すモニターの番号 = monitors[N]（1 = 主モニター、2.. = 残りを
         // 左から。VideoStreamer::monitors()、起動ログに一覧）。0 / 書かない = OS 任せ。
         std::vector<int> monitors;
+        // 始めの窓の中身の大きさ（描画の解像度 = video とは別）。-1 = 画面いっぱい（タスクバーを
+        // 除く。両方 -1 なら最大化）。0 = もう片方から映像の縦横比で決める。両方 0 = 映像と同じ大きさで、置き場所も OS 任せ。
+        int width = 0;
+        int height = 0;
     } window;
 
     // Window / OpenXR モードの音（このマシンの音声デバイスへ出す。streaming/AudioPlayer）。

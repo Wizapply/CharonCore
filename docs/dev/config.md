@@ -7,8 +7,8 @@
 
 | 節 | 中身 |
 |---|---|
-| `server` | `mode`（web / window / stream / rtsp / xr）・`httpPort`・`streamHost` / `streamPort`・`rtspUrl` |
-| `window` | `fullscreen`（Window モードの窓を全画面で始める。exe 引数 `--fullscreen` / `--windowed` で上書き）・`hideCursor`（全画面で 5 秒動かさないマウスカーソルを消す）・`allCameras`（有効なカメラごとに窓を出す）・`monitors`（カメラ N の窓を出すモニターの番号） |
+| `server` | `mode`（web / window / stream / rtsp / xr）・`httpPort`（exe 引数 `--port N` で上書き）・`httpLocalOnly`（true = 127.0.0.1 だけで待ち受ける。LAN から見えず、ファイアウォールの確認も出ない = 配布版で使う）・`streamHost` / `streamPort`・`rtspUrl` |
+| `window` | `fullscreen`（Window モードの窓を全画面で始める。exe 引数 `--fullscreen` / `--windowed` で上書き）・`hideCursor`（全画面で 5 秒動かさないマウスカーソルを消す）・`allCameras`（有効なカメラごとに窓を出す）・`monitors`（カメラ N の窓を出すモニターの番号）・`width` / `height`（始めの窓の中身の大きさ。描画の解像度 `video` とは別。-1 = 画面サイズ、0 = もう片方から縦横比で、両方 0 = 映像と同じ） |
 | `audio` | `enabled`・`volume`（0〜2）・`muted`・`sink`（Window / OpenXR モードで、このマシンの音声デバイスへ出す音。web モードでは使わない） |
 | `video` | `width` / `height`（偶数）・`fps`・`codec`（h264 / h265 / av1 / vp9）・`encoder`・`bitrate`・`gpuConvert` |
 | `cpu` | `physicsCores` / `renderCores`（"0-11" 形式）・`physicsThreads` |
@@ -83,7 +83,14 @@
   中央へ `SetWindowPos`（`SWP_ASYNCWINDOWPOS` = 窓のスレッドを待たない）し、
   `MonitorFromWindow` で着いたのを確かめる（3 フレームに 1 回、20 回で諦める）。
   **全画面はモニターへ着いてから当てる**（`fullscreenPending_`）: シンクの全画面は窓のいる
-  モニターに広がるため。モニターの指定が無い窓は従来どおり PLAYING の前に全画面にする。
+  モニターに広がるため。モニターも大きさも指定の無い窓は従来どおり PLAYING の前に全画面にする。
+  **窓の大きさ**: config.json の `window.width` / `height`（枠を除いた中身）。シンクは窓を
+  映像の大きさで作るので、`maintainWindow` がモニターへ動かすのと同じ所で大きさも決める
+  （指定のモニター、無ければ窓の出たモニターの作業領域の中央。収まらないぶんは縮める）。
+  **-1 = 画面サイズ** = タスクバーを除いた作業領域いっぱい（両方 -1 は Windows では最大化。
+  タスクバーも隠すなら `fullscreen`）。決めるのは始めの 1 回だけで、後から人が変えた大きさには触らない。描画の解像度は変わらず、
+  シンクが拡大 / 縮小する。このプロセスは DPI を宣言していないので、Windows では**画面の拡大率が
+  掛かる**（150 % なら 1280 → 1920 画素）。
   **Linux は X11 で同じことをする**（`src/streaming/X11Window.{h,cpp}`、Xlib のヘッダは
   この .cpp の中だけ = None / Bool などのマクロを他へ漏らさない。CMake が X11 を見つけたら
   `WIZ_HAVE_X11`、XRandR も見つけたら `WIZ_HAVE_XRANDR`。`-DWIZ_WITH_X11=OFF` で外せる）:

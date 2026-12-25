@@ -258,7 +258,7 @@ static void printUsage() {
     std::printf(
         "usage: CharonCore [web [httpPort] | window [scene] | stream [host] [port] | "
         "rtsp [url]]\n"
-        "                 [--config FILE] [--scene NAME] [--physics-cores SPEC] "
+        "                 [--config FILE] [--scene NAME] [--port N] [--physics-cores SPEC] "
         "[--render-cores SPEC]\n"
         "                 [--physics-threads N] [--max-cameras N]\n"
         "                 [--codec CODEC] [--encoder ELEMENT]\n\n"
@@ -356,6 +356,14 @@ int run(int argc, char** argv) {
         } else if (arg == "--scene") {
             sceneArg = next("--scene");
             sceneArgGiven = true;
+        } else if (arg == "--port") {
+            const std::string v = next("--port");
+            const int p = std::atoi(v.c_str());
+            if (p >= 1 && p <= 65535) {
+                cfg.server.httpPort = p;
+            } else if (!v.empty()) {
+                LOGW("http", "--port %s is out of range - using %d", v.c_str(), cfg.server.httpPort);
+            }
         } else if (arg == "--fullscreen") {
             cfg.window.fullscreen = true;
         } else if (arg == "--windowed") {
@@ -789,7 +797,8 @@ int run(int argc, char** argv) {
         // unrelated program) is skipped instead of failing to bind.
         listener = std::make_unique<HttpListener>(
             wizengine::findFreePortRun(httpPort, 1),
-            std::size_t(wizengine::assetupload::kMaxUploadBytes + (1u << 20)));
+            std::size_t(wizengine::assetupload::kMaxUploadBytes + (1u << 20)),
+            cfg.server.httpLocalOnly);
         audioClips = std::make_unique<wizengine::audio::AudioClipCache>(wizengine::kAssetRoot);
         audioClips->setFallbackDecoder(wizengine::streaming::decodeAudioFileGst);
         audioOut = std::make_unique<wizengine::audio::AudioOutput>(scene.cameraCount(),
@@ -1078,6 +1087,8 @@ int run(int argc, char** argv) {
             winOpts.fullscreen = cfg.window.fullscreen;
             winOpts.hideCursor = cfg.window.hideCursor;
             if (cam < cfg.window.monitors.size()) winOpts.monitor = cfg.window.monitors[cam];
+            winOpts.width = cfg.window.width;
+            winOpts.height = cfg.window.height;
             w.streamer = std::make_unique<VideoStreamer>(outputMode, kWidth, kHeight, kFps,
                                                          std::string(), 0, winOpts);
             w.input = std::make_shared<WindowInput>();
@@ -1125,7 +1136,8 @@ int run(int argc, char** argv) {
     if (outputMode == OutputMode::Window) {
         // 受ける本文でいちばん大きいのは制御盤が送る CSV（POST /table）。
         listener = std::make_unique<HttpListener>(wizengine::findFreePortRun(httpPort, 1),
-                                                  wizengine::control::TableData::kMaxBytes + 4096);
+                                                  wizengine::control::TableData::kMaxBytes + 4096,
+                                                  cfg.server.httpLocalOnly);
         controlHttp = std::make_unique<HttpServer>("assets/web");
         controlHttp->setIndexPage("panel.html");
         controlHttp->setStatsProvider([&] {

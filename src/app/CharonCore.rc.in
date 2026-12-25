@@ -1,0 +1,27 @@
+// CharonCore.exe のアイコンと版（CMakeLists.txt が src/core/Versions.h の番号を埋めて作る）。
+// アイコンの番号 1 は VideoStreamer.cpp が窓にも付ける。
+#pragma code_page(65001)
+#include <winver.h>
+1 ICON "@CHARON_ROOT@/src/app/charon.ico"
+1 VERSIONINFO
+FILEVERSION @CHARON_VERSION_COMMAS@,0
+PRODUCTVERSION @CHARON_VERSION_COMMAS@,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "041104B0"
+    BEGIN
+      VALUE "FileDescription", "Charon Core"
+      VALUE "ProductName", "Charon Core"
+      VALUE "FileVersion", "@CHARON_VERSION@"
+      VALUE "ProductVersion", "@CHARON_VERSION@"
+      VALUE "OriginalFilename", "CharonCore.exe"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0411, 1200
+  END
+END

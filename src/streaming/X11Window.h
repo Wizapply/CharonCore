@@ -39,8 +39,10 @@ public:
     bool exists(unsigned long win);
     // 窓の中心がモニターの中にあるか。
     bool isOn(unsigned long win, const MonitorInfo& m);
-    // 大きさは今のまま（作業領域に収まるように縮める）で、モニターの作業領域の中央へ。
-    void moveToCenter(unsigned long win, const MonitorInfo& m);
+    // 窓が頼んだ大きさ（作業領域に収めたもの。0 = 問わない）になっているか。
+    bool isSized(unsigned long win, const MonitorInfo& m, int width, int height);
+    // モニターの作業領域の中央へ。大きさは width x height（0 = 今のまま）を作業領域に収めて。
+    void moveToCenter(unsigned long win, const MonitorInfo& m, int width = 0, int height = 0);
     // 全画面（action: 0 = 戻す、1 = 全画面、2 = 切り替え）。ウィンドウマネージャへ頼むだけ。
     void setFullscreen(unsigned long win, int action);
     // いま全画面か（_NET_WM_STATE に _NET_WM_STATE_FULLSCREEN がある）。

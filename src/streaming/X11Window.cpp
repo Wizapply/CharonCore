@@ -200,13 +200,21 @@ bool Connection::isOn(unsigned long win, const MonitorInfo& m) {
     return cx >= m.x && cx < m.x + m.width && cy >= m.y && cy < m.y + m.height;
 }
 
-void Connection::moveToCenter(unsigned long win, const MonitorInfo& m) {
+bool Connection::isSized(unsigned long win, const MonitorInfo& m, int width, int height) {
+    if (width <= 0 || height <= 0) return true;
+    XWindowAttributes a;
+    if (!dpy_ || !win || !XGetWindowAttributes(asDisplay(dpy_), Window(win), &a)) return false;
+    return a.width == std::max(1, std::min(width, m.workW)) &&
+           a.height == std::max(1, std::min(height, m.workH));
+}
+
+void Connection::moveToCenter(unsigned long win, const MonitorInfo& m, int width, int height) {
     if (!dpy_ || !win) return;
     Display* d = asDisplay(dpy_);
     XWindowAttributes a;
     if (!XGetWindowAttributes(d, Window(win), &a)) return;
-    const int w = std::max(1, std::min(a.width, m.workW));
-    const int h = std::max(1, std::min(a.height, m.workH));
+    const int w = std::max(1, std::min(width > 0 ? width : a.width, m.workW));
+    const int h = std::max(1, std::min(height > 0 ? height : a.height, m.workH));
     const int x = m.workX + (m.workW - w) / 2;
     const int y = m.workY + (m.workH - h) / 2;
     // 位置と大きさを「ユーザーが決めた」ものとして渡す（USPosition が無いと、ウィンドウ
@@ -306,7 +314,8 @@ unsigned long Connection::findByTitle(const std::string&) { return 0; }
 bool Connection::exists(unsigned long) { return false; }
 bool Connection::viewable(unsigned long) { return false; }
 bool Connection::isOn(unsigned long, const MonitorInfo&) { return false; }
-void Connection::moveToCenter(unsigned long, const MonitorInfo&) {}
+bool Connection::isSized(unsigned long, const MonitorInfo&, int, int) { return true; }
+void Connection::moveToCenter(unsigned long, const MonitorInfo&, int, int) {}
 void Connection::setFullscreen(unsigned long, int) {}
 bool Connection::isFullscreen(unsigned long) { return false; }
 bool Connection::pointer(unsigned long, int&, int&) { return false; }

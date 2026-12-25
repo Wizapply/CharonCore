@@ -44,6 +44,9 @@ struct WindowOptions {
     bool fullscreen = false;  // 起動時に全画面（F11 / Alt+Enter で切り替え）
     bool hideCursor = true;   // 全画面の間、動かさないマウスカーソルを消す（CursorHider）
     int monitor = 0;          // 出すモニター（VideoStreamer::monitors() の番号 1..N、0 = OS 任せ）
+    // 始めの窓の中身の大きさ（-1 = 作業領域いっぱい、両方 -1 = 最大化。0 = もう片方から映像の
+    // 縦横比で。両方 0 = 映像と同じ）。
+    int width = 0, height = 0;
 };
 
 // このマシンのモニター（Windows と Linux の X11。XRandR。どちらでもなければ空）。番号は
@@ -96,6 +99,8 @@ public:
     //  ・タイトルを WindowOptions::title のとおりに書き直す。
     //  ・WindowOptions::monitor があれば、そのモニターの作業領域の中央へ動かし、着いてから
     //    全画面にする（シンクの全画面は窓のいるモニターに広がるため）。
+    //  ・WindowOptions::width / height があれば、動かすときに大きさも決める（モニターの指定が
+    //    無ければ、窓の出たモニターの中央へ）。
     // Linux の X11: 窓はシンクがバスに出す have-window-handle の ID（無ければタイトル）で
     // 知り、XRandR のモニターへ動かして、全画面は EWMH（_NET_WM_STATE_FULLSCREEN）で頼む
     // （streaming/X11Window）。X11 につながらなければ（Wayland だけ）全画面の頼みを
@@ -131,7 +136,12 @@ private:
     int findTries_ = 0;                // 窓を探した回数（見つからなければ諦めて全画面だけ当てる）
     bool hasTarget_ = false;           // 動かす先のモニターがある
     MonitorInfo target_;
-    bool placed_ = true;               // 動かし終えた（動かす先が無ければ最初から true）
+    int wantW_ = 0, wantH_ = 0;        // WindowOptions::width / height
+    bool wantSize() const { return wantW_ != 0 || wantH_ != 0; }
+    bool wantMaximize() const { return wantW_ < 0 && wantH_ < 0; }
+    // 頼まれた大きさを、中身に使える上限の中で決める（wantSize() のとき）。
+    void contentSize(int maxW, int maxH, int& w, int& h) const;
+    bool placed_ = true;               // 動かし終えた（動かす先も大きさの指定も無ければ最初から true）
     int placeTries_ = 0;
     bool fullscreenPending_ = false;   // 動かし終えてから全画面にする
     std::unique_ptr<wizengine::x11::Connection> x11_;  // Linux の X11（つながらなければ null）
