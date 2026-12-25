@@ -3100,9 +3100,9 @@ geom の無いボディなので慣性は `addFrame` の既定（m / 24）で、
   `range="lo hi"` は「距離 - 保つ長さ」(m) の幅で、`range="-1000 0"` のように上限 0・下限が長さ以下
   なら縄（短くはなれるが長くはなれない）。組み込みの物理は `ChLinkDistance` の片側の mode
   （UNILATERAL_MAXDISTANCE、下限 0・上限 1e4 以上なら MINDISTANCE）で、他の幅は固いまま警告。
-- **可動範囲 `range="lo hi"`**（hinge / cylindrical は度、slide は m。
+- **可動範囲 `range="lo hi"`**（hinge / cylindrical は度、slide は m、screw は軸方向の m = 約束 v54 で外部の物理プラグインだけ。
   `ChLinkLock::LimitRz()` / `LimitZ()`）。**モータ `motor="speed|position|
-  force" target=".."`**（hinge / slide のみ。`ChLinkMotorRotationSpeed /
+  force" target=".."`**（hinge / slide のみ。screw は speed だけ = 回転 deg/s と maxforce N·m、約束 v54 で外部の物理プラグインだけ。`ChLinkMotorRotationSpeed /
   Angle / Torque`、`ChLinkMotorLinearSpeed / Position / Force`。拘束ごと
   置き換わるので Chrono では range と併用できない = 文書には両方残し、物理の側
   （`Joints::add`）が警告して範囲を捨てる。外部の物理プラグインには両方渡す

@@ -666,6 +666,11 @@ std::size_t Joints::add(const JointSpec& spec) {
                                 "API - skipped");
                 return kInvalidJoint;
             }
+            if (spec.motor != MotorType::None) {
+                // ねじの速度モータ（約束 v54）は外部の物理プラグイン向け。ChLinkLockScrew には
+                // 掛けられないので自由なまま（範囲は下の共通の警告で知らせる）。
+                LOGW("physics", "screw joint: motor= is not supported by this backend - ignored");
+            }
             link = l;
 #else
             LOGW("physics", "screw joint: this Chrono build has no ChLinkLockScrew - skipped");

@@ -1334,10 +1334,11 @@ JointDesc jointFromXml(const xml::Element& e,
                                j.kind == JointKind::SlideUniversal ||
                                j.kind == JointKind::Spherical ||  // ねじれの範囲
                                j.kind == JointKind::Distance ||
-                               j.kind == JointKind::Spline;  // 曲線の端から外へ出られる長さ
+                               j.kind == JointKind::Spline ||  // 曲線の端から外へ出られる長さ
+                               j.kind == JointKind::Screw;     // 軸方向の位置 m（約束 v54）
         if (j.limited && !limitable) {
             warn(label + " range= only applies to hinge / slide / cylindrical / "
-                 "universal / slideuniversal / ball / distance / spline - ignored");
+                 "universal / slideuniversal / ball / distance / spline / screw - ignored");
             j.limited = false;
         }
     }
@@ -1351,13 +1352,16 @@ JointDesc jointFromXml(const xml::Element& e,
         j.motor = motorModeFromName(m, MotorMode::None);
         if (j.motor != MotorMode::None && j.kind != JointKind::Revolute &&
             j.kind != JointKind::Prismatic && j.kind != JointKind::Universal &&
-            j.kind != JointKind::Spline) {
-            warn(label + " motor= only applies to hinge / slide / universal / spline - ignored");
+            j.kind != JointKind::Spline && j.kind != JointKind::Screw) {
+            warn(label + " motor= only applies to hinge / slide / universal / spline / screw - "
+                 "ignored");
             j.motor = MotorMode::None;
         }
         if (j.motor != MotorMode::None && j.motor != MotorMode::Speed &&
-            j.kind == JointKind::Spline) {
-            warn(label + " spline takes only motor=\"speed\" - ignored");
+            (j.kind == JointKind::Spline || j.kind == JointKind::Screw)) {
+            // ねじ（約束 v54）は回転の速さ deg/s とトルクの上限だけ。
+            warn(label + (j.kind == JointKind::Spline ? " spline" : " screw") +
+                 " takes only motor=\"speed\" - ignored");
             j.motor = MotorMode::None;
         }
         if (j.motor == MotorMode::Force && j.kind == JointKind::Universal) {
