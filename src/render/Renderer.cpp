@@ -8,6 +8,7 @@
 #include "render/GltfLoader.h"
 #include "render/SplatRenderer.h"
 
+#include <type_traits>
 #include <cmath>
 
 using namespace filament;
@@ -240,6 +241,11 @@ void Renderer::applyProjection(ViewSlot& slot) {
 }
 
 std::size_t Renderer::addView() {
+    // views_ が伸びても、読み戻しの最中のバッファ（captures の pixels）は動かさない。
+    // vector の伸長は「ムーブが noexcept の型」だけムーブで運ぶ（そうでなければコピー =
+    // 元のバッファを解放する）ので、ViewSlot にムーブで例外を出しうるメンバを足さない。
+    static_assert(std::is_nothrow_move_constructible<ViewSlot>::value,
+                  "ViewSlot must stay nothrow-movable (readback buffers must not move)");
     ViewSlot slot;
     slot.width = width_;
     slot.height = height_;
@@ -472,7 +478,7 @@ void Renderer::renderFrame(
         onFrame(done.pixels.data(), done.pixels.size());
         done.ready->store(false, std::memory_order_release);
         done.inFlight = false;
-        slot.pending.pop_front();
+        slot.pending.erase(slot.pending.begin());
     }
 
     // A requested resize is applied only when no readback is in flight: the

@@ -820,7 +820,12 @@ private:
         // Buffers handed to the GPU and not yet delivered, oldest first.
         // A single "pending" slot is not enough: with two captures in flight
         // the older one would be forgotten and its buffer never released.
-        std::deque<int> pending;
+        // deque にしない: MSVC の std::deque はムーブが noexcept でなく、ViewSlot ごと
+        // 「ムーブで例外を出しうる型」になる。そうなると views_ が伸びるときに中身が
+        // コピーされ、captures の pixels が別の領域へ移って古い方が解放される =
+        // 読み戻しの最中（readPixels が書き込み中）のバッファが消えて落ちる
+        // （Renderer.cpp の static_assert が見張る）。高々 kCaptureBuffers 件。
+        std::vector<int> pending;
         // 直前に届けた絵の「描画を投げてから onFrame に渡すまで」(s)。
         double lastLatency = 0.0;
 

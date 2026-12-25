@@ -41,6 +41,17 @@
   返し続ける破断の一覧を守る、布の刻みは有限でない値を int にしない。
 - `/scene` の JSON の文字列への書き出しは一覧のロックの外（組み立てはまだロックの中）。
 
+- **`ViewSlot` はムーブで例外を出さない型のままにする**（`Renderer::addView` の static_assert）。
+  `views_` が伸びるとき、vector は「ムーブが noexcept の型」だけムーブで運び、そうでなければ
+  コピーする。MSVC の `std::deque` はムーブが noexcept でないので、`pending` が deque だった間は
+  カメラのビューを足すたびに `captures` の `pixels` がコピーされて古い領域が解放され、
+  読み戻し（`readPixels`）の最中だと Filament のドライバスレッドが解放済みの領域へ 1 フレームぶん
+  書いて落ちた（シーンの読込でカメラが増えた瞬間に、数十回に 1 回）。`pending` は vector。
+  非同期の転送に渡したバッファを持つ構造体を vector に入れるときは同じことを確かめる。
+- **落ちた瞬間のスタックの取り方**: Release に `/Zi` と `/DEBUG` を足した別ビルド（`build-dbg`）を
+  デバッガ API で起動する小さな見張りの下で回す（cdb が無い環境。`build-dbg/crashhunt/` の
+  `catcher.cpp`・`hunt.sh`・`symb.cpp`。ビルドフォルダは版管理の外）。
+
 ## 直していない候補（効果か手間の見積もりが要るもの）
 
 - `/scene` の組み立てのうち一覧を読まない節（audio・formulas・events・library）をロックの外へ。
