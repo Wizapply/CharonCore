@@ -1146,6 +1146,7 @@ struct ShaftsDesc {
     // ratios="時刻 比 ..."（約束 v40、変速機）: その時刻から比を切り替える階段（時刻は増える順、網を張って
     // からの秒、最初の時刻より前は ratio）。空 = ratio の一定。
     struct Gear {
+        std::string name;  // 任意。制御器の shaft:<name>.<量> で引く（約束 v52）
         std::string a, b;
         double ratio = 1.0;
         std::vector<double> ratioTime, ratioValue;
@@ -1161,6 +1162,7 @@ struct ShaftsDesc {
     // 柔らかい行（0 = 伝えない = 切れている）。どちらも「時刻 値 時刻 値 ...」の折れ線（端の外は端の
     // 値）、空 = 上限なし / 固い。時刻は網を張ってからの秒（開始時に張るのでふつうは simTime）。
     struct Clutch {
+        std::string name;  // 任意。制御器の shaft:<name>.<量> で引く（約束 v52）
         std::string a, b;
         std::vector<double> torqueTime, torque;
         std::vector<double> viscosityTime, viscosity;
@@ -1178,6 +1180,7 @@ struct ShaftsDesc {
     // 燃焼エンジン（約束 v51）: 平均値エンジンモデル（吸気の圧力の微分方程式）で軸 shaft を回す。
     // 式と内部の係数の決め方は PhysicsPlugin.h の ShaftCombustionEngineDesc。throttle は「時刻 値 ...」の折れ線。
     struct CombustionEngine {
+        std::string name;  // 任意。制御器の shaft:<name>.<量> で引く（約束 v52）
         std::string shaft;
         double displacement = 0.0;                    // 排気量 (m^3)
         double maxTorque = 0.0, maxTorqueRpm = 0.0;   // 全開で maxTorqueRpm のときのトルク (N m)

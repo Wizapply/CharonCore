@@ -21,6 +21,7 @@ void Scene::buildShafts() {
         shaftPumpNames_.clear();
         shaftCylinderNames_.clear();
         shaftReliefNames_.clear();
+        for (auto& v : shaftPartNames_) v.clear();
         shaftState_ = wp::ShaftNetworkState{};
     }
     if (!physics_.supportsPluginShaftNetwork()) {
@@ -33,6 +34,7 @@ void Scene::buildShafts() {
     }
     wp::ShaftNetworkSpec spec;
     std::vector<std::string> names;
+    std::vector<std::string> partNames[3];  // v52
     auto shaftIndex = [&](const std::string& name) -> int {
         for (std::size_t i = 0; i < names.size(); ++i) {
             if (names[i] == name) return int(i);
@@ -66,6 +68,7 @@ void Scene::buildShafts() {
         ge.ratioTime = g.ratioTime;    // v40
         ge.ratioValue = g.ratioValue;
         spec.gears.push_back(ge);
+        partNames[0].push_back(g.name);
     }
     for (const auto& p : d.planetaries) {
         const int c = shaftIndex(p.carrier), s = shaftIndex(p.sun), r = shaftIndex(p.ring);
@@ -91,6 +94,7 @@ void Scene::buildShafts() {
         cl.viscosityTime = k.viscosityTime;
         cl.viscosity = k.viscosity;
         spec.clutches.push_back(cl);
+        partNames[1].push_back(k.name);
     }
     for (const auto& k : d.torqueConverters) {
         const int p = shaftIndex(k.pump), t = shaftIndex(k.turbine);
@@ -307,6 +311,7 @@ void Scene::buildShafts() {
         en.throttleTime = g.throttleTime;
         en.throttle = g.throttle;
         spec.combustionEngines.push_back(en);
+        partNames[2].push_back(g.name);
     }
     // 空の網でも呼ぶ = 前の網を外す。
     const bool ok = physics_.setPluginShaftNetwork(spec);
@@ -331,6 +336,40 @@ void Scene::buildShafts() {
     shaftPumpNames_ = std::move(pumpNames);
     shaftCylinderNames_ = std::move(cylNames);
     shaftReliefNames_ = std::move(reliefNames);
+    for (int i = 0; i < 3; ++i) shaftPartNames_[i] = std::move(partNames[i]);
+}
+
+int Scene::shaftIndexOf(const std::string& name) const {
+    std::lock_guard<std::mutex> lk(shaftMutex_);
+    for (std::size_t i = 0; i < shaftNames_.size(); ++i) {
+        if (shaftNames_[i] == name) return int(i);
+    }
+    return -1;
+}
+
+int Scene::shaftPartOf(int part, const std::string& name) const {
+    if (part < 0 || part > 2 || name.empty()) return -1;
+    std::lock_guard<std::mutex> lk(shaftMutex_);
+    const auto& v = shaftPartNames_[part];
+    for (std::size_t i = 0; i < v.size(); ++i) {
+        if (v[i] == name) return int(i);
+    }
+    return -1;
+}
+
+double Scene::shaftReading(int shaft, bool angle) const {
+    std::lock_guard<std::mutex> lk(shaftMutex_);
+    const auto& v = angle ? shaftState_.angle : shaftState_.w;
+    return shaft >= 0 && std::size_t(shaft) < v.size() ? v[std::size_t(shaft)] : 0.0;
+}
+
+void Scene::setShaftPart(int part, int index, double value) {
+    if (index < 0) return;
+    {
+        std::lock_guard<std::mutex> lk(shaftMutex_);
+        if (!shaftLive_) return;
+    }
+    physics_.setPluginShaftInput(part, std::size_t(index), value);
 }
 
 void Scene::pullShafts() {

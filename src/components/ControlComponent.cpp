@@ -40,6 +40,7 @@ const char* sourceName(ctl::Source s) {
         case ctl::Source::Body: return "body";
         case ctl::Source::Joint: return "joint";
         case ctl::Source::Vehicle: return "vehicle";
+        case ctl::Source::Shaft: return "shaft";
         case ctl::Source::Scope: return "scope";
         case ctl::Source::Param: return "param";
         case ctl::Source::Emitter: return "emitter";
@@ -981,6 +982,10 @@ void ControlComponent::bind(Scene& scene, Runtime& rt, Binding& b, bool sensor) 
                                   "(add <audiosource name=\"" + r.target + "\"> in <worldbody>)");
             return;
         }
+        case ctl::Source::Shaft:
+            // 約束 v52。網はジョイントを張り直すたびに張り直されるので、名前は読む・書くたびに引く。
+            b.ok = true;
+            return;
         case ctl::Source::Joint: {
             const auto joints = scene.editor().joints();
             for (std::size_t j = 0; j < joints.size(); ++j) {
@@ -1022,6 +1027,8 @@ double ControlComponent::readSensor(Scene& scene, const Binding& b) {
     switch (r.source) {
         case ctl::Source::Time: return time_;
         case ctl::Source::Body: return ctl::bodyQuantity(r.quantity, bodyState(scene, b.object));
+        case ctl::Source::Shaft:  // 約束 v52: 直前の物理のパスの終わりの軸の値（名前の無い軸は 0）
+            return scene.shaftReading(scene.shaftIndexOf(r.target), r.quantity == ctl::Quantity::ShaftAngle);
         case ctl::Source::Joint: {
             if (r.quantity == ctl::Quantity::Force || r.quantity == ctl::Quantity::Torque) {
                 if (!jointStatsFetched_) {
@@ -1214,6 +1221,14 @@ void ControlComponent::applyOutputs(Scene& scene, Runtime& rt, double dt) {
         const double v = rt.outVals[i];
         if (!b.ok || !std::isfinite(v)) continue;
         switch (b.ref.source) {
+            case ctl::Source::Shaft: {
+                // 約束 v52: 毎刻み渡す（網を張り直すと文書の表に戻るので、同じ値でも省かない）。
+                const int part = b.ref.quantity == ctl::Quantity::ShaftRatio    ? 0
+                                 : b.ref.quantity == ctl::Quantity::ShaftTorque ? 1
+                                                                                : 2;
+                scene.setShaftPart(part, scene.shaftPartOf(part, b.ref.target), v);
+                break;
+            }
             case ctl::Source::Joint: {
                 // 単位は SI のまま（文書の度 → rad の換算はしない。制御の信号は rad）。
                 const std::size_t phys = scene.jointPhysId(std::size_t(b.joint));

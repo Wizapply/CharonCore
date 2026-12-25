@@ -156,6 +156,8 @@ public:
     bool supportsShaftNetwork() const;
     bool setShaftNetwork(const wizengine::physics::ShaftNetworkSpec& spec);
     bool readShaftNetwork(wizengine::physics::ShaftNetworkState& out) const;
+    // 部品の値を実行中に書く（約束 v52。input は plugin::ShaftInput の値、index は張った網の並び）。
+    void setShaftInput(int input, std::size_t index, double value);
 
 private:
     // 張ったシャフト網の軸と電気モータの数（readShaftNetwork が読む数。0 = 網が無い）。

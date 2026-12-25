@@ -827,6 +827,11 @@ bool PluginWorld::setShaftNetwork(const wizengine::physics::ShaftNetworkSpec& sp
     return true;
 }
 
+void PluginWorld::setShaftInput(int input, std::size_t index, double value) {
+    if (netShafts_ == 0 && netNodes_ == 0 && netPipes_ == 0) return;
+    w_->setShaftInput(static_cast<pl::ShaftInput>(input), index, value);
+}
+
 bool PluginWorld::readShaftNetwork(wizengine::physics::ShaftNetworkState& out) const {
     if (netShafts_ == 0 && netNodes_ == 0 && netPipes_ == 0) return false;
     std::vector<pl::ShaftState> s(netShafts_);

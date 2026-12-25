@@ -461,6 +461,9 @@ public:
     bool supportsPluginShaftNetwork() const;
     bool setPluginShaftNetwork(const wizengine::physics::ShaftNetworkSpec& spec);
     bool readPluginShaftNetwork(wizengine::physics::ShaftNetworkState& out) const;
+    // プラグインの網の部品へ実行中に値を書く（約束 v52。input: 0 歯車の比・1 クラッチのトルクの上限・
+    // 2 燃焼エンジンのスロットル。index は張った網の並び）。Core では何もしない。
+    void setPluginShaftInput(int input, std::size_t index, double value);
     // 系を作り直すたびに 1 進む（作り直しで消えた物を使い手が知るため）。
     std::uint64_t systemSerial() const { return systemSerial_; }
 

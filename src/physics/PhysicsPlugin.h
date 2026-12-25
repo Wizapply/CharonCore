@@ -82,7 +82,9 @@
 //                HydraulicReliefValveDesc、HydraulicPipeDesc::maxFlow / pumping と World::hydraulicDeviceState。
 //                文書の <shafts><cylinder> / <reliefvalve>、<pipe maxflow pumping>）、
 //           50 = 油圧のスプール弁（HydraulicSpoolValveDesc。文書の <shafts><spoolvalve><stage>）、
-//           51 = 燃焼エンジン（平均値エンジンモデル、ShaftCombustionEngineDesc。文書の <shafts><combustionengine>）。
+//           51 = 燃焼エンジン（平均値エンジンモデル、ShaftCombustionEngineDesc。文書の <shafts><combustionengine>）、
+//           52 = シャフト網の部品へ実行中に値を書く（ShaftInput と World::setShaftInput。制御器の
+//                shaft:<部品>.ratio / torque / throttle と、軸のセンサ shaft:<軸>.w / angle）。
 
 #include <cstddef>
 
@@ -96,7 +98,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 51;
+constexpr int kApiVersion = 52;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -447,6 +449,13 @@ struct ShaftNetworkDesc {
     std::size_t combustionEngineCount = 0;
     double tankPressure = 0.0;  // v48（Pa）
 };
+// 実行中に書くシャフト網の値（v52）。index は setShaftNetwork に渡した配列の並び。
+//   GearRatio      = 歯車 gears[index] の比（ω_b = ratio ω_a。0 は無視してよい）
+//   ClutchTorque   = クラッチ clutches[index] の伝えるトルクの上限 N m（0 以上。b の無いクラッチ = ブレーキも同じ）
+//   EngineThrottle = 燃焼エンジン combustionEngines[index] のスロットル（0〜1）
+// 書いた値は次の step から、書き直すか網を張り直すまで、文書の時刻表（ratios / torque / throttle）に代わって効く。
+enum class ShaftInput : int { GearRatio = 0, ClutchTorque = 1, EngineThrottle = 2 };
+
 struct ShaftState {
     double angle = 0.0;  // 初めからの回転角 (rad)
     double w = 0.0;      // 角速度 (rad/s)
@@ -920,6 +929,9 @@ public:
     // シリンダとリリーフ弁（v49）の直前の step の後の値を setShaftNetwork と同じ並びで書く。数が違えば false。
     virtual bool hydraulicDeviceState(HydraulicCylinderState* cylinders, std::size_t cylinderCount,
                                       HydraulicReliefValveState* valves, std::size_t valveCount) = 0;
+    // 部品の値を実行中に書く（v52。意味は ShaftInput）。呼ばれるのは step と step の間。網が無い・
+    // 添字が範囲の外なら何もしない。
+    virtual void setShaftInput(ShaftInput input, std::size_t index, double value) = 0;
 
     // ---- 触れたら外す（v42）----
     // 組 a（na 個のボディ）と組 b（nb 個）のどれか 1 組の接触がある刻みの衝突判定で初めて見つかったら、

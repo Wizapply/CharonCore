@@ -236,6 +236,13 @@ public:
     // 文書のジョイント番号 → 物理のジョイント番号（シミュレートしていない・
     // 作れなかったものは PhysicsWorld::kInvalidJoint）。PHYSICS スレッド専用
     // （制御器のアクチュエータが setJointMotorTarget に使う）。
+    // 制御器の shaft:<名>（約束 v52）。shaftIndexOf は張った軸の並び（無ければ -1）、shaftPartOf は
+    // 名前の部品の並び（part 0 = 歯車・1 = クラッチ・2 = 燃焼エンジン、無ければ -1）。shaftReading は直前の
+    // 物理のパスの終わりの軸の角速度 / 回転角（無ければ 0）。setShaftPart は物理スレッドから呼ぶ。
+    int shaftIndexOf(const std::string& name) const;
+    int shaftPartOf(int part, const std::string& name) const;
+    double shaftReading(int shaft, bool angle) const;
+    void setShaftPart(int part, int index, double value);
     std::size_t jointPhysId(std::size_t index) const {
         return index < jointPhysIds_.size() ? jointPhysIds_[index]
                                             : PhysicsWorld::kInvalidJoint;
@@ -1677,6 +1684,7 @@ private:
     std::vector<std::string> shaftMotorShafts_;  // 電気モータが回す軸の名前（モータの並び）
     std::vector<std::string> shaftNodeNames_, shaftPipeNames_, shaftPumpNames_;  // 油圧（v48）の並び
     std::vector<std::string> shaftCylinderNames_, shaftReliefNames_;  // 油圧（v49）の並び
+    std::vector<std::string> shaftPartNames_[3];  // 歯車・クラッチ・燃焼エンジンの name（v52、網の並び）
     wizengine::physics::ShaftNetworkState shaftState_;
     // 直前の読込の注意（loadStatusSuffix が返して消す）。物理スレッド専用。
     // テレインだけでなく、グローバルの計算式 / プレハブ・共通イベント・共用 UI の

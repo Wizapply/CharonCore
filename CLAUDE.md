@@ -1863,6 +1863,7 @@ Simulink の置き換えを目指す仕組みの第 1 段。**ノード式（�
   `drive:throttle brake steer handbrake`（ブラウザ・ゲームパッド・窓のキーの運転の入力 = drive
   コマンドの最後の値、`VehicleComponent::driveInput`。<wheel> の無い車（ジョイントで組んだ車）を運転する口）、
   `joint:<名前>.angle rate pos vel force torque`、`vehicle:<名前>.speed rpm gear`、
+  `shaft:<軸>.w angle`（物理プラグインのシャフト網の軸の角速度 rad/s・回転角 rad、直前の刻みの値。約束 v52）、
   `trans:<名前>.<量>`（遊星歯車式 AT。下の「遊星歯車式 AT」の章）、
   `param:<名前>`（下のパラメータ）、`var:<名前>`（下の変数）、`table:<名前>.<列名>`
   （CSV の時系列。下の「時系列の表」）、`air:<量>`（空気。
@@ -1873,7 +1874,7 @@ Simulink の置き換えを目指す仕組みの第 1 段。**ノード式（�
   ステップごとに 1 度読む = Core もプラグインも同じ。world = 地面、その名前の物が無ければ名前がその文字で始まる物を
   全部 1 つの組にする。読むのはステップの後なので、触れた刻みの次の刻みに効く）。
   アクチュエータ: `audiogroup:<グループ>.volume`（`<audiosource group>` の音源をまとめて「文書の音量 ×
-  この値」に。書くのをやめると戻る）、`joint:<名前>.target`（モータの目標値）、`joint:<名前>.enabled`（ジョイントを外す / 戻す、約束 v25）、`contact:<名前>:<名前>.enabled`（2 体の接触を切る / 戻す、world = 地面、約束 v30）、`body:<名前>.fx fy fz
+  この値」に。書くのをやめると戻る）、`joint:<名前>.target`（モータの目標値）、`joint:<名前>.enabled`（ジョイントを外す / 戻す、約束 v25）、`contact:<名前>:<名前>.enabled`（2 体の接触を切る / 戻す、world = 地面、約束 v30）、`shaft:<部品>.ratio torque throttle`（シャフト網の `<gear name>` の比・`<clutch name>` のトルクの上限・`<combustionengine name>` のスロットル、約束 v52）、`body:<名前>.fx fy fz
   tx ty tz`（ワールド）/ `lfx lfy lfz ltx lty ltz`（ローカル）、
   `vehicle:<名前>.throttle brake steer handbrake`、AT への入力
   `trans:<名前>.engine_torque engine_rpm throttle brake select manual output_rpm grade couple`、パーティクルの量
@@ -3061,6 +3062,12 @@ geom の無いボディなので慣性は `addFrame` の既定（m / 24）で、
   idlerpm に釣り合う」「全開・maxtorquerpm で maxtorque」の 2 条件で決める。体積効率は volumetric（既定 0.92）を頂点に
   maxtorquerpm で最大の 2 次式（曲がり volumetriccurve、既定 0.9）。rpm > maxrpm（> 0）で止まる。p の初めはアイドルの
   釣り合い、軸の初めの速さは `<shaft w0>`。式の全部は `ShaftCombustionEngineDesc` のコメント。/scene には軸の w だけ）。
+  **v52**: 部品へ実行中に値を書く。`<gear>` `<clutch>` `<combustionengine>` に任意の `name` を付け、制御器から
+  `shaft:<部品>.ratio`（歯車の比 ω_b = ratio ω_a）・`shaft:<部品>.torque`（クラッチの伝えるトルクの上限 N m。b の無い
+  クラッチ = ブレーキ）・`shaft:<部品>.throttle`（燃焼エンジン、0〜1）を書く。書いた値は次の刻みから、書き直すか網を
+  張り直すまで文書の時刻表（ratios / torque / throttle）に代わる（制御器は毎刻み渡す）。センサ `shaft:<軸>.w angle` は
+  直前の刻みの軸の角速度・回転角。車速で変速・クラッチ・ブレーキを切り替える状態機械を式で書ける。
+  `World::setShaftInput(ShaftInput, index, value)`（index は setShaftNetwork の配列の並び）。Core は網を張らないので効かない。
 - **点列を通る縄（約束 v33、`type="rope"`）**: `points="x y z x y z ..."`（ワールド座標、2 点以上）を順に通る 1 本の
   縄。`via="world body1 body1 world"` で点ごとの持ち主（`world` = 世界に固定、`body1` / `body2` = そのボディに付いて
   一緒に動く。足りない点は world）を書く。縄は区間の長さの和が `distance`（0 = 張ったときの和）を超えないように

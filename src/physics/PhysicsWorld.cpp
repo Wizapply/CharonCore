@@ -195,6 +195,9 @@ bool PhysicsWorld::setPluginShaftNetwork(const wizengine::physics::ShaftNetworkS
 bool PhysicsWorld::readPluginShaftNetwork(wizengine::physics::ShaftNetworkState& out) const {
     return plugin_ && plugin_->readShaftNetwork(out);
 }
+void PhysicsWorld::setPluginShaftInput(int input, std::size_t index, double value) {
+    if (plugin_) plugin_->setShaftInput(input, index, value);
+}
 
 void PhysicsWorld::setShaftLoads(std::size_t net, const std::vector<double>& torque) {
     p_->shafts.setLoads(net, torque);

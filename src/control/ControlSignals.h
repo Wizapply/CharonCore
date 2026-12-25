@@ -98,6 +98,10 @@
 //                                約束 v25）。0.5 をまたいだときだけ切り替える。最初の状態は文書の
 //                                <joint enabled>、開始・Reset でそれに戻る。破断したものは戻らない。
 //                                つないだ物の組から 1 つだけ切り離す、など（モータが無くてよい）
+//   shaft:<部品>.ratio / torque / throttle … プラグインのシャフト網の部品（<gear name> の比 ω_b = ratio ω_a、
+//                                <clutch name> の伝えるトルクの上限 N m = b の無いクラッチならブレーキ、
+//                                <combustionengine name> のスロットル 0〜1）を書く（約束 v52）。書いた値は
+//                                次の刻みから、文書の時刻表（ratios / torque / throttle）に代わって効く
 //   contact:<名前>:<名前>.enabled … 2 体の間の接触を切る / 戻す（0.5 以下 = 切る: 次の物理ステップから
 //                                その 2 体は当たらず、その刻みに見つかった接触点も捨てる。0.5 を超える
 //                                = 元どおり当てる。物理プラグインの約束 v30）。0.5 をまたいだときだけ
@@ -226,7 +230,8 @@ namespace control {
 
 enum class Source {
     Time, Body, Joint, Vehicle, Scope, Param, Emitter, Var, Transmission, Air, Audio, Table,
-    Gravity, Ray, Contact, Shm, Key, Scene, Ui, Drive
+    Gravity, Ray, Contact, Shm, Key, Scene, Ui, Drive,
+    Shaft,  // shaft:<軸>.w angle（センサ）、shaft:<部品>.ratio torque throttle（アクチュエータ、約束 v52）
 };
 
 enum class Quantity {
@@ -254,6 +259,9 @@ enum class Quantity {
     Table,
     // ray（センサ: SignalRef::sub = hit dist px.. nx..。アクチュエータ: ox.. dx.. len）
     Ray,
+    // shaft（約束 v52。センサ: 軸の角速度 rad/s・回転角 rad。アクチュエータ: 歯車の比・クラッチのトルクの上限・
+    // 燃焼エンジンのスロットル）
+    ShaftW, ShaftAngle, ShaftRatio, ShaftTorque, ShaftThrottle,
 };
 
 struct SignalRef {

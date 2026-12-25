@@ -2399,6 +2399,7 @@ xml::Element shaftsElement(const ShaftsDesc& s) {
     }
     for (const auto& g : s.gears) {
         xml::Element c("gear");
+        if (!g.name.empty()) c.set("name", g.name);
         c.set("a", g.a);
         c.set("b", g.b);
         c.setNumber("ratio", g.ratio, 9);
@@ -2429,6 +2430,7 @@ xml::Element shaftsElement(const ShaftsDesc& s) {
     };
     for (const auto& k : s.clutches) {
         xml::Element c("clutch");
+        if (!k.name.empty()) c.set("name", k.name);
         c.set("a", k.a);
         if (!k.b.empty()) c.set("b", k.b);
         const auto tq = pairs(k.torqueTime, k.torque);
@@ -2564,6 +2566,7 @@ xml::Element shaftsElement(const ShaftsDesc& s) {
     }
     for (const auto& g : s.combustionEngines) {  // v51
         xml::Element c("combustionengine");
+        if (!g.name.empty()) c.set("name", g.name);
         c.set("shaft", g.shaft);
         c.setNumber("displacement", g.displacement, 9);
         c.setNumber("maxtorque", g.maxTorque, 9);
@@ -2740,6 +2743,7 @@ ShaftsDesc shaftsFromXml(const xml::Element& e, Warn& warn) {
             s.shafts.push_back(sh);
         } else if (c.name() == "gear") {
             ShaftsDesc::Gear g;
+            g.name = c.attr("name");
             g.a = c.attr("a");
             g.b = c.attr("b");
             g.ratio = c.number("ratio", 1.0);
@@ -2776,6 +2780,7 @@ ShaftsDesc shaftsFromXml(const xml::Element& e, Warn& warn) {
         } else if (c.name() == "clutch") {
             // v39: torque= / viscosity= は「時刻 値 時刻 値 ...」（時刻は増える順、値は 0 以上）。
             ShaftsDesc::Clutch k;
+            k.name = c.attr("name");
             k.a = c.attr("a");
             k.b = c.attr("b");
             bool good = !k.a.empty() && k.a != k.b;
@@ -2875,6 +2880,7 @@ ShaftsDesc shaftsFromXml(const xml::Element& e, Warn& warn) {
         } else if (c.name() == "combustionengine") {
             // v51: friction="cfr0 cfr1 cfr2"（bar）、throttle="時刻 値 時刻 値 ..."（時刻は増える順、値は 0〜1）。
             ShaftsDesc::CombustionEngine g;
+            g.name = c.attr("name");
             g.shaft = c.attr("shaft");
             g.displacement = c.number("displacement", 0.0);
             g.maxTorque = c.number("maxtorque", 0.0);

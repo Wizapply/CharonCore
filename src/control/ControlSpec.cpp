@@ -33,6 +33,7 @@ std::string controlSignalSpecText() {
         {"body:<名前>.<量>", Source::Body, "物の状態（ワールド。rx ry rz は R = Rz Ry Rx のオイラー角 = Y 軸まわり ±90° で特異点、qw qx qy qz は四元数）/ 力・トルク（l… はローカル）"},
         {"joint:<名前>.<量>", Source::Joint, "body1 を body2 から見た軸まわり / 軸方向（開始時 0）。target はモータの目標値"},
         {"vehicle:<名前>.<量>", Source::Vehicle, "車両（<vehicle> を持つ物）"},
+        {"shaft:<名前>.<量>", Source::Shaft, "物理プラグインのシャフト網（約束 v52）。読む: 軸の w angle、書く: <gear name> の ratio・<clutch name> の torque・<combustionengine name> の throttle"},
         {"trans:<名前>.<量>", Source::Transmission, "遊星歯車式 AT（要素・軸ごとの torque_<要素> rpm_<軸> なども読める）"},
         {"air:<量>", Source::Air, "空気（書いている間だけ文書の値より勝つ）"},
         {"gravity:<量>", Source::Gravity, "重力場の中心・強さ"},
