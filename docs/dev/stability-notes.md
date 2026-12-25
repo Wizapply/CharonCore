@@ -48,9 +48,19 @@
   読み戻し（`readPixels`）の最中だと Filament のドライバスレッドが解放済みの領域へ 1 フレームぶん
   書いて落ちた（シーンの読込でカメラが増えた瞬間に、数十回に 1 回）。`pending` は vector。
   非同期の転送に渡したバッファを持つ構造体を vector に入れるときは同じことを確かめる。
-- **落ちた瞬間のスタックの取り方**: Release に `/Zi` と `/DEBUG` を足した別ビルド（`build-dbg`）を
-  デバッガ API で起動する小さな見張りの下で回す（cdb が無い環境。`build-dbg/crashhunt/` の
-  `catcher.cpp`・`hunt.sh`・`symb.cpp`。ビルドフォルダは版管理の外）。
+- **落ちた瞬間のスタックの取り方**（cdb が無い環境。道具は残していないので、要るときに作る）:
+  - 別のビルドフォルダを、Release に `/Zi`（`CMAKE_CXX_FLAGS_RELEASE`）と `/DEBUG /OPT:REF /OPT:ICF`
+    （`CMAKE_EXE_LINKER_FLAGS_RELEASE`）を足して構成する。生成されるコードは同じで、pdb が付く。
+    Chrono の DLL は `build/Release` から写す。
+  - デバッガ API の小さな見張り（`CreateProcess` に `DEBUG_ONLY_THIS_PROCESS` → `WaitForDebugEvent`）の
+    下で起動し、2 回目の通知（second-chance）の例外で全スレッドを `StackWalk64` して書き出す。
+    1 回目の通知は `DBG_EXCEPTION_NOT_HANDLED` で流す（C++ の例外はアプリが受ける）。
+    環境変数 `_NO_DEBUG_HEAP=1` を付ける（デバッグ用ヒープでタイミングを変えない）。
+  - シンボルは `SymLoadModuleEx` にファイルのハンドルを渡さず、パスだけ渡す（ハンドルを渡して
+    閉じると、最初の DLL 以外が引けなかった）。モジュールの先頭アドレスも記録しておけば、
+    後から別のプログラムで同じアドレスに pdb を読ませて引き直せる（exe の先頭は再起動まで同じ）。
+  - 稀な不具合は、起動し直しからの手順を curl で数十回くり返す（視聴者はブラウザのタブを開いて
+    おけば自動でつなぎ直す）。今回は 51 回目で捕まえた。
 
 - **番号 → 値を覚えるキャッシュは、世代か「今の値との比較」で無効にする**: 制御器の `param:` / `var:` の
   置き場（`Binding::slot`。`params_` / `vars_` を空にする所で `paramsEpoch_` / `varsEpoch_` を必ず進める）、
