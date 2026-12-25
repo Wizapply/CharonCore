@@ -61,8 +61,14 @@ for i = 1, 6
 end
 off_all = [off[1], off[2], off[3], off[4], off[5], off[6]]
 scope:length_err_mm = 1000 * maxof(off_all)           # 目標の長さとのずれ
-v = [joint:act1.vel, joint:act2.vel, joint:act3.vel, joint:act4.vel, joint:act5.vel, joint:act6.vel]
-scope:cyl_speed_mm_s = 1000 * max(maxof(v), -minof(v))   # いちばん速いシリンダ（上限 100）
+# 伸び縮みの速さは伸びの変化から測る（joint:actN.vel は脚が傾く動きのぶんが混ざり、最大 2% ほど大きく出る）
+for i = 1, 6
+  sp[i] = derivative(st[i])
+end
+v = [sp[1], sp[2], sp[3], sp[4], sp[5], sp[6]]
+fastest = max(maxof(v), -minof(v))
+scope:cyl_speed_mm_s = 1000 * fastest                 # いちばん速いシリンダ（上限 {CYL_V} m/s）
+check:cyl_speed = time < 0.1 or fastest < 1.001 * v_max   # 最大伸縮速度を超えていない
 len_all = [len[1], len[2], len[3], len[4], len[5], len[6]]
 longest = maxof(len_all)
 shortest = minof(len_all)

@@ -9,7 +9,7 @@
 
      機構（Chrono の拘束、冗長なし）: 脚ごとに B 点 = universal（土台 ⇄ シリンダ本体）、act1..6 = slide の位置モータ
        （本体 ⇄ ロッド）、P 点 = ball（ロッド ⇄ 天板）。6 本の長さが決まると姿勢が 1 つに決まる。
-     脚の番号: 上から見て右前から時計回り（仮定）。前 = -Z（三角の土台の頂点の側、製品の写真から）。
+     脚の番号（実機のアクチュエータの番号）: 上から見て右前から時計回りに 3・2・5・4・1・6。前 = -Z（三角の土台の頂点の側、製品の写真から）。
      仮定: 質量の配分（合計 90 kg は仕様表）、天板の上の重り 200 kg（要らなければ payload を消す）。
 
      使い方: シミュレートすると中立（高さ 666 mm）から 1 軸ずつ順に動く。制御盤（Scene タブ「🎛 制御盤（コントローラ）」）で
@@ -102,10 +102,10 @@
       <source line="use &quot;lib/hexapod&quot;"/>
       <source line="front = -1                 # 前 = front * Z"/>
       <source line="# ---- 寸法（m、ワールド。実機の設定値の直径・高さと CAD の角度）"/>
-      <source line="P_x = [0.273701, 0.304437, 0.030735, -0.030735, -0.304437, -0.273701]"/>
-      <source line="P_z = [-0.193512, -0.140276, 0.333788, 0.333788, -0.140276, -0.193512]"/>
-      <source line="B_x = [0.032787, 0.546334, 0.513547, -0.513547, -0.546334, -0.032787]"/>
-      <source line="B_z = [-0.611922, 0.277567, 0.334356, 0.334356, 0.277567, -0.611922]"/>
+      <source line="P_x = [-0.304437, 0.304437, 0.273701, -0.030735, 0.030735, -0.273701]"/>
+      <source line="P_z = [-0.140276, -0.140276, -0.193512, 0.333788, 0.333788, -0.193512]"/>
+      <source line="B_x = [-0.546334, 0.546334, 0.032787, -0.513547, 0.513547, -0.032787]"/>
+      <source line="B_z = [0.277567, 0.277567, -0.611922, 0.334356, 0.334356, -0.611922]"/>
       <source line="B_y = 0.104206"/>
       <source line="y_mid = 0.585006                 # P 点の面の高さ: 中立（B 点の面から 0.4808 m）"/>
       <source line="L_min = 0.5808                  # シリンダの最短・最長（実機の設定値）"/>
@@ -160,8 +160,14 @@
       <source line="end"/>
       <source line="off_all = [off[1], off[2], off[3], off[4], off[5], off[6]]"/>
       <source line="scope:length_err_mm = 1000 * maxof(off_all)           # 目標の長さとのずれ"/>
-      <source line="v = [joint:act1.vel, joint:act2.vel, joint:act3.vel, joint:act4.vel, joint:act5.vel, joint:act6.vel]"/>
-      <source line="scope:cyl_speed_mm_s = 1000 * max(maxof(v), -minof(v))   # いちばん速いシリンダ（上限 100）"/>
+      <source line="# 伸び縮みの速さは伸びの変化から測る（joint:actN.vel は脚が傾く動きのぶんが混ざり、最大 2% ほど大きく出る）"/>
+      <source line="for i = 1, 6"/>
+      <source line="  sp[i] = derivative(st[i])"/>
+      <source line="end"/>
+      <source line="v = [sp[1], sp[2], sp[3], sp[4], sp[5], sp[6]]"/>
+      <source line="fastest = max(maxof(v), -minof(v))"/>
+      <source line="scope:cyl_speed_mm_s = 1000 * fastest                 # いちばん速いシリンダ（上限 0.1 m/s）"/>
+      <source line="check:cyl_speed = time &lt; 0.1 or fastest &lt; 1.001 * v_max   # 最大伸縮速度を超えていない"/>
       <source line="len_all = [len[1], len[2], len[3], len[4], len[5], len[6]]"/>
       <source line="longest = maxof(len_all)"/>
       <source line="shortest = minof(len_all)"/>
@@ -224,7 +230,7 @@
     <camera name="top" target="0 0.4 0" azimuth="180" elevation="85" radius="2.8"/>
     <camera name="ride" type="xr" body="platform" pos="0 0.02517 0" yaw="180" height="1.1"/>
     <body name="base" pos="0 0 0" fixed="true">
-      <geom type="mesh" mesh="mv_base" collision="none" size="0.1" mass="19.62"/>
+      <geom type="mesh" mesh="mv_base" collision="none" size="0.1" mass="17.64"/>
     </body>
     <body name="platform" pos="0 0.640006 0">
       <geom type="mesh" mesh="mv_platform" collision="none" size="0.1" mass="12" inertia="0.8861 1.8052 0.9241"/>
@@ -232,55 +238,55 @@
     <body name="payload" pos="0 0.729174 0">
       <geom type="box" size="0.25 0.064 0.2" rgba="0.10 0.11 0.13 1" roughness="0.45" metallic="0.7" mass="200"/>
     </body>
-    <body name="cyl1" pos="0.116229 0.239622 -0.467404" euler="-50.78602 -37.88405 63.38596">
-      <geom type="mesh" mesh="mv_cyl_a" collision="none" size="0.1" mass="6.46" inertia="0.01597 0.0707 0.08053"/>
+    <body name="cyl1" pos="-0.465169 0.236521 0.136967" euler="50.63354 37.8236 63.29239">
+      <geom type="mesh" mesh="mv_cyl_a" collision="none" size="0.1" mass="6.79" inertia="0.01598 0.07383 0.08331"/>
     </body>
-    <body name="rod1" pos="0.19851 0.434566 -0.324703" euler="-50.78602 -37.88405 63.38596">
+    <body name="rod1" pos="-0.380456 0.434566 -0.009563" euler="50.63354 37.8236 63.29239">
       <geom type="mesh" mesh="mv_rod_a" collision="none" size="0.1" mass="3.27" inertia="0.00204 0.0317 0.03172"/>
     </body>
-    <body name="cyl2" pos="0.462898 0.239622 0.133045" euler="129.36646 37.8236 116.70761">
-      <geom type="mesh" mesh="mv_cyl_b" collision="none" size="0.1" mass="6.46" inertia="0.01597 0.0707 0.08053"/>
+    <body name="cyl2" pos="0.465169 0.236521 0.136967" euler="129.36646 37.8236 116.70761">
+      <geom type="mesh" mesh="mv_cyl_b" collision="none" size="0.1" mass="6.79" inertia="0.01598 0.07383 0.08331"/>
     </body>
     <body name="rod2" pos="0.380456 0.434566 -0.009563" euler="129.36646 37.8236 116.70761">
       <geom type="mesh" mesh="mv_rod_b" collision="none" size="0.1" mass="3.27" inertia="0.00204 0.0317 0.03172"/>
     </body>
-    <body name="cyl3" pos="0.346669 0.239622 0.334359" euler="179.95247 0.04773 135.11959">
-      <geom type="mesh" mesh="mv_cyl_a" collision="none" size="0.1" mass="6.46" inertia="0.01597 0.0707 0.08053"/>
+    <body name="cyl3" pos="0.113968 0.236521 -0.471331" euler="-50.78602 -37.88405 63.38596">
+      <geom type="mesh" mesh="mv_cyl_a" collision="none" size="0.1" mass="6.79" inertia="0.01598 0.07383 0.08331"/>
     </body>
-    <body name="rod3" pos="0.181946 0.434566 0.334266" euler="179.95247 0.04773 135.11959">
+    <body name="rod3" pos="0.19851 0.434566 -0.324703" euler="-50.78602 -37.88405 63.38596">
       <geom type="mesh" mesh="mv_rod_a" collision="none" size="0.1" mass="3.27" inertia="0.00204 0.0317 0.03172"/>
     </body>
-    <body name="cyl4" pos="-0.346669 0.239622 0.334359" euler="0.04753 0.04773 44.88041">
-      <geom type="mesh" mesh="mv_cyl_b" collision="none" size="0.1" mass="6.46" inertia="0.01597 0.0707 0.08053"/>
+    <body name="cyl4" pos="-0.351201 0.236521 0.334365" euler="0.04753 0.04773 44.88041">
+      <geom type="mesh" mesh="mv_cyl_b" collision="none" size="0.1" mass="6.79" inertia="0.01598 0.07383 0.08331"/>
     </body>
     <body name="rod4" pos="-0.181946 0.434566 0.334266" euler="0.04753 0.04773 44.88041">
       <geom type="mesh" mesh="mv_rod_b" collision="none" size="0.1" mass="3.27" inertia="0.00204 0.0317 0.03172"/>
     </body>
-    <body name="cyl5" pos="-0.462898 0.239622 0.133045" euler="50.63354 37.8236 63.29239">
-      <geom type="mesh" mesh="mv_cyl_a" collision="none" size="0.1" mass="6.46" inertia="0.01597 0.0707 0.08053"/>
+    <body name="cyl5" pos="0.351201 0.236521 0.334365" euler="179.95247 0.04773 135.11959">
+      <geom type="mesh" mesh="mv_cyl_a" collision="none" size="0.1" mass="6.79" inertia="0.01598 0.07383 0.08331"/>
     </body>
-    <body name="rod5" pos="-0.380456 0.434566 -0.009563" euler="50.63354 37.8236 63.29239">
+    <body name="rod5" pos="0.181946 0.434566 0.334266" euler="179.95247 0.04773 135.11959">
       <geom type="mesh" mesh="mv_rod_a" collision="none" size="0.1" mass="3.27" inertia="0.00204 0.0317 0.03172"/>
     </body>
-    <body name="cyl6" pos="-0.116229 0.239622 -0.467404" euler="-129.21398 -37.88405 116.61404">
-      <geom type="mesh" mesh="mv_cyl_b" collision="none" size="0.1" mass="6.46" inertia="0.01597 0.0707 0.08053"/>
+    <body name="cyl6" pos="-0.113968 0.236521 -0.471331" euler="-129.21398 -37.88405 116.61404">
+      <geom type="mesh" mesh="mv_cyl_b" collision="none" size="0.1" mass="6.79" inertia="0.01598 0.07383 0.08331"/>
     </body>
     <body name="rod6" pos="-0.19851 0.434566 -0.324703" euler="-129.21398 -37.88405 116.61404">
       <geom type="mesh" mesh="mv_rod_b" collision="none" size="0.1" mass="3.27" inertia="0.00204 0.0317 0.03172"/>
     </body>
-    <canvas name="B1" mode="world" body="base" follow="position" billboard="full" pos="0.03974 0.13421 -0.74174" size="0.10 0.07" height="90">
+    <canvas name="B1" mode="world" body="base" follow="position" billboard="full" pos="-0.66223 0.13421 0.33645" size="0.10 0.07" height="90">
       <text id="1" name="t" anchor="0 0 1 1" pos="0 0" size="0 0" text="1" fontSize="72" align="center" color="1 0.75 0.2 1" outline="0.12" outlineColor="0 0 0 1"/>
     </canvas>
     <canvas name="B2" mode="world" body="base" follow="position" billboard="full" pos="0.66223 0.13421 0.33645" size="0.10 0.07" height="90">
       <text id="1" name="t" anchor="0 0 1 1" pos="0 0" size="0 0" text="2" fontSize="72" align="center" color="1 0.75 0.2 1" outline="0.12" outlineColor="0 0 0 1"/>
     </canvas>
-    <canvas name="B3" mode="world" body="base" follow="position" billboard="full" pos="0.62249 0.13421 0.40529" size="0.10 0.07" height="90">
+    <canvas name="B3" mode="world" body="base" follow="position" billboard="full" pos="0.03974 0.13421 -0.74174" size="0.10 0.07" height="90">
       <text id="1" name="t" anchor="0 0 1 1" pos="0 0" size="0 0" text="3" fontSize="72" align="center" color="1 0.75 0.2 1" outline="0.12" outlineColor="0 0 0 1"/>
     </canvas>
     <canvas name="B4" mode="world" body="base" follow="position" billboard="full" pos="-0.62249 0.13421 0.40529" size="0.10 0.07" height="90">
       <text id="1" name="t" anchor="0 0 1 1" pos="0 0" size="0 0" text="4" fontSize="72" align="center" color="1 0.75 0.2 1" outline="0.12" outlineColor="0 0 0 1"/>
     </canvas>
-    <canvas name="B5" mode="world" body="base" follow="position" billboard="full" pos="-0.66223 0.13421 0.33645" size="0.10 0.07" height="90">
+    <canvas name="B5" mode="world" body="base" follow="position" billboard="full" pos="0.62249 0.13421 0.40529" size="0.10 0.07" height="90">
       <text id="1" name="t" anchor="0 0 1 1" pos="0 0" size="0 0" text="5" fontSize="72" align="center" color="1 0.75 0.2 1" outline="0.12" outlineColor="0 0 0 1"/>
     </canvas>
     <canvas name="B6" mode="world" body="base" follow="position" billboard="full" pos="-0.03974 0.13421 -0.74174" size="0.10 0.07" height="90">
@@ -289,21 +295,21 @@
   </worldbody>
   <equality>
     <joint name="payload" type="weld" body1="payload" body2="platform" anchor="0 0.665174 0" axis="0 1 0"/>
-    <joint name="B1" type="universal" body1="cyl1" body2="base" anchor="0.032787 0.104206 -0.611922" axis="0.353569 0.7056291 0.6140656"/>
-    <joint name="act1" type="slide" body1="rod1" body2="cyl1" anchor="0.153244 0.344606 -0.402717" axis="0.353569 0.7056291 0.6140656" motor="position" target="0"/>
-    <joint name="P1" type="ball" body1="rod1" body2="platform" anchor="0.273701 0.585006 -0.193512" axis="0.353569 0.7056291 0.6140656"/>
+    <joint name="B1" type="universal" body1="cyl1" body2="base" anchor="-0.546334 0.104206 0.277567" axis="0.3550119 0.7056291 -0.6132325"/>
+    <joint name="act1" type="slide" body1="rod1" body2="cyl1" anchor="-0.425385 0.344606 0.068645" axis="0.3550119 0.7056291 -0.6132325" motor="position" target="0"/>
+    <joint name="P1" type="ball" body1="rod1" body2="platform" anchor="-0.304437 0.585006 -0.140276" axis="0.3550119 0.7056291 -0.6132325"/>
     <joint name="B2" type="universal" body1="cyl2" body2="base" anchor="0.546334 0.104206 0.277567" axis="-0.3550119 0.7056291 -0.6132325"/>
     <joint name="act2" type="slide" body1="rod2" body2="cyl2" anchor="0.425385 0.344606 0.068645" axis="-0.3550119 0.7056291 -0.6132325" motor="position" target="0"/>
     <joint name="P2" type="ball" body1="rod2" body2="platform" anchor="0.304437 0.585006 -0.140276" axis="-0.3550119 0.7056291 -0.6132325"/>
-    <joint name="B3" type="universal" body1="cyl3" body2="base" anchor="0.513547 0.104206 0.334356" axis="-0.7085809 0.7056291 -0.0008331"/>
-    <joint name="act3" type="slide" body1="rod3" body2="cyl3" anchor="0.272141 0.344606 0.334072" axis="-0.7085809 0.7056291 -0.0008331" motor="position" target="0"/>
-    <joint name="P3" type="ball" body1="rod3" body2="platform" anchor="0.030735 0.585006 0.333788" axis="-0.7085809 0.7056291 -0.0008331"/>
+    <joint name="B3" type="universal" body1="cyl3" body2="base" anchor="0.032787 0.104206 -0.611922" axis="0.353569 0.7056291 0.6140656"/>
+    <joint name="act3" type="slide" body1="rod3" body2="cyl3" anchor="0.153244 0.344606 -0.402717" axis="0.353569 0.7056291 0.6140656" motor="position" target="0"/>
+    <joint name="P3" type="ball" body1="rod3" body2="platform" anchor="0.273701 0.585006 -0.193512" axis="0.353569 0.7056291 0.6140656"/>
     <joint name="B4" type="universal" body1="cyl4" body2="base" anchor="-0.513547 0.104206 0.334356" axis="0.7085809 0.7056291 -0.0008331"/>
     <joint name="act4" type="slide" body1="rod4" body2="cyl4" anchor="-0.272141 0.344606 0.334072" axis="0.7085809 0.7056291 -0.0008331" motor="position" target="0"/>
     <joint name="P4" type="ball" body1="rod4" body2="platform" anchor="-0.030735 0.585006 0.333788" axis="0.7085809 0.7056291 -0.0008331"/>
-    <joint name="B5" type="universal" body1="cyl5" body2="base" anchor="-0.546334 0.104206 0.277567" axis="0.3550119 0.7056291 -0.6132325"/>
-    <joint name="act5" type="slide" body1="rod5" body2="cyl5" anchor="-0.425385 0.344606 0.068645" axis="0.3550119 0.7056291 -0.6132325" motor="position" target="0"/>
-    <joint name="P5" type="ball" body1="rod5" body2="platform" anchor="-0.304437 0.585006 -0.140276" axis="0.3550119 0.7056291 -0.6132325"/>
+    <joint name="B5" type="universal" body1="cyl5" body2="base" anchor="0.513547 0.104206 0.334356" axis="-0.7085809 0.7056291 -0.0008331"/>
+    <joint name="act5" type="slide" body1="rod5" body2="cyl5" anchor="0.272141 0.344606 0.334072" axis="-0.7085809 0.7056291 -0.0008331" motor="position" target="0"/>
+    <joint name="P5" type="ball" body1="rod5" body2="platform" anchor="0.030735 0.585006 0.333788" axis="-0.7085809 0.7056291 -0.0008331"/>
     <joint name="B6" type="universal" body1="cyl6" body2="base" anchor="-0.032787 0.104206 -0.611922" axis="-0.353569 0.7056291 0.6140656"/>
     <joint name="act6" type="slide" body1="rod6" body2="cyl6" anchor="-0.153244 0.344606 -0.402717" axis="-0.353569 0.7056291 0.6140656" motor="position" target="0"/>
     <joint name="P6" type="ball" body1="rod6" body2="platform" anchor="-0.273701 0.585006 -0.193512" axis="-0.353569 0.7056291 0.6140656"/>
