@@ -52,5 +52,5 @@ GStreamer・Python 3.11 以降。出力は `dist/<name>/` と `dist/<name>_<版>
 ## 渡す前に
 
 - 署名はしていないので、初回に Windows の SmartScreen の確認が出る。出さないにはコード署名証明書が要る。
-- `LICENSE` の著作権者の欄を埋める。ライセンス（GStreamer は LGPL）を `licenses/` ごと渡す。
+- ライセンス（GStreamer は LGPL）を `licenses/` ごと渡す。
 - グラフィックスの違う PC で一度起動する（この道具の確認は、作った PC の GPU でしか見ていない）。
