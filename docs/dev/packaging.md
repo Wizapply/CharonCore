@@ -38,7 +38,7 @@ GStreamer・Python 3.11 以降。出力は `dist/<name>/` と `dist/<name>_<版>
 | `readme` | 説明の文面。`{title}` `{name}` `{version}` が入る `.txt` か、`text(**values)` を持つ `.py` |
 | `samples` | `assets/data/` から `samples/` へ写すファイル |
 | `assets` | 自動で見つからない物（文書にパスで書いていない物）の glob。`assets/` からの相対 |
-| `[config]` | `config.json` に重ねる値。例: `[config.window]` の `width` / `height` = 始めの窓の大きさ（配布版の既定は 1280×720。描画は `video` の 1920×1080 のまま） |
+| `[config]` | `config.json` に重ねる値。例: `[config.window]` の `width` / `height` = 始めの窓の大きさ（配布版の既定は 1280×720。描画は `video` の 1920×1080 のまま）、`jointLines` = ジョイントの線（配布版の既定は非表示） |
 
 シーンの参照は、XML の属性に書いたパスと `scene="名前"`、式の `use "lib/…"` を辿る。別の所で名前を組み立てて
 読む物は `assets` に書く。

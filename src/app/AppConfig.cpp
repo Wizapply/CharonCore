@@ -248,6 +248,7 @@ bool parseAppConfig(const std::string& text, AppConfig& cfg,
     r.intList("window.monitors", cfg.window.monitors, 0, 16, 0);
     r.integer("window.width", cfg.window.width, -1, 7680);
     r.integer("window.height", cfg.window.height, -1, 4320);
+    r.boolean("window.jointLines", cfg.window.jointLines);
 
     // ---- audio（Window / OpenXR モードのローカルの音）----
     r.boolean("audio.enabled", cfg.audio.enabled);

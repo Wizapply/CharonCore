@@ -602,6 +602,12 @@ int run(int argc, char** argv) {
     }
 
     scene.build();
+    // Window / OpenXR モードには ⚙ が無いので、ジョイントの線の有無は config.json で決める。
+    if (outputMode == OutputMode::Window) {
+        auto gizmo = scene.editor().gizmo();
+        gizmo.jointLines = cfg.window.jointLines;
+        scene.editor().setGizmo(gizmo);
+    }
     // build() の中でシーン設定がエディタ文書の初期値になるので、レートや
     // モードを読むのはここから。
     LOGI("physics", "rate: %d Hz (scene default), substeps %d",

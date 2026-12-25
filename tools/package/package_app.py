@@ -35,7 +35,7 @@ AUDIO_PLUGINS = ["gstaudioconvert", "gstaudioresample", "gstvolume", "gstwasapi"
 
 CONFIG = {
     "server": {"mode": "window", "httpPort": 8080, "httpLocalOnly": True},
-    "window": {"fullscreen": False, "allCameras": False, "width": 1280, "height": 720},
+    "window": {"fullscreen": False, "allCameras": False, "width": 1280, "height": 720, "jointLines": False},
     "audio": {"enabled": True},
     "log": {"level": "info"},
     "sharedMemory": {"enabled": False},

@@ -59,6 +59,8 @@ struct AppConfig {
         // 除く。両方 -1 なら最大化）。0 = もう片方から映像の縦横比で決める。両方 0 = 映像と同じ大きさで、置き場所も OS 任せ。
         int width = 0;
         int height = 0;
+        // ジョイントの線（つながりの目印）を描く。OpenXR モードにも効く。
+        bool jointLines = true;
     } window;
 
     // Window / OpenXR モードの音（このマシンの音声デバイスへ出す。streaming/AudioPlayer）。
