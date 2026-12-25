@@ -109,6 +109,7 @@ std::size_t PhysicsWorld::addJoint(const JointSpec& spec) {
 
 void PhysicsWorld::removeAllJoints() {
     p_->diag.restart();  // 次のシミュレート開始で診断行を出し直す
+    jointOff_.clear();
     if (plugin_) { plugin_->removeAllJoints(); return; }
     p_->joints.removeAll();
 }
@@ -136,7 +137,15 @@ std::vector<std::size_t> PhysicsWorld::takeBrokenJoints() {
     return p_->joints.takeBroken();
 }
 
+bool PhysicsWorld::jointEnabled(std::size_t joint) const {
+    return !(joint < jointOff_.size() && jointOff_[joint]);
+}
+
 void PhysicsWorld::setJointEnabled(std::size_t joint, bool enabled) {
+    if (joint < (std::size_t(1) << 24)) {  // 番号がおかしいときに大きく取らない
+        if (joint >= jointOff_.size()) jointOff_.resize(joint + 1, 0);
+        jointOff_[joint] = enabled ? 0 : 1;
+    }
     if (plugin_) return plugin_->setJointEnabled(joint, enabled);
     p_->joints.setEnabled(joint, enabled);
 }

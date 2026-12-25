@@ -216,6 +216,7 @@ public:
         double force = 0.0;   // 拘束の反力 (N)。ばねはばね力
         double torque = 0.0;  // 反トルク (N·m)。モータの出力もここ
         bool broken = false;  // breakForce を超えて外れた
+        bool enabled = true;  // 外していない（制御器の joint:<名前>.enabled・文書の enabled）
     };
     std::vector<JointStat> jointStats();
 

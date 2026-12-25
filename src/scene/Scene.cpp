@@ -811,6 +811,7 @@ void Scene::updateJointStats() {
         const std::size_t phys = jointPhysIds_[i];
         if (phys == PhysicsWorld::kInvalidJoint) continue;
         stats[i].broken = physics_.jointBroken(phys);
+        stats[i].enabled = physics_.jointEnabled(phys);
         if (!stats[i].broken) {
             physics_.jointReaction(phys, stats[i].force, stats[i].torque);
         }
@@ -2271,7 +2272,8 @@ void Scene::applyToRenderer() {
                                             float(j.anchor.y),
                                             float(j.anchor.z)};
         // 破断した拘束は線を消す（外れたことが見える）。
-        const bool broken = i < jstats.size() && jstats[i].broken;
+        // 外している拘束（実行中の joint:<名前>.enabled など）も同じく消す。
+        const bool broken = i < jstats.size() && (jstats[i].broken || !jstats[i].enabled);
         if (j.kind == ed::JointKind::Rope) {
             // 縄: 点列を順に結ぶ。世界の点はその場所、ボディの点はそのボディの中心で近似する
             // （アイの位置そのものではない。どこを通っているかが見えれば足りる）。
