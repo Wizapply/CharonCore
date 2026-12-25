@@ -1977,10 +1977,18 @@ int run(int argc, char** argv) {
                 // Per-camera rate: skip the whole render+readback for this
                 // view until its next frame is due (a 30 fps camera costs
                 // half of a 60 fps one, not just half the encode).
+                // 描けるのはループの周（frameStep ごと）だけなので、予定に一番近い周で
+                // 描く（半周ぶん早くてもよい）。次の予定は「描いた時刻」ではなく「前の予定」
+                // から数える: 描いた時刻から数えると、起きる時刻の揺れで 1 周見送るたびに
+                // 遅れが積もる（30 fps の指定が約 23 fps になっていた）。
                 if (ep->fps > 0 && ep->fps < kFps) {
-                    if (nowTp < ep->nextFrameDue) continue;
-                    ep->nextFrameDue =
-                        nowTp + std::chrono::microseconds(1000000 / ep->fps);
+                    if (nowTp + frameStep / 2 < ep->nextFrameDue) continue;
+                    const auto interval =
+                        std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                            std::chrono::duration<double>(1.0 / ep->fps));
+                    ep->nextFrameDue += interval;
+                    // 止まっていた後（視聴者がいなかった・重い読み込み）は追いつこうとせず数え直す。
+                    if (ep->nextFrameDue < nowTp) ep->nextFrameDue = nowTp + interval;
                 }
                 // このフレームに描く状態の音（耳 = このカメラ）。映像の絵と同じ瞬間。
                 const std::size_t camIdx = std::size_t(&ep - endpoints.data());
