@@ -2437,6 +2437,18 @@ xml::Element shaftsElement(const ShaftsDesc& s) {
         if (!vs.empty()) c.setNumbers("viscosity", vs.data(), vs.size());
         e.append(c);
     }
+    for (const auto& k : s.torqueConverters) {
+        xml::Element c("torqueconverter");
+        c.set("pump", k.pump);
+        c.set("turbine", k.turbine);
+        const auto gf = pairs(k.geometryRatio, k.geometry);
+        if (!gf.empty()) c.setNumbers("geometry", gf.data(), gf.size());
+        const auto ef = pairs(k.efficiencyRatio, k.efficiency);
+        if (!ef.empty()) c.setNumbers("efficiency", ef.data(), ef.size());
+        c.setNumber("density", k.density);
+        c.setNumber("diameter", k.diameter);
+        e.append(c);
+    }
     for (const auto& l : s.jointLinks) {
         xml::Element c("jointlink");
         c.set("shaft", l.shaft);
@@ -2480,7 +2492,8 @@ xml::Element shaftsElement(const ShaftsDesc& s) {
 
 ShaftsDesc shaftsFromXml(const xml::Element& e, Warn& warn) {
     ShaftsDesc s;
-    warnUnknownChildren(e, {"shaft", "gear", "planetary", "clutch", "jointlink", "electricmotor", "engine"}, "<shafts>",
+    warnUnknownChildren(e, {"shaft", "gear", "planetary", "clutch", "torqueconverter", "jointlink", "electricmotor",
+                         "engine"}, "<shafts>",
                         warn);
     for (const auto& c : e.children()) {
         if (c.name() == "shaft") {
@@ -2555,6 +2568,33 @@ ShaftsDesc shaftsFromXml(const xml::Element& e, Warn& warn) {
                 continue;
             }
             s.clutches.push_back(k);
+        } else if (c.name() == "torqueconverter") {
+            // v47: geometry= / efficiency= は「速度比 値 速度比 値 ...」（速度比は増える順、2 組以上）。
+            ShaftsDesc::TorqueConverter k;
+            k.pump = c.attr("pump");
+            k.turbine = c.attr("turbine");
+            k.density = c.number("density", 890.0);
+            k.diameter = c.number("diameter", 0.0);
+            bool good = !k.pump.empty() && !k.turbine.empty() && k.pump != k.turbine && k.density > 0.0 &&
+                        k.diameter > 0.0;
+            auto readTable = [&](const char* name, std::vector<double>& x, std::vector<double>& v) {
+                std::vector<double> buf(2 * 1024, 0.0);
+                const std::size_t got = c.numbers(name, buf.data(), buf.size());
+                if (got % 2 != 0 || got < 4) good = false;
+                for (std::size_t i = 0; i + 1 < got; i += 2) {
+                    if (!x.empty() && !(buf[i] > x.back())) good = false;
+                    x.push_back(buf[i]);
+                    v.push_back(buf[i + 1]);
+                }
+            };
+            readTable("geometry", k.geometryRatio, k.geometry);
+            readTable("efficiency", k.efficiencyRatio, k.efficiency);
+            if (!good) {
+                warn("<shafts><torqueconverter> needs pump=, turbine= (different shafts), diameter > 0, density > 0 "
+                     "and geometry= / efficiency= as 2 or more increasing speed ratio / value pairs - ignored");
+                continue;
+            }
+            s.torqueConverters.push_back(k);
         } else if (c.name() == "jointlink") {
             ShaftsDesc::JointLink l;
             l.shaft = c.attr("shaft");

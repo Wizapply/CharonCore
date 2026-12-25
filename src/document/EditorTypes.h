@@ -1191,6 +1191,15 @@ struct ShaftsDesc {
     std::vector<Gear> gears;
     std::vector<Planetary> planetaries;
     std::vector<Clutch> clutches;  // v39
+    // トルクコンバータ（約束 v47）: pump（入力）と turbine（出力）の 2 本の軸を流体でつなぐ。ν = ω_turbine /
+    // ω_pump、ポンプへの反トルク geometry(ν) density diameter^5 ω_pump |ω_pump|、タービンへ efficiency(ν) 倍。
+    // geometry= / efficiency= は「速度比 値 速度比 値 ...」（速度比は増える順、端の外は直線で延ばす）。
+    struct TorqueConverter {
+        std::string pump, turbine;
+        std::vector<double> geometryRatio, geometry, efficiencyRatio, efficiency;
+        double density = 890.0, diameter = 0.0;
+    };
+    std::vector<TorqueConverter> torqueConverters;  // v47
     std::vector<JointLink> jointLinks;
     std::vector<ElectricMotor> motors;
     std::vector<Engine> engines;

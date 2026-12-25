@@ -91,7 +91,16 @@ struct ShaftNetworkSpec {
         double targetRpm = 0.0, pGain = 0.0, dGain = 0.0, iGain = 0.0, iRange = 0.0;
     };
 
+    // トルクコンバータ（約束 v47。物理プラグインだけ）: ポンプ M_p = geometry(ν) density diameter^5 ω_p|ω_p|、
+    // タービン M_t = efficiency(ν) M_p、ν = ω_turbine / ω_pump。表は (ν, 値) の組。
+    struct TorqueConverter {
+        int pump = -1, turbine = -1;
+        std::vector<double> geometryRatio, geometry, efficiencyRatio, efficiency;
+        double density = 890.0, diameter = 0.0;
+    };
+
     std::vector<Shaft> shafts;
+    std::vector<TorqueConverter> torqueConverters;
     std::vector<JointLink> jointLinks;
     std::vector<ElectricMotor> electricMotors;
     std::vector<Engine> engines;

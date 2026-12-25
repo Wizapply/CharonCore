@@ -3024,6 +3024,12 @@ geom の無いボディなので慣性は `addFrame` の既定（m / 24）で、
   **v40**: `<gear a b ratio ratios>`（変速機: ratios="時刻 比 ..." でその時刻から比を切り替える階段。最初の時刻より
   前は ratio、時刻は網を張ってからの秒。刻みの初めの時刻で引き、比が変わる刻みで角速度は拘束の撃力で新しい比へ
   飛ぶ）。`ShaftGearDesc::ratioTime / ratioValue / ratioCount`。Core の AT の網は読まない。
+  **v47**: `<torqueconverter pump turbine geometry efficiency density diameter>`（トルクコンバータ: 流体で 2 本の軸を
+  つなぐ。速度比 ν = ω_turbine / ω_pump、ポンプへの反トルク M_p = geometry(ν) density diameter^5 ω_pump |ω_pump|、
+  タービンへ M_t = efficiency(ν) M_p（efficiency はトルクの倍率で、ν が小さいほど大きく 1 で 0 になるのがふつう）。
+  geometry= / efficiency= は「速度比 値 ...」の折れ線（2 組以上、速度比は増える順、端の外は端の 2 点の直線）、
+  density の既定 890 kg/m^3、diameter は必須。刻みの前の角速度で計算して陽に掛ける。ロックアップは無い）。
+  `ShaftTorqueConverterDesc` / `ShaftNetworkDesc::torqueConverters`。Core の AT の網の Converter とは別。
 - **点列を通る縄（約束 v33、`type="rope"`）**: `points="x y z x y z ..."`（ワールド座標、2 点以上）を順に通る 1 本の
   縄。`via="world body1 body1 world"` で点ごとの持ち主（`world` = 世界に固定、`body1` / `body2` = そのボディに付いて
   一緒に動く。足りない点は world）を書く。縄は区間の長さの和が `distance`（0 = 張ったときの和）を超えないように

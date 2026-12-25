@@ -666,8 +666,8 @@ bool PluginWorld::setShaftNetwork(const wizengine::physics::ShaftNetworkSpec& sp
     if (!spec.springs.empty() ||
         !spec.converters.empty() || !spec.motors.empty() || !spec.bodyLinks.empty() ||
         !spec.angledGears.empty() || spec.housingBody != static_cast<std::size_t>(-1)) {
-        LOGW("physics", "plugin shaft network: only shafts, gears, planetaries, clutches, joint "
-                        "links, electric motors and engines are passed to the plugin - not set");
+        LOGW("physics", "plugin shaft network: only shafts, gears, planetaries, clutches, torque "
+                        "converters, joint links, electric motors and engines are passed to the plugin - not set");
         return false;
     }
     std::vector<pl::ShaftDesc> shafts;
@@ -696,6 +696,21 @@ bool PluginWorld::setShaftNetwork(const wizengine::physics::ShaftNetworkSpec& sp
         k.viscosity = c.viscosity.data();
         k.viscosityCount = std::min(c.viscosityTime.size(), c.viscosity.size());
         clutches.push_back(k);
+    }
+    std::vector<pl::ShaftTorqueConverterDesc> converters;  // v47（表は spec が持ち、呼び出しの間だけ指す）
+    for (const auto& c : spec.torqueConverters) {
+        pl::ShaftTorqueConverterDesc k;
+        k.pump = c.pump;
+        k.turbine = c.turbine;
+        k.geometryRatio = c.geometryRatio.data();
+        k.geometry = c.geometry.data();
+        k.geometryCount = std::min(c.geometryRatio.size(), c.geometry.size());
+        k.efficiencyRatio = c.efficiencyRatio.data();
+        k.efficiency = c.efficiency.data();
+        k.efficiencyCount = std::min(c.efficiencyRatio.size(), c.efficiency.size());
+        k.density = c.density;
+        k.diameter = c.diameter;
+        converters.push_back(k);
     }
     std::vector<pl::ShaftJointLinkDesc> links;
     for (const auto& l : spec.jointLinks) links.push_back(pl::ShaftJointLinkDesc{l.shaft, l.joint});
@@ -731,6 +746,8 @@ bool PluginWorld::setShaftNetwork(const wizengine::physics::ShaftNetworkSpec& sp
     d.planetaryCount = planetaries.size();
     d.clutches = clutches.data();
     d.clutchCount = clutches.size();
+    d.torqueConverters = converters.data();
+    d.torqueConverterCount = converters.size();
     d.jointLinks = links.data();
     d.jointLinkCount = links.size();
     d.motors = motors.data();

@@ -85,6 +85,24 @@ void Scene::buildShafts() {
         cl.viscosity = k.viscosity;
         spec.clutches.push_back(cl);
     }
+    for (const auto& k : d.torqueConverters) {
+        const int p = shaftIndex(k.pump), t = shaftIndex(k.turbine);
+        if (p < 0 || t < 0 || p == t) {
+            LOGW("scene", "shafts: torqueconverter '%s' - '%s' needs two different shafts - skipped",
+                 k.pump.c_str(), k.turbine.c_str());
+            continue;
+        }
+        wp::ShaftNetworkSpec::TorqueConverter tc;
+        tc.pump = p;
+        tc.turbine = t;
+        tc.geometryRatio = k.geometryRatio;
+        tc.geometry = k.geometry;
+        tc.efficiencyRatio = k.efficiencyRatio;
+        tc.efficiency = k.efficiency;
+        tc.density = k.density;
+        tc.diameter = k.diameter;
+        spec.torqueConverters.push_back(tc);
+    }
     const auto joints = editor_.joints();
     for (const auto& l : d.jointLinks) {
         const int s = shaftIndex(l.shaft);
