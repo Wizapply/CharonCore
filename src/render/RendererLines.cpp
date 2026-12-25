@@ -1,6 +1,8 @@
 // Renderer の線（グラブ線・ジョイント線・太線バッチ・細線セット）。
 #include "render/RendererInternal.h"
 
+#include <cstring>
+
 using namespace filament;
 using namespace filament::math;
 using utils::Entity;
@@ -118,16 +120,23 @@ void Renderer::updateLine(LineEntity& line, const filament::math::float3& from,
         return;
     }
 
-    // The buffer must outlive the call: Filament copies it asynchronously, so
-    // hand over heap memory and free it from the completion callback.
-    auto* verts = new float[6]{from.x, from.y, from.z, to.x, to.y, to.z};
-    line.vb->setBufferAt(
-        *engine_, 0,
-        VertexBuffer::BufferDescriptor(
-            verts, sizeof(float) * 6,
-            [](void* buffer, size_t, void*) {
-                delete[] static_cast<float*>(buffer);
-            }));
+    // 端点が前に送ったものとビットまで同じなら送らない（頂点バッファは隠している間も
+    // 中身を保つ）。
+    const float ends[6] = {from.x, from.y, from.z, to.x, to.y, to.z};
+    if (!line.sent || std::memcmp(ends, line.lastEnds, sizeof(ends)) != 0) {
+        // The buffer must outlive the call: Filament copies it asynchronously, so
+        // hand over heap memory and free it from the completion callback.
+        auto* verts = new float[6]{from.x, from.y, from.z, to.x, to.y, to.z};
+        line.vb->setBufferAt(
+            *engine_, 0,
+            VertexBuffer::BufferDescriptor(
+                verts, sizeof(float) * 6,
+                [](void* buffer, size_t, void*) {
+                    delete[] static_cast<float*>(buffer);
+                }));
+        std::memcpy(line.lastEnds, ends, sizeof(ends));
+        line.sent = true;
+    }
 
     if (!line.inScene) {
         scene_->addEntity(line.entity);
@@ -178,9 +187,13 @@ void Renderer::setJointLine(std::size_t index,
                             const filament::math::float3& color, bool visible) {
     if (index >= jointLines_.size()) return;
     LineEntity& line = jointLines_[index];
-    if (visible && line.mi) {
+    const float rgb[3] = {color.x, color.y, color.z};
+    if (visible && line.mi &&
+        (!line.colorSent || std::memcmp(rgb, line.lastColor, sizeof(rgb)) != 0)) {
         line.mi->setParameter("baseColor", RgbaType::PREMULTIPLIED_LINEAR,
                               float4{color.x, color.y, color.z, 1.0f});
+        std::memcpy(line.lastColor, rgb, sizeof(rgb));
+        line.colorSent = true;
     }
     updateLine(line, from, to, visible);
 }
@@ -369,19 +382,37 @@ void Renderer::setLineSet(std::size_t id,
                                 sizeof(float) * 3)
                      .build(*engine_);
 
-        auto* indices = new uint16_t[vertexCount];
-        for (std::size_t i = 0; i < vertexCount; ++i) indices[i] = uint16_t(i);
-        set.ib = IndexBuffer::Builder()
-                     .indexCount(uint32_t(vertexCount))
-                     .bufferType(IndexBuffer::IndexType::USHORT)
-                     .build(*engine_);
-        set.ib->setBuffer(
-            *engine_,
-            IndexBuffer::BufferDescriptor(
-                indices, sizeof(uint16_t) * vertexCount,
-                [](void* p, size_t, void*) {
-                    delete[] static_cast<uint16_t*>(p);
-                }));
+        // 頂点が 16 ビットの番号に収まらない本数（32768 本以上。構造編集の大きな網）は
+        // 32 ビットで作る。収まる本数は今までどおり 16 ビット。
+        if (vertexCount > 65535) {
+            auto* indices = new uint32_t[vertexCount];
+            for (std::size_t i = 0; i < vertexCount; ++i) indices[i] = uint32_t(i);
+            set.ib = IndexBuffer::Builder()
+                         .indexCount(uint32_t(vertexCount))
+                         .bufferType(IndexBuffer::IndexType::UINT)
+                         .build(*engine_);
+            set.ib->setBuffer(
+                *engine_,
+                IndexBuffer::BufferDescriptor(
+                    indices, sizeof(uint32_t) * vertexCount,
+                    [](void* p, size_t, void*) {
+                        delete[] static_cast<uint32_t*>(p);
+                    }));
+        } else {
+            auto* indices = new uint16_t[vertexCount];
+            for (std::size_t i = 0; i < vertexCount; ++i) indices[i] = uint16_t(i);
+            set.ib = IndexBuffer::Builder()
+                         .indexCount(uint32_t(vertexCount))
+                         .bufferType(IndexBuffer::IndexType::USHORT)
+                         .build(*engine_);
+            set.ib->setBuffer(
+                *engine_,
+                IndexBuffer::BufferDescriptor(
+                    indices, sizeof(uint16_t) * vertexCount,
+                    [](void* p, size_t, void*) {
+                        delete[] static_cast<uint16_t*>(p);
+                    }));
+        }
 
         set.entity = buildEditorRenderable(
             *engine_, RenderableManager::PrimitiveType::LINES, set.vb, set.ib,

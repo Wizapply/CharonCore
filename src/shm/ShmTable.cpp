@@ -206,7 +206,7 @@ bool ShmTable::lockCreate() {
         if (lock.compare_exchange_weak(expect, 1, std::memory_order_acquire)) return true;
         // 持ったまま死んだ相手からは奪う（作る間は数 µs しか持たない）。
         if (std::chrono::steady_clock::now() - start > std::chrono::milliseconds(200)) {
-            lock.store(1, std::memory_order_acquire);
+            lock.store(1, std::memory_order_release);  // store に acquire は渡せない
             return true;
         }
         std::this_thread::yield();

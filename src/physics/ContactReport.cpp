@@ -74,6 +74,7 @@ std::vector<ContactInfo> activeContacts(const PhysicsSystem& system, const BodyR
     std::vector<ContactInfo> contacts;
     const auto container = system.sys()->GetContactContainer();
     if (!container) return contacts;
+    contacts.reserve(std::size_t(container->GetNumContacts()));
     auto collector = chrono_types::make_shared<ContactCollector>(bodies, contacts);
     container->ReportAllContacts(collector);
     // ソフトボディの粒子は代表番号に、子ボディ（setAlias）は持ち主に寄せる

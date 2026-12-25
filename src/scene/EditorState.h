@@ -163,6 +163,8 @@ public:
     // 結び直しと、ブラウザが音源を組み直す合図）。hasAudioListener = false は
     // 「各ページのカメラが耳」。
     std::vector<wizengine::editor::AudioSourceDesc> audioSources() const;
+    // 個数だけ（一覧を写さない。毎ステップ呼ぶ側 = 制御器の音量の書き込みが使う）。
+    std::size_t audioSourceCount() const;
     void setAudioSources(std::vector<wizengine::editor::AudioSourceDesc> sources);
     wizengine::editor::AudioListenerDesc audioListener() const;
     bool hasAudioListener() const;

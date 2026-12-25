@@ -119,6 +119,9 @@ std::size_t GltfLoader::loadFromBytes(const std::string& path, const std::string
     resourceLoader.addTextureProvider(
         "image/ktx2", filament::gltfio::createKtx2Provider(&engine_));
     if (!resourceLoader.loadResources(asset)) {
+        // 作りかけのアセット（頂点バッファ・材質・エンティティ）を返してから投げる。
+        // 返さないと、読めない .gltf を参照するシーンを読み直すたびに残る。
+        loader_->destroyAsset(asset);
         throw wizengine::AssetError(
             path, "buffers or textures referenced by the model could not be loaded");
     }

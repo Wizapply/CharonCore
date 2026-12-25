@@ -117,8 +117,9 @@ void saveLibrary(const Library& lib) {
 // キャッシュにあって、ファイルも残っているもの。
 std::string libraryFile(const Library& lib, const AiConfig& cfg, const std::string& key) {
     for (const auto& m : lib.models) {
-        if (!m.is_object() || m.value("key", std::string()) != key) continue;
-        const std::string file = m.value("file", std::string());
+        // 目録は手で触れるファイル。型違いの項目は飛ばす（value() は型違いで投げる）。
+        if (!m.is_object() || wizengine::jsonString(m, "key", "") != key) continue;
+        const std::string file = wizengine::jsonString(m, "file", "");
         std::error_code ec;
         if (!file.empty() && fs::exists(joinPath(cfg.assetRoot, file), ec)) return file;
     }
@@ -130,8 +131,8 @@ std::vector<LibraryEntry> libraryForPrompt(const Library& lib, const AiConfig& c
     std::set<std::string> seen;
     for (auto it = lib.models.rbegin(); it != lib.models.rend() && out.size() < 40; ++it) {
         if (!it->is_object()) continue;
-        const std::string prompt = it->value("prompt", std::string());
-        const std::string file = it->value("file", std::string());
+        const std::string prompt = wizengine::jsonString(*it, "prompt", "");
+        const std::string file = wizengine::jsonString(*it, "file", "");
         std::error_code ec;
         if (prompt.empty() || seen.count(prompt) ||
             !fs::exists(joinPath(cfg.assetRoot, file), ec)) {

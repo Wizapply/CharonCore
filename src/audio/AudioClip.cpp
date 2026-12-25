@@ -224,7 +224,16 @@ void AudioClipCache::workerLoop() {
         }
         auto loaded = std::make_shared<AudioClip>();
         std::string error;
-        const bool ok = load(clip, *loaded, error);
+        // 読み込みが投げても（巨大なファイルで確保に失敗など）このスレッドの外へ出さない
+        // = 受け皿が無いとプロセスごと落ちる。「読めなかった」と同じ扱いにする。
+        bool ok = false;
+        try {
+            ok = load(clip, *loaded, error);
+        } catch (const std::exception& e) {
+            error = e.what();
+        } catch (...) {
+            error = "unknown exception";
+        }
         if (ok) {
             LOGI("audio", "loaded %s (%.2f s)%s%s", clip.c_str(),
                  double(loaded->frames()) / kSampleRate, error.empty() ? "" : " - ",

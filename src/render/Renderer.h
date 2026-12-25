@@ -1033,6 +1033,12 @@ private:
         filament::IndexBuffer* ib = nullptr;
         filament::MaterialInstance* mi = nullptr;
         bool inScene = false;
+        // 前に送った端点と色（同じなら送り直さない。止まっているジョイント線を
+        // 毎フレーム確保して転送しない）。
+        bool sent = false;
+        float lastEnds[6] = {};
+        bool colorSent = false;
+        float lastColor[3] = {};
     };
     std::vector<LineEntity> grabLines_;
     std::vector<LineEntity> jointLines_;

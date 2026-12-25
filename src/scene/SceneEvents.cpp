@@ -280,7 +280,8 @@ void Scene::runEventGraph(double dt) {
             }
         }
         std::map<std::pair<int, int>, NewPair> now;
-        for (const ContactInfo& c : physics_.activeContacts()) {
+        // このステップの接触は updateContactStats(true) が取ってある（stepPhysics の直前の行）。
+        for (const ContactInfo& c : stepContacts_) {
             int a = 0, b = 0;
             const auto ia = byPhys.find(c.a);
             const auto ib = byPhys.find(c.b);

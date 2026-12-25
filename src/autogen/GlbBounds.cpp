@@ -1,5 +1,7 @@
 #include "autogen/GlbBounds.h"
 
+#include <vector>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -100,6 +102,7 @@ struct Walker {
     const nlohmann::json& doc;
     Bounds out;
     int depth = 0;
+    std::vector<char> visited;  // 入ったノード（輪・重複した children で膨れないように）
 
     void addPoint(const Mat4& m, double x, double y, double z) {
         const double p[3] = {m[0] * x + m[4] * y + m[8] * z + m[12],
@@ -146,6 +149,11 @@ struct Walker {
     void node(int index, const Mat4& parent) {
         const auto& nodes = child(doc, "nodes", true);
         if (index < 0 || std::size_t(index) >= nodes.size() || depth > 64) return;
+        // 同じノードへは 1 回だけ入る（glTF のノードは木 = 親は 1 つ。壊れたファイルの
+        // children が輪や重複を持つと、深さの上限だけでは 2^64 回の呼び出しになる）。
+        if (visited.size() < nodes.size()) visited.resize(nodes.size(), 0);
+        if (visited[std::size_t(index)]) return;
+        visited[std::size_t(index)] = 1;
         const auto& n = nodes[std::size_t(index)];
         const Mat4 world = mul(parent, localMatrix(n));
         if (n.contains("mesh") && n["mesh"].is_number_integer()) {

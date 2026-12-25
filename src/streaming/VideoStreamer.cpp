@@ -542,6 +542,10 @@ GstPadProbeReturn VideoStreamer::onUpstreamEvent(GstPad*, GstPadProbeInfo* info,
 
 void VideoStreamer::pushFrame(const uint8_t* rgba, size_t size) {
     if (!appsrc_) return;  // None mode: nothing to push to.
+    // 下流（エンコーダ・シンク）が詰まっている間は絵を捨てる。appsrc には上限が無く、
+    // 止まったパイプラインへ押し込み続けると 1080p で毎秒数百 MB 溜まる。流れている間は
+    // 1〜2 枚しか溜まらないので、ふだんは何も捨てない。
+    if (gst_app_src_get_current_level_bytes(GST_APP_SRC(appsrc_)) > 4 * guint64(size)) return;
     GstBuffer* buffer = gst_buffer_new_allocate(nullptr, size, nullptr);
     gst_buffer_fill(buffer, 0, rgba, size);
     // push_buffer takes ownership of the buffer.

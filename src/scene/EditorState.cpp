@@ -131,6 +131,11 @@ std::vector<wizengine::editor::AudioSourceDesc> EditorState::audioSources() cons
     return audioSources_;
 }
 
+std::size_t EditorState::audioSourceCount() const {
+    std::lock_guard<std::mutex> lk(mutex_);
+    return audioSources_.size();
+}
+
 void EditorState::setAudioSources(std::vector<wizengine::editor::AudioSourceDesc> sources) {
     if (sources.size() > wizengine::editor::kMaxAudioSources) {
         sources.resize(wizengine::editor::kMaxAudioSources);

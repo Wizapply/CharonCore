@@ -368,9 +368,10 @@ void ControlComponent::onPhysicsStep(Scene& scene, double dt) {
             for (std::size_t i = 0; i < rt.ins.size(); ++i) {
                 rt.inVals[i] = rt.ins[i].ok ? readSensor(scene, rt.ins[i]) : 0.0;
             }
-            std::vector<double> out(rt.outVals.size(), 0.0);
+            std::vector<double>& out = rt.outScratch;
+            out.assign(rt.outVals.size(), 0.0);
             if (rt.instance->eval(rt.inVals.data(), out.data(), execDt)) {
-                rt.outVals = std::move(out);
+                rt.outVals.swap(out);
             } else {
                 // NaN・実行時エラー: 出力は前回のまま（暴れた値を Chrono へ渡さない）。
                 if (rt.failures++ == 0) {
@@ -383,7 +384,10 @@ void ControlComponent::onPhysicsStep(Scene& scene, double dt) {
             rt.ran = true;
             ++rt.execs;
             executed = true;
-            if (want) publishProbe(rt);
+            if (want) {
+                rt.probeDirty = true;
+                rt.probeTime = time_;
+            }
             // 記録（時刻 = このステップの始まり = センサを読んだ時刻）。
             std::vector<double> row;
             row.reserve(1 + rt.inVals.size() + rt.outVals.size());
@@ -1190,8 +1194,10 @@ void ControlComponent::applyOutputs(Scene& scene, Runtime& rt, double dt) {
             }
             case ctl::Source::Body: {
                 Load& l = loads[b.object];
-                const ctl::BodyState s = bodyState(scene, b.object);
+                // 姿勢はローカルの量（lfx.. ltz）のときだけ要る。ワールドの力・速度の
+                // 書き込みでは物理へ問い合わせない。
                 auto local = [&](double x, double y, double z) {
+                    const ctl::BodyState s = bodyState(scene, b.object);
                     return ctl::rotate(s.q, ctl::Vec3{x, y, z});
                 };
                 switch (b.ref.quantity) {
@@ -1686,6 +1692,14 @@ void ControlComponent::swapInstance(Runtime& rt, std::unique_ptr<fml::FormulaIns
     rt.instance = std::move(next);
 }
 
+void ControlComponent::onPhysicsPassEnd(Scene&) {
+    for (auto& rt : runtimes_) {
+        if (!rt.probeDirty) continue;
+        rt.probeDirty = false;
+        publishProbe(rt);
+    }
+}
+
 void ControlComponent::publishProbe(Runtime& rt) {
     const double* slots = rt.instance ? rt.instance->slotData() : nullptr;
     if (!slots || !rt.program) return;
@@ -1708,7 +1722,7 @@ void ControlComponent::publishProbe(Runtime& rt) {
     }
     nlohmann::json j;
     j["formula"] = rt.desc.formula;
-    j["time"] = time_;
+    j["time"] = rt.probeTime;
     j["execs"] = rt.execs;
     j["values"] = std::move(values);
     std::string text = wizengine::jsonDumpLenient(j);
@@ -1718,7 +1732,10 @@ void ControlComponent::publishProbe(Runtime& rt) {
 
 std::string ControlComponent::probeJson(const std::string& formula) {
     std::lock_guard<std::mutex> lk(mutex_);
-    probeWanted_[formula] = std::chrono::steady_clock::now();
+    // 記録に上限（片付けはシミュレート中の経路にしか無く、口は誰でも叩ける）。
+    if (probeWanted_.size() < 64 || probeWanted_.count(formula)) {
+        probeWanted_[formula] = std::chrono::steady_clock::now();
+    }
     const auto it = probeValues_.find(formula);
     if (it != probeValues_.end()) return it->second;
     nlohmann::json j;

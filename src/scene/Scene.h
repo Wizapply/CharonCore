@@ -1509,6 +1509,10 @@ private:
     std::vector<std::size_t> jointPhysIds_;
     std::vector<JointStat> jointStats_;  // poseMutex_ の下
     std::vector<ContactStat> contactStats_;  // poseMutex_ の下
+    // このステップの接触（PHYSICS 専用）。updateContactStats(true) が 1 回だけ物理から取り、
+    // 直後の runEventGraph の衝突トリガーも同じ一覧を読む（1 ステップに 2 回走査しない）。
+    std::vector<ContactInfo> stepContacts_;
+    std::vector<ContactStat> contactScratch_;  // updateContactStats の下書き（容量を使い回す）
     // 文書のケーブル番号 → PhysicsWorld のケーブル番号（buildCables が作る）。
     std::vector<std::size_t> cablePhysIds_;
     // ケーブルの節点位置（3 個で 1 節点、ケーブル番号ごと）。snapshot() が
@@ -1823,6 +1827,12 @@ private:
     std::uint64_t audioRtGeneration_ = ~std::uint64_t(0);
     // 呼び手が先に取った世代で audioRt_ を合わせる（audioMutex_ を持って呼ぶ）。
     void audioSyncLocked(std::uint64_t generation, std::size_t count);
+    // buildAudioFrame の下書き（RENDER 専用）。音源の設計値は audioVersion が変わったとき
+    // だけ写し直し、他は入れ物の容量を使い回す（カメラごと・フレームごとに確保しない）。
+    std::vector<wizengine::editor::AudioSourceDesc> audioFrameSources_;
+    std::uint64_t audioFrameSourcesVersion_ = ~std::uint64_t(0);
+    std::vector<char> audioFrameAlive_;
+    std::vector<AudioRuntime> audioFrameRt_;
     // assets/ の音のファイルの一覧（数秒ごとに取り直す。/scene のポーリングのたびに
     // ディスクを歩かない）。audioClipsMutex_ の下。
     std::mutex audioClipsMutex_;

@@ -823,8 +823,11 @@ std::vector<Scene::JointStat> Scene::jointStats() {
 }
 
 void Scene::updateContactStats(bool collect) {
-    std::vector<ContactStat> stats;
+    std::vector<ContactStat>& stats = contactScratch_;
+    stats.clear();
+    stepContacts_.clear();
     if (collect) {
+        stepContacts_ = physics_.activeContacts();
         // physId -> オブジェクト番号。ボディは他にも居る（地面・静的メッシュ・
         // 作り直しで退場した旧ボディ）ので、生きている物だけを引く
         // （SceneEvents の衝突トリガーと同じ寄せ方）。
@@ -837,7 +840,7 @@ void Scene::updateContactStats(bool collect) {
         auto isGround = [this](std::size_t id) {
             return id == groundPhysId_ || isTerrainBody(id);
         };
-        for (const ContactInfo& c : physics_.activeContacts()) {
+        for (const ContactInfo& c : stepContacts_) {
             if (stats.size() >= kMaxContactStats) break;
             int a = 0, b = 0;
             const auto ia = byPhys.find(c.a);

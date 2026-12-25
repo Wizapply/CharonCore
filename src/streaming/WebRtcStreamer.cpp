@@ -726,7 +726,7 @@ void WebRtcStreamer::setStreamFormat(int width, int height, int fps,
     fps_ = fps;
     bitrate_ = bitrateBps;
     LOGI("webrtc", "stream format -> %dx%d @ %d fps, %.1f Mbps (next session)",
-         width_, height_, fps_, bitrateBps / 1e6);
+         width, height, fps, bitrateBps / 1e6);
 }
 
 void WebRtcStreamer::pushFrame(const uint8_t* rgba, std::size_t size) {
@@ -737,6 +737,10 @@ void WebRtcStreamer::pushFrame(const uint8_t* rgba, std::size_t size) {
     // 絵が届く。合わない絵を caps の決まった appsrc へ入れると、足りない部分が
     // でたらめな値になり砂嵐に見える。
     if (size != std::size_t(sessionWidth_) * std::size_t(sessionHeight_) * 4) return;
+    // 下流（エンコーダ・シンク）が詰まっている間は絵を捨てる。appsrc には上限が無く、
+    // 止まったパイプラインへ押し込み続けると 1080p で毎秒数百 MB 溜まる。流れている間は
+    // 1〜2 枚しか溜まらないので、ふだんは何も捨てない。
+    if (gst_app_src_get_current_level_bytes(GST_APP_SRC(appsrc_)) > 4 * guint64(size)) return;
     GstBuffer* buffer = gst_buffer_new_allocate(nullptr, size, nullptr);
     gst_buffer_fill(buffer, 0, rgba, size);
     gst_app_src_push_buffer(GST_APP_SRC(appsrc_), buffer);

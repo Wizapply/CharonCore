@@ -585,8 +585,9 @@ void Solver::collide(NodeState& n, std::vector<Collider>& colliders,
     const double tColl = 0.0;
     constexpr double kRecoverShare = 0.2;  // 1 サブステップで戻すめり込みの割合
     constexpr double kRecoverMax = 2.0;    // m/s
-    auto handle = [&](const std::function<bool(const Vec3&, double&, Vec3&, Vec3&)>& pen,
-                      double friction, int tag, Collider* body) {
+    // pen はそのまま呼ぶ（std::function に包まない = ノード × 形 × サブステップごとの
+    // 型消去と、処理系によってはヒープ確保を避ける）。
+    auto handle = [&](auto&& pen, double friction, int tag, Collider* body) {
         double depth = 0.0;
         Vec3 normal, surfVel;
         double targetVn = 0.0;  // 面に対する法線の速さの下限（+ = 離れる）

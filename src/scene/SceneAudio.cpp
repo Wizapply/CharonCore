@@ -50,8 +50,10 @@ std::vector<std::string> listAudioFiles() {
             }
         }
         if (!entry.is_regular_file(ec)) continue;
-        const std::string rel = fs::relative(entry.path(), root, ec).generic_string();
-        if (ec || rel.empty() || !ed::audioClipAllowed(rel)) continue;
+        // 字句の相対パス（fs::relative はファイルごとに OS へ問い合わせる）。root の下を
+        // 歩いているので結果は同じ。
+        const std::string rel = entry.path().lexically_relative(root).generic_string();
+        if (rel.empty() || !ed::audioClipAllowed(rel)) continue;
         found.push_back(rel);
         if (found.size() >= 1000) break;
     }
@@ -93,7 +95,7 @@ void Scene::audioCountPlayLocked(AudioRuntime& r, double simTime) {
 void Scene::audioPlay(int source, double simTime) {
     if (source < 0) return;
     const std::uint64_t gen = runGeneration();
-    const std::size_t n = editor_.audioSources().size();
+    const std::size_t n = editor_.audioSourceCount();
     if (std::size_t(source) >= n) return;
     std::lock_guard<std::mutex> lk(audioMutex_);
     audioSyncLocked(gen, n);
@@ -103,7 +105,7 @@ void Scene::audioPlay(int source, double simTime) {
 void Scene::audioStop(int source) {
     if (source < 0) return;
     const std::uint64_t gen = runGeneration();
-    const std::size_t n = editor_.audioSources().size();
+    const std::size_t n = editor_.audioSourceCount();
     if (std::size_t(source) >= n) return;
     std::lock_guard<std::mutex> lk(audioMutex_);
     audioSyncLocked(gen, n);
@@ -134,7 +136,7 @@ void Scene::audioPlayOn(int object, const std::string& name, bool play, double s
 void Scene::setAudioOverride(int source, double volume, double pitch) {
     if (source < 0) return;
     const std::uint64_t gen = runGeneration();
-    const std::size_t n = editor_.audioSources().size();
+    const std::size_t n = editor_.audioSourceCount();
     if (std::size_t(source) >= n) return;
     std::lock_guard<std::mutex> lk(audioMutex_);
     audioSyncLocked(gen, n);
@@ -157,10 +159,16 @@ void Scene::buildAudioFrame(std::size_t cameraIndex, wizengine::audio::AudioFram
     // 付け先が生きているか（RENDER スレッドなので構造ロックを取る。ロックの順は
     // objects → editor → poses → audio）。位置はこのフレームに描いた姿勢
     // （renderPoses_ = 補間済み、RENDER 専用）= 映像に映っている位置。
-    const auto sources = editor_.audioSources();
+    // 設計値の写しは版が変わったときだけ取り直す（版は写す前に読んだ out.version =
+    // 写している間に進んでいれば次のフレームでもう一度写す）。
+    if (audioFrameSourcesVersion_ != out.version) {
+        audioFrameSources_ = editor_.audioSources();
+        audioFrameSourcesVersion_ = out.version;
+    }
+    const std::vector<ed::AudioSourceDesc>& sources = audioFrameSources_;
     const bool hasListener = editor_.hasAudioListener();
     const ed::AudioListenerDesc listener = editor_.audioListener();
-    std::vector<char> alive;
+    std::vector<char>& alive = audioFrameAlive_;
     bool fixedCameraOk = false;  // 耳に決めたカメラが居るか
     {
         auto lk = lockObjects();
@@ -215,11 +223,11 @@ void Scene::buildAudioFrame(std::size_t cameraIndex, wizengine::audio::AudioFram
     L.soundSpeed = listener.soundSpeed;
 
     // ---- 音源 ----
-    std::vector<AudioRuntime> rt;
+    std::vector<AudioRuntime>& rt = audioFrameRt_;
     {
         std::lock_guard<std::mutex> lk(audioMutex_);
         audioSyncLocked(gen, sources.size());
-        rt = audioRt_;
+        rt = audioRt_;  // 代入は前のフレームの容量を使い回す
         // フレームの世代は中身（audioRt_）の世代に合わせる（上で読んだ後に進んでいれば
         // 新しい方 = ミキサーが前の世代の声を止める）。
         if (audioRtGeneration_ != ~std::uint64_t(0)) out.generation = audioRtGeneration_;
@@ -233,7 +241,8 @@ void Scene::buildAudioFrame(std::size_t cameraIndex, wizengine::audio::AudioFram
         s.clip = a.clip;
         s.alive = a.body < 0 || ok;  // 付け先が消えた音源（番号は詰めない）は鳴らさない
         s.pos = toV(worldPoint(poses, a.body, a.position, ok));
-        const AudioRuntime r = i < rt.size() ? rt[i] : AudioRuntime{};
+        static const AudioRuntime kNoRuntime{};
+        const AudioRuntime& r = i < rt.size() ? rt[i] : kNoRuntime;
         s.volume = (out.simulating && std::isfinite(r.volume)) ? r.volume : a.volume;
         s.pitch = (out.simulating && std::isfinite(r.pitch)) ? r.pitch : a.pitch;
         s.loop = a.loop;

@@ -90,6 +90,9 @@ public:
 
     void onPhysicsStep(Scene& scene, double dt) override;
     void onEditorStep(Scene& scene, double dt) override;
+    // PHYSICS: ノードの値のライブ表示は物理の 1 パスに 1 回だけ公開する（評価のたびに
+    // JSON を組むと、3840 Hz の式では 1 秒に数千回になる。読むのは 0.25 秒に 1 回）。
+    void onPhysicsPassEnd(Scene& scene) override;
     // PHYSICS スレッド専用: 変数（var:<名前>）の今の値（名前は var: を付けない）。まだ誰も
     // 書いていなければ false（車輪のソフトタイヤが路面の力を読む）。
     bool varValue(const std::string& name, double& out) const {
@@ -147,6 +150,9 @@ private:
         bool applied = false;
     };
     struct Runtime {
+        // ノードの値の公開待ち（最後の評価の時刻。パスの終わりに publishProbe が出す）。
+        bool probeDirty = false;
+        double probeTime = 0.0;
         wizengine::editor::ControllerDesc desc;
         std::string signature;
         std::shared_ptr<wizengine::formula::FormulaProgram> program;
@@ -154,6 +160,7 @@ private:
         std::vector<std::string> inNames, outNames;
         std::vector<Binding> ins, outs;
         std::vector<double> inVals, outVals;
+        std::vector<double> outScratch;  // 評価の出力の下書き（評価ごとに確保しない）
         std::vector<std::string> errors, warnings;
         double sinceRun = 0.0;  // 前回の評価からの経過 (s)
         bool ran = false;

@@ -496,7 +496,9 @@ void SplatRenderer::Impl::workerLoop() {
                 splat::evaluateColors(*job.cloud, job.eye, colors.get());
                 std::fill(colors.get() + count * 4, colors.get() + job.texels * 4, uint8_t(0));
             }
-        } catch (const std::bad_alloc&) {
+        } catch (...) {
+            // メモリ不足のほか、色の計算のスレッドを起こせないとき（system_error）も
+            // ここで受ける。受けないとワーカーの外へ抜けてプロセスごと落ちる。
             order.reset();  // 結果なし（前の並びのまま描く）
             colors.reset();
         }
@@ -678,25 +680,32 @@ void SplatRenderer::Impl::ensureLut() {
     }
     if (lutThread.joinable()) lutThread.join();
     const RenderSettings::Tonemap which = tonemap;
-    lutThread = std::thread([this, which] {
-        const auto t0 = std::chrono::steady_clock::now();
-        std::unique_ptr<half[]> data;
-        try {
-            data = buildInverseLut(which);
-        } catch (...) {
-            // 作れなかった（メモリ不足・スレッドを起こせない）: 前の表のまま。
-        }
-        const double ms = std::chrono::duration<double, std::milli>(
-                              std::chrono::steady_clock::now() - t0).count();
+    try {
+        lutThread = std::thread([this, which] {
+            const auto t0 = std::chrono::steady_clock::now();
+            std::unique_ptr<half[]> data;
+            try {
+                data = buildInverseLut(which);
+            } catch (...) {
+                // 作れなかった（メモリ不足・スレッドを起こせない）: 前の表のまま。
+            }
+            const double ms = std::chrono::duration<double, std::milli>(
+                                  std::chrono::steady_clock::now() - t0).count();
+            std::lock_guard<std::mutex> lock(lutMutex);
+            if (data) {
+                lutDone = std::move(data);
+                lutDoneFor = int(which);
+                lutDoneMs = ms;
+            } else {
+                lutBusy = false;
+            }
+        });
+    } catch (...) {
+        // スレッドを起こせなかった: 頼みを取り下げる（立てたままだと二度と作り直さない）。
+        // 前の表のまま描く。
         std::lock_guard<std::mutex> lock(lutMutex);
-        if (data) {
-            lutDone = std::move(data);
-            lutDoneFor = int(which);
-            lutDoneMs = ms;
-        } else {
-            lutBusy = false;
-        }
-    });
+        lutBusy = false;
+    }
 }
 
 void SplatRenderer::Impl::destroyViewTargets(ViewState& vs) {

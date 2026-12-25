@@ -149,7 +149,8 @@ std::unique_ptr<PluginWorld> PluginWorld::create(std::string& why) {
     }
     if (!create) return nullptr;
     char error[512] = {};
-    pl::World* w = create(pl::kApiVersion, error, sizeof(error));
+    // 終端の 1 バイトは渡さない（プラグインが埋め切っても文字列として読める）。
+    pl::World* w = create(pl::kApiVersion, error, sizeof(error) - 1);
     if (!w) {
         why = std::string("physics plugin refused to start: ") + error;
         return nullptr;
@@ -163,7 +164,10 @@ PluginWorld::~PluginWorld() {
     if (w_) w_->destroy();
 }
 
-const char* PluginWorld::name() const { return w_->name(); }
+const char* PluginWorld::name() const {
+    const char* n = w_->name();
+    return n ? n : "plugin";  // %s や std::string へそのまま渡されるので null を返さない
+}
 
 void PluginWorld::step(double dt) {
     if (dt > 0.0) w_->step(dt);
@@ -550,7 +554,8 @@ bool PluginWorld::rayCast(const chrono::ChVector3d& origin, const chrono::ChVect
 std::vector<std::size_t> PluginWorld::takeBrokenJoints() {
     std::vector<std::size_t> out;
     std::size_t buf[64];
-    for (;;) {
+    // 回数に上限（毎回 64 以上を返し続けるプラグインでも抜ける。65536 本ぶん）。
+    for (int round = 0; round < 1024; ++round) {
         const std::size_t n = std::min<std::size_t>(w_->takeBrokenJoints(buf, 64), 64);
         out.insert(out.end(), buf, buf + n);
         if (n < 64) break;

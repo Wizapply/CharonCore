@@ -63,6 +63,9 @@ private:
     void solve(SoftBody& soft, double dt);
 
     BodyRegistry& bodies_;
+    // solve の作業用（毎ステップ確保しない。中身は呼び出しごとに入れ直す）。
+    std::vector<chrono::ChVector3d> scratchPos_, scratchVel_;
+    std::vector<double> scratchInvMass_;
     BodyFactory& factory_;
     ContactMaterials& materials_;
     std::vector<SoftBody> soft_;  // root の昇順（find が二分探索で引く）

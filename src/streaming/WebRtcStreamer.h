@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
@@ -100,17 +101,18 @@ private:
     void teardownPipeline();  // stop and free the current pipeline
 
     // 次の回線の大きさ（setStreamFormat が書く。buildPipeline が caps に使う）。
-    int width_;
-    int height_;
+    // /stats（HTTP スレッド）がロック無しで読むので atomic。
+    std::atomic<int> width_;
+    std::atomic<int> height_;
     // 今の回線の大きさ（buildPipeline が caps を決めたときだけ書く）。pushFrame は
     // こちらと比べる: 解像度を変えて再接続を頼んだ直後は width_ / height_ が先に
     // 新しい値になるが、回線はブラウザの読み込み直しまで古い大きさのままなので、
     // 新しい大きさの絵を入れると砂嵐になる。
     int sessionWidth_ = 0;
     int sessionHeight_ = 0;
-    int fps_;
+    std::atomic<int> fps_;
     VideoCodec codec_;
-    int bitrate_;
+    std::atomic<int> bitrate_;
     GstElement* pipeline_ = nullptr;
     GstElement* appsrc_ = nullptr;
     GstElement* audioSrc_ = nullptr;   // 音声の appsrc（無ければ null）

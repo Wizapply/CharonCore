@@ -1,6 +1,7 @@
 #include "streaming/HttpServer.h"
 
 #include "core/Ascii.h"
+#include "core/Log.h"
 
 #include <httplib.h>
 
@@ -90,7 +91,14 @@ void HttpListener::start() {
             res.set_header("Location", target);
         });
     }
-    thread_ = std::thread([this] { server_->listen("0.0.0.0", port_); });
+    thread_ = std::thread([this] {
+        if (!server_->listen("0.0.0.0", port_)) {
+            LOGE("http", "listen on port %d ended with an error (is the port in use?)", port_);
+        }
+    });
+    // listen が走り出す（か、bind に失敗して終わる）まで待つ。待たないと、直後の stop() が
+    // 「まだ走っていない」で空振りし、その後に始まった listen を join が永久に待つ。
+    server_->wait_until_ready();
 }
 
 void HttpListener::stop() {
@@ -174,8 +182,18 @@ void HttpServer::registerRoutes(httplib::Server& srv,
         const std::string answer = handler(req.body);
         if (answer.empty()) {
             // Negotiation failed - free the slot so the next attempt can retry.
-            std::lock_guard<std::mutex> lock(viewerMutex_);
-            if (viewerToken_ == token) viewerToken_.clear();
+            {
+                std::lock_guard<std::mutex> lock(viewerMutex_);
+                if (viewerToken_ == token) viewerToken_.clear();
+            }
+            // 作りかけの回線（エンコーダ・webrtcbin）も畳む。トークンを消した後は
+            // 視聴者の離脱として知らされないので、次の offer まで残り続けていた。
+            std::function<void()> gone;
+            {
+                std::lock_guard<std::mutex> lock(offerMutex_);
+                gone = viewerGoneHandler_;
+            }
+            if (gone) gone();
             res.status = 500;
             return;
         }

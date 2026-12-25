@@ -93,7 +93,9 @@
 #endif
 
 namespace {
-volatile std::sig_atomic_t g_run = 1;
+// シグナル / コンソールのハンドラ（別スレッド）と 3 本のスレッドが読み書きする。
+// ロックフリーの atomic はシグナルハンドラからも触れる。
+std::atomic<int> g_run{1};
 void onSignal(int) { g_run = 0; }
 
 #ifdef _WIN32
@@ -1514,9 +1516,19 @@ int run(int argc, char** argv) {
     std::atomic<bool> gActive{true};
     std::thread physicsThread([&] {
         // 壁時計駆動の固定タイムステップ（中身は app/PhysicsLoop.cpp。XR ビューアも同じ）。
-        runPhysicsLoop(PhysicsLoopContext{scene, physics, tuning, stats,
-                                          [] { return g_run != 0; }, &gActive, physicsCores,
-                                          physicsThreads});
+        // ループの中の受け皿（guarded）の外で投げられた例外がスレッドの外へ抜けると
+        // std::terminate で理由も残らない。ここで受けて全体を止める。
+        try {
+            runPhysicsLoop(PhysicsLoopContext{scene, physics, tuning, stats,
+                                              [] { return g_run != 0; }, &gActive, physicsCores,
+                                              physicsThreads});
+        } catch (const std::exception& e) {
+            LOGE("physics", "physics thread stopped by an exception: %s", e.what());
+            g_run = 0;
+        } catch (...) {
+            LOGE("physics", "physics thread stopped by an unknown exception");
+            g_run = 0;
+        }
     });
 
     // ---- Input thread ----------------------------------------------------
@@ -1536,6 +1548,9 @@ int run(int argc, char** argv) {
             } catch (const std::exception& e) {
                 LOGW("input", "command '%s' dropped (camera %zu): %s",
                      wizengine::jsonString(msg, "cmd", "").c_str(), camIndex, e.what());
+            } catch (...) {
+                LOGW("input", "command '%s' dropped (camera %zu): unknown exception",
+                     wizengine::jsonString(msg, "cmd", "").c_str(), camIndex);
             }
         };
         while (g_run) {
