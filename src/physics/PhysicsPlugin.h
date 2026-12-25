@@ -84,7 +84,9 @@
 //           50 = 油圧のスプール弁（HydraulicSpoolValveDesc。文書の <shafts><spoolvalve><stage>）、
 //           51 = 燃焼エンジン（平均値エンジンモデル、ShaftCombustionEngineDesc。文書の <shafts><combustionengine>）、
 //           52 = シャフト網の部品へ実行中に値を書く（ShaftInput と World::setShaftInput。制御器の
-//                shaft:<部品>.ratio / torque / throttle と、軸のセンサ shaft:<軸>.w / angle）。
+//                shaft:<部品>.ratio / torque / throttle と、軸のセンサ shaft:<軸>.w / angle）、
+//           53 = 向きで違う円錐の摩擦（kind が Cone で secondaryFriction があるとき、1 本目 μ・2 本目
+//                secondaryFriction の楕円の円錐。任意の機能 Feature::AnisotropicCone。持たないエンジンは箱へ倒す）。
 
 #include <cstddef>
 
@@ -98,7 +100,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 52;
+constexpr int kApiVersion = 53;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -121,8 +123,11 @@ struct Vec3 {
 // primaryDir: Box / ScaledBox の 1 本目の軸（このボディの座標。ボディと一緒に回る）。接平面に投影して使い、
 //        2 本目は法線 x 1 本目。零（または法線に平行）= エンジンが決める（世界の軸にそろえるのを勧める）。
 // secondaryFriction >= 0（v29）: 2 本目の軸の摩擦係数。合わせ方の後の μ の代わりにこの値を 2 本目の軸だけに
-//        使う（1 本目は μ のまま）。履帯・スキー・タイヤのように前後と横で滑りやすさが違う物。kind が
-//        Default / Cone でも Box として扱う。< 0 = 2 本目も μ。
+//        使う（1 本目は μ のまま）。履帯・スキー・タイヤのように前後と横で滑りやすさが違う物。
+//        kind が Default なら Box として扱う（v29 からの意味のまま）。kind が Cone なら（v53）1 本目 μ・
+//        2 本目 secondaryFriction の、向きで違う円錐（楕円: (f1/μ)^2 + (f2/secondaryFriction)^2 <= N^2）と
+//        して扱う。円錐で 2 本の係数を持たないエンジンは Box へ倒してよく、そのことを
+//        World::supports(Feature::AnisotropicCone) に false を返して宣言する。< 0 = 2 本目も μ。
 // slipViscosity / slipViscosity2 >= 0（v29）: 1 本目 / 2 本目の軸の摩擦の柔らかさ。摩擦の上限に届く前でも、
 //        接触点 1 つが受ける摩擦力 1 N あたりこの速さ（m/s）だけ滑る（m/(N s)、刻みの長さによらない）。
 //        0 = 固い。< 0 = エンジンの既定。上限（μN）は変えない。
@@ -143,7 +148,8 @@ struct FrictionModel {
 // 任意の機能（v29。World::supports で聞く）。持たない機能を使う文書には Charon が 1 度警告する。
 // - AnisotropicFriction: FrictionModel の secondaryFriction / slipViscosity / slipViscosity2。
 // - DeformableTerrain（v34）: 掘れる地面（World::setDeformableTerrain ほか）。
-enum class Feature : int { AnisotropicFriction = 1, DeformableTerrain = 2, ShaftNetwork = 3 };
+// - AnisotropicCone（v53）: kind Cone + secondaryFriction を向きで違う円錐として解ける（false = Box へ倒す）。
+enum class Feature : int { AnisotropicFriction = 1, DeformableTerrain = 2, ShaftNetwork = 3, AnisotropicCone = 4 };
 
 // 重力場（v6）。Uniform は setGravity の一様な重力（場が無い = 既定）。
 // Point: 重心から center へ向かう大きさ strength（m/s^2）の加速度。距離によらず一定。

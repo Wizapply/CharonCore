@@ -3068,6 +3068,10 @@ geom の無いボディなので慣性は `addFrame` の既定（m / 24）で、
   張り直すまで文書の時刻表（ratios / torque / throttle）に代わる（制御器は毎刻み渡す）。センサ `shaft:<軸>.w angle` は
   直前の刻みの軸の角速度・回転角。車速で変速・クラッチ・ブレーキを切り替える状態機械を式で書ける。
   `World::setShaftInput(ShaftInput, index, value)`（index は setShaftNetwork の配列の並び）。Core は網を張らないので効かない。
+- **向きで違う円錐の摩擦（約束 v53）**: `<geom frictionmodel="cone" friction2>` は、1 本目の軸（`frictiondir`）に μ・
+  2 本目に friction2 の楕円の円錐（`(f1/μ)^2 + (f2/friction2)^2 <= N^2`）。frictionmodel を書かない friction2 は今までどおり
+  2 軸の箱（v29 の意味）。円錐で 2 本の係数を持たないプラグインは `supports(Feature::AnisotropicCone)` に false を返して箱へ
+  倒し、Charon は 1 度警告する。組み込みの物理は向きで違う摩擦そのものを持たない（今までどおり警告して無視）。
 - **点列を通る縄（約束 v33、`type="rope"`）**: `points="x y z x y z ..."`（ワールド座標、2 点以上）を順に通る 1 本の
   縄。`via="world body1 body1 world"` で点ごとの持ち主（`world` = 世界に固定、`body1` / `body2` = そのボディに付いて
   一緒に動く。足りない点は world）を書く。縄は区間の長さの和が `distance`（0 = 張ったときの和）を超えないように

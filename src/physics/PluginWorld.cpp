@@ -128,6 +128,15 @@ void warnUnsupportedAnisotropic(pl::World& w, const BodyOptions& o) {
     LOGW("physics", "friction2 / slipvisc / slipvisc2 are not supported by this physics plugin - ignored");
 }
 
+// 円錐 + friction2（v53）を箱へ倒すプラグインに、そのことを 1 度だけ知らせる。
+void warnConeAsBox(pl::World& w, const BodyOptions& o) {
+    static bool warned = false;
+    if (warned || o.frictionModel != int(pl::FrictionModelKind::Cone) || o.friction2 < 0.0f) return;
+    if (!w.supports(pl::Feature::AnisotropicFriction) || w.supports(pl::Feature::AnisotropicCone)) return;
+    warned = true;
+    LOGW("physics", "frictionmodel cone with friction2 is solved as a box by this physics plugin");
+}
+
 }  // namespace
 
 void setPhysicsPluginPath(const std::string& path) {
@@ -220,6 +229,7 @@ void PluginWorld::setBodySurface(std::size_t id, const BodyOptions& options) {
     setSurfaceSpin(id, options);  // v31。零 = 外す
     w_->setBodyContactStiffness(id, options.young);  // v11。負 = 既定に戻す
     warnUnsupportedAnisotropic(*w_, options);
+    warnConeAsBox(*w_, options);
     w_->setBodyFrictionModel(id, frictionModelOf(options));  // v23。既定 = 元に戻す
     w_->setBodyContactReduction(id, std::max(0, options.contactReduce));  // v24。0 = 元に戻す
 }
@@ -485,6 +495,7 @@ std::size_t PluginWorld::withOptions(std::size_t id, const BodyOptions& options)
     // 摩擦モデル（v23）は既定でないときだけ呼ぶ。
     if (id != kInvalidId && options.hasFrictionModel()) {
         warnUnsupportedAnisotropic(*w_, options);
+        warnConeAsBox(*w_, options);
         w_->setBodyFrictionModel(id, frictionModelOf(options));
     }
     // 接触点の間引き（v24）は 0 でないときだけ呼ぶ。
