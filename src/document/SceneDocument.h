@@ -418,6 +418,8 @@ struct SceneDocument {
     // 遊星歯車式 AT（<control> の <transmission>、transmission/AtXml.h）。
     // シミュレート中に ControlComponent が回し、制御器から trans:<名前>.<量> で読み書きする。
     std::vector<wizengine::transmission::AtDesc> transmissions;
+    // 組ごとの置き直し（<control> の <jump>。EditorTypes.h の JumpDesc）。
+    std::vector<JumpDesc> jumps;
     // UI（ui/UiTypes.h）: フォントと UI アセット（<asset> の <font> / <ui>）、
     // Canvas（<worldbody> の <canvas>）。節が無ければ空（既定のフォントは読込側）。
     std::vector<ui::FontAssetDesc> fonts;

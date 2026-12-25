@@ -2749,6 +2749,19 @@ inline ControllerDesc controllerFromJson(const nlohmann::json& j, ControllerDesc
     return clampController(base);
 }
 
+// 組ごとの置き直し（文書の <control><jump time ref bodies pos quat/>）。シミュレートの時刻が
+// time に達した最初のステップの前に、基準の体 ref が姿勢 (pos, quat)（ワールド）になる剛体変換 D を
+// 求め、ref と bodies（空白区切りの名前）の全部に D を掛ける: 姿勢は相対の位置・向きを保ったまま
+// 動き、速度・角速度は D の回転で回す（= 体の座標で見た速度を保つ）。1 走行に 1 回だけ。
+// 物理の約束の placeBody（速度 0）と setBodyVelocity だけで書くので、どの物理でも同じに効く。
+struct JumpDesc {
+    double time = 0.0;      // 跳ぶ時刻 (s、シミュレートの時刻)
+    std::string ref;        // 基準の体の名前
+    std::string bodies;     // 一緒に動かす体の名前（空白区切り。ref は書かなくても入る）
+    Vec3d pos{0.0, 0.0, 0.0};
+    double quat[4] = {1.0, 0.0, 0.0, 0.0};  // w x y z（読むときに正規化する）
+};
+
 // 制御器のパラメータ（文書の <control><param name value min max/>）。式からは
 // センサ param:<名前> で読み、ブラウザのスライダーで**シミュレート中に**変えられる
 // （次の物理ステップから効く。式を作り直さないので PID の積分などは消えない）。

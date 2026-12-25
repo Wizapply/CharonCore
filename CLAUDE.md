@@ -1950,6 +1950,13 @@ Simulink の置き換えを目指す仕組みの第 1 段。**ノード式（�
   ステップの終わりに `EditorState::setParamValues` でまとめて書く（min / max と
   選択肢の番号へ丸め、変わったら paramVersion を 1 回進める = 制御盤のスライダーが
   動く・保存すると残る）。右クリックの「🎛 パラメータを書き換える」。
+- **組ごとの置き直し（`<control><jump time ref bodies pos quat/>`、`ed::JumpDesc`、`EditorState::jumps()`、
+  実行は `ControlComponent::applyJumps`）**: シミュレートの時刻が time (s) に達した最初のステップの前に 1 回だけ、
+  基準の体 `ref` がワールドの姿勢 `pos` / `quat`（w x y z、正規化して読む）になる剛体変換 D を求め、`ref` と
+  `bodies`（空白区切りの名前）の全部に掛ける。相対の位置・向きは保ち、速度・角速度は D の回転で回す
+  （= 体の座標で見た速度を保つ。動いている組を別の場所・向きへ速度ごと移す）。物理の約束の
+  `placeBody`（速度 0）と `setBodyVelocity` だけで書くので、組み込みの物理でも外部の物理でも同じに効く。
+  ジョイントは体と一緒に動くので、組の中のつなぎはそのまま。名前の無い体は警告して飛ばす。開始・Reset でやり直す。
 - **時系列の表（`<control><table name file rate time loop outside columns/>`、`ed::TableDesc`、
   `EditorState::tables()` / `tableVersion()`、最大 32 個）**: CSV の列を制御器のセンサ
   `table:<名前>.<列名>` で読む（地震波形・走行ログ・目標値の軌道）。file は assets/

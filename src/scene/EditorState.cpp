@@ -854,6 +854,17 @@ bool EditorState::setTableFile(const std::string& name, const std::string& file)
     return false;
 }
 
+// ---- 組ごとの置き直し -------------------------------------------------------------
+std::vector<wizengine::editor::JumpDesc> EditorState::jumps() const {
+    std::lock_guard<std::mutex> lk(mutex_);
+    return jumps_;
+}
+
+void EditorState::setJumps(std::vector<wizengine::editor::JumpDesc> list) {
+    std::lock_guard<std::mutex> lk(mutex_);
+    jumps_ = std::move(list);
+}
+
 // ---- 遊星歯車式 AT ---------------------------------------------------------------
 std::vector<wizengine::transmission::AtDesc> EditorState::transmissions() const {
     std::lock_guard<std::mutex> lk(mutex_);

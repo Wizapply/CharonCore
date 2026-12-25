@@ -229,7 +229,10 @@ void ControlComponent::onPhysicsStep(Scene& scene, double dt) {
         std::lock_guard<std::mutex> lk(mutex_);
         series_.clear();
         ++run_;
+        jumps_ = scene.editor().jumps();
+        jumpDone_.assign(jumps_.size(), 0);
     }
+    applyJumps(scene);
     // 押されたキー（key:<名前> の回数）。制御器が無くても取り出す（溜めない）。
     for (const auto& k : scene.takeKeyPresses()) keys_[k] += 1.0;
     // 押された UI のボタン（前のステップでイベントが取り出したもの）。
@@ -969,6 +972,79 @@ void ControlComponent::bind(Scene& scene, Runtime& rt, Binding& b, bool sensor) 
                                   (sensor ? "reads 0" : "ignored"));
             return;
         }
+    }
+}
+
+// ---- 組ごとの置き直し（<jump>）---------------------------------------------------
+// 時刻に達した <jump> を 1 回だけ行う: 基準の体が目標の姿勢になる剛体変換 D を組の全部に掛け、
+// 速度・角速度を D の回転で回す（体の座標で見た速度を保つ）。速度は置く前に読む（placeBody は 0 にする）。
+void ControlComponent::applyJumps(Scene& scene) {
+    if (jumps_.empty()) return;
+    PhysicsWorld& physics = scene.physics();
+    auto find = [&](const std::string& name) -> int {
+        for (std::size_t i = 0; i < scene.objectCount(); ++i) {
+            const GameObject& o = scene.object(i);
+            if (o.alive && o.physId != GameObject::kInvalidId && o.desc.name == name) return int(i);
+        }
+        return -1;
+    };
+    for (std::size_t k = 0; k < jumps_.size(); ++k) {
+        const ed::JumpDesc& j = jumps_[k];
+        if (jumpDone_[k] || time_ + 1e-9 < j.time) continue;
+        jumpDone_[k] = 1;
+        const int ref = find(j.ref);
+        if (ref < 0) {
+            LOGW("control", "<jump ref=\"%s\">: no body with that name - ignored", j.ref.c_str());
+            continue;
+        }
+        std::vector<int> group{ref};
+        std::size_t at = 0;
+        while (at < j.bodies.size()) {
+            const std::size_t b = j.bodies.find_first_not_of(" \t,", at);
+            if (b == std::string::npos) break;
+            const std::size_t e = j.bodies.find_first_of(" \t,", b);
+            const std::string name = j.bodies.substr(b, e == std::string::npos ? std::string::npos : e - b);
+            at = e == std::string::npos ? j.bodies.size() : e;
+            const int id = find(name);
+            if (id < 0) {
+                LOGW("control", "<jump ref=\"%s\">: no body named \"%s\" - skipped", j.ref.c_str(),
+                     name.c_str());
+                continue;
+            }
+            if (std::find(group.begin(), group.end(), id) == group.end()) group.push_back(id);
+        }
+        const BodyTransform rt = physics.bodyTransform(scene.object(std::size_t(ref)).physId);
+        const chrono::ChVector3d refPos(rt.px, rt.py, rt.pz);
+        const chrono::ChQuaternion<> refRot(rt.qw, rt.qx, rt.qy, rt.qz);
+        const chrono::ChVector3d target(j.pos.x, j.pos.y, j.pos.z);
+        const chrono::ChQuaternion<> targetRot(j.quat[0], j.quat[1], j.quat[2], j.quat[3]);
+        const chrono::ChQuaternion<> d = targetRot * refRot.GetConjugate();
+        struct Moved {
+            std::size_t phys;
+            chrono::ChVector3d pos, v, w;
+            chrono::ChQuaternion<> rot;
+            bool fixed;
+        };
+        std::vector<Moved> moved;
+        for (const int id : group) {
+            const std::size_t phys = scene.object(std::size_t(id)).physId;
+            const BodyTransform t = physics.bodyTransform(phys);
+            Moved m;
+            m.phys = phys;
+            m.pos = target + d.Rotate(chrono::ChVector3d(t.px, t.py, t.pz) - refPos);
+            m.rot = d * chrono::ChQuaternion<>(t.qw, t.qx, t.qy, t.qz);
+            m.rot.Normalize();
+            m.v = d.Rotate(physics.bodyVelocity(phys));
+            m.w = d.Rotate(physics.bodyAngularVelocity(phys));
+            m.fixed = physics.bodyFixed(phys);
+            moved.push_back(m);
+        }
+        for (const Moved& m : moved) {
+            physics.placeBody(m.phys, m.pos, m.rot);
+            if (!m.fixed) physics.setBodyVelocity(m.phys, m.v, m.w);
+        }
+        LOGI("control", "jump at t=%.4f: %zu bodies moved with \"%s\"", time_, moved.size(),
+             j.ref.c_str());
     }
 }
 

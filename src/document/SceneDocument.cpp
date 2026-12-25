@@ -2524,7 +2524,7 @@ xml::Element toXml(const SceneDocument& doc) {
 
     // 制御器。持っているときだけ書く（無い文書を太らせない）。
     if (!doc.controllers.empty() || !doc.params.empty() || !doc.charts.empty() ||
-        !doc.tables.empty() || !doc.transmissions.empty()) {
+        !doc.tables.empty() || !doc.transmissions.empty() || !doc.jumps.empty()) {
         xml::Element ctl("control");
         for (const auto& c : doc.controllers) {
             xml::Element e("controller");
@@ -2568,6 +2568,16 @@ xml::Element toXml(const SceneDocument& doc) {
         }
         for (const auto& t : doc.transmissions) {
             ctl.append(wizengine::transmission::transmissionElement(t));
+        }
+        for (const auto& j : doc.jumps) {
+            xml::Element e("jump");
+            e.setNumber("time", j.time);
+            e.set("ref", j.ref);
+            if (!j.bodies.empty()) e.set("bodies", j.bodies);
+            setVec3(e, "pos", j.pos);
+            e.set("quat", xml::formatNumber(j.quat[0]) + " " + xml::formatNumber(j.quat[1]) + " " +
+                              xml::formatNumber(j.quat[2]) + " " + xml::formatNumber(j.quat[3]));
+            ctl.append(std::move(e));
         }
         root.append(std::move(ctl));
     }
@@ -3062,7 +3072,7 @@ SceneDocument fromXml(const xml::Element& root,
     // 制御器。参照する計算式が <asset> に無いものは残す（警告だけ）: 式を
     // 後から足せば動き出す。センサ名の検査は実行時（ControlComponent）。
     if (const xml::Element* ctl = root.first("control")) {
-        warnUnknownChildren(*ctl, {"controller", "param", "chart", "table", "transmission"},
+        warnUnknownChildren(*ctl, {"controller", "param", "chart", "table", "transmission", "jump"},
                             "<control>", warn);
         for (const xml::Element* e : ctl->all("controller")) {
             ControllerDesc c;
@@ -3182,6 +3192,30 @@ SceneDocument fromXml(const xml::Element& root,
                 continue;
             }
             doc.transmissions.push_back(std::move(t));
+        }
+        for (const xml::Element* e : ctl->all("jump")) {
+            JumpDesc j;
+            j.time = e->number("time", j.time);
+            j.ref = e->attr("ref");
+            j.bodies = e->attr("bodies");
+            j.pos = getVec3(*e, "pos", j.pos);
+            double q[4] = {1.0, 0.0, 0.0, 0.0};
+            const std::size_t got = e->numbers("quat", q, 4);
+            const double n = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+            if (e->has("quat") && (got < 4 || !(n > 1e-12) || !std::isfinite(n))) {
+                warn("<jump ref=\"" + j.ref + "\">: quat must be 4 numbers (w x y z) - using identity");
+            } else if (got >= 4) {
+                for (int k = 0; k < 4; ++k) j.quat[k] = q[k] / n;
+            }
+            if (j.ref.empty()) {
+                warn("<jump>: ref (the body that gets the new pose) is required - ignored");
+                continue;
+            }
+            if (!(j.time >= 0.0) || !std::isfinite(j.time)) {
+                warn("<jump ref=\"" + j.ref + "\">: time must be >= 0 - using 0");
+                j.time = 0.0;
+            }
+            doc.jumps.push_back(std::move(j));
         }
     }
 

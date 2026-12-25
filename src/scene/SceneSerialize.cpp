@@ -796,6 +796,7 @@ ed::SceneDocument Scene::document() {
     doc.charts = editor_.charts();
     doc.tables = editor_.tables();
     doc.transmissions = editor_.transmissions();
+    doc.jumps = editor_.jumps();
     return doc;
 }
 
@@ -927,6 +928,7 @@ void Scene::loadDocument(const ed::SceneDocument& doc, bool keepSameTerrain) {
     editor_.setCharts(doc.charts);
     editor_.setTables(doc.tables);
     editor_.setTransmissions(doc.transmissions);
+    editor_.setJumps(doc.jumps);
     editor_.setPrefabEditObject(-1);
     editor_.setNodeBeamEditObject(-1);
     for (const auto& bIn : doc.bodies) createObject(ed::clampBody(bIn));

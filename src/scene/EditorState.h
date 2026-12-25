@@ -359,6 +359,10 @@ public:
     std::vector<wizengine::transmission::AtDesc> transmissions() const;
     void setTransmissions(std::vector<wizengine::transmission::AtDesc> list);
     std::uint64_t transmissionVersion() const { return transmissionVersion_.load(); }
+    // 組ごとの置き直し（文書の <jump>）。書くのは物理スレッド（読込・XML の適用）、読むのは
+    // 物理スレッド（ControlComponent が走行の始めに取る）。
+    std::vector<wizengine::editor::JumpDesc> jumps() const;
+    void setJumps(std::vector<wizengine::editor::JumpDesc> list);
 
     // ---- プレハブ（見た目の部品の集合）------------------------------------
     // イベント・計算式と同じ流儀のアセット。部品は番号で参照する（軸と同じ）。
@@ -533,6 +537,7 @@ private:
     std::atomic<std::uint64_t> tableVersion_{0};
     std::vector<wizengine::transmission::AtDesc> transmissions_;
     std::atomic<std::uint64_t> transmissionVersion_{0};
+    std::vector<wizengine::editor::JumpDesc> jumps_;
     // プレハブ（mutex_ の下）。
     std::vector<wizengine::editor::PrefabDesc> prefabs_;
     std::atomic<std::uint64_t> prefabVersion_{0};

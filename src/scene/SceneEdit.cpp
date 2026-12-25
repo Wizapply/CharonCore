@@ -1878,6 +1878,7 @@ void Scene::applyEditorOp(const EditorState::Op& op) {
         editor_.setCharts({});
         editor_.setTables({});
         editor_.setTransmissions({});
+        editor_.setJumps({});
         editor_.setPrefabAssets({});
         editor_.setNodeBeamAssets({});
         ui_.clear();  // UI（Canvas・共用 UI・フォント）もシーンの一部

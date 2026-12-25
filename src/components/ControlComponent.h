@@ -274,6 +274,10 @@ private:
     std::map<std::string, RayState> rays_;
     double readRay(Scene& scene, const std::string& name, const std::string& qty);
     double time_ = 0.0;  // シミュレート開始からの時間（time センサ）
+    // 組ごとの置き直し（文書の <jump>）。走行の始めに取り、行ったものに印を付ける。
+    std::vector<wizengine::editor::JumpDesc> jumps_;
+    std::vector<char> jumpDone_;
+    void applyJumps(Scene& scene);
     // ジョイントの相対運動の基準（文書のジョイント番号 → 開始時の姿勢）。
     std::map<int, wizengine::control::JointMeasure> joints_;
     std::vector<std::pair<int, int>> jointEnds_;  // 文書のジョイント番号 → (bodyA, bodyB)
