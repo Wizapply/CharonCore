@@ -52,22 +52,39 @@
   デバッガ API で起動する小さな見張りの下で回す（cdb が無い環境。`build-dbg/crashhunt/` の
   `catcher.cpp`・`hunt.sh`・`symb.cpp`。ビルドフォルダは版管理の外）。
 
+- **番号 → 値を覚えるキャッシュは、世代か「今の値との比較」で無効にする**: 制御器の `param:` / `var:` の
+  置き場（`Binding::slot`。`params_` / `vars_` を空にする所で `paramsEpoch_` / `varsEpoch_` を必ず進める）、
+  イベントの実体の実行状態（`GraphRuntime::Instance::state`。`state` を空にするのは `resetGraphRuntime`
+  だけで、`instances` も一緒に空にする）、プレハブのキー（毎フレーム今の設計値と比べ、違うときだけ
+  文字列を組む）。センサ用の `bodyState` の覚えは 1 つの制御器のセンサを読む間だけ（出力を当てる前に捨てる）。
+- **ジョイント / ケーブルの一覧は版で写す**（`EditorState::jointsIfChanged` / `cablesIfChanged`）。一覧を
+  書き換える口（set / add / remove の 6 つ）の中で版を進める。口を足したら版も進める。
+- **`/scene` の節のうち一覧（objects）を読まないものはロックの外で組む**（audio・events・library・prefabs の
+  タイル・formulas）。main が足す項目は `hierarchyJson` の `extend` で（文字列を解析し直さない）。
+  キーの並びは変わりうる（`"ui"` は末尾）ので、比べるときは解析して比べる。
+- **線バッチは使っている席だけ送る**（`LineBatch::uploaded` / `filled`。最初の 1 回だけ全席）。粒子・水面・
+  液体の頂点は転送に渡す領域へ直接組む（`adoptToDescriptor`）。
+- **`WebRtcStreamer::pushFrame` の確保と写しは `pipelineMutex_` の外**。前後で同じ判定
+  （`acceptsFrameLocked`）をし、写している間に回線が変わったらその絵は捨てる。
+- **使わないスプラットのビューの描画先は 10 秒で返す**（`releaseIdleViews`。また使うときに作り直す）。
+- **車輪のレイの相手の姿勢は、車両 1 台の `model.step` の直前に 1 回集める**（`rayTargets_`。ステップを
+  またいで使わない。前の車両が当てた力の後の状態を読む時点は従来どおり）。
+- **ボディを休ませるときは `StaticPairs` から先に外す**（`onBodyCollisionRemoving`。Bullet 側の実体が解放され、
+  同じアドレスを使い回した別のボディが固定物と見なされて床をすり抜けうる）。
+- **gltfio の TextureProvider は呼び出し側が壊す**（ResourceLoader の後。`unique_ptr` を先に宣言する）。
+- **外から来る大きさに上限を置く**: HTTP の応答（`HttpOptions::maxResponseBytes` = 32 MiB）、フォントの字の箱
+  （置き場より大きい字は豆腐）、WAV の float への展開（`makeClip` が使う長さまで）。
+
 ## 直していない候補（効果か手間の見積もりが要るもの）
 
-- `/scene` の組み立てのうち一覧を読まない節（audio・formulas・events・library）をロックの外へ。
-  main の「文字列 → 解析 → 足す → 文字列」の二重処理（`hierarchyJson` が json を返す口を足す）。
-- `snapshot` の毎ステップの下書き（poses / soft / hidden / cables）をメンバにして使い回す。
-- `applyToRenderer` が毎フレーム写すジョイント / ケーブルの一覧を版で持つ。
-- `runEventGraph` の毎ステップの数え直し（`wantContacts`・実体ごとの文字列キーの検索）。
-- 車輪のレイ 1 本ごとに全オブジェクトの姿勢を引き直す（`VehicleComponent` の `GroundQuery`）。
-- 制御器の `applyOutputs` の map 3 つ、センサ 1 量ごとの `bodyState`、`param:` / `var:` の文字列引き。
-- 描画へ渡す車輪 / ノードの写しをサブステップごとに作っている（パスの終わりだけでよい）。
-- `PrefabComponent::onRender` の毎フレームのキーの組み立て。
-- 粒子・水面・液体の頂点の二重コピー、`setLineBatch` の全容量の転送。
-- スプラットが見えなくなったビューの描画先（1080p で 1 ビュー約 41 MB）を返す。
-- `pushFrame` の 8 MB の確保とコピーを `pipelineMutex_` の外へ。
-- Core で固定のボディを休ませるとき `StaticPairs` に知らせていない（要確認）。
+- 描画へ渡す車輪 / ノードの写しをパスの終わりだけにする: 補間しないフレーム（Reset・置き直しの直後）は
+  RENDER がパスの途中の値も読むので、ワールド座標の粒子が車体とずれる。入れ物の使い回しだけ済み。
+- `runEventGraph` の接触の map / set（`byPhys`・`now`・`next`・`active`）: 同じ physId が重なったときの
+  後勝ちなど、順序を保ったまま置き換えられるか未確認。
+- 固定のボディを休ませてから戻したとき、`StaticPairs` の固定物の集合へ入れ直していない（固定どうしの
+  狭域判定が走り続けるだけ。入れ直すとペアの並びが変わり、反復ソルバの結果がビット単位で動きうる）。
+- 休ませている間に `setBodyFixed(id, false)` が来ると、当たり判定の無いまま動くボディになる（直すと挙動が変わる）。
 - ジョイントの軸を正規化せずに使う所がある（`axis="0 0 2"` のような文書の結果が変わるので未着手）。
-- glTF の TextureProvider 3 個を delete していない（gltfio の所有権の約束を確かめてから）。
-- LLM / Meshy の応答の大きさの上限、細工したフォントの字の大きさの検査、WAV の全量展開。
-- `Powertrain::tick` / `AtDriveline::apply` / 三角メッシュの浮力の毎回の vector。
+- `AudioClipCache::load` がファイル全体を読む（上限を足すと長い正常なファイルを断ることになる）。
+- ソフトタイヤの `softMesh`（RENDER と共有する `shared_ptr`）の毎ステップの確保。
+- `VideoStreamer::pushFrame` の確保とコピー（ロックは持っていないので、外へ出すものは無い）。

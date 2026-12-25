@@ -86,6 +86,8 @@ public:
     std::size_t wheelCount() const { return wheels_.size(); }
     std::vector<WheelPose> wheelPoses(const ChassisState& chassis) const;
     std::vector<WheelLocalPose> wheelLocalPoses() const;
+    // 同じ中身を out へ詰め直す（前の中身は捨てる。毎ステップ呼ぶ側が入れ物を使い回す）。
+    void wheelLocalPoses(std::vector<WheelLocalPose>& out) const;
     // 設計値だけから（走らせる前・エディタ中の表示用）。静的な沈み込みを
     // 車体質量から見積もって drop に入れる。
     static std::vector<WheelLocalPose> designWheelPoses(const VehicleDesc& desc,

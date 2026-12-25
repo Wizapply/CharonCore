@@ -1057,6 +1057,12 @@ private:
         filament::MaterialInstance* mi = nullptr;
         std::vector<BatchShape> current;  // 直近に送った内容
         std::size_t capacity = 0;         // 線分の席の数
+        // 頂点バッファのうち「面積 0 でない線分が入っているかもしれない」先頭の席の数。
+        // これより後ろの席は全部 1 点に潰してある（前に送った埋め草）ので、次の転送は
+        // max(今回の数, uploaded) 席ぶんだけでよい。filled = 最初の全席の転送を済ませたか
+        // （作った直後の頂点バッファは未初期化なので、1 回目は全席を送る）。
+        std::size_t uploaded = 0;
+        bool filled = false;
         bool inScene = false;
     };
     std::vector<LineBatch> lineBatches_;

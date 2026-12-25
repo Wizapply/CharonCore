@@ -729,20 +729,41 @@ void WebRtcStreamer::setStreamFormat(int width, int height, int fps,
          width, height, fps, bitrateBps / 1e6);
 }
 
-void WebRtcStreamer::pushFrame(const uint8_t* rgba, std::size_t size) {
-    std::lock_guard<std::mutex> lk(pipelineMutex_);
-    if (!appsrc_) return;  // no active session yet
+// 今の回線がこの大きさの絵を受け取れるか（pipelineMutex_ を持って呼ぶ）。
+bool WebRtcStreamer::acceptsFrameLocked(std::size_t size) {
+    if (!appsrc_) return false;  // no active session yet
     // 大きさが今の回線（caps）と合わない絵は捨てる: 大きさを変えている途中は前の
     // 大きさの絵が、解像度を変えて再接続を頼んだ後は読み込み直しまで新しい大きさの
     // 絵が届く。合わない絵を caps の決まった appsrc へ入れると、足りない部分が
     // でたらめな値になり砂嵐に見える。
-    if (size != std::size_t(sessionWidth_) * std::size_t(sessionHeight_) * 4) return;
+    if (size != std::size_t(sessionWidth_) * std::size_t(sessionHeight_) * 4) return false;
     // 下流（エンコーダ・シンク）が詰まっている間は絵を捨てる。appsrc には上限が無く、
     // 止まったパイプラインへ押し込み続けると 1080p で毎秒数百 MB 溜まる。流れている間は
     // 1〜2 枚しか溜まらないので、ふだんは何も捨てない。
-    if (gst_app_src_get_current_level_bytes(GST_APP_SRC(appsrc_)) > 4 * guint64(size)) return;
+    if (gst_app_src_get_current_level_bytes(GST_APP_SRC(appsrc_)) > 4 * guint64(size)) return false;
+    return true;
+}
+
+void WebRtcStreamer::pushFrame(const uint8_t* rgba, std::size_t size) {
+    // 1 フレームぶん（1080p で 8 MB）の確保と写しはロックの外でやる。ロックの中に置くと、
+    // その間じゅう交渉（/whep）・回線の作り直し・音の押し込み（pushAudio）が待つ。
+    // 先に「受け取れるか」だけをロックの中で確かめる（視聴者がいない間は確保もしない）。
+    {
+        std::lock_guard<std::mutex> lk(pipelineMutex_);
+        if (!acceptsFrameLocked(size)) return;
+    }
     GstBuffer* buffer = gst_buffer_new_allocate(nullptr, size, nullptr);
+    if (!buffer) return;
     gst_buffer_fill(buffer, 0, rgba, size);
+
+    std::lock_guard<std::mutex> lk(pipelineMutex_);
+    // 写している間に回線が畳まれた・作り直されたかもしれないので、同じ条件を確かめ直す
+    // （大きさは引数の size 1 つで一貫。合わなくなっていたらこの絵は捨てる）。
+    if (!acceptsFrameLocked(size)) {
+        gst_buffer_unref(buffer);
+        return;
+    }
+    // push_buffer takes ownership of the buffer.
     gst_app_src_push_buffer(GST_APP_SRC(appsrc_), buffer);
 
     // A session's first keyframe is produced before the DTLS/ICE handshake

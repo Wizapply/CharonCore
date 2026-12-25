@@ -64,6 +64,26 @@ void PrefabComponent::release(Scene& scene, Instance& inst) {
     inst.key.clear();
 }
 
+bool PrefabComponent::keyInputsMatch(const KeyMemo& memo, int kind, const ed::BodyDesc& desc,
+                                     std::uint64_t version, bool showHidden) {
+    // キーに入る値を全部比べる（種類によっては使わない値も比べる = 余計に組み直すだけで、
+    // 組み直し漏れは起きない）。
+    if (memo.kind == 0 || memo.kind != kind || memo.version != version ||
+        memo.hasVehicle != desc.hasVehicle || memo.showHidden != showHidden ||
+        memo.prefab != desc.prefab || memo.wheels.size() != desc.vehicle.wheels.size()) {
+        return false;
+    }
+    for (std::size_t k = 0; k < memo.wheels.size(); ++k) {
+        const KeyWheel& m = memo.wheels[k];
+        const auto& w = desc.vehicle.wheels[k];
+        if (m.radius != w.tire.radius || m.width != w.tire.width || m.soft != w.tire.soft ||
+            m.segments != w.tire.segments || m.rows != w.tire.rows || m.name != w.name) {
+            return false;
+        }
+    }
+    return true;
+}
+
 void PrefabComponent::onRender(Scene& scene) {
     using filament::math::float3;
     using filament::math::mat4f;
@@ -101,31 +121,17 @@ void PrefabComponent::onRender(Scene& scene) {
         // どのプレハブを描くか。
         const ed::PrefabDesc* prefab = nullptr;
         ed::PrefabDesc builtin;
-        std::string key;
+        int keyKind = 0;  // 1 = アセット、2 = 組み込みの車輪（KeyMemo::kind）
         if (!desc.prefab.empty()) {
             for (const auto& p : cache_) {
                 if (p.name == desc.prefab) prefab = &p;
             }
-            if (prefab) key = "asset:" + desc.prefab + "#" + std::to_string(ver);
+            if (prefab) keyKind = 1;
         } else if (desc.hasVehicle) {
             // プレハブを付けていない車両は車輪（タイヤの円柱）だけを描く。
             builtin = ed::vehicleWheelPrefab(desc);
             prefab = &builtin;
-            // 軸数・タイヤの大きさが変わったら作り直す（部品の数・寸法が変わる）。
-            key = "wheels:" + std::to_string(desc.vehicle.wheels.size());
-            for (const auto& w : desc.vehicle.wheels) {
-                key += ";" + w.name + "=" + std::to_string(w.tire.radius) + "/" +
-                       std::to_string(w.tire.width);
-            }
-        }
-        // ソフトタイヤの有無と分割はスロットの種類（円柱 / 変形メッシュ）を
-        // 決めるので、どちらのプレハブでもキーに含める。
-        if (prefab && desc.hasVehicle) {
-            for (const auto& w : desc.vehicle.wheels) {
-                key += ";" + w.name + (w.tire.soft ? ":soft" + std::to_string(w.tire.segments) +
-                                                         "x" + std::to_string(w.tire.rows)
-                                                   : ":rigid");
-            }
+            keyKind = 2;
         }
         auto it = instances_.find(i);
         if (!prefab) {
@@ -138,12 +144,57 @@ void PrefabComponent::onRender(Scene& scene) {
         // 見えない部品（visible="false"）は、このオブジェクトのプレハブを編集して
         // いる間だけ描く（選んで動かせるように）。切り替わったら作り直す。
         const bool showHidden = ed_.prefabEditObject() == int(i);
-        if (showHidden) key += ";edit";
         BodyTransform pose;
         if (!scene.latestPose(i, pose)) continue;  // 置いた直後のフレーム
 
         if (it == instances_.end()) it = instances_.emplace(i, Instance{}).first;
         Instance& inst = it->second;
+        // キー（何を描くか）は入力が前のフレームと同じなら組み直さない（数値の文字列化と
+        // 連結は毎フレームやるには重い）。入力は今の値と直接比べる。
+        if (!keyInputsMatch(inst.memo, keyKind, desc, ver, showHidden)) {
+            std::string key;
+            if (keyKind == 1) {
+                key = "asset:" + desc.prefab + "#" + std::to_string(ver);
+            } else {
+                // 軸数・タイヤの大きさが変わったら作り直す（部品の数・寸法が変わる）。
+                key = "wheels:" + std::to_string(desc.vehicle.wheels.size());
+                for (const auto& w : desc.vehicle.wheels) {
+                    key += ";" + w.name + "=" + std::to_string(w.tire.radius) + "/" +
+                           std::to_string(w.tire.width);
+                }
+            }
+            // ソフトタイヤの有無と分割はスロットの種類（円柱 / 変形メッシュ）を
+            // 決めるので、どちらのプレハブでもキーに含める。
+            if (desc.hasVehicle) {
+                for (const auto& w : desc.vehicle.wheels) {
+                    key += ";" + w.name +
+                           (w.tire.soft ? ":soft" + std::to_string(w.tire.segments) + "x" +
+                                              std::to_string(w.tire.rows)
+                                        : ":rigid");
+                }
+            }
+            // 見えない部品を描くか（編集中だけ）が切り替わったら作り直す。
+            if (showHidden) key += ";edit";
+            inst.wantKey = std::move(key);
+            KeyMemo& m = inst.memo;
+            m.kind = keyKind;
+            m.prefab = desc.prefab;
+            m.version = ver;
+            m.hasVehicle = desc.hasVehicle;
+            m.showHidden = showHidden;
+            m.wheels.clear();
+            for (const auto& w : desc.vehicle.wheels) {
+                KeyWheel kw;
+                kw.name = w.name;
+                kw.radius = w.tire.radius;
+                kw.width = w.tire.width;
+                kw.soft = w.tire.soft;
+                kw.segments = w.tire.segments;
+                kw.rows = w.tire.rows;
+                m.wheels.push_back(std::move(kw));
+            }
+        }
+        const std::string& key = inst.wantKey;
         if (inst.key != key) {
             release(scene, inst);
             for (const ed::PartDesc& p : prefab->parts) {

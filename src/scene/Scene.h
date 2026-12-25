@@ -669,7 +669,11 @@ public:
     // cameras (with colours and who selected what), the lights, the objects,
     // and - new with the editor - the mode, the joints and the sim settings.
     // Called from the HTTP thread.
-    std::string hierarchyJson(std::size_t cameraIndex);
+    // extend（あれば）: 文字列へ書き出す直前に、一覧のロックの外で呼ぶ。呼び手が自分の項目
+    // （paths / busy / ai / control など）を足す口 = 書き出した文字列を解析し直さずに済む。
+    // "ui" は足さない（最後に書き出し済みの文字列を差し込む）。
+    std::string hierarchyJson(std::size_t cameraIndex,
+                              const std::function<void(nlohmann::json&)>& extend = {});
 
     void build();
 
@@ -1741,8 +1745,21 @@ private:
     // 空）。latestPoses_ と同じく snapshot() が書き、RENDER スレッドが
     // 表面メッシュを組むのに読む。poseMutex_ の下。
     std::vector<std::vector<float>> latestSoft_;
+    // snapshot() の下書き（物理スレッド専用。ロックの外で組み、poseMutex_ の下で
+    // latest* と swap する = 手元に残るのは 1 つ前の公開ぶんで、次の回に全部書き直す）。
+    std::vector<BodyTransform> snapPoses_;
+    std::vector<std::uint8_t> snapHidden_;
+    std::vector<std::vector<float>> snapSoft_;
+    std::vector<std::vector<float>> snapCables_;
+    std::vector<double> snapTension_;
     // RENDER スレッド専用の作業領域（毎フレームの再確保を避ける）。
     std::vector<float> softVerts_, softNormals_;
+    // 描画が読むジョイント / ケーブルの設計値の写し（applyToRenderer の線・syncCables）。
+    // 一覧の版が変わったフレームだけ写し直す（EditorState::jointsIfChanged）。RENDER 専用。
+    std::vector<wizengine::editor::JointDesc> renderJoints_;
+    std::vector<wizengine::editor::CableDesc> renderCableDescs_;
+    std::uint64_t renderJointsVersion_ = 0;
+    std::uint64_t renderCablesVersion_ = 0;
     // 画面のフェード（シーンの切り替えの暗転）。色はリニア、level = 濃さ 0..1。物理が
     // snapshot のたびにそのステップの暗さを latestFade_ へ書き（poseMutex_ の下）、姿勢と
     // 同じフレームに載せて描画が同じ α で補間する = 暗さが描いた姿勢と揃い、切り替えの
@@ -1872,11 +1889,20 @@ private:
         std::vector<wizengine::editor::EventAssetDesc> assets;
         // 実行の単位 =「付いているアセット 1 個」。同じアセットを複数の
         // オブジェクトに付ければ、その数だけ実体ができる。
+        struct InstanceState;
         struct Instance {
             std::size_t asset = 0;  // assets の位置
             int owner = -1;         // オブジェクト番号（-1 = ワールド）
+            // 実行状態（下の state の要素）を引いた先。最初に走らせたときに覚える
+            // （毎ステップ文字列のキーで引き直さない）。instances を作り直すと消える。
+            // state を空にするときは instances も必ず空にする（resetGraphRuntime）。
+            InstanceState* state = nullptr;
         };
         std::vector<Instance> instances;
+        // 付いているアセットが OnCollision / OnGrab を使っているか（rebuildGraphInstances が
+        // 一覧を作り直したときに数える。接触の走査と掴みの計算はこれが立つときだけ）。
+        bool wantContacts = false;
+        bool wantGrabs = false;
         // 実体ごとの実行状態。キーは（アセット名, owner）で、一覧を作り
         // 直しても残る - 編集のたびにタイマーが振り出しに戻らないように、
         // 位置ではなく名前で引く（ノードを id で引くのと同じ理由）。

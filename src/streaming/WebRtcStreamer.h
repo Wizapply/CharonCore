@@ -99,6 +99,9 @@ private:
     void buildPipeline(int payloadType, const std::string& h264ProfileLevelId,
                        int audioPayloadType);
     void teardownPipeline();  // stop and free the current pipeline
+    // 今の回線がこの大きさ（バイト数）の絵を受け取れるか: 回線がある・caps の大きさと合う・
+    // appsrc に溜まり過ぎていない。pipelineMutex_ を持って呼ぶ（pushFrame）。
+    bool acceptsFrameLocked(std::size_t size);
 
     // 次の回線の大きさ（setStreamFormat が書く。buildPipeline が caps に使う）。
     // /stats（HTTP スレッド）がロック無しで読むので atomic。

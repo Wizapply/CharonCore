@@ -34,6 +34,17 @@ constexpr std::size_t kMaxRows = 50000;
 ctl::Vec3 toVec(const chrono::ChVector3d& v) { return ctl::Vec3{v.x(), v.y(), v.z()}; }
 chrono::ChVector3d toChrono(const ctl::Vec3& v) { return chrono::ChVector3d(v.x, v.y, v.z); }
 
+// 番号 → 値の小さな表（番号の昇順に並べた vector）から引く。無ければ既定値の要素を足す
+// = std::map の operator[] と同じ。先頭から歩けば番号の昇順（std::map と同じ並び）。
+// 返した参照は、同じ表へ次に足すまで有効。
+template <class T>
+T& slotFor(std::vector<std::pair<int, T>>& table, int key) {
+    auto it = std::lower_bound(table.begin(), table.end(), key,
+                               [](const std::pair<int, T>& e, int k) { return e.first < k; });
+    if (it == table.end() || it->first != key) it = table.insert(it, std::make_pair(key, T{}));
+    return it->second;
+}
+
 const char* sourceName(ctl::Source s) {
     switch (s) {
         case ctl::Source::Time: return "time";
@@ -188,6 +199,7 @@ void ControlComponent::onEditorStep(Scene& scene, double dt) {
     trans_.clear();
     transVersion_ = ~std::uint64_t(0);
     vars_.clear();
+    ++varsEpoch_;  // 結び付きが覚えている置き場（Binding::slot）を無効にする
     asserts_.clear();
     keys_.clear();
     uiClicks_.clear();
@@ -213,6 +225,7 @@ void ControlComponent::onPhysicsStep(Scene& scene, double dt) {
         trans_.clear();
         transVersion_ = ~std::uint64_t(0);
         vars_.clear();
+        ++varsEpoch_;  // 結び付きが覚えている置き場（Binding::slot）を無効にする
         asserts_.clear();
         keys_.clear();
         uiClicks_.clear();
@@ -250,6 +263,7 @@ void ControlComponent::onPhysicsStep(Scene& scene, double dt) {
     if (pv != paramVersion_) {
         paramVersion_ = pv;
         params_.clear();
+        ++paramsEpoch_;  // 結び付きが覚えている置き場（Binding::slot）を無効にする
         for (const auto& p : scene.editor().params()) params_[p.name] = p.value;
     }
     // AT: 設計値が変わったら作り直す。制御器の結び付き（AT の番号）も変わるので、
@@ -365,9 +379,14 @@ void ControlComponent::onPhysicsStep(Scene& scene, double dt) {
             // 評価の dt は前回の評価からの実際の経過（周期が物理の dt の倍数で
             // なくても積分が合う）。最初の 1 回は名目の周期。
             const double execDt = rt.ran ? rt.sinceRun : (period > 0.0 ? period : dt);
+            // 同じ物の姿勢・速度は、この制御器のセンサを読む間に 1 回だけ物理から取る
+            // （sensorBodyState）。この間は誰も物理を書かないので、量ごとに取り直した
+            // ときと同じ値。出力を当てる（applyOutputs が力・速度を書く）前に必ず捨てる。
+            sensorBodies_.clear();
             for (std::size_t i = 0; i < rt.ins.size(); ++i) {
                 rt.inVals[i] = rt.ins[i].ok ? readSensor(scene, rt.ins[i]) : 0.0;
             }
+            sensorBodies_.clear();
             std::vector<double>& out = rt.outScratch;
             out.assign(rt.outVals.size(), 0.0);
             if (rt.instance->eval(rt.inVals.data(), out.data(), execDt)) {
@@ -991,11 +1010,23 @@ ctl::BodyState ControlComponent::bodyState(Scene& scene, int object) {
     return s;
 }
 
+// センサを読む間だけの bodyState の覚え（onPhysicsStep が制御器ごとに、読む前と読んだ後に
+// 空にする）。値で返す（覚えが伸びると中の参照は動く）。
+ctl::BodyState ControlComponent::sensorBodyState(Scene& scene, int object) {
+    for (const auto& kv : sensorBodies_) {
+        if (kv.first == object) return kv.second;
+    }
+    const ctl::BodyState s = bodyState(scene, object);
+    sensorBodies_.emplace_back(object, s);
+    return s;
+}
+
 double ControlComponent::readSensor(Scene& scene, const Binding& b) {
     const ctl::SignalRef& r = b.ref;
     switch (r.source) {
         case ctl::Source::Time: return time_;
-        case ctl::Source::Body: return ctl::bodyQuantity(r.quantity, bodyState(scene, b.object));
+        case ctl::Source::Body:
+            return ctl::bodyQuantity(r.quantity, sensorBodyState(scene, b.object));
         case ctl::Source::Joint: {
             if (r.quantity == ctl::Quantity::Force || r.quantity == ctl::Quantity::Torque) {
                 if (!jointStatsFetched_) {
@@ -1017,8 +1048,8 @@ double ControlComponent::readSensor(Scene& scene, const Binding& b) {
                 if (m == joints_.end() || std::size_t(b.joint) >= jointEnds_.size()) return 0.0;
                 const auto& ends = jointEnds_[std::size_t(b.joint)];
                 res = jointResults_
-                          .emplace(b.joint, m->second.measure(bodyState(scene, ends.first),
-                                                              bodyState(scene, ends.second)))
+                          .emplace(b.joint, m->second.measure(sensorBodyState(scene, ends.first),
+                                                              sensorBodyState(scene, ends.second)))
                           .first;
             }
             switch (r.quantity) {
@@ -1049,12 +1080,22 @@ double ControlComponent::readSensor(Scene& scene, const Binding& b) {
         case ctl::Source::Emitter: return 0.0;
         case ctl::Source::Audio: return 0.0;
         case ctl::Source::Param: {
+            // 置き場を覚えていればそこから（毎回名前で引かない）。無い間は覚えない =
+            // 後から足されたら次に引いたときに見つかる。
+            if (b.slot && b.slotEpoch == paramsEpoch_) return *b.slot;
             const auto it = params_.find(r.target);
-            return it == params_.end() ? 0.0 : it->second;
+            if (it == params_.end()) return 0.0;
+            b.slot = &it->second;
+            b.slotEpoch = paramsEpoch_;
+            return it->second;
         }
         case ctl::Source::Var: {
+            if (b.slot && b.slotEpoch == varsEpoch_) return *b.slot;
             const auto it = vars_.find(r.target);
-            return it == vars_.end() ? 0.0 : it->second;
+            if (it == vars_.end()) return 0.0;
+            b.slot = &it->second;
+            b.slotEpoch = varsEpoch_;
+            return it->second;
         }
         case ctl::Source::Shm:
             return shm_ && b.shm >= 0 ? shm_->read(b.shm) : 0.0;
@@ -1146,21 +1187,18 @@ void ControlComponent::flushAudioWrites(Scene& scene) {
 
 void ControlComponent::applyOutputs(Scene& scene, Runtime& rt, double dt) {
     PhysicsWorld& physics = scene.physics();
-    struct Load {
-        ctl::Vec3 force, torque;
-    };
-    std::map<int, Load> loads;
-    // 速度の書き込み（body:<名前>.vx.. wz）。書いた成分だけ置き換える。
-    struct VelWrite {
-        bool has[6] = {false, false, false, false, false, false};
-        double v[6] = {0, 0, 0, 0, 0, 0};
-    };
-    std::map<int, VelWrite> velWrites;
-    struct Drive {
-        int mask = 0;
-        veh::VehicleInput in;
-    };
-    std::map<int, Drive> drives;
+    // 番号ごとの下書き（力・速度の書き込み・運転）。入れ物はメンバを使い回す（制御器ごと・
+    // ステップごとに map を 3 つ作らない）。番号の昇順に並べた表で、引き方（無ければ既定値で
+    // 足す）も歩く順（番号の昇順）も std::map と同じ。
+    using Load = OutLoad;
+    using VelWrite = OutVelWrite;  // 速度の書き込み（body:<名前>.vx.. wz）。書いた成分だけ置き換える。
+    using Drive = OutDrive;
+    std::vector<std::pair<int, Load>>& loads = outLoads_;
+    std::vector<std::pair<int, VelWrite>>& velWrites = outVelWrites_;
+    std::vector<std::pair<int, Drive>>& drives = outDrives_;
+    loads.clear();
+    velWrites.clear();
+    drives.clear();
     for (std::size_t i = 0; i < rt.outs.size(); ++i) {
         Binding& b = rt.outs[i];
         const double v = rt.outVals[i];
@@ -1193,7 +1231,7 @@ void ControlComponent::applyOutputs(Scene& scene, Runtime& rt, double dt) {
                 break;
             }
             case ctl::Source::Body: {
-                Load& l = loads[b.object];
+                Load& l = slotFor(loads, b.object);
                 // 姿勢はローカルの量（lfx.. ltz）のときだけ要る。ワールドの力・速度の
                 // 書き込みでは物理へ問い合わせない。
                 auto local = [&](double x, double y, double z) {
@@ -1217,7 +1255,7 @@ void ControlComponent::applyOutputs(Scene& scene, Runtime& rt, double dt) {
                     case ctl::Quantity::Wx: case ctl::Quantity::Wy: case ctl::Quantity::Wz: {
                         if (!std::isfinite(v)) break;
                         const int k = int(b.ref.quantity) - int(ctl::Quantity::Vx);
-                        VelWrite& w = velWrites[b.object];
+                        VelWrite& w = slotFor(velWrites, b.object);
                         w.has[k] = true;
                         w.v[k] = v;
                         break;
@@ -1273,8 +1311,13 @@ void ControlComponent::applyOutputs(Scene& scene, Runtime& rt, double dt) {
                 }
                 break;
             case ctl::Source::Var:
-                // 表へすぐ書く = 後の制御器が同じステップで読む。
-                vars_[b.ref.target] = v;
+                // 表へすぐ書く = 後の制御器が同じステップで読む。置き場は覚えておく
+                // （毎回名前で引かない。無ければここで足すのは vars_[名前] と同じ）。
+                if (!(b.slot && b.slotEpoch == varsEpoch_)) {
+                    b.slot = &vars_[b.ref.target];
+                    b.slotEpoch = varsEpoch_;
+                }
+                *b.slot = v;
                 break;
             case ctl::Source::Shm:
                 // 共有メモリへすぐ書く（var: と同じ）。値が変わったときだけ = 外の読み手は
@@ -1416,7 +1459,7 @@ void ControlComponent::applyOutputs(Scene& scene, Runtime& rt, double dt) {
                 paramWrites_[b.ref.target] = v;
                 break;
             case ctl::Source::Vehicle: {
-                Drive& d = drives[b.object];
+                Drive& d = slotFor(drives, b.object);
                 switch (b.ref.quantity) {
                     case ctl::Quantity::Throttle:
                         d.mask |= VehicleComponent::kDriveThrottle;

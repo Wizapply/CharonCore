@@ -214,15 +214,10 @@ void Powertrain::tick(double dt, const std::vector<double>& wheelOmega,
     // ---- 4. 変速機 → センターデフ → 軸デフ → 車輪 --------------------------
     const double outTorque = clutchTorque * r * desc_.gearbox.efficiency;
 
-    // 軸ごとの平均速度と慣性（センターデフのロックに使う）。
-    struct AxleAgg {
-        int axle = 0;
-        double omega = 0.0;
-        double inertia = 0.0;
-        int count = 0;
-        double torque = 0.0;
-    };
-    std::vector<AxleAgg> axles;
+    // 軸ごとの平均速度と慣性（センターデフのロックに使う）。入れ物はメンバを
+    // 使い回す（毎ティックの確保を避ける。中身は毎回作り直す）。
+    std::vector<AxleAgg>& axles = axles_;
+    axles.clear();
     for (int a : drivenGroups_) {
         AxleAgg agg;
         agg.axle = a;

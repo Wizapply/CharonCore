@@ -1454,16 +1454,22 @@ void Scene::buildRenderFrame() {
 }
 
 void Scene::snapshot(bool cut) {
-    std::vector<BodyTransform> poses;
+    // 下書きの入れ物はメンバを使い回す（毎ステップの確保を避ける）。下で公開側と
+    // swap するので、手元に残るのは 1 つ前に公開した中身 = **全部の要素を書き直す**
+    // （書かない要素は空 / 0 に戻す。作り立ての入れ物と同じ中身になる）。
+    std::vector<BodyTransform>& poses = snapPoses_;
+    poses.clear();
     poses.reserve(boxes_.size());
     // ソフトボディの粒子位置も一緒に。オブジェクト番号で引けるように
     // 全オブジェクトぶんの外側の配列を持つ（剛体のぶんは空のまま = 確保
     // しない）。
-    std::vector<std::vector<float>> soft(boxes_.size());
+    std::vector<std::vector<float>>& soft = snapSoft_;
+    soft.resize(boxes_.size());
     // 休ませた物（約束 v22）はシミュレート中だけ描かない（世界にいない物として見せる。
     // エディタでは置き場所を直せるよう描く）。
     const bool simulatingNow = editor_.mode() == ed::AppMode::Simulate;
-    std::vector<std::uint8_t> hidden(boxes_.size(), 0);
+    std::vector<std::uint8_t>& hidden = snapHidden_;
+    hidden.assign(boxes_.size(), 0);
     for (std::size_t i = 0; i < boxes_.size(); ++i) {
         const GameObject& obj = boxes_[i];
         // 消えたオブジェクトの physId は読まない: 系を作り直したあと
@@ -1471,21 +1477,31 @@ void Scene::snapshot(bool cut) {
         // 範囲を超えることがある（シーンを何度か読み込むと落ちた原因）。
         if (!obj.alive || obj.physId == GameObject::kInvalidId) {
             poses.push_back(BodyTransform{0, 0, 0, 1, 0, 0, 0});
+            soft[i].clear();  // 使い回しの残りを捨てる
             continue;
         }
         // ソフトボディの代表番号なら、粒子群に当てはめた剛体姿勢が返る。
         poses.push_back(physics_.bodyTransform(obj.physId));
         if (simulatingNow && !physics_.bodyEnabled(obj.physId)) hidden[i] = 1;
         if (obj.alive && obj.lattice) {
+            // 中身は softParticlePositions が空にしてから詰める。
             physics_.softParticlePositions(obj.physId, soft[i]);
+        } else {
+            soft[i].clear();  // 剛体のぶんは空（使い回しの残りを捨てる）
         }
     }
     // ケーブルの節点（シミュレート中だけ実体がある。無ければ空 = 描画側は
     // 設計値の直線を描く）。
-    std::vector<std::vector<float>> cables(cablePhysIds_.size());
-    std::vector<double> tension(cablePhysIds_.size(), 0.0);
+    std::vector<std::vector<float>>& cables = snapCables_;
+    cables.resize(cablePhysIds_.size());
+    std::vector<double>& tension = snapTension_;
+    tension.assign(cablePhysIds_.size(), 0.0);
     for (std::size_t i = 0; i < cablePhysIds_.size(); ++i) {
-        if (cablePhysIds_[i] == PhysicsWorld::kInvalidId) continue;
+        if (cablePhysIds_[i] == PhysicsWorld::kInvalidId) {
+            cables[i].clear();  // 使い回しの残りを捨てる
+            continue;
+        }
+        // 中身は cableNodePositions が空にしてから詰める。
         physics_.cableNodePositions(cablePhysIds_[i], cables[i]);
         tension[i] = physics_.cableTension(cablePhysIds_[i]);
     }
@@ -1825,7 +1841,9 @@ void Scene::runModalAnalysis() {
 void Scene::syncCables() {
     using filament::math::float3;
     using filament::math::mat4f;
-    const auto cables = editor_.cables();
+    // 設計値は一覧の版が変わったフレームだけ写す（毎フレームの写しを省く）。
+    editor_.cablesIfChanged(renderCablesVersion_, renderCableDescs_);
+    const std::vector<ed::CableDesc>& cables = renderCableDescs_;
     // このフレームに描く節点（buildRenderFrame が補間したもの）。
     const std::vector<std::vector<float>>& pts = renderCables_;
     auto release = [&](CableRender& r) {
@@ -2188,7 +2206,9 @@ void Scene::applyToRenderer() {
     // ---- ジョイントの線 --------------------------------------------------
     // エディタでは A→アンカー→B の 2 本（どこを軸にしたかが見える）、
     // シミュレート中は A→B の 1 本（拘束が今どこを結んでいるかが見える）。
-    const auto joints = editor_.joints();
+    // 設計値は一覧の版が変わったフレームだけ写す（毎フレームの写しを省く）。
+    editor_.jointsIfChanged(renderJointsVersion_, renderJoints_);
+    const std::vector<ed::JointDesc>& joints = renderJoints_;
     const bool editing = editor_.isEditor();
     const bool showJointLines = editor_.gizmo().jointLines;  // ⚙ の「ジョイント線」
     // 縄（rope）は点列の区間ごとに 1 本（2 本より多ければ後ろへ足す）。

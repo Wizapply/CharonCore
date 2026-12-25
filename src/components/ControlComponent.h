@@ -23,6 +23,7 @@
 #include "formula/LuaFormula.h"
 #include "components/AtDriveline.h"
 #include "fluid/Atmosphere.h"
+#include "vehicle/VehicleTypes.h"
 
 class VehicleComponent;
 class EffectsComponent;
@@ -148,6 +149,11 @@ private:
         std::string uiElement;  // ui: の要素の名前
         double lastApplied = 0.0;  // joint target: 前回渡した値（同じなら渡さない）
         bool applied = false;
+        // param: / var: の値の置き場（params_ / vars_ の要素）を引いた先と、引いたときの
+        // 表の世代（paramsEpoch_ / varsEpoch_）。世代が食い違う覚えは使わずに名前で引き直す
+        // （表を空にすると要素が消えるため。要素を足すだけなら置き場は動かない）。
+        mutable double* slot = nullptr;
+        mutable std::uint64_t slotEpoch = 0;
     };
     struct Runtime {
         // ノードの値の公開待ち（最後の評価の時刻。パスの終わりに publishProbe が出す）。
@@ -180,6 +186,24 @@ private:
     double readSensor(Scene& scene, const Binding& b);
     void applyOutputs(Scene& scene, Runtime& rt, double dt);
     wizengine::control::BodyState bodyState(Scene& scene, int object);
+    // センサ用: 同じ物の bodyState を、1 つの制御器のセンサを読む間は 1 回だけ取る。
+    wizengine::control::BodyState sensorBodyState(Scene& scene, int object);
+    std::vector<std::pair<int, wizengine::control::BodyState>> sensorBodies_;
+    // applyOutputs の下書き（番号の昇順の表。入れ物だけ使い回し、中身は呼ぶたびに空から）。
+    struct OutLoad {
+        wizengine::control::Vec3 force, torque;
+    };
+    struct OutVelWrite {
+        bool has[6] = {false, false, false, false, false, false};
+        double v[6] = {0, 0, 0, 0, 0, 0};
+    };
+    struct OutDrive {
+        int mask = 0;
+        wizengine::vehicle::VehicleInput in;
+    };
+    std::vector<std::pair<int, OutLoad>> outLoads_;
+    std::vector<std::pair<int, OutVelWrite>> outVelWrites_;
+    std::vector<std::pair<int, OutDrive>> outDrives_;
     void publishStatus();
     void rebuildTransmissions(Scene& scene);
     bool transmissionsStale(Scene& scene) const;
@@ -252,6 +276,10 @@ private:
     std::map<std::string, double> params_;
     std::map<std::string, double> paramWrites_;  // このステップに式が書いた param:
     std::map<std::string, double> vars_;         // 変数（var:<名前>）の表
+    // params_ / vars_ を空にするたびに進める（Binding::slot の覚えを無効にする）。
+    // **どちらかを clear / 代入する所を足したら、必ず対の世代も進める**。
+    std::uint64_t paramsEpoch_ = 1;
+    std::uint64_t varsEpoch_ = 1;
     // 検証（assert:<ラベル> / check:<ラベル>）の記録。開始・Reset で空。
     struct AssertRecord {
         bool stops = false;       // assert（一時停止する）

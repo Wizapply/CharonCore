@@ -302,10 +302,14 @@ void Renderer::setLineBatch(std::size_t index,
 
     // 余りは面積 0 の三角形で埋める。プリミティブ数を変えずに見た目だけ
     // 消せるので、ジオメトリを組み直す必要がない。
-    const std::size_t capacity = batch.capacity;
+    // 送るのは先頭の「今回の数と、前に中身を入れた数の大きいほう」の席だけ。それより
+    // 後ろは前の転送で 1 点に潰してあり（面積 0 = 何も描かない）、送り直しても絵は
+    // 変わらない。最初の 1 回だけは全席を送る（未初期化の頂点を描かせない）。
+    const std::size_t used = std::min(shapes.size(), batch.capacity);
+    const std::size_t capacity =
+        batch.filled ? std::min(batch.capacity, std::max(used, batch.uploaded)) : batch.capacity;
     const std::size_t vertexCount = capacity * kTubeVertices;
     auto* verts = new float3[vertexCount];
-    const std::size_t used = std::min(shapes.size(), capacity);
     for (std::size_t s = 0; s < used; ++s) {
         const BatchShape& shape = shapes[s];
         float3* out = verts + s * kTubeVertices;
@@ -333,6 +337,8 @@ void Renderer::setLineBatch(std::size_t index,
         VertexBuffer::BufferDescriptor(
             verts, sizeof(float3) * vertexCount,
             [](void* p, size_t, void*) { delete[] static_cast<float3*>(p); }));
+    batch.uploaded = used;
+    batch.filled = true;
 
     if (!batch.inScene) {
         scene_->addEntity(batch.entity);

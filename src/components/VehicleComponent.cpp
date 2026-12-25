@@ -46,6 +46,8 @@ void VehicleComponent::onObjectsCleared(Scene& scene) {
     (void)scene;
     models_.clear();
     controlDrive_.clear();
+    rayTargets_.clear();  // 一覧の中を指しているので捨てる（次のステップで集め直す）
+    visBuild_.clear();
     std::lock_guard<std::mutex> lk(visMutex_);
     visuals_.clear();
     visPrev_.clear();
@@ -127,7 +129,12 @@ void VehicleComponent::onPhysicsStep(Scene& scene, double dt) {
 
     int count = 0;
     bool first = true;
-    std::map<std::size_t, std::vector<veh::WheelLocalPose>> vis;
+    // 描画へ渡す車輪の写しの下書き。入れ物（map の節と車輪の vector）は使い回す:
+    // 下で visuals_ と swap するので、手元に残るのは 1 つ前に渡した中身。このステップで
+    // 書いた番号を visKeys_ に覚え、書かなかった番号は swap の前に消す = 渡す中身は
+    // 毎ステップ作り直していたときと同じ。
+    std::map<std::size_t, std::vector<veh::WheelLocalPose>>& vis = visBuild_;
+    visKeys_.clear();
     // 物理スレッドはオブジェクト一覧の唯一の書き手なのでロックは要らない。
     for (std::size_t i = 0; i < scene.objectCount(); ++i) {
         GameObject& obj = scene.object(i);
@@ -139,6 +146,7 @@ void VehicleComponent::onPhysicsStep(Scene& scene, double dt) {
             // 固定した車体は走らせないが、車輪は設計位置に出しておく。
             vis[i] = veh::VehicleModel::designWheelPoses(obj.desc.vehicle,
                                                          obj.desc.mass);
+            visKeys_.push_back(i);
             continue;
         }
         auto it = models_.find(i);
@@ -181,7 +189,32 @@ void VehicleComponent::onPhysicsStep(Scene& scene, double dt) {
         // 物理スレッドはオブジェクト一覧の唯一の書き手なのでロックは要らない。
         const std::size_t self = i;
         const wizengine::terrain::HeightField* const field = terrain.get();
-        const veh::GroundQuery query = [this, &scene, &physics, self, field, &terrainFrame,
+        // レイを当てる剛体の姿勢と、そのプレハブ（collide 部品）を、この車両の step の
+        // 直前に 1 回だけ集める。レイ 1 本ごとに全オブジェクトの姿勢を物理から引き直すと
+        // 扇 × 車輪 × オブジェクト数 回になる。model.step は物理を触らない純粋な計算で、
+        // その間は姿勢も一覧も変わらないので、レイごとに引いたときと同じ値・同じ並び。
+        // 車両ごとに集め直す（前の車両へ掛けた力の後の状態を読む = 従来と同じ時点）。
+        rayTargets_.clear();
+        for (std::size_t j = 0; j < scene.objectCount(); ++j) {
+            if (j == self) continue;
+            const GameObject& o = scene.object(j);
+            if (!o.alive || o.physId == GameObject::kInvalidId || o.lattice) continue;
+            const BodyTransform bt = physics.bodyTransform(o.physId);
+            RayTarget target;
+            target.desc = &o.desc;
+            target.center = veh::Vec3{bt.px, bt.py, bt.pz};
+            target.rot = veh::Quat{bt.qw, bt.qx, bt.qy, bt.qz};
+            // プレハブは名前の合う最初の 1 つ（レイごとに名前で探していたのと同じ規則）。
+            if (!o.desc.prefab.empty()) {
+                for (const wizengine::editor::PrefabDesc& p : prefabs_) {
+                    if (p.name != o.desc.prefab) continue;
+                    target.prefab = &p;
+                    break;
+                }
+            }
+            rayTargets_.push_back(target);
+        }
+        const veh::GroundQuery query = [this, field, &terrainFrame,
                                         groundOn, groundPoint, groundNormal](
                                            const veh::Vec3& origin, const veh::Vec3& dir,
                                            double maxDist) {
@@ -275,52 +308,46 @@ void VehicleComponent::onPhysicsStep(Scene& scene, double dt) {
                 }
                 consider(hit);
             }
-            for (std::size_t j = 0; j < scene.objectCount(); ++j) {
-                if (j == self) continue;
-                const GameObject& o = scene.object(j);
-                if (!o.alive || o.physId == GameObject::kInvalidId || o.lattice) continue;
-                const BodyTransform t = physics.bodyTransform(o.physId);
-                const veh::Vec3 center{t.px, t.py, t.pz};
-                const veh::Quat rot{t.qw, t.qx, t.qy, t.qz};
-                if (o.desc.collision == wizengine::editor::ShapeKind::Box) {
+            // 相手は step の直前に集めてある（rayTargets_。オブジェクトの番号順）。
+            for (const RayTarget& target : rayTargets_) {
+                const wizengine::editor::BodyDesc& od = *target.desc;
+                const veh::Vec3& center = target.center;
+                const veh::Quat& rot = target.rot;
+                if (od.collision == wizengine::editor::ShapeKind::Box) {
                     const bool hit = veh::rayHitsOrientedBox(
                         origin, dir, center, rot,
-                        veh::Vec3{o.desc.size.x * 0.5, o.desc.size.y * 0.5,
-                                  o.desc.size.z * 0.5},
+                        veh::Vec3{od.size.x * 0.5, od.size.y * 0.5,
+                                  od.size.z * 0.5},
                         maxDist, dist, normal);
                     consider(hit);
-                } else if (o.desc.collision != wizengine::editor::ShapeKind::None) {
+                } else if (od.collision != wizengine::editor::ShapeKind::None) {
                     const bool hit = veh::rayHitsSphereSurface(
-                        origin, dir, center, o.desc.radius(), maxDist, dist, normal);
+                        origin, dir, center, od.radius(), maxDist, dist, normal);
                     consider(hit);
                 }
                 // プレハブの collide 部品（階段の段など）。物理でも複合形状として
                 // 本体に付いているので、レイも同じ形に当てる。部品はボディの
                 // ローカル座標（clampPart により socket 無しの箱 / 球だけ）。
-                if (o.desc.prefab.empty()) continue;
-                for (const wizengine::editor::PrefabDesc& p : prefabs_) {
-                    if (p.name != o.desc.prefab) continue;
-                    for (const wizengine::editor::PartDesc& part : p.parts) {
-                        if (!part.collide) continue;
-                        const veh::Vec3 pc = center + rot.rotate(veh::Vec3{
-                                                 part.position.x, part.position.y,
-                                                 part.position.z});
-                        if (part.kind == wizengine::editor::PartKind::Sphere) {
-                            const bool hit = veh::rayHitsSphereSurface(
-                                origin, dir, pc, part.size.x * 0.5, maxDist, dist, normal);
-                            consider(hit);
-                            continue;
-                        }
-                        const auto pq = scenemath::quatFromEulerDegrees(
-                            part.rotation.x, part.rotation.y, part.rotation.z);
-                        const veh::Quat prot = rot * veh::Quat{pq.w(), pq.x(), pq.y(), pq.z()};
-                        const bool hit = veh::rayHitsOrientedBox(
-                            origin, dir, pc, prot,
-                            veh::Vec3{part.size.x * 0.5, part.size.y * 0.5, part.size.z * 0.5},
-                            maxDist, dist, normal);
+                if (!target.prefab) continue;
+                for (const wizengine::editor::PartDesc& part : target.prefab->parts) {
+                    if (!part.collide) continue;
+                    const veh::Vec3 pc = center + rot.rotate(veh::Vec3{
+                                             part.position.x, part.position.y,
+                                             part.position.z});
+                    if (part.kind == wizengine::editor::PartKind::Sphere) {
+                        const bool hit = veh::rayHitsSphereSurface(
+                            origin, dir, pc, part.size.x * 0.5, maxDist, dist, normal);
                         consider(hit);
+                        continue;
                     }
-                    break;
+                    const auto pq = scenemath::quatFromEulerDegrees(
+                        part.rotation.x, part.rotation.y, part.rotation.z);
+                    const veh::Quat prot = rot * veh::Quat{pq.w(), pq.x(), pq.y(), pq.z()};
+                    const bool hit = veh::rayHitsOrientedBox(
+                        origin, dir, pc, prot,
+                        veh::Vec3{part.size.x * 0.5, part.size.y * 0.5, part.size.z * 0.5},
+                        maxDist, dist, normal);
+                    consider(hit);
                 }
             }
             return best;
@@ -363,7 +390,8 @@ void VehicleComponent::onPhysicsStep(Scene& scene, double dt) {
                      obj.desc.name.c_str(), name.c_str());
             }
         }
-        vis[i] = model.wheelLocalPoses();
+        model.wheelLocalPoses(vis[i]);  // 前の中身を捨てて詰め直す（vector は使い回し）
+        visKeys_.push_back(i);
         ++count;
         // /stats の car 欄は駆動系のある最初の物（トレーラーの計測値は出さない）。
         if (first && obj.desc.vehicle.hasPowertrain) {
@@ -386,6 +414,19 @@ void VehicleComponent::onPhysicsStep(Scene& scene, double dt) {
     }
     count_.store(count);
     controlDrive_.clear();  // 制御器は毎ステップ書き直す
+    // このステップで書かなかった番号（使い回しの残り）を消す。visKeys_ は番号の昇順
+    // （上のループの順）で、map も昇順なので並べて歩く。
+    {
+        std::size_t k = 0;
+        for (auto it = vis.begin(); it != vis.end();) {
+            while (k < visKeys_.size() && visKeys_[k] < it->first) ++k;
+            if (k < visKeys_.size() && visKeys_[k] == it->first) {
+                ++it;
+            } else {
+                it = vis.erase(it);
+            }
+        }
+    }
     std::lock_guard<std::mutex> lk(visMutex_);
     visuals_.swap(vis);
 }

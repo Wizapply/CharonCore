@@ -46,10 +46,35 @@ private:
         // 持たないので、破棄と姿勢の更新で飛ばす。
         bool hidden = false;
     };
+    // キー（文字列）を組んだときの入力の覚え。毎フレーム今の値と比べ、同じなら組み直さず
+    // wantKey を使い回す（キーは入力だけで決まる。数値の文字列化と連結を毎フレームやらない）。
+    // 今の値と直接比べるので、設計値の編集・番号の使い回しで古いキーが残ることは無い。
+    struct KeyWheel {
+        std::string name;
+        double radius = 0.0;
+        double width = 0.0;
+        bool soft = false;
+        int segments = 0;
+        int rows = 0;
+    };
+    struct KeyMemo {
+        int kind = 0;  // 0 = まだ組んでいない、1 = アセット、2 = 組み込みの車輪
+        std::string prefab;
+        std::uint64_t version = 0;
+        bool hasVehicle = false;
+        bool showHidden = false;
+        std::vector<KeyWheel> wheels;
+    };
     struct Instance {
         std::string key;  // 何を描いているか（プレハブ名 + 版、または組み込みの寸法）
         std::vector<Slot> slots;
+        KeyMemo memo;         // wantKey を組んだときの入力
+        std::string wantKey;  // 今の設計値が求めるキー（key と違えばスロットを作り直す）
     };
+    // memo が今の入力と同じか（同じなら wantKey はそのまま使える）。
+    static bool keyInputsMatch(const KeyMemo& memo, int kind,
+                               const wizengine::editor::BodyDesc& desc, std::uint64_t version,
+                               bool showHidden);
     void release(Scene& scene, Instance& inst);
 
     VehicleComponent* vehicle_;

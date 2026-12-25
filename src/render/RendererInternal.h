@@ -63,6 +63,7 @@
 #include <cstdio>
 #include <cstring>
 #include <cctype>
+#include <memory>
 #include <vector>
 
 #include "core/AssetError.h"
@@ -177,6 +178,18 @@ filament::backend::BufferDescriptor copyToDescriptor(const T* data,
     std::memcpy(copy, data, sizeof(T) * count);
     return filament::backend::BufferDescriptor(
         copy, sizeof(T) * count,
+        [](void* p, size_t, void*) { delete[] static_cast<T*>(p); });
+}
+
+// その場で組んだ配列（new T[count]）をそのまま記述子へ移す（copyToDescriptor と違い
+// 写さない = 毎フレーム組む頂点を「作業用に組む → 転送用に写す」の 2 回にしない）。
+// 領域の持ち主は記述子に移り、転送の完了コールバックで解放する。count 個ぶん全部に
+// 値を入れてから渡すこと（new T[] は中身を初期化しない型がある）。
+template <class T>
+filament::backend::BufferDescriptor adoptToDescriptor(std::unique_ptr<T[]> data,
+                                                      std::size_t count) {
+    return filament::backend::BufferDescriptor(
+        data.release(), sizeof(T) * count,
         [](void* p, size_t, void*) { delete[] static_cast<T*>(p); });
 }
 

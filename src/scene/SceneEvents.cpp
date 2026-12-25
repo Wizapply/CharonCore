@@ -212,6 +212,17 @@ void Scene::rebuildGraphInstances() {
             }
         }
     }
+    // 接触の走査と掴みの計算が要るか（そのトリガーを使っているアセットが付いているか）。
+    // 一覧（assets / instances）だけで決まるので、作り直したここで 1 回だけ数える
+    // （runEventGraph が毎ステップ全ノードを数え直さない）。
+    graphRt_.wantContacts = false;
+    graphRt_.wantGrabs = false;
+    for (const auto& inst : graphRt_.instances) {
+        for (const auto& n : graphRt_.assets[inst.asset].nodes) {
+            if (n.kind == ed::NodeKind::OnCollision) graphRt_.wantContacts = true;
+            if (n.kind == ed::NodeKind::OnGrab) graphRt_.wantGrabs = true;
+        }
+    }
 }
 
 void Scene::runEventGraph(double dt) {
@@ -238,15 +249,10 @@ void Scene::runEventGraph(double dt) {
     }
 
     // 接触の走査と掴みの計算は「そのトリガーを使っているアセットが付いて
-    // いるときだけ」（どちらもタダではない）。
-    bool wantContacts = false;
-    bool wantGrabs = false;
-    for (const auto& inst : graphRt_.instances) {
-        for (const auto& n : graphRt_.assets[inst.asset].nodes) {
-            if (n.kind == ed::NodeKind::OnCollision) wantContacts = true;
-            if (n.kind == ed::NodeKind::OnGrab) wantGrabs = true;
-        }
-    }
+    // いるときだけ」（どちらもタダではない）。一覧を作り直したときに数えてある
+    // （rebuildGraphInstances。assets / instances はそこと resetGraphRuntime でしか変わらない）。
+    const bool wantContacts = graphRt_.wantContacts;
+    const bool wantGrabs = graphRt_.wantGrabs;
 
     // 今ステップの接触をオブジェクト番号のペア（-1 = 地面）に引き直し、
     // 触れ始めたばかりのものだけを「ぶつかった」候補として残す。NSC では
@@ -394,7 +400,9 @@ void Scene::runEventGraph(double dt) {
     };
 
     // ---- 付いているアセットを 1 つずつ走らせる ----
-    for (const auto& inst : graphRt_.instances) {
+    // 発火した文脈の入れ物（トリガーのノードごとに空にして使い回す）。
+    std::vector<GraphContext> fires;
+    for (auto& inst : graphRt_.instances) {
         const ed::EventAssetDesc& asset = graphRt_.assets[inst.asset];
         // 付け先が消えていたら（削除の直後など）このパスは飛ばす。
         if (inst.owner >= 0 &&
@@ -402,14 +410,18 @@ void Scene::runEventGraph(double dt) {
              !boxes_[std::size_t(inst.owner)].alive)) {
             continue;
         }
-        GraphRuntime::InstanceState& st =
-            graphRt_.state[{asset.name, inst.owner}];
+        // 実行状態は（アセット名, owner）で引く。引いた先は実体に覚えておく（毎ステップ
+        // 文字列のキーを組んで引き直さない）。map の要素は足しても動かず、state を空に
+        // するのは resetGraphRuntime だけ（instances も一緒に空にする）。instances を
+        // 作り直せば覚えも消える = 古い先を指したままにならない。
+        if (!inst.state) inst.state = &graphRt_.state[{asset.name, inst.owner}];
+        GraphRuntime::InstanceState& st = *inst.state;
 
         for (const auto& n : asset.nodes) {
             if (!ed::nodeIsTrigger(n.kind)) continue;
             // 1 回のステップで複数の文脈が立つことがある（2 台のカメラが
             // 別々の物を掴んでいる・複数のペアが同時に当たった）。
-            std::vector<GraphContext> fires;
+            fires.clear();
             GraphContext base;
             base.self = inst.owner;
             switch (n.kind) {
@@ -835,7 +847,9 @@ void Scene::resetGraphRuntime() {
         postedMessages_.clear();
     }
     graphRt_.assets.clear();
-    graphRt_.instances.clear();
+    graphRt_.instances.clear();  // 実体が覚えている state の先もここで消える
+    graphRt_.wantContacts = false;
+    graphRt_.wantGrabs = false;
     graphRt_.state.clear();
     graphRt_.startFired = false;
     graphRt_.contacts.clear();

@@ -906,21 +906,21 @@ int run(int argc, char** argv) {
             ep->http->setSceneProvider([&, camIndex] {
                 // The page is told each camera's path on the shared port,
                 // so switching cameras is a plain navigation.
-                nlohmann::json j = nlohmann::json::parse(
-                    scene.hierarchyJson(camIndex), nullptr, false);
-                if (j.is_discarded()) return scene.hierarchyJson(camIndex);
-                for (auto& e : endpoints) {
-                    j["paths"].push_back(e->path);
-                    // Whether someone is watching that camera right now, so the
-                    // sidebar can show which ones are taken - only one browser
-                    // at a time can view a given camera.
-                    j["busy"].push_back(e->http->hasViewer());
-                }
-                // AI のシーン自動構築の状態（🤖 AI モーダルが描く）。
-                j["ai"] = aiComp->statusJson(scene.editor().sceneFile());
-                // 制御器の実行状態（コンパイルの成否・警告・評価回数）。
-                j["control"] = controlComp->statusJson();
-                return wizengine::jsonDumpLenient(j);
+                // 項目は書き出す前に足す（hierarchyJson の extend。書き出した文字列を
+                // 解析し直さない）。
+                return scene.hierarchyJson(camIndex, [&](nlohmann::json& j) {
+                    for (auto& e : endpoints) {
+                        j["paths"].push_back(e->path);
+                        // Whether someone is watching that camera right now, so the
+                        // sidebar can show which ones are taken - only one browser
+                        // at a time can view a given camera.
+                        j["busy"].push_back(e->http->hasViewer());
+                    }
+                    // AI のシーン自動構築の状態（🤖 AI モーダルが描く）。
+                    j["ai"] = aiComp->statusJson(scene.editor().sceneFile());
+                    // 制御器の実行状態（コンパイルの成否・警告・評価回数）。
+                    j["control"] = controlComp->statusJson();
+                });
             });
             // 制御器の記録（スコープの時系列と CSV）。
             ep->http->setControlProviders(
@@ -1160,12 +1160,11 @@ int run(int argc, char** argv) {
             return wizengine::jsonDumpLenient(j);
         });
         controlHttp->setSceneProvider([&] {
-            nlohmann::json j = nlohmann::json::parse(scene.hierarchyJson(0), nullptr, false);
-            if (j.is_discarded()) return scene.hierarchyJson(0);
-            j["ai"] = aiComp->statusJson(scene.editor().sceneFile());
-            j["control"] = controlComp->statusJson();
-            j["window"] = true;
-            return wizengine::jsonDumpLenient(j);
+            return scene.hierarchyJson(0, [&](nlohmann::json& j) {
+                j["ai"] = aiComp->statusJson(scene.editor().sceneFile());
+                j["control"] = controlComp->statusJson();
+                j["window"] = true;
+            });
         });
         controlHttp->setControlProviders(
             [controlComp](std::uint64_t since) { return controlComp->samplesJson(since); },

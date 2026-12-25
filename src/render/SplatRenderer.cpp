@@ -396,7 +396,14 @@ struct ViewState {
     View* depthView = nullptr;
     View* accumView = nullptr;
     MaterialInstance* compositeMi = nullptr;
+    // 最後に prepareView がこのビューの描画先を使った時刻（releaseIdleViews が見る）。
+    std::chrono::steady_clock::time_point lastUsed{};
 };
+
+// 描画先を使わないままこの時間が経ったビューは、描画先ごと返す（1080p で 1 ビュー約 41 MB。
+// スプラットを消した・隠した後や、誰も見なくなったカメラのぶんが残り続けないように）。
+// また使うときは ensureView が作り直す（中身は毎フレーム描き直すので絵は変わらない）。
+constexpr std::chrono::seconds kViewIdleRelease{10};
 
 }  // namespace
 
@@ -460,6 +467,7 @@ struct SplatRenderer::Impl {
     ViewState& ensureView(const View& view, uint32_t w, uint32_t h);
     void destroyViewTargets(ViewState& vs);
     void destroyView(ViewState& vs);
+    void releaseIdleViews();
     void showComposite(MaterialInstance* mi);
     void destroyComposite();
     void destroyStream(Instance& inst, Stream& st);
@@ -734,6 +742,26 @@ void SplatRenderer::Impl::destroyView(ViewState& vs) {
     if (vs.accumView) engine.destroy(vs.accumView);
     vs.depthView = vs.accumView = nullptr;
     destroyViewTargets(vs);
+}
+
+// しばらく描画先を使っていないビューの状態を捨てる。prepareView の頭（そのビューの
+// beginFrame の前 = どのビューのフレームの中でもない所。RENDER スレッド）で呼ぶ。捨て方は
+// releaseView と同じ destroyView（合成の四角と実体の材質がこのビューのテクスチャを指した
+// ままにしない → ビューから描画先を外す → 描画先とテクスチャを壊す、の順）。並べ替えの
+// 状態（Instance::streams）は残す（視点の鍵ごとで、描画先とは別の持ち物）。
+void SplatRenderer::Impl::releaseIdleViews() {
+    if (views.empty()) return;
+    const auto now = std::chrono::steady_clock::now();
+    for (auto it = views.begin(); it != views.end();) {
+        if (now - it->second.lastUsed <= kViewIdleRelease) {
+            ++it;
+            continue;
+        }
+        LOGI("splat", "released the render targets of an idle view (%ux%u)", it->second.width,
+             it->second.height);
+        destroyView(it->second);
+        it = views.erase(it);
+    }
 }
 
 ViewState& SplatRenderer::Impl::ensureView(const View& view, uint32_t w, uint32_t h) {
@@ -1148,12 +1176,15 @@ void SplatRenderer::setRenderSettings(const RenderSettings& settings) {
 bool SplatRenderer::prepareView(View& view, const void* sortKey, bool wait,
                                 const double3* sortEye) {
     Impl& d = *impl_;
+    // 使われなくなったビューの描画先を返す（見えるスプラットが無いときも通る所で）。
+    d.releaseIdleViews();
     if (!d.anyVisible()) return false;
     const Viewport& vp = view.getViewport();
     if (vp.width == 0 || vp.height == 0) return false;
 
     d.ensureLut();
     ViewState& vs = d.ensureView(view, vp.width, vp.height);
+    vs.lastUsed = std::chrono::steady_clock::now();
     Camera& camera = view.getCamera();
     const double3 eyeWorld = sortEye ? *sortEye : camera.getPosition();
     // 視点のすぐ手前のスプラットは描かない（画面いっぱいの四角になって重いだけ）。
