@@ -1,0 +1,259 @@
+# Chrono の拘束・物性（`PhysicsWorld::JointSpec` / `BodyOptions`）
+
+Chrono が持っていて WizEngine が使っていなかった機能のうち、既存の
+`PhysicsWorld` の口を広げるだけで入るもの（「A」の一群）。文書の定義は
+`SceneDocument.h` 冒頭、値の型は `EditorTypes.h`、Chrono への変換は
+`SceneInternal.h`（`toJointSpec` / `toBodyOptions`）に 1 か所ずつ。見本は
+`assets/scenes/mechanisms.xml`。**遊星歯車の見本は `assets/scenes/planetary_gear.xml`**
+（AT のトランスミッションを組む 1 段ぶん。歯数は CAD 図どおり太陽歯車 A 16・遊星歯車
+B 22 × 4・内歯車 C 60・遊星キャリヤ D、モジュール 5 mm。太陽 ⇄ 遊星は外歯車、遊星 ⇄
+内歯車は `epicyclic` の歯車拘束、遊星はキャリヤに hinge。太陽と内歯車は速度モータ
+（制御器 `planetary` がパラメータ `sun_rpm` / `ring_rpm` から指令）、キャリヤが出力で、
+ウィリスの式（キャリヤ = (Za × 太陽 + Zc × 内歯車) / (Za + Zc)）の値と並べてスコープに
+出す。歯車の形は**インボリュート歯形の .glb**（`samples/planetary_gear/gears.py` が
+作る `assets/models/planetary/*.glb`。寸法の唯一の定義もそこ）で見た目だけ = 当たり
+判定は無く、回転の関係は拘束が決める。歯の位相は遊星の位置でかみ合うように合わせて
+あり、拘束どおりに回る限りかみ合ったまま（断面で重なり 0・すき間 約 0.19 mm を確認）。
+geom の無いボディなので慣性は `addFrame` の既定（m / 24）で、動力の流れ（トルク・
+クラッチ・ブレーキ）の評価にはまだ向かない。**実機で動作を確認済み**（歯数を CAD 図に
+合わせる前の 30 / 18 × 3 / 66 の版で）。
+
+- **ジョイント 16 種**（`JointKind` / `JointType`）。基本 5 種に加えて
+  Universal（`ChLinkUniversal`、axis = シャフト）、Cylindrical、Planar
+  （axis = 面の法線）、PointLine（axis = 線）、PointPlane、Gear
+  （`ChLinkLockGear`、`ratio` と 2 本目のシャフト `anchor2` / `axis2`。
+  シャフト座標系はボディローカルへ手計算で直す `worldToBodyLocal`。
+  **`epicyclic="true"` = body2 が内歯車**（`SetEpicyclic`。body1 の歯車がその内側で
+  かみ合う = 遊星歯車のプラネット ⇄ リングギヤ。ratio は大きさだけが効き、
+  回る向きはこれで決まる: 外歯車どうしは逆向き、内歯車は同じ向き。かみ合いの
+  関係は 2 本のシャフトを結ぶ線から見た回転で立てるので、キャリアに載って公転する
+  プラネットでもそのまま効く。Inspector のジョイント節の「内歯車」、JSON は
+  `epicyclic`）、Screw
+  （`ChLinkLockScrew`、`pitch` m/回転）、Spring（`ChLinkTSDA`、拘束ではなく
+  力。地面側の取り付け点はアンカー、ボディ側は中心）。文書の type 名は
+  `weld / hinge / ball / slide / distance / universal / cylindrical / planar /
+  pointline / pointplane / gear / screw / spring / bushing / slideuniversal / spline`。歯車とねじはヘッダを
+  `__has_include` で見て、無い版では「作らない」で済ませる（Distance と同じ）。
+- **直動 + 自在継手（約束 v18、`type="slideuniversal"`）**: axis に沿った並進 1 つと axis に直交する
+  2 つの回転が自由で、軸に直交する並進 2 つと axis まわりのねじれを止める。滑る線は body1 と一緒に
+  回る（body2 の anchor の点が body1 の軸の線の上を滑る）。並進の位置は「body2 から見た body1 の変位」を
+  その軸へ写した長さ（slide と同じ符号、0 = 張った位置）で、`range="lo hi"` は m。モータ・ばね・遊びは無い。
+  Chrono は `WizLinkLockMasked(並進 X・Y、回転 Z)` を体の順を入れ替えて張る（ChLinkLock は 1 体目の
+  マーカーを 2 体目の座標系で測るので、線を body1 に付けるため。範囲は符号を返して [-hi, -lo]）。
+  ねじれは相対の四元数の成分で止めるので、十字軸の自在継手とは大きく傾いたときに違う（等速ジョイント寄り）。
+  Multicore（手計算の範囲）では範囲を付けず警告する。
+- **曲線に沿うジョイント（約束 v27、`type="spline"`）**: `points="x y z x y z ..."`（ワールド座標、2 点以上）を
+  順に通る 3 次の補間曲線（区間ごとのエルミート、点 i の接線 = (1 - tension)(P[i+1] - P[i-1]) / 2、端は外に
+  同じ点があるとみなす。`tension` は 0..1、既定 0 = Catmull-Rom）の上に body1 の anchor を保ち、axis を接線に
+  揃える。body2 は `world` か固定のボディ（曲線はそこに付く）。自由なのは曲線に沿う並進と接線まわりの回転で、
+  `twist="lock"` なら張ったときの横の向き（axis x 世界の +Y）をいつも +Y と直交に保つ（上り下りでも横へ転ばない）。
+  モータは `motor="speed"`（target = 曲線に沿う速さ m/s、axis の向きで正、`maxforce` は N）だけ、`range="lo hi"` は
+  曲線の端から外へ出られる長さ（m。lo は axis の逆向きの端、hi は axis の向きの端の先）。外部の物理プラグイン専用で、
+  組み込みの物理は 1 度警告して張らない。制御器のセンサ `joint:<名前>.pos / vel` は axis への射影のままで、曲線に
+  沿った長さではない。
+- **点列を通る縄（約束 v33、`type="rope"`）**: `points="x y z x y z ..."`（ワールド座標、2 点以上）を順に通る 1 本の
+  縄。`via="world body1 body1 world"` で点ごとの持ち主（`world` = 世界に固定、`body1` / `body2` = そのボディに付いて
+  一緒に動く。足りない点は world）を書く。縄は区間の長さの和が `distance`（0 = 張ったときの和）を超えないように
+  引くだけ（たるむ・押さない）。途中の点はアイ / 滑車で、縄は摩擦なしで滑る = 張力はどの区間でも同じ。
+  縄の質量・太さ・当たりは無い。反力（`/cam0/scene` の joints・`joint:<名前>` の力）は張力 N。`compliance` の 1 つ目は
+  縄の伸びの柔らかさ (m/N)。モータ・range は無い。外部の物理プラグイン専用（`JointKind::Rope`、`JointDesc` の
+  `points` / `pointCount` / `pointOwners`）で、組み込みの物理は 1 度警告して張らない。ジョイントの線は点列を
+  順に結ぶ（ボディの点はそのボディの中心で近似して描く）。
+- **折れ線に沿う面の速度（約束 v28、`<geom surfpath surfspeed>`）**: `surfpath="x y z x y z ..."`（ボディの座標、
+  2 点以上）を順につないだ折れ線を経路とし、接触点に一番近い線分（3 次元の距離、同じ距離なら番号の小さいほう）の
+  向き x `surfspeed`（m/s、負 = 逆向き）をその点の面の速度にする（曲がる・折り返すコンベア、長円の履帯）。
+  線分の間の向きはぼかさない。閉じた輪は最初の点を最後にもう一度書く。2 点以上ある間は `surfvel` の代わりに効く。
+  角の外側（一番近いのが 2 本の線分の共有する点 v）では、接触点が v より経路の先（`(p - v)・(前の向き + 次の向き) > 0`）
+  なら次の線分の向き、そうでなければ前の線分の向き（角を回り損ねた物が前の向きのまま外へ運ばれ続けない）。
+  効き方（接平面の成分だけ・摩擦で運ぶ）は `surfvel` と同じ。外部の物理プラグインだけが効かせ、組み込みの物理は
+  1 度警告して無視する。速さを実行中に変える制御器の口は無い（エディタで geom を直すと呼び直す）。
+- **回転の面の速度（約束 v31、`<geom surfspin surfcenter surfradius>`）**: 面が `surfspin="wx wy wz"`（度毎秒、
+  ボディの座標）で `surfcenter`（ボディの座標 m、既定 0）を通る軸まわりに回っているとして、接触点 p の面の速度を
+  `surfspin x (p - surfcenter)`（rad/s に直して）にする（回る円盤・ターンテーブル・曲がりコンベアの扇形）。
+  `surfradius`（m、> 0）があれば、軸からの距離がそれ以上の点は 0。`surfspin` が零でない間は `surfvel` の代わりに効き、
+  `surfpath` があればそちらが先（読み込みで警告）。効き方は `surfvel` と同じ。外部の物理プラグインだけが効かせ、
+  組み込みの物理は 1 度警告して無視する。ボディは回らない（回るのは面の速度だけ）。
+- **距離ジョイントの端点と縄（約束 v16）**: `<joint type="distance" anchor=".." anchor2="..">` で
+  端点を body1 の上の anchor・body2 の上の anchor2（ワールド座標、張る瞬間の姿勢で固定）にする
+  （anchor2 が無ければ今までどおり中心どうし。body2="world" なら anchor2 はワールドの点）。
+  `range="lo hi"` は「距離 - 保つ長さ」(m) の幅で、`range="-1000 0"` のように上限 0・下限が長さ以下
+  なら縄（短くはなれるが長くはなれない）。組み込みの物理は `ChLinkDistance` の片側の mode
+  （UNILATERAL_MAXDISTANCE、下限 0・上限 1e4 以上なら MINDISTANCE）で、他の幅は固いまま警告。
+- **可動範囲 `range="lo hi"`**（hinge / cylindrical は度、slide は m。
+  `ChLinkLock::LimitRz()` / `LimitZ()`）。**モータ `motor="speed|position|
+  force" target=".."`**（hinge / slide のみ。`ChLinkMotorRotationSpeed /
+  Angle / Torque`、`ChLinkMotorLinearSpeed / Position / Force`。拘束ごと
+  置き換わるので Chrono では range と併用できない = 文書には両方残し、物理の側
+  （`Joints::add`）が警告して範囲を捨てる。外部の物理プラグインには両方渡す
+  （`JointDesc::limited` とモータが同時に立つ。掛けられるプラグインは両方掛ける）。
+  目標値は `ChFunctionConst` で持ち、`setJointMotorTarget` が実行中に
+  書き換える = イベントの `setMotor`）。**ばね `stiffness damping`**
+  （spring 種類は 2 点間、hinge は `ChLinkRSDA` を拘束に添える、slide は
+  中心間の TSDA）。**破断 `breakforce`**（`step()` の末尾 `Joints::checkBreaks`
+  が `GetReaction2()` の力の大きさを見て `RemoveLink`。外れた番号は
+  `takeBrokenJoints()` → Scene が文書の番号に直して `onJointBreak`
+  トリガーへ。線も消える）。`breakmode="lateral"`（JSON の breakLateral、約束 v12）は
+  反力から軸（axis を body2 と一緒に回した向き）の成分を除いた大きさで比べる（ヒンジが軸の
+  向きに重さを支えたまま、横へ引きはがす力で切れる）。Chrono で分けられるのは拘束リンクの
+  反力だけ（`linkReactionWorld` = GetFrame2Abs で回した GetReaction2）で、手計算・柔らかい
+  Fixed・ばね・ブッシュは全体の大きさのまま（1 度警告）。
+- **拘束の柔らかさ**（`<joint compliance="並進 回転" compliancedamping="時定数">`。m/N・rad/(N·m)・s、
+  1 つだけなら両方に同じ値、書かない = 既定。柔らかさの上限 1、時定数の上限 1000 s）。止めている向きを力に
+  比例して譲らせる。外部の物理プラグインへそのまま渡す。Chrono（core）では **Fixed だけ**効く: 柔らかい向きを
+  拘束から外し（並進だけ柔らかい = ChLinkLockAlign、回転だけ = ChLinkLockSpherical、両方 = ChLinkLockFree）、
+  リンクの ForceX.. / ForceRx..（ばね定数 1/柔らかさ、減衰係数 = ばね定数 x 時定数の線形ダンパ）で引き戻す。
+  力は陽に入る（BB ソルバのまま使える代わりに、周期が刻みの数倍より短い固さでは振動が育つ）。反力はばねの力も
+  含み、破断も効く。他の種類と Multicore は固いまま（1 度だけ LOGW）。柔らかさ 0 = 固い。
+  **軸の向きだけ別の柔らかさ**（`axiscompliance="並進 回転"`、約束 v13 の `linComplianceAxial / rotComplianceAxial`）:
+  axis に沿った並進と axis まわりの回転に compliance= の代わりに掛ける（負・書かない = compliance= と同じ、
+  1 つだけなら並進だけ）。軸に垂直な 2 向きは compliance= のまま。例: ヒンジの軸方向だけ固く横へは柔らかい
+  （`compliance="1e-3 1e-3" axiscompliance="0"`）、ロックの 1 自由度だけ柔らかい（`compliance="1e-10" axiscompliance="-1 2e-7"`）。
+  減衰の時定数は柔らかさを書いた向きへ。Chrono の Fixed では 6 つの向きを個別に外せるリンク（Joints.cpp の
+  WizLinkLockMasked、Z = axis）にして、柔らかい向き（正の値）だけをばねで引き戻す。
+- **モータの力の上限**（`<joint motor="speed|position" target=".." maxforce="..">`。回転は N·m、直動は N、
+  0 = 力を出さない = 自由に動く、書かない = 上限なし）。目標に届くのに要る力が上限を超えると、モータは上限の
+  力で押すだけになる。外部の物理プラグインへそのまま渡す。Chrono のモータは拘束型で上限を持たず無制限のまま
+  （1 度だけ LOGW）。
+- **モータの柔らかさ**（`<joint motor="speed|position" motorcompliance="..">`、約束 v32 の motorCompliance）。
+  モータが出す力 1 あたりに目標から外れてよい量（speed は m/s / N・rad/s / N·m、position は m / N・rad / N·m）。
+  書かない = エンジンの既定、0 = エンジンが許すかぎり固く。力の上限ちょうどで重さを支えるブレーキで、既定の
+  柔らかさによる這い（速さ = 柔らかさ x 力）を消すのに使う。外部の物理プラグインへ渡す。Chrono は 1 度 LOGW して無視。
+- **自在継手のモータ**（`<joint type="universal" motor="speed|position" target="1 本目 2 本目">`。deg/s・deg、
+  1 つだけなら 2 本とも同じ、force は無い）。十字軸はジョイントのフレーム（Z を axis へ最短の回転で向けたもの、
+  張ったときの姿勢）の X（1 本目、body1 に付く）と Y（2 本目、body2 に付く）で、符号はヒンジと同じ
+  「body2 から見た body1」。maxforce= は 2 本に同じ上限。外部の物理プラグインへ渡す（約束 v15 の motorTarget2）。
+  Chrono の ChLinkUniversal にはモータが無く、自由な自在継手のまま（1 度だけ LOGW）。
+- **拘束の遊び**（`<joint slack="並進 回転">`。m・度、1 つだけなら並進だけ、書かない = 遊びなし）。weld / hinge /
+  slide / cylindrical が止めている向きを、張った姿勢から ±この量までは自由に動かし、超えたところで止める。
+  外部の物理プラグインへ渡す（回転は rad に直して）。Chrono（core）は遊びのある向きを拘束から外し、ChLinkLock の
+  片側拘束の可動範囲（LimitX.. / LimitRx.. = [-遊び, +遊び]）で止める（`Joints.cpp` の slackDone）。並進は body1 に
+  付いたリンク座標系で測る（Chrono へは body1 を 2 体目として渡す = body1 が傾くと遊びの向きも傾き、直動・円筒の
+  自由な軸も body1 に付く。外部の物理プラグインの測り方に合わせた）、回転は相対の
+  四元数の成分と sin(遊び/2) を比べる（小さい角向け。ヒンジが大きく回ると傾きの遊びがずれる）。モータ・可動範囲・
+  柔らかさ・ばねと一緒のとき、Multicore、他の種類は遊びなし（1 度だけ LOGW）。
+- **球ジョイントのコーン制限とねじれの範囲**（`<joint type="ball" cone="半角 1 半角 2" range="lo hi">`。度、cone が 1 つなら
+  円のコーン）。フレーム（Z を axis へ最短で回したもの、張ったときの姿勢で両体に付く）で、body1 の Z が body2 の Z を
+  中心の楕円のコーンに収まる。半角 1 = フレームの X へ倒れる向き、半角 2 = Y へ倒れる向き（0 < 角 < 90）。ball の
+  range は body1 の Z まわりのねじれ（「body2 から見た body1」が右ねじで正）。外部の物理プラグインへ rad で渡す
+  （約束 v19 の coneAngle1 / coneAngle2 と、Spherical の limited / limitLo / limitHi）。Chrono（core）は
+  ChLinkLockSpherical の LimitRy（半角 1）・LimitRx（半角 2）・LimitRz（ねじれ）= 四元数の成分と sin(角/2) を比べる
+  箱の形の近似（斜めへはコーンより多く倒れる）。Multicore は掛けない（LOGW）。
+- **ジョイントの摩擦**（`<joint friction="係数" conefriction="係数">`、hinge / slide / cylindrical / ball）。
+  拘束していない自由度に、動きと逆向きのクーロンの摩擦を掛ける: 上限 = 係数 x |ジョイントが位置を保つ反力|
+  （回転の自由度はトルクの上限なので、係数は軸の半径を含む長さ m として読む。ball は回転の 3 自由度それぞれ）。
+  conefriction は ball のコーンの縁に当たっている間だけ、縁に沿う動きと axis まわりの回転に効く。外部の物理
+  プラグインへそのまま渡す（約束 v20 の friction / coneFriction）。Chrono（core）には無く、1 度 LOGW して無視。
+- **反力の計測**（`jointReaction`。ばねはばね力）。Scene が毎ステップ
+  `jointStats_`（poseMutex_ の下）へ写し、`/scene` の joints[] に `force /
+  torque / broken`、UI の一覧に出る。モータの出力トルクもこれ。
+- **ボディごとの接触物性 `<geom friction restitution rolling cohesion>`**
+  （`SurfaceDesc`、負 = シーン設定に従う = 書かない）。指定のあるボディだけ
+  専用の `ChContactMaterialNSC` を持ち（`materialFor`）、シーン設定の変更は
+  「シーン任せ」の欄に追従する（`setSurfaceMaterial` が再解決）。共有材質の
+  ボディを実行中に専用へ変えるのは形状に焼き込まれていて無理なので、
+  `setBodySurface` が false を返し Scene が `physDirty` で作り直す。
+  **合成方式 `<option combine="min|average|max">`**（`CombineStrategy`。
+  Chrono の `ChContactMaterialCompositionStrategy` の仮想関数を上書き。
+  `override` は付けない - 版によって無い関数があるため）。
+- **衝突レイヤ `<geom layer="0..7" nocollide="1 3">`**（Chrono の衝突
+  ファミリ。剛体が 0〜7、**ソフトボディの粒子は 8〜15**（以前の 1〜14 から
+  移した）。Bullet は片側が拒めば当たらないので片方に書けば足りる。変更は
+  衝突モデルの作り直し = `physDirty`）。当たらない相手とは接触も生まれない
+  ので衝突トリガーも鳴らない。
+- **接触の力と法線**（`activeContacts()`。`ReportContactCallback` の
+  react_forces と plane_coord の X 軸。`activeContactPairs()` はここから
+  導出）。`onCollision` ノードの `minforce`（value）と `normal`（vec =
+  対象から相手へ向く法線と 60° 以内。零 = 問わない）がこれで絞る。vec の
+  既定 (0,5,0) は impulse 用なので、`clampNode` が衝突ノードでは零へ倒す。
+- **重力 3 成分 `<option gravity="x y z">`**（`SimSettings::gravityX / Z`、
+  `setGravity`）と**ボディ別の重力オフ `<geom gravity="false">`**
+  （`SetUseGravity` / `SetNoGravity` を SFINAE。Multicore は自前の積分で
+  効かない版がある）。
+- **重力場 `<option gravityfield="uniform|point|linear" gravitycenter="x y z"
+  gravitystrength>`**（`SimSettings::gravityField` ほか、`PhysicsWorld::setGravityField`）。
+  point = 中心へ向かう大きさ strength（m/s^2、距離によらない）、linear = 加速度
+  -strength x (重心 - 中心)。場があるあいだ一様な重力は掛けない。Chrono は
+  `GravityOverride::cancel` が毎ステップ速度に (場 - 一様な重力) x dt を足す（系の一様な
+  重力は残す = 作り直しで当て直されても崩れない）。エディタの画面には欄が無い（文書と JSON だけ）。
+  **制御器から中心・強さを動かせる**: 信号 `gravity:cx cy cz strength`（センサも同じ名前）。
+  書いている間だけ文書の値より勝ち、やめると文書の値へ戻る（空気と同じ。保存しない）。
+  種類は文書のまま（一様な重力のシーンで書くと 1 度警告して無視）。`Scene::setGravityOverride` が
+  前に物理へ渡した値と比べ、変わったステップだけ `PhysicsWorld::setGravityField` を呼ぶ
+  （外部プラグインへも毎ステップ届く）。
+- **積分器 `<option integrator="euler|projected|implicit|trapezoidal">`**
+  （NSC で組める 4 つだけ。HHT / Newmark は滑らかな系向け）と**ソルバ
+  `solver="bb|apgd|psor|jacobi|minres"`**。どちらも Core のみ（Multicore は
+  `setIntegrator` / `setSolver` が false を返し、既定以外を頼まれたときだけ
+  1 回警告）。ソルバを替えたあとに反復回数を入れ直す順序に注意。
+- **初速 `<geom velocity="x y z" angvel="x y z">`**（m/s, deg/s。
+  `restoreAuthoredPoses` が置き直しの直後に `setBodyVelocity`。Reset でも
+  同じ）と**イベントの `setVelocity`**（vec、value = 1 で加算）。
+- **円柱部品の当たり判定**（`ExtraShape::cylinder`、`ChCollisionShapeCylinder`。
+  Chrono の円柱は Z 軸なので部品の X 軸へ回す。固定の持ち主では 1 部品だけ
+  の `addFrame` にする - 単独の円柱ボディの口は無い）と**三角メッシュの
+  当たり判定 `<geom type="mesh" collision="trimesh">`**（`ShapeKind::Trimesh`
+  は当たり判定だけの値。`ChCollisionShapeTriangleMesh`、`MeshCollision` の
+  `loadCollisionTriangles`。凹形状の器・トンネル用で**固定の物に向く**。
+  無い版・読めない場合は凸包へ倒す）。車輪のレイ（VehicleComponent）は
+  円柱部品には当たらない（箱 / 球のみ、従来どおり）。
+- **ジョイントの番号参照**（`onJointBreak` / `setMotor` の target、
+  `NodeTargetKind::Joint`）。ジョイントを消したら `pruneJointNodes` が
+  そのノードを消し、後ろの番号を 1 つ前へずらす。保存では端点の消えた
+  ジョイントが落ちるので `jointRemap` で付け替える。
+- **ブラウザ側**: Inspector の「物性」節（摩擦・反発・転がり・粘着・レイヤ・
+  当てないレイヤ・重力・初速）、ジョイント節の追加行（`renderJointForm` が
+  種類に合う行だけ出す。一覧の行クリックでフォームへ読込、✎ で
+  `edit.joint.set`）、World タブの重力 X/Z・積分器・ソルバ・合成。
+  コマンドは edit.set の新キー（surface / layer / nocollide / gravity /
+  velocity / angularVelocity）、edit.joint.add の追加キー、edit.joint.set。
+- **Multicore バックエンドでの扱い**（ソフトボディや大量の剛体のシーンで自動的に選ばれる系。下の「バックエンドの自動切替」）。
+  Chrono::Multicore は自前の積分で、リンクが `IntLoadResidual_F` で足す力
+  （`ChLinkTSDA` / `ChLinkRSDA` / トルク・力モータ）を拾わず、速度モータ
+  （`ChLinkMotor*Speed`）は専用の一覧に登録されて `RemoveLink` で外れない
+  （停止 → 再開で解放済みのポインタを触る）。そのため Multicore では
+  **ばねとトルク / 力モータを手計算の力積**（`JointRec::Manual`、
+  `Joints::applyManual` を `DoStepDynamics` の前に。ソフトボディのばねと
+  同じ流儀）にし、**速度モータは角度 / 位置モータ + ランプ関数**
+  （`ChFunctionRamp`、傾き = 速度。目標変更は今の角度から引き直す）で
+  作る。Core では Chrono のリンクをそのまま使う。**可動範囲も Multicore は
+  手計算**: Chrono の `ChLinkLimit`（片側拘束）は Multicore で範囲に
+  当たった瞬間に系全体が NaN になった（実機で確認: 初速付きの振り子が
+  ±60° に達する step 7 で全ジョイントの反力が NaN）。そちらでは接触と
+  同じ速度レベルの力積（範囲を超えて進む相対角速度 / 速度だけを打ち消し、
+  めり込みは 1 ステップ 20% で押し戻す）にする。Core は `ChLinkLimit`。
+- **破断は `RemoveLink` ではなく `SetDisabled`**（`Joints::checkBreaks`）。走行中に
+  リンクを外して `Setup()` を呼ぶと Multicore のデータマネージャが崩れ、
+  拘束の付いた物が全部 NaN になった（実機で確認: 1 ステップ目に距離拘束が
+  325 N を返して破断 → 5 ステップ後に全 NaN）。無効化したリンクは停止時の
+  `removeAllJoints` がまとめて外す。開始直後 10 ステップは反力が収束途中で
+  跳ねるので破断を見ない（`kWarmupSteps`）。
+- **ボディ別の重力オフは手計算**。Chrono 9.0 には `SetNoGravity` /
+  `SetUseGravity` が無い（SFINAE が両方落ちた）ので、`step()` が重力ぶんの
+  速度を毎ステップ打ち消す（両バックエンド共通）。
+- **衝突ファミリは `AddBody` の前に付ける**（`prepareBody`）。登録後に
+  `SetFamily` すると Bullet はモデルを Remove / Add し直し、Multicore の
+  衝突系は Remove が未実装で例外を投げる（ソフトボディの粒子が先に
+  この順序だった理由）。
+- **物理スレッドは例外を捕まえる**（main.cpp の `guarded`）。Chrono の
+  例外はそれまでプロセスごと落として原因が残らなかった。捕まえたら
+  `LOGE` とステータスに理由を出してエディタへ戻し、**通算 3 回**で物理を
+  止めて描画だけ続ける（回数は成功しても戻らず、止まった後は編集も読込も
+  処理しない = 再起動が要る）。包んであるのは編集の適用（`applyPendingEdits`）・
+  エディタの更新（`stepEditor`）・Reset・ステップ・パスの終わり（`endPhysicsPass`）。
+  「シミュレート開始で落ちる」の切り分けはまずコンソールのこの行を見る。
+  **型の違う値を持った編集操作は回数に数えない**: `applyPendingEdits` が Op を
+  1 件ずつ受け、nlohmann の型違いの例外はその Op だけ捨てて LOGW とステータスに
+  出す（以前は `edit.set {"mass":"x"}` を 3 通送るだけで物理が止まった）。
+- **実機で確認済み（Windows / Multicore、`mechanisms.xml`）**: モータ付きの
+  腕・可動範囲付きの振り子・ばね・歯車・破断・材質違い・レイヤ・初速・
+  無重力が動く。上の Multicore 向けの手計算（ばね / トルクモータ /
+  可動範囲）・`SetDisabled` 方式の破断・重力オフの手計算は、その確認の
+  過程で NaN と例外の原因を潰して辿り着いた形。**Core バックエンドの
+  Chrono リンク経路**（`ChLinkTSDA` / `ChLinkRSDA` / `ChLinkLimit` /
+  `ChLinkMotor*Speed`）は実機で未検証（Core を既定にしてから見つかったのは
+  スリープの計時の問題だけ - 上の PhysicsWorld の項）。文書層は `g++ -fsyntax-only` と
+  往復テストで通している。
+- **診断ログ**（`PhysicsWorld::step`）: シミュレート開始の 2 ステップ目と
+  1 秒後に `diag step ...`（バックエンド・ボディ数・リンク数・接触数）、
+  最初の 2 秒で NaN を検出したらジョイントごとの反力の有限性を `LOGE`。
+  `joint #N: ...` は生成ごと。「拘束の付いた物が消える」はまずこれを見る。
