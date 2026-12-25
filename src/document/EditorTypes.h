@@ -1230,6 +1230,16 @@ struct ShaftsDesc {
         int drains = 6;
         double length = 0.1, density = 800.0, viscosity = 1.0e-5;
     };
+    // v50: 口（節点 ports）の繋ぎ方を時刻で切り替えるスプール弁。段ごとに、つながる口の組の並び（仲間の無い口は閉じる）。
+    struct SpoolValve {
+        struct Stage {
+            double time = 0.0;
+            std::vector<std::vector<std::string>> links;
+        };
+        std::string name;
+        std::vector<std::string> ports;
+        std::vector<Stage> stages;
+    };
     struct Pump {
         std::string name, shaft, from, to;
         double displacement = 0.0;  // m^3/rad
@@ -1239,6 +1249,7 @@ struct ShaftsDesc {
     std::vector<Pump> pumps;                    // v48
     std::vector<Cylinder> cylinders;            // v49
     std::vector<ReliefValve> reliefValves;      // v49
+    std::vector<SpoolValve> spoolValves;        // v50
     double tankPressure = 0.0;                  // v48（Pa）
     std::vector<JointLink> jointLinks;
     std::vector<ElectricMotor> motors;

@@ -2505,6 +2505,25 @@ xml::Element shaftsElement(const ShaftsDesc& s) {
         c.setNumber("viscosity", v.viscosity, 9);
         e.append(c);
     }
+    for (const auto& v : s.spoolValves) {  // v50
+        xml::Element c("spoolvalve");
+        if (!v.name.empty()) c.set("name", v.name);
+        std::string ports;
+        for (const auto& p : v.ports) ports += (ports.empty() ? "" : " ") + p;
+        c.set("ports", ports);
+        for (const auto& st : v.stages) {
+            xml::Element g("stage");
+            g.setNumber("time", st.time, 9);
+            std::string links;
+            for (const auto& grp : st.links) {
+                if (!links.empty()) links += ", ";
+                for (std::size_t k = 0; k < grp.size(); ++k) links += (k ? " " : "") + grp[k];
+            }
+            g.set("links", links);
+            c.append(g);
+        }
+        e.append(c);
+    }
     for (const auto& l : s.jointLinks) {
         xml::Element c("jointlink");
         c.set("shaft", l.shaft);
@@ -2549,7 +2568,8 @@ xml::Element shaftsElement(const ShaftsDesc& s) {
 ShaftsDesc shaftsFromXml(const xml::Element& e, Warn& warn) {
     ShaftsDesc s;
     warnUnknownChildren(e, {"shaft", "gear", "planetary", "clutch", "torqueconverter", "jointlink", "electricmotor",
-                         "engine", "hydraulicnode", "pipe", "pump", "cylinder", "reliefvalve"}, "<shafts>",
+                         "engine", "hydraulicnode", "pipe", "pump", "cylinder", "reliefvalve", "spoolvalve"},
+                        "<shafts>",
                         warn);
     s.tankPressure = e.number("tankpressure", 0.0);  // v48
     for (const auto& c : e.children()) {
@@ -2643,6 +2663,45 @@ ShaftsDesc shaftsFromXml(const xml::Element& e, Warn& warn) {
                 continue;
             }
             s.reliefValves.push_back(v);
+            continue;
+        }
+        if (c.name() == "spoolvalve") {  // v50
+            ShaftsDesc::SpoolValve v;
+            v.name = c.attr("name");
+            {
+                std::istringstream in(c.attr("ports"));
+                std::string w;
+                while (in >> w) v.ports.push_back(w);
+            }
+            std::set<std::string> portSet(v.ports.begin(), v.ports.end());
+            bool bad = v.ports.empty() || portSet.size() != v.ports.size() || portSet.count("tank") > 0;
+            warnUnknownChildren(c, {"stage"}, "<spoolvalve>", warn);
+            for (const auto& g : c.children()) {
+                if (g.name() != "stage") continue;
+                ShaftsDesc::SpoolValve::Stage st;
+                st.time = g.number("time", 0.0);
+                if (!v.stages.empty() && !(st.time > v.stages.back().time)) bad = true;
+                std::set<std::string> used;
+                std::stringstream all(g.attr("links"));
+                std::string part;
+                while (std::getline(all, part, ',')) {
+                    std::istringstream in(part);
+                    std::vector<std::string> grp;
+                    std::string w;
+                    while (in >> w) {
+                        if (!portSet.count(w) || !used.insert(w).second) bad = true;
+                        grp.push_back(w);
+                    }
+                    if (!grp.empty()) st.links.push_back(grp);
+                }
+                v.stages.push_back(st);
+            }
+            if (bad || v.stages.empty()) {
+                warn("<shafts><spoolvalve> needs distinct ports= (nodes, not tank) and <stage time links> with "
+                     "increasing time and links of listed ports, each port at most once per stage - ignored");
+                continue;
+            }
+            s.spoolValves.push_back(v);
             continue;
         }
         if (c.name() == "shaft") {

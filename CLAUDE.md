@@ -3047,6 +3047,11 @@ geom の無いボディなので慣性は `addFrame` の既定（m / 24）で、
   cracking + k (fullopen − cracking) / (drains − 1) を超えている間だけ開く面積 area / drains・長さ length（既定 0.1）の
   層流のパイプで、Q >= 0）。/scene の `shafts.hydraulics` に cylinders（force・velocity）・reliefvalves（flow・open）。
   `HydraulicCylinderDesc` / `HydraulicReliefValveDesc`、`World::hydraulicDeviceState`。
+  **v50**: スプール弁 `<spoolvalve name ports="a b c ..."><stage time links="a b, c d"/>...</spoolvalve>`（口 = 節点の名前、
+  tank は不可）。段は time（シミュレーションの時刻 s、増える順）から次の段まで効き、links の「,」で区切った組ごとに
+  口どうしがつながって 1 つの圧力を持つ（損失・慣性の無い合流。体積を保つので、つないだ刻みの圧力は柔らかさで重みを
+  付けた平均）。組に入らない口・最初の段より前はすべて閉じる（その節点へ入るパイプは行き止まり）。切り替えは刻みの
+  始めの時刻で決める。/scene には出さない（段は文書と時刻で決まる）。`HydraulicSpoolValveDesc`。
 - **点列を通る縄（約束 v33、`type="rope"`）**: `points="x y z x y z ..."`（ワールド座標、2 点以上）を順に通る 1 本の
   縄。`via="world body1 body1 world"` で点ごとの持ち主（`world` = 世界に固定、`body1` / `body2` = そのボディに付いて
   一緒に動く。足りない点は world）を書く。縄は区間の長さの和が `distance`（0 = 張ったときの和）を超えないように

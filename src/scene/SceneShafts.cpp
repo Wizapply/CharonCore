@@ -200,6 +200,31 @@ void Scene::buildShafts() {
         spec.reliefValves.push_back(r);
         reliefNames.push_back(v.name.empty() ? v.node : v.name);
     }
+    for (const auto& v : d.spoolValves) {  // v50: 口の名前を番号へ、段ごとの組を口ごとの組の番号へ
+        wp::ShaftNetworkSpec::SpoolValve sv;
+        bool bad = false;
+        for (const auto& p : v.ports) {
+            const int i = nodeIndex(p);
+            if (i < 0) bad = true;
+            sv.ports.push_back(i);
+        }
+        for (const auto& st : v.stages) {
+            sv.times.push_back(st.time);
+            std::vector<int> g(v.ports.size(), -1);
+            for (std::size_t k = 0; k < st.links.size(); ++k) {
+                for (const auto& name : st.links[k]) {
+                    const auto it = std::find(v.ports.begin(), v.ports.end(), name);
+                    if (it != v.ports.end()) g[std::size_t(it - v.ports.begin())] = int(k);
+                }
+            }
+            sv.groups.insert(sv.groups.end(), g.begin(), g.end());
+        }
+        if (bad) {
+            LOGW("scene", "shafts: spoolvalve '%s' has a port that is not a hydraulic node - skipped", v.name.c_str());
+            continue;
+        }
+        spec.spoolValves.push_back(sv);
+    }
     for (const auto& l : d.jointLinks) {
         const int s = shaftIndex(l.shaft);
         std::size_t joint = PhysicsWorld::kInvalidJoint;

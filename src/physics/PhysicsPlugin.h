@@ -80,7 +80,8 @@
 //                World::hydraulicState。文書の <shafts><hydraulicnode> / <pipe> / <pump>）、
 //           49 = 油圧のシリンダ・流量を抑えるパイプ・リリーフ弁（HydraulicCylinderDesc /
 //                HydraulicReliefValveDesc、HydraulicPipeDesc::maxFlow / pumping と World::hydraulicDeviceState。
-//                文書の <shafts><cylinder> / <reliefvalve>、<pipe maxflow pumping>）。
+//                文書の <shafts><cylinder> / <reliefvalve>、<pipe maxflow pumping>）、
+//           50 = 油圧のスプール弁（HydraulicSpoolValveDesc。文書の <shafts><spoolvalve><stage>）。
 
 #include <cstddef>
 
@@ -94,7 +95,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 49;
+constexpr int kApiVersion = 50;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -346,6 +347,18 @@ struct HydraulicReliefValveDesc {
     int drains = 6;
     double length = 0.1, density = 800.0, viscosity = 1.0e-5;
 };
+// スプール弁（v50）: 口（節点 ports）どうしの繋ぎ方を時刻で切り替える弁。段 s は時刻 times[s] から次の段の
+// 時刻まで（times は増える順）。段 s では groups[s * portCount + k] が同じ非負の値の口どうしがつながり、
+// 1 つの圧力を持つ（損失も慣性も無い合流。体積は保つので、つないだ刻みの圧力は柔らかさで重みを付けた平均）。
+// -1 の口と、仲間の無い口は閉じている（その節点へ入るパイプは行き止まり）。times[0] より前はすべて閉じる。
+// 段の切り替えは刻みの始めの時刻で決める（時刻 t から始まる刻みは t の段）。口にタンク（-1）は使えない。
+struct HydraulicSpoolValveDesc {
+    const int* ports = nullptr;  // 節点の番号
+    std::size_t portCount = 0;
+    const double* times = nullptr;  // 段の始まりの時刻 (s)
+    std::size_t stageCount = 0;
+    const int* groups = nullptr;  // stageCount * portCount
+};
 struct HydraulicPumpDesc {
     int shaft = -1;  // 回す軸（shafts の番号）
     int from = -1, to = -1;
@@ -395,6 +408,8 @@ struct ShaftNetworkDesc {
     std::size_t cylinderCount = 0;
     const HydraulicReliefValveDesc* reliefValves = nullptr;  // v49
     std::size_t reliefValveCount = 0;
+    const HydraulicSpoolValveDesc* spoolValves = nullptr;  // v50
+    std::size_t spoolValveCount = 0;
     double tankPressure = 0.0;  // v48（Pa）
 };
 struct ShaftState {

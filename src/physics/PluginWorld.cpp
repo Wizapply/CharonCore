@@ -766,6 +766,13 @@ bool PluginWorld::setShaftNetwork(const wizengine::physics::ShaftNetworkSpec& sp
     d.cylinderCount = cyls.size();
     d.reliefValves = rvs.data();
     d.reliefValveCount = rvs.size();
+    std::vector<pl::HydraulicSpoolValveDesc> svs;  // v50（配列は spec のものを指す）
+    for (const auto& v : spec.spoolValves) {
+        svs.push_back(pl::HydraulicSpoolValveDesc{v.ports.data(), v.ports.size(), v.times.data(), v.times.size(),
+                                                  v.groups.data()});
+    }
+    d.spoolValves = svs.data();
+    d.spoolValveCount = svs.size();
     d.tankPressure = spec.tankPressure;
     d.engines = engines.data();
     d.engineCount = engines.size();

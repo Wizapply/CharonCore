@@ -121,6 +121,11 @@ struct ShaftNetworkSpec {
         int drains = 6;
         double length = 0.1, density = 800.0, viscosity = 1.0e-5;
     };
+    struct SpoolValve {  // v50: groups は stage 数 x ports 数（-1 = 閉じる）
+        std::vector<int> ports;
+        std::vector<double> times;
+        std::vector<int> groups;
+    };
     struct Pump {
         int shaft = -1, from = -1, to = -1;
         double displacement = 0.0;  // m^3/rad
@@ -132,6 +137,7 @@ struct ShaftNetworkSpec {
     std::vector<Pump> pumps;
     std::vector<Cylinder> cylinders;        // v49
     std::vector<ReliefValve> reliefValves;  // v49
+    std::vector<SpoolValve> spoolValves;    // v50
     double tankPressure = 0.0;
     std::vector<TorqueConverter> torqueConverters;
     std::vector<JointLink> jointLinks;
