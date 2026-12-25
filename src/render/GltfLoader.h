@@ -10,6 +10,7 @@
 
 #include <math/mat4.h>
 #include <math/vec3.h>
+#include <math/vec4.h>
 
 namespace filament {
 class Engine;
@@ -77,7 +78,8 @@ public:
     // 実体を見えなくして（スケール 0）、同じモデルの空き番号として返す。
     void releaseInstance(std::size_t index);
 
-    // 実体の姿勢と、掴み中のハイライト（ベース色を明るく + エミッシブ）。
+    // 実体の姿勢と、掴み中のハイライト（モデル自身の色を明るく + エミッシブ）。amount = 0 で
+    // モデル自身の色へ戻す。
     void setInstanceTransform(std::size_t index,
                               const filament::math::mat4f& transform);
     void setInstanceTint(std::size_t index, const filament::math::float3& color,
@@ -114,6 +116,13 @@ private:
     // 実体ごとの「ノード → glTF に書かれた元の local」（名前の表を作るときに取る）。
     std::unordered_map<std::size_t, std::unordered_map<std::uint32_t, filament::math::mat4f>>
         nodeRest_;
+    // 実体ごとの「材質の元の色」（材質の並びは getMaterialInstances の順）。初めてハイライト
+    // する直前に取る。
+    struct MaterialColors {
+        filament::math::float4 base{1.0f};
+        filament::math::float4 emissive{0.0f};
+    };
+    std::unordered_map<std::size_t, std::vector<MaterialColors>> restColors_;
 
     std::size_t loadFromBytes(const std::string& key, const std::string& gltfPath,
                               const std::uint8_t* data, std::size_t size);

@@ -201,6 +201,8 @@ void GltfLoader::releaseInstance(std::size_t index) {
     if (std::find(free.begin(), free.end(), index) == free.end()) {
         free.push_back(index);
     }
+    // 選択中のまま消えた実体の色を、次に使う人へ持ち越さない。
+    if (restColors_.count(index)) setInstanceTint(index, filament::math::float3{0.0f}, 0.0f);
 }
 
 void GltfLoader::setInstanceTransform(std::size_t index,
@@ -295,6 +297,19 @@ void setColorParameter(filament::MaterialInstance& mi, const char* name,
     }
 }
 
+// setColorParameter の逆（欄が無い・型が違えば fallback）。
+filament::math::float4 colorParameter(const filament::MaterialInstance& mi, const char* name,
+                                      const filament::math::float4& fallback) {
+    using Type = filament::Material::ParameterType;
+    Type type{};
+    if (!parameterType(*mi.getMaterial(), name, type)) return fallback;
+    if (type == Type::FLOAT4) return mi.getParameter<filament::math::float4>(name);
+    if (type == Type::FLOAT3) {
+        return filament::math::float4{mi.getParameter<filament::math::float3>(name), 1.0f};
+    }
+    return fallback;
+}
+
 }  // namespace
 
 void GltfLoader::setInstanceTint(std::size_t index,
@@ -307,8 +322,10 @@ void GltfLoader::setInstanceTint(std::size_t index,
     // 1 brightens without changing hue. The emissive term carries the actual
     // highlight colour and shows up regardless of lighting, so the grabbed
     // object reads clearly even in shadow.
+    //
+    // どちらもモデル自身の色（glTF の baseColorFactor / emissiveFactor）を基準にする。1 や 0 を
+    // 直に入れると、テクスチャでなく係数で色を持つモデルが、選択を外した後も白いまま残る。
     const float brighten = 1.0f + amount * 0.5f;
-    const filament::math::float4 base{brighten, brighten, brighten, 1.0f};
     const filament::math::float3 emissive{color.x * amount * 0.8f,
                                           color.y * amount * 0.8f,
                                           color.z * amount * 0.8f};
@@ -316,10 +333,22 @@ void GltfLoader::setInstanceTint(std::size_t index,
     filament::MaterialInstance* const* mis = inst->getMaterialInstances();
     // 欄の有無と型（float3 / float4）は材質ごとに見る（ubershader の種類と Filament の版で
     // 違う。型が合わないと Filament が止める）。
-    for (std::size_t i = 0, n = inst->getMaterialInstanceCount(); i < n; ++i) {
-        setColorParameter(*mis[i], "baseColorFactor", base);
+    const std::size_t n = inst->getMaterialInstanceCount();
+    auto& rest = restColors_[index];
+    if (rest.size() != n) {
+        rest.resize(n);
+        for (std::size_t i = 0; i < n; ++i) {
+            rest[i].base = colorParameter(*mis[i], "baseColorFactor", rest[i].base);
+            rest[i].emissive = colorParameter(*mis[i], "emissiveFactor", rest[i].emissive);
+        }
+    }
+    for (std::size_t i = 0; i < n; ++i) {
+        const auto& r = rest[i];
+        setColorParameter(*mis[i], "baseColorFactor",
+                          {r.base.x * brighten, r.base.y * brighten, r.base.z * brighten, r.base.w});
         setColorParameter(*mis[i], "emissiveFactor",
-                          filament::math::float4{emissive.x, emissive.y, emissive.z, 1.0f});
+                          {r.emissive.x + emissive.x, r.emissive.y + emissive.y,
+                           r.emissive.z + emissive.z, r.emissive.w});
     }
 }
 
