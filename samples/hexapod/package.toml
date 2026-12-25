@@ -1,0 +1,10 @@
+# 配布版の設定（tools/package/package_app.py hexapod）。キーの説明は docs/dev/packaging.md。
+name = "HexapodSimulator"
+title = "ヘキサポッド モーションシミュレータ"
+description = "Hexapod Motion Simulator"
+launcher = "csv_player.py"
+readme = "package_readme.py"
+samples = ["hexapod_axes.csv", "hexapod_ride.csv", "hexapod_sample.csv"]
+
+[config.audio]
+enabled = false

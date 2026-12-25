@@ -29,6 +29,7 @@ Charon（旧コードネーム WizEngine）が使っている外部ソフトウ�
 | [OpenXR SDK](https://github.com/KhronosGroup/OpenXR-SDK)（ローダー） | 1.1.65 | Apache-2.0（同梱の jsoncpp は MIT / Public Domain） | OpenXR モード（HMD）。ローダーをソースからビルドして静的リンク（`-DWIZ_WITH_OPENXR=OFF` で外せる） |
 | [OpenSSL](https://www.openssl.org/) | 3.x 以降（4.x も可。システムの版。任意） | Apache-2.0 | AI のシーン生成が HTTPS の API（OpenAI 互換 / Meshy 互換）を呼ぶため。見つかったときだけ動的リンク（`-DWIZ_WITH_OPENSSL=OFF` で外せる） |
 | [GStreamer](https://gstreamer.freedesktop.org/) | 1.x（システムの版） | LGPL-2.1-or-later | 映像のエンコードと配信。動的リンク（core / base / app / webrtc / sdp / video） |
+| [Python](https://www.python.org/) / [Tcl/Tk](https://www.tcl-lang.org/) / [PyInstaller](https://pyinstaller.org/) | 3.12 / 8.6 / 6.x | PSF License / Tcl/Tk License（BSD 系）/ GPL-2.0-or-later（作った exe には例外があり、条件が及ばない） | `tools/package/` で作る配布物の入口の exe だけ。エンジン本体には入らない |
 | [manifold3d](https://github.com/elalish/manifold) / [trimesh](https://github.com/mikedh/trimesh)（+ NumPy / SciPy / NetworkX） | 3.x / 4.x 以降 | Apache-2.0 / MIT（NumPy・SciPy・NetworkX は BSD-3-Clause） | `samples/v6_engine/` の Python スクリプトが V6 の部品メッシュ（`assets/models/v6/*.glb`）を作るときと、`samples/meshgen/`（手元の Text to 3D）が .glb を作るときだけ使う。実行ファイルには入らない |
 | [Matplotlib](https://matplotlib.org/) | 3.x（任意） | Matplotlib License（PSF 系、BSD 互換） | `samples/meshgen/` が確認用の PNG を描くときだけ使う（無ければ PNG を出さない）。実行ファイルには入らない |
 

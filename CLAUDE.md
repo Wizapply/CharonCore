@@ -112,6 +112,7 @@ PhysicsWorld.step(dt)
 | `double-wishbone.md` `rz34.md` `model3.md` `hexapod.md` `earthquake.md` | 見本シーン（サスペンション試験台・RZ34・Model 3・ヘキサポッド・地震体験） |
 | `rz34-twin.md` | RZ34 のデジタルツイン試験（実車の OBD の記録とモデルを比べる `samples/rz34/twin.py`。手順・`result.json`・差の読み方・記録の扱い） |
 | `files.md` | フォルダ構成と、ファイルごとの注記（PhysicsWorld・Renderer・GltfLoader・HttpServer・補間・アセットの置き場ほか） |
+| `packaging.md` | お客様へ渡す exe のフォルダを作る道具（`tools/package/package_app.py`、`package.toml`、アイコン、渡す前の確認） |
 | `build.md` | ビルドと実行、Filament の版上げ、Chrono / Multicore / LuaJIT の設定 |
 | `pitfalls.md` | 既知の詰まりどころ（バージョン依存） |
 | `status.md` | 実装済み / 未実装 |

@@ -20,6 +20,7 @@ python csv_player.py       # CSV を選んで再生する窓（下の「CSV 再�
 | `external.txt` | 制御器 `external`: 共有メモリの姿勢の指令 → `var:ext_<軸>`、状態の送り返し |
 | `hexapod_shm.py` | 外から姿勢を送る / 状態を読む見本（標準ライブラリだけ） |
 | `make_csv.py` | ロール・ピッチ・ヒーブと回転盤のヨーが主役の CSV のサンプルを作る |
+| `package.toml`・`package_readme.py` | お客様へ渡す exe のフォルダの設定と説明の文面（`python tools/package/package_app.py hexapod --zip`。`docs/dev/packaging.md`） |
 | `csv_player.py` | CSV を選んでスタート / ストップ / リセットする窓（標準ライブラリだけ） |
 | `csv.txt` | 制御器 `csv`: CSV の再生（時刻・先頭へ戻る動き）→ シリンダの伸び `var:csv_len1`〜`6` と `var:csv_yaw` |
 | `motion.txt` | 制御器 `motion`: 動かし方 → 姿勢の指令 `var:cmd_<軸>`（m, rad）と `var:lift` |

@@ -12,6 +12,9 @@ CSV の列（順番は自由、ほかの列は読み飛ばす。1 行目が見�
 
 シミュレータとは HTTP で話す: CSV はシーンの表 motion に読み込ませ（中身の時計で再生するので、送る間隔の揺れは
 入らない）、ボタンは制御盤のパラメータ csv_play / csv_reset を変えるだけ。動かしているのは制御器 csv（csv.txt）。
+
+tools/package/package_app.py で作る配布版ではこの窓が入口の exe になる: 隣の simulator/ のエンジンを窓モードで一緒に起動し、
+この窓を閉じるとエンジンも終わる。
 """
 import argparse
 import csv
@@ -31,6 +34,11 @@ import urllib.request
 import webbrowser
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+PACKAGE = bool(getattr(sys, "frozen", False))     # 配布版（exe）として動いている
+if PACKAGE:
+    import engine_launcher as launcher             # tools/package/engine_launcher.py
+    APP = launcher.settings()
+TITLE = APP["title"] if PACKAGE else "ヘキサポッド CSV 再生"
 CSV_MODE = 5                         # 「動かし方」の CSV 再生
 COLUMNS = ["Time (s)"] + [f"DOF_{i} Extension (in)" for i in range(1, 7)] + ["Yaw (deg)"]
 KEYS = ["time"] + [f"dof{i}" for i in range(1, 7)] + ["yaw"]
@@ -191,6 +199,8 @@ def start_engine():
 
 
 class App:
+    engine = None                        # 配布版で起動したエンジン
+
     def __init__(self, root, sim, path=None):
         import tkinter as tk
         from tkinter import filedialog, ttk
@@ -201,7 +211,7 @@ class App:
         self.clock_moved = time.monotonic()
         self.jobs, self.results = queue.Queue(), queue.Queue()
 
-        root.title("ヘキサポッド CSV 再生")
+        root.title(TITLE)
         root.minsize(560, 0)
         style = ttk.Style(root)
         style.configure("Big.TButton", font=("Yu Gothic UI", 14, "bold"), padding=12)
@@ -282,7 +292,11 @@ class App:
 
     # ---- 操作
     def pick(self):
-        path = self.dialog.askopenfilename(parent=self.root, title="動きの CSV を選ぶ", filetypes=[("CSV", "*.csv"), ("すべて", "*.*")])
+        where = {}
+        if PACKAGE and not self.motion:  # 初めは同梱の見本のフォルダから
+            where["initialdir"] = os.path.join(launcher.HOME, "samples")
+        path = self.dialog.askopenfilename(parent=self.root, title="動きの CSV を選ぶ",
+                                           filetypes=[("CSV", "*.csv"), ("すべて", "*.*")], **where)
         if path:
             self.use(path)
 
@@ -310,14 +324,35 @@ class App:
     def open_simulator(self):
         if self.live is None:
             try:
-                start_engine()
-            except (OSError, SimError) as e:
+                if PACKAGE:
+                    port = launcher.free_port()
+                    self.sim.url = f"http://127.0.0.1:{port}"
+                    self.engine = launcher.start(APP, port)
+                    self.message = ""
+                else:
+                    start_engine()
+            except (OSError, SimError, launcher.LaunchError if PACKAGE else SimError) as e:
                 self.message = str(e)
                 return
             self.link.set("起動しています…")
             self.open_when_up = True
         else:
             webbrowser.open(self.sim.url + "/cam0/")
+
+    def close(self):
+        if self.engine and self.engine.poll() is None:
+            self.engine.terminate()
+        self.root.destroy()
+
+    def watch_engine(self):
+        """配布版: エンジンが終わったら（窓を閉じた・起動できなかった）表示を戻す。"""
+        if not self.engine or self.engine.poll() is None:
+            return
+        code, self.engine, self.live = self.engine.returncode, None, None
+        self.sent = self.loaded = None
+        if self.open_when_up or code:
+            self.message = launcher.failure(code)
+        self.open_when_up = False
 
     message = ""
     open_when_up = False
@@ -335,18 +370,20 @@ class App:
                     self.sent = self.loaded = None       # 起動し直したら読み込ませ直す
                 elif fresh and self.open_when_up:
                     self.open_when_up = False
-                    webbrowser.open(self.sim.url + "/cam0/")
+                    if not PACKAGE:
+                        webbrowser.open(self.sim.url + "/cam0/")
                 self.offer()
             elif kind == "loaded":
                 self.loaded = value
             elif kind == "error":
                 self.message = value
+        self.watch_engine()
         self.show()
         self.root.after(50, self.tick)
 
     def show(self):
         live, motion = self.live, self.motion
-        self.open_button["text"] = "画面を開く" if live else "起動する"
+        self.open_button["text"] = ("制御盤を開く" if PACKAGE else "画面を開く") if live else "起動する"
         self.open_button.state(["disabled" if self.open_when_up else "!disabled"])
         ok = bool(live and live["ready"])
         usable = ok and motion is not None and self.loaded is motion
@@ -391,8 +428,14 @@ def main():
     if sys.platform == "win32":          # 拡大率 125% / 150% でもぼやけないように
         import ctypes
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
+        if PACKAGE and not launcher.first_instance(APP):
+            return 0
     root = tk.Tk()
-    App(root, Simulator(a.url), a.file)
+    app = App(root, Simulator(a.url), a.file)
+    if PACKAGE:
+        root.iconbitmap(default=launcher.resource("app.ico"))
+        root.protocol("WM_DELETE_WINDOW", app.close)
+        app.open_simulator()
     root.mainloop()
     return 0
 
