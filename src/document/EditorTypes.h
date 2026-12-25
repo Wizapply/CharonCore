@@ -972,10 +972,10 @@ inline JointDesc clampJoint(JointDesc j) {
         else j.via.clear();
     }
     j.tension = cl(j.tension, 0.0, 1.0, d.tension);
-    // モータは回転 / 直動と、自在継手の十字軸（speed / position）・曲線（speed）にしか付かない。
+    // モータは回転 / 直動と、自在継手の十字軸（speed / position）・曲線とねじ（speed、ねじは約束 v54）にしか付かない。
     if (j.kind == JointKind::Universal) {
         if (j.motor == MotorMode::Force) j.motor = MotorMode::None;
-    } else if (j.kind == JointKind::Spline) {
+    } else if (j.kind == JointKind::Spline || j.kind == JointKind::Screw) {
         if (j.motor != MotorMode::Speed) j.motor = MotorMode::None;
     } else if (j.kind != JointKind::Revolute && j.kind != JointKind::Prismatic) {
         j.motor = MotorMode::None;
