@@ -193,6 +193,11 @@ void StaticPairs::onBodyRetiring(std::size_t id) {
     forget(*bodies_.body(id));
 }
 
+void StaticPairs::onBodyCollisionRemoving(std::size_t id) {
+    // 退場と同じ理由（onBodyRetiring の注記）。衝突モデルを手放す前に外す。
+    if (id < bodies_.count() && bodies_.active(id)) forget(*bodies_.body(id));
+}
+
 void StaticPairs::onBodyFixedChanged(std::size_t id) {
     // 固定物どうしのペア: 固定にしたら掃除、外したら作り直させる。
     if (bodies_.active(id)) update(*bodies_.body(id));

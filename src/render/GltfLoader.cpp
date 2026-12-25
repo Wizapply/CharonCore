@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <memory>
 #include <vector>
 
 #include <filament/Box.h>
@@ -111,13 +112,20 @@ std::size_t GltfLoader::loadFromBytes(const std::string& path, const std::string
     rc.engine = &engine_;
     rc.gltfPath = gltfPath.empty() ? nullptr : gltfPath.c_str();
     rc.normalizeSkinningWeights = true;
+    // テクスチャの復号係は ResourceLoader が所有しない（gltfio/ResourceLoader.h:
+    // 壊すのは呼び出し側で、ResourceLoader を壊した後）。ResourceLoader より先に
+    // 宣言して、この関数を抜けるとき（成功でも例外でも）逆順 = 後から壊れるようにする。
+    // 以前は delete しておらず、モデルを 1 つ読むたびに 3 個ずつ残っていた。
+    std::unique_ptr<filament::gltfio::TextureProvider> pngProvider(
+        filament::gltfio::createStbProvider(&engine_));
+    std::unique_ptr<filament::gltfio::TextureProvider> jpegProvider(
+        filament::gltfio::createStbProvider(&engine_));
+    std::unique_ptr<filament::gltfio::TextureProvider> ktx2Provider(
+        filament::gltfio::createKtx2Provider(&engine_));
     filament::gltfio::ResourceLoader resourceLoader(rc);
-    resourceLoader.addTextureProvider(
-        "image/png", filament::gltfio::createStbProvider(&engine_));
-    resourceLoader.addTextureProvider(
-        "image/jpeg", filament::gltfio::createStbProvider(&engine_));
-    resourceLoader.addTextureProvider(
-        "image/ktx2", filament::gltfio::createKtx2Provider(&engine_));
+    resourceLoader.addTextureProvider("image/png", pngProvider.get());
+    resourceLoader.addTextureProvider("image/jpeg", jpegProvider.get());
+    resourceLoader.addTextureProvider("image/ktx2", ktx2Provider.get());
     if (!resourceLoader.loadResources(asset)) {
         // 作りかけのアセット（頂点バッファ・材質・エンティティ）を返してから投げる。
         // 返さないと、読めない .gltf を参照するシーンを読み直すたびに残る。

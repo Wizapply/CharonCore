@@ -3,6 +3,7 @@
 #include "core/Ascii.h"
 
 #include <cctype>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -174,18 +175,43 @@ HttpResponse request(const std::string& method, const std::string& url,
     if (!out.error.empty()) return out;
     auto cli = makeClient(u, opt);
     const auto h = toHeaders(headers);
-    httplib::Result res =
-        method == "POST"
-            ? cli->Post(u.path, h, body, contentType.empty() ? "application/json"
-                                                             : contentType)
-            : cli->Get(u.path, h);
+    // Post / Get の便利な口は本文を上限なしで溜めるので、同じ中身の Request を
+    // 自分で組んで、本文を受け取る口で大きさを数える（Post(path, headers, body,
+    // contentType) / Get(path, headers) が組むものと同じ）。
+    httplib::Request req;
+    req.method = method == "POST" ? "POST" : "GET";
+    req.path = u.path;
+    req.headers = h;
+    if (method == "POST") {
+        req.set_header("Content-Type",
+                       contentType.empty() ? "application/json" : contentType);
+        req.body = body;
+    }
+    bool tooLarge = false;
+    std::string received;
+    req.content_receiver = [&](const char* data, std::size_t len, std::uint64_t,
+                               std::uint64_t) {
+        if (len > opt.maxResponseBytes ||
+            received.size() > opt.maxResponseBytes - len) {
+            tooLarge = true;
+            return false;
+        }
+        received.append(data, len);
+        return true;
+    };
+    httplib::Result res = cli->send(req);
+    if (tooLarge) {
+        out.error = "response from " + u.host + " exceeds " +
+                    std::to_string(opt.maxResponseBytes / (1024 * 1024)) + " MB";
+        return out;
+    }
     if (!res) {
         out.error = "request to " + u.host + " failed: " +
                     httplib::to_string(res.error());
         return out;
     }
     out.status = res->status;
-    out.body = std::move(res->body);
+    out.body = std::move(received);
     return out;
 }
 

@@ -36,6 +36,12 @@ public:
     void onBodyRetiring(std::size_t id) override;
     void onBodyFixedChanged(std::size_t id) override;
 
+    // ボディを休ませる（setBodyEnabled(false) = EnableCollision(false)）直前に呼ぶ:
+    // Bullet 側の実体が解放されるので、そのアドレスを固定物の集合に残さない
+    // （残すと、同じアドレスを使い回した別の動くボディが固定物と見なされ、
+    // 固定物との衝突ペアが作られなくなる）。戻すときは onBodyFixedChanged を呼ぶ。
+    void onBodyCollisionRemoving(std::size_t id);
+
 private:
     // 固定ボディの集合を全部作り直し、既にできた固定どうしのペアを消す
     // （衝突系の初期化 = 最初のステップの直後に 1 回）。

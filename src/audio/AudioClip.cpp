@@ -111,7 +111,16 @@ bool decodeWav(const std::vector<std::uint8_t>& b, AudioClip& out, std::string& 
     }
     const std::size_t bytesPer = std::size_t(bits / 8);
     const std::size_t count = dataSize / bytesPer;
-    std::vector<float> f(count - count % std::size_t(channels));
+    std::size_t frames = count / std::size_t(channels);
+    // makeClip は kMaxClipFrames（10 分）で切るので、それを作るのに要るぶんだけ
+    // float に展開する（長いファイルを全部展開すると元の何倍ものメモリを取る）。
+    // 出力 o は元の floor(o * ratio) とその次を読む = 最後の出力まで
+    // ceil(kMaxClipFrames * ratio) + 1 フレームあれば足りる。もう 1 つ多く残すので、
+    // makeClip が数える出力の数は kMaxClipFrames を超えたまま = 「切った」の印も同じ。
+    const double ratio = double(rate) / double(kSampleRate);
+    const double needed = std::ceil(double(kMaxClipFrames) * ratio) + 2.0;
+    if (double(frames) > needed) frames = std::size_t(needed);
+    std::vector<float> f(frames * std::size_t(channels));
     for (std::size_t i = 0; i < f.size(); ++i) {
         const std::uint8_t* p = data + i * bytesPer;
         float v = 0.0f;

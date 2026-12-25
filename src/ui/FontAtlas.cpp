@@ -36,13 +36,30 @@ constexpr float kFallbackDescentEm = -0.2f;
 // 基準の倍率 × kSdfOversample で塗り、周りににじみ幅ぶんの余白を付けて UiSdf で
 // 距離の画像にする。出力の大きさ・xoff・yoff は基準の画素（にじみ幅の余白込み、
 // ベースラインから y 下向き）。塗る範囲の無い字（空白）と内側の無い字は false。
-bool rasterizeSdf(const stbtt_fontinfo& info, float scale, int glyph, std::vector<uint8_t>& out,
-                  int& w, int& h, int& xoff, int& yoff) {
+//
+// maxSide = 置き場の一辺（基準の画素）。字の箱がそれを超えるなら（細工した・壊れた
+// フォントの字。箱の大きさはフォントの中身が決める）、置き場に入らないので塗らずに
+// tooLarge を立てて false を返す = 箱の言うとおりに巨大な確保をしない。
+bool rasterizeSdf(const stbtt_fontinfo& info, float scale, int glyph, int maxSide,
+                  std::vector<uint8_t>& out, int& w, int& h, int& xoff, int& yoff,
+                  bool& tooLarge) {
+    tooLarge = false;
     const int n = kSdfOversample;
     const float fine = scale * float(n);
     int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
     stbtt_GetGlyphBitmapBox(&info, glyph, fine, fine, &x0, &y0, &x1, &y1);
     if (x0 >= x1 || y0 >= y1) return false;
+    {
+        // 下の int の計算が溢れないよう、先に 64 ビットで大きさと位置を見る。
+        const long long limit = (long long)(maxSide) * n;  // 細かい画素での一辺
+        const long long reach = limit + (1LL << 24);  // 原点からの遠さ（十分に広い）
+        const bool sizeOk = (long long)(x1) - x0 <= limit && (long long)(y1) - y0 <= limit;
+        const bool placeOk = x0 >= -reach && y0 >= -reach && x1 <= reach && y1 <= reach;
+        if (!sizeOk || !placeOk) {
+            tooLarge = true;
+            return false;
+        }
+    }
     // 基準の画素の箱（細かい箱を含む最小の箱）+ にじみ幅の余白。
     auto floorDiv = [n](int v) { return v >= 0 ? v / n : -((-v + n - 1) / n); };
     const int bx0 = floorDiv(x0) - kSdfSpreadPx, by0 = floorDiv(y0) - kSdfSpreadPx;
@@ -109,6 +126,9 @@ int FontAtlas::addFont(const std::string& name, std::vector<std::uint8_t> bytes)
     const int offset = stbtt_GetFontOffsetForIndex(f->bytes.data(), 0);
     if (offset < 0 || !stbtt_InitFont(&f->info, f->bytes.data(), offset)) return -1;
     f->scale = stbtt_ScaleForMappingEmToPixels(&f->info, kSdfBasePx);
+    // unitsPerEm が 0 のフォント（壊れた・細工した）は倍率が無限大になる = 字の箱も
+    // 行の寸法も意味を持たないので、読めないフォントとして断る。
+    if (!std::isfinite(f->scale) || f->scale <= 0.0f) return -1;
     int ascent = 0, descent = 0, lineGap = 0;
     stbtt_GetFontVMetrics(&f->info, &ascent, &descent, &lineGap);
     f->metrics = {ascent * f->scale, descent * f->scale, lineGap * f->scale};
@@ -165,8 +185,16 @@ GlyphInfo FontAtlas::glyph(int font, char32_t codepoint) {
         stbtt_GetGlyphHMetrics(&owner->info, glyphIndex, &advance, &lsb);
         r.advance = advance * owner->scale;
         int w = 0, h = 0, xoff = 0, yoff = 0;
-        if (!rasterizeSdf(owner->info, owner->scale, glyphIndex, r.bitmap, w, h, xoff, yoff)) {
-            r.empty = true;
+        bool tooLarge = false;
+        if (!rasterizeSdf(owner->info, owner->scale, glyphIndex, size_, r.bitmap, w, h, xoff,
+                          yoff, tooLarge)) {
+            // 置き場より大きい字は、これまでも置けずに豆腐で描いていた。塗らずに
+            // 豆腐にする（詰め直しても入らないので、溢れの印は立てない）。
+            if (tooLarge) {
+                r.tofu = true;
+            } else {
+                r.empty = true;
+            }
         } else {
             r.bw = w;
             r.bh = h;

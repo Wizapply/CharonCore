@@ -74,6 +74,9 @@ void PhysicsWorld::setBodyEnabled(std::size_t id, bool enabled) {
         b->SetFixed(true);
         b->ForceToRest();
         if (!multicore) {
+            // 固定物の集合から先に外す（Bullet 側の実体が解放され、アドレスが
+            // 別のボディに使い回されうる。退場と同じ）。
+            p_->staticPairs.onBodyCollisionRemoving(id);
             b->EnableCollision(false);
         } else {
             LOGW("physics", "setBodyEnabled(false) on Multicore keeps collision (body %zu is only fixed)", id);
@@ -87,6 +90,9 @@ void PhysicsWorld::setBodyEnabled(std::size_t id, bool enabled) {
         b->SetFixed(wasFixed);
         b->ForceToRest();
         if (!wasFixed) wakeUp(b.get(), 0);
+        // 固定に戻った物は固定物の集合へ入れ直していない（固定どうしの狭域判定が
+        // 走り続けるだけで、接触は Chrono が捨てる）。入れ直すとペアの並びが変わり、
+        // 反復ソルバの結果がビット単位で動きうるので、従来のままにしてある。
     }
 }
 
