@@ -1,8 +1,9 @@
 # RZ34 相当の車（assets/scenes/rz34.xml）
 
-フェアレディ Z（RZ34、9AT）相当の「走る車」の見本。エンジン → AT → プロペラシャフト →
+フェアレディ Z（RZ34、9AT）相当の「走る車」の見本で、**実車の記録と比べてモデルを確かめるデジタルツインの試験の道具**でもある。エンジン → AT → プロペラシャフト →
 終減速とデフ → ドライブシャフト → 車輪 → タイヤ → 路面を全部 Chrono の中でつないである。
-構成の説明は生成したシーン文書の先頭のコメントと CLAUDE.md の「RZ34 相当の車」の章。
+構成の説明は生成したシーン文書の先頭のコメントと `docs/dev/rz34.md`、試験の手順と結果の読み方（AI 向けも同じ）は
+`docs/dev/rz34-twin.md`。
 
 | ファイル | 中身 |
 |---|---|
@@ -14,6 +15,8 @@
 | `../../assets/formulas/lib/vehicle.fml` | 運転の操作・スリップ制御・ABS・横滑り防止・空転側のブレーキ・車体の計算（rz34 と model3 で共用） |
 | `../../assets/formulas/lib/vr30.fml` | エンジンの諸元と吸気・燃焼・ターボ・ECU・動弁（v6_engine.xml と共用） |
 | `obd_log.py` | 実車の OBD の値を OBDLink MX+ から読んで CSV に残す（モデルと比べる用）|
+| `twin.py` | その記録と、同じ車速で走らせたモデルを比べる（デジタルツインの試験。`result.json`・`report.html`）|
+| `../../assets/data/rz34_obd_sample.csv` | 記録の見本。モデル自身の出力から作ったもので、**実車の値ではない** |
 
 タイヤの見た目は車輪の剛体のソフトタイヤ（`<softtire>`、`src/components/SoftTireComponent`）。
 ホイールのモデル（meshes.py）にはタイヤを入れない。式の力を `var:tire_<輪>.x/y/z` に書き、ソフトタイヤが
@@ -51,6 +54,19 @@ python obd_log.py --name idle_P --seconds 30   # build/obd/idle_P_<日時>.csv �
 ```
 
 車へ送るのは現在の値の問い合わせ（モード 01）だけ。CSV は制御器の表（`<control><table>`）でそのまま読める。
+記録は走った時刻と車速が残る個人のデータなので、リポジトリに入れない（`build/obd/` は対象外）。
+
+## 実車とモデルを比べる（デジタルツインの試験）
+
+```
+python twin.py --selftest                                        # 道具の確認（約 2 分）
+python twin.py --list ../../build/obd/drive_<日時>.csv            # 30 秒ごとの様子を見て区間を選ぶ
+python twin.py ../../build/obd/drive_<日時>.csv --window 90:102 --window 215:227 --name before
+python twin.py ../../build/obd/drive_<日時>.csv --window 90:102 --window 215:227 --set afr=14.7 --baseline ../../build/twin/before/result.json
+```
+
+モデルを記録の車速に合わせて走らせ、エンジン回転・吸気圧・空気量・燃料・ターボ回転などの差を出す。出力は
+`build/twin/<名前>/`（`result.json` = 判定と差、`compare.csv` = 時刻ごとの値、`report.html` = グラフ）。
 
 ## 決めごと
 

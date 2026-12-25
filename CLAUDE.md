@@ -110,6 +110,7 @@ PhysicsWorld.step(dt)
 | `shared-memory.md` | 共有メモリ（チャンネル、スナップショット、フレーム） |
 | `ai-autogen.md` | AI によるシーン自動構築と、シミュレート中の操作 AI |
 | `double-wishbone.md` `rz34.md` `model3.md` `hexapod.md` `earthquake.md` | 見本シーン（サスペンション試験台・RZ34・Model 3・ヘキサポッド・地震体験） |
+| `rz34-twin.md` | RZ34 のデジタルツイン試験（実車の OBD の記録とモデルを比べる `samples/rz34/twin.py`。手順・`result.json`・差の読み方・記録の扱い） |
 | `files.md` | フォルダ構成と、ファイルごとの注記（PhysicsWorld・Renderer・GltfLoader・HttpServer・補間・アセットの置き場ほか） |
 | `build.md` | ビルドと実行、Filament の版上げ、Chrono / Multicore / LuaJIT の設定 |
 | `pitfalls.md` | 既知の詰まりどころ（バージョン依存） |

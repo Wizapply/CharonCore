@@ -670,7 +670,8 @@ HEADER = """フェアレディ Z（RZ34、9AT）相当の車: エンジン → A
      （P R N D M）と M レンジの段は制御盤のパラメータ。制御盤の「運転のしかた」で 全開加速
      （ローンチコントロール = 2 秒ブレーキを踏んだままアクセル全開で回転を launch_rpm に保ってから発進。
      「cruise_kmh でフルブレーキ」を入れると、その車速でフルブレーキして止まる）/ 一定速 /
-     定常円旋回 の自動運転もできる。カメラ: Camera 1 = 車の後ろを追う（follow_car）、
+     定常円旋回 / 実車の記録の再生（表 obd = 実車の OBD の CSV の車速に合わせて走る。デジタルツインの
+     試験。samples/rz34/twin.py と docs/dev/rz34-twin.md）の自動運転もできる。カメラ: Camera 1 = 車の後ろを追う（follow_car）、
      Camera 2 = 車に付いて回る（矢印キーで回り込める。マウスで回すなら camera_control を付ける）。
 
      物理は v6_engine.xml と同じ 240 Hz × 16 サブステップ = 3840 Hz（6800 rpm のクランク）。
@@ -900,8 +901,8 @@ def build_xml(car):
     for f in ("driver", "valvetrain", "combustion", "chassis"):
         sub(ctl, "controller", formula=f, period="0")
     P = [
-        dict(name="program", value="0", min="0", max="3", step="1", label="運転のしかた",
-             options="手動（キー・パッド）|全開加速|一定速|定常円旋回"),
+        dict(name="program", value="0", min="0", max="4", step="1", label="運転のしかた",
+             options="手動（キー・パッド）|全開加速|一定速|定常円旋回|実車の記録の再生"),
         dict(name="shifter", value="3", min="0", max="4", step="1", label="セレクタ",
              options="P|R|N|D|M"),
         dict(name="at_manual", value="1", min="1", max="9", step="1", label="M レンジの段"),
@@ -924,6 +925,8 @@ def build_xml(car):
              label="全開加速: ローンチコントロールで保つ回転 (rpm)"),
         dict(name="launch_stop", value="0", min="0", max="1", step="1",
              label="全開加速: cruise_kmh でフルブレーキ"),
+        dict(name="obd_stop", value="0", min="0", max="1", step="1",
+             label="実車の記録の再生: 最後まで流したら止める"),
     ]
     for p in P:
         sub(ctl, "param", **p)
@@ -932,6 +935,8 @@ def build_xml(car):
                              "ambient", "flame", "ignition_sound"):
             ctl.append(copy.deepcopy(p))
     charts = [
+        ("実車の記録の再生: 車速 (km/h) モデル・記録", "driver/scope:speed_kmh driver/scope:obd_speed_kmh", 60),
+        ("実車の記録の再生: エンジン回転数 (rpm) モデル・記録", "driver/scope:rpm driver/scope:obd_rpm", 60),
         ("車速 (km/h): 車体と後輪の回転から", "chassis/scope:speed_kmh driver/scope:wheel_kmh", 30),
         ("エンジン回転数・タービン回転数 (rpm) と段", "driver/scope:rpm driver/scope:turbine_rpm driver/scope:gear_x1000", 30),
         ("ペダル・エンジンへのアクセル（TCS 後）・ブレーキ", "driver/scope:pedal driver/scope:throttle driver/scope:brake", 30),
@@ -953,6 +958,9 @@ def build_xml(car):
     ]
     for t, s, span in charts:
         sub(ctl, "chart", title=t, signals=s, span=f"{span:g}")
+    # 実車の記録（obd_log.py の CSV）。付けてあるのはモデル自身の出力から作った見本（twin.py --make-sample）で、
+    # 実車の値ではない。自分の記録は制御盤の「表（CSV）」で差し替えるか、twin.py に渡す
+    sub(ctl, "table", name="obd", file="data/rz34_obd_sample.csv", time="time")
     # AT: v6_engine.xml の JR913E を写して、出力を axle にする
     tr = copy.deepcopy(v6.find("control").find("transmission"))
     tr.set("load", "axle")

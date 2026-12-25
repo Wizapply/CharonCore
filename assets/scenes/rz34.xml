@@ -47,7 +47,8 @@
      （P R N D M）と M レンジの段は制御盤のパラメータ。制御盤の「運転のしかた」で 全開加速
      （ローンチコントロール = 2 秒ブレーキを踏んだままアクセル全開で回転を launch_rpm に保ってから発進。
      「cruise_kmh でフルブレーキ」を入れると、その車速でフルブレーキして止まる）/ 一定速 /
-     定常円旋回 の自動運転もできる。カメラ: Camera 1 = 車の後ろを追う（follow_car）、
+     定常円旋回 / 実車の記録の再生（表 obd = 実車の OBD の CSV の車速に合わせて走る。デジタルツインの
+     試験。samples/rz34/twin.py と docs/dev/rz34-twin.md）の自動運転もできる。カメラ: Camera 1 = 車の後ろを追う（follow_car）、
      Camera 2 = 車に付いて回る（矢印キーで回り込める。マウスで回すなら camera_control を付ける）。
 
      物理は v6_engine.xml と同じ 240 Hz × 16 サブステップ = 3840 Hz（6800 rpm のクランク）。
@@ -73,7 +74,8 @@
       <source line="program = param:program" />
       <source line="manual = program &lt; 0.5" />
       <source line="launch = abs(program - 1) &lt; 0.5   # 全開加速" />
-      <source line="auto = program &gt; 1.5              # 一定速 / 定常円旋回" />
+      <source line="auto = inrange(program, 1.5, 3.5) # 一定速 / 定常円旋回" />
+      <source line="replay = program &gt; 3.5            # 実車の記録（OBD の CSV）の車速に合わせて走る = デジタルツインの試験" />
       <source line="v = body:chassis.vfwd             # 車体の前向きの速さ（車輪の回転からの値は空転で狂う）" />
       <source line="kmh = v * 3.6" />
       <source line="w = joint:crank.rate              # エンジンの角速度 (rad/s)" />
@@ -91,10 +93,27 @@
       <source line="# ---- 一定速 / 定常円旋回: 車速の PI" />
       <source line="auto_throttle, auto_brake = cruise(auto, param:cruise_kmh, kmh, 0.06, 0.03, 0, 5)" />
       <source line="" />
+      <source line="# ---- 実車の記録の再生（デジタルツインの試験。samples/rz34/twin.py が頭の無い実行で使う）: 表 obd（obd_log.py の CSV）の" />
+      <source line="# 車速に、アクセルとブレーキ（PI + 記録の加速度の先回し）で合わせて走る。同じ速さで走らせたとき、エンジンの回転・吸気圧・空気量・燃料が" />
+      <source line="# 実車と同じになるかを比べる（実車のペダル・坂・風は使わない）。先に助走: 記録の最初の車速に 1.5 秒そろったら" />
+      <source line="# （25 秒でそろわなければそこで）表を流し始める。obd_time = 記録の時刻、obd_run = 1 が流している間" />
+      <source line="t_replay = timer(replay)" />
+      <source line="v_obd = table:obd.speed_kmh" />
+      <source line="matched = timer(replay * (abs(v_obd - kmh) &lt; 1)) &gt; 1.5" />
+      <source line="obd_run = latch(replay * max((t_replay &gt; 3) * matched, t_replay &gt; 25), 1 - replay)" />
+      <source line="obd_time = timer(obd_run)" />
+      <source line="table:obd.time = min(obd_time, table:obd.duration)" />
+      <source line="a_obd = derivative(smooth(v_obd, 0.15)) / 3.6 * obd_run   # 記録の加速度 (m/s^2)" />
+      <source line="u_replay = clamp(pid((v_obd - kmh) * replay, 0.15, 0.05, 0, -1, 1) + 0.2 * a_obd, -1, 1)" />
+      <source line="standing = replay * (v_obd &lt; 0.5) * (kmh &lt; 3)            # 止まっている間はブレーキを踏んでおく（AT のクリープを止める）" />
+      <source line="replay_throttle = max(u_replay, 0) * (1 - standing)" />
+      <source line="replay_brake = max(-u_replay * 0.5, standing * 0.3)" />
+      <source line="scene:stop = param:obd_stop * obd_run * (obd_time &gt; table:obd.duration)" />
+      <source line="" />
       <source line="# ---- ペダルとハンドルを選ぶ" />
-      <source line="throttle_cmd = select(manual, drive:throttle, select(launch, 1 - stopping, auto_throttle))" />
-      <source line="brake_cmd = select(manual, drive:brake, select(launch, launch_brake, auto_brake))" />
-      <source line="steer_cmd = select(manual, drive:steer, select(program &gt; 2.5, param:steer_cmd, 0))   # -1..1、+ = 左" />
+      <source line="throttle_cmd = select(manual, drive:throttle, select(launch, 1 - stopping, select(replay, replay_throttle, auto_throttle)))" />
+      <source line="brake_cmd = select(manual, drive:brake, select(launch, launch_brake, select(replay, replay_brake, auto_brake)))" />
+      <source line="steer_cmd = select(manual, drive:steer, select(inrange(program, 2.5, 3.5), param:steer_cmd, 0))   # -1..1、+ = 左" />
       <source line="accel = pedal(throttle_cmd, 6, 8)" />
       <source line="brake = pedal(brake_cmd, 8, 8)" />
       <source line="" />
@@ -135,6 +154,10 @@
       <source line="# 実車の OBD の「絶対スロットル位置」と同じ目盛り（%）: 閉じた位置 = 11.4%・全開 = 約 50%（RZ34 の実測）" />
       <source line="scope:throttle_obd_pct = 11.4 + (50 - 11.4) * throttle" />
       <source line="scope:pedal = accel" />
+      <source line="scope:obd_time = obd_time" />
+      <source line="scope:obd_run = obd_run" />
+      <source line="scope:obd_speed_kmh = v_obd" />
+      <source line="scope:obd_rpm = table:obd.rpm" />
       <source line="scope:tcs = tcs" />
       <source line="scope:brake = brake" />
       <source line="scope:steer_deg = deg(steer)" />
@@ -1052,7 +1075,7 @@
     <controller formula="valvetrain" period="0" />
     <controller formula="combustion" period="0" />
     <controller formula="chassis" period="0" />
-    <param name="program" value="0" min="0" max="3" step="1" label="運転のしかた" options="手動（キー・パッド）|全開加速|一定速|定常円旋回" />
+    <param name="program" value="0" min="0" max="4" step="1" label="運転のしかた" options="手動（キー・パッド）|全開加速|一定速|定常円旋回|実車の記録の再生" />
     <param name="shifter" value="3" min="0" max="4" step="1" label="セレクタ" options="P|R|N|D|M" />
     <param name="at_manual" value="1" min="1" max="9" step="1" label="M レンジの段" />
     <param name="cruise_kmh" value="60" min="5" max="250" step="5" label="一定速 / 定常円の車速 (km/h)" />
@@ -1068,6 +1091,7 @@
     <param name="mu_left" value="1" min="0.1" max="1" step="0.05" label="左の車輪の路面の摩擦（倍率。μ スプリットの試験）" />
     <param name="launch_rpm" value="1500" min="800" max="3000" step="100" label="全開加速: ローンチコントロールで保つ回転 (rpm)" />
     <param name="launch_stop" value="0" min="0" max="1" step="1" label="全開加速: cruise_kmh でフルブレーキ" />
+    <param name="obd_stop" value="0" min="0" max="1" step="1" label="実車の記録の再生: 最後まで流したら止める" />
     <param name="torque_limit" value="475" min="200" max="700" step="5" label="ECU のトルク上限 (N m)" />
     <param name="boost" value="1.5" min="0" max="2.5" step="0.05" label="過給圧の上限 (bar ゲージ)" />
     <param name="turbo_inertia" value="1" min="0.3" max="3" step="0.1" label="ターボの慣性（ラグ）" />
@@ -1076,6 +1100,8 @@
     <param name="ambient" value="25" min="-20" max="45" step="1" label="外気温 (℃)" />
     <param name="flame" value="1" min="0" max="1" step="1" label="炎のパーティクル" />
     <param name="ignition_sound" value="0.8" min="0" max="1" step="0.05" label="点火音の音量" />
+    <chart title="実車の記録の再生: 車速 (km/h) モデル・記録" signals="driver/scope:speed_kmh driver/scope:obd_speed_kmh" span="60" />
+    <chart title="実車の記録の再生: エンジン回転数 (rpm) モデル・記録" signals="driver/scope:rpm driver/scope:obd_rpm" span="60" />
     <chart title="車速 (km/h): 車体と後輪の回転から" signals="chassis/scope:speed_kmh driver/scope:wheel_kmh" span="30" />
     <chart title="エンジン回転数・タービン回転数 (rpm) と段" signals="driver/scope:rpm driver/scope:turbine_rpm driver/scope:gear_x1000" span="30" />
     <chart title="ペダル・エンジンへのアクセル（TCS 後）・ブレーキ" signals="driver/scope:pedal driver/scope:throttle driver/scope:brake" span="30" />
@@ -1094,6 +1120,7 @@
     <chart title="VDC のヨーモーメント (N m)・ブレーキ LSD の空転 (m/s)" signals="chassis/scope:vdc_Nm chassis/scope:blsd_spin" span="30" />
     <chart title="吸気圧・目標過給圧 (bar 絶対圧)" signals="combustion/scope:boost_bar combustion/scope:target_bar" span="30" />
     <chart title="筒内圧 (bar、1 番 / 4 番)" signals="combustion/scope:p1_bar combustion/scope:p4_bar" span="0.2" />
+    <table name="obd" file="data/rz34_obd_sample.csv" time="time" />
     <transmission name="jr913e" input="body" load="axle" rating="700" inputShaft="input" outputShaft="output">
       <engine inertia="0.18" idle="650" idleGain="1" redline="7000" body="crank" axis="0 0 1" />
       <converter sr="0 0.2 0.4 0.6 0.7 0.8 0.85 0.9 0.95 1" k="120 121 123 128 133 142 150 168 230 0" tr="1.9 1.71 1.52 1.33 1.23 1.12 1.05 1 1 1" pumpInertia="0.1" turbineInertia="0.05" />
