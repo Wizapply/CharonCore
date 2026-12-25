@@ -107,6 +107,19 @@ struct ShaftNetworkSpec {
     struct Pipe {
         int from = -1, to = -1;
         double length = 1.0, diameter = 0.01, density = 800.0, viscosity = 1.0e-5, flow = 0.0;
+        double maxFlow = 0.0;  // v49
+        bool pumping = false;  // v49
+    };
+    struct Cylinder {  // v49
+        std::size_t joint = static_cast<std::size_t>(-1);
+        int in = -1, out = -1;
+        double areaIn = 0.0, areaOut = 0.0;
+    };
+    struct ReliefValve {  // v49
+        int node = -1, to = -1;
+        double cracking = 0.0, fullOpen = 0.0, area = 0.0;
+        int drains = 6;
+        double length = 0.1, density = 800.0, viscosity = 1.0e-5;
     };
     struct Pump {
         int shaft = -1, from = -1, to = -1;
@@ -117,6 +130,8 @@ struct ShaftNetworkSpec {
     std::vector<HydraulicNode> hydraulicNodes;
     std::vector<Pipe> pipes;
     std::vector<Pump> pumps;
+    std::vector<Cylinder> cylinders;        // v49
+    std::vector<ReliefValve> reliefValves;  // v49
     double tankPressure = 0.0;
     std::vector<TorqueConverter> torqueConverters;
     std::vector<JointLink> jointLinks;
@@ -155,6 +170,9 @@ struct ShaftNetworkState {
     std::vector<ConverterState> converters;
     // 油圧の網（v48）: 節点の圧力 (Pa)、パイプの流量 (m^3/s)、ポンプの流量と軸へのトルク。
     std::vector<double> nodePressure, pipeFlow, pumpFlow, pumpTorque;
+    // v49: シリンダの力 (N)・伸びの速さ (m/s)、リリーフ弁の逃がした流量 (m^3/s)・開いた逃がし道の数。
+    std::vector<double> cylinderForce, cylinderVelocity, reliefFlow;
+    std::vector<int> reliefOpen;
 };
 
 }  // namespace physics

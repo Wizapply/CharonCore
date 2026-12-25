@@ -1676,6 +1676,7 @@ private:
     std::vector<std::string> shaftNames_;        // 張った軸の名前（網の並び）
     std::vector<std::string> shaftMotorShafts_;  // 電気モータが回す軸の名前（モータの並び）
     std::vector<std::string> shaftNodeNames_, shaftPipeNames_, shaftPumpNames_;  // 油圧（v48）の並び
+    std::vector<std::string> shaftCylinderNames_, shaftReliefNames_;  // 油圧（v49）の並び
     wizengine::physics::ShaftNetworkState shaftState_;
     // 直前の読込の注意（loadStatusSuffix が返して消す）。物理スレッド専用。
     // テレインだけでなく、グローバルの計算式 / プレハブ・共通イベント・共用 UI の

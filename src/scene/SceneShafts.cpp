@@ -19,6 +19,8 @@ void Scene::buildShafts() {
         shaftNodeNames_.clear();
         shaftPipeNames_.clear();
         shaftPumpNames_.clear();
+        shaftCylinderNames_.clear();
+        shaftReliefNames_.clear();
         shaftState_ = wp::ShaftNetworkState{};
     }
     if (!physics_.supportsPluginShaftNetwork()) {
@@ -134,6 +136,8 @@ void Scene::buildShafts() {
             continue;
         }
         wp::ShaftNetworkSpec::Pipe pp;
+        pp.maxFlow = p.maxFlow;  // v49
+        pp.pumping = p.pumping;
         pp.from = a;
         pp.to = b;
         pp.length = p.length;
@@ -156,6 +160,46 @@ void Scene::buildShafts() {
     }
     spec.tankPressure = d.tankPressure;
     const auto joints = editor_.joints();
+    // シリンダ（v49）: 直動ジョイントの名前を物理の番号へ。
+    std::vector<std::string> cylNames, reliefNames;
+    for (const auto& y : d.cylinders) {
+        const int a = nodeIndex(y.in), b = nodeIndex(y.out);
+        std::size_t joint = PhysicsWorld::kInvalidJoint;
+        for (std::size_t i = 0; i < joints.size() && i < jointPhysIds_.size(); ++i) {
+            if (joints[i].name == y.joint) {
+                if (joints[i].kind == ed::JointKind::Prismatic) joint = jointPhysIds_[i];
+                break;
+            }
+        }
+        if (a == -2 || b == -2 || a == b || joint == PhysicsWorld::kInvalidJoint) {
+            LOGW("scene", "shafts: cylinder on '%s' (%s - %s) needs a created prismatic joint and existing nodes - "
+                          "skipped",
+                 y.joint.c_str(), y.in.c_str(), y.out.c_str());
+            continue;
+        }
+        spec.cylinders.push_back(wp::ShaftNetworkSpec::Cylinder{joint, a, b, y.areaIn, y.areaOut});
+        cylNames.push_back(y.name.empty() ? y.joint : y.name);
+    }
+    for (const auto& v : d.reliefValves) {
+        const int a = nodeIndex(v.node), b = nodeIndex(v.to);
+        if (a == -2 || b == -2 || a == b) {
+            LOGW("scene", "shafts: reliefvalve on '%s' (to %s) refers to a missing node - skipped", v.node.c_str(),
+                 v.to.c_str());
+            continue;
+        }
+        wp::ShaftNetworkSpec::ReliefValve r;
+        r.node = a;
+        r.to = b;
+        r.cracking = v.cracking;
+        r.fullOpen = v.fullOpen;
+        r.area = v.area;
+        r.drains = v.drains;
+        r.length = v.length;
+        r.density = v.density;
+        r.viscosity = v.viscosity;
+        spec.reliefValves.push_back(r);
+        reliefNames.push_back(v.name.empty() ? v.node : v.name);
+    }
     for (const auto& l : d.jointLinks) {
         const int s = shaftIndex(l.shaft);
         std::size_t joint = PhysicsWorld::kInvalidJoint;
@@ -232,6 +276,8 @@ void Scene::buildShafts() {
     shaftNodeNames_ = std::move(nodeNames);
     shaftPipeNames_ = std::move(pipeNames);
     shaftPumpNames_ = std::move(pumpNames);
+    shaftCylinderNames_ = std::move(cylNames);
+    shaftReliefNames_ = std::move(reliefNames);
 }
 
 void Scene::pullShafts() {
@@ -284,6 +330,21 @@ nlohmann::json Scene::shaftsJson() const {
             h["pumps"].push_back({{"name", shaftPumpNames_[i]},
                                   {"flow", i < shaftState_.pumpFlow.size() ? shaftState_.pumpFlow[i] : 0.0},
                                   {"torque", i < shaftState_.pumpTorque.size() ? shaftState_.pumpTorque[i] : 0.0}});
+        }
+        h["cylinders"] = nlohmann::json::array();  // v49
+        for (std::size_t i = 0; i < shaftCylinderNames_.size(); ++i) {
+            const auto& st = shaftState_;
+            h["cylinders"].push_back(
+                {{"name", shaftCylinderNames_[i]},
+                 {"force", i < st.cylinderForce.size() ? st.cylinderForce[i] : 0.0},
+                 {"velocity", i < st.cylinderVelocity.size() ? st.cylinderVelocity[i] : 0.0}});
+        }
+        h["reliefvalves"] = nlohmann::json::array();
+        for (std::size_t i = 0; i < shaftReliefNames_.size(); ++i) {
+            const auto& st = shaftState_;
+            h["reliefvalves"].push_back({{"name", shaftReliefNames_[i]},
+                                         {"flow", i < st.reliefFlow.size() ? st.reliefFlow[i] : 0.0},
+                                         {"open", i < st.reliefOpen.size() ? st.reliefOpen[i] : 0}});
         }
         j["hydraulics"] = h;
     }

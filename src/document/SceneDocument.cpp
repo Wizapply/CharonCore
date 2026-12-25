@@ -2468,6 +2468,8 @@ xml::Element shaftsElement(const ShaftsDesc& s) {
         c.setNumber("density", p.density, 9);
         c.setNumber("viscosity", p.viscosity, 9);
         if (p.flow != 0.0) c.setNumber("flow", p.flow, 9);
+        if (p.maxFlow > 0.0) c.setNumber("maxflow", p.maxFlow, 9);  // v49
+        if (p.pumping) c.setBool("pumping", true);
         e.append(c);
     }
     for (const auto& p : s.pumps) {
@@ -2477,6 +2479,30 @@ xml::Element shaftsElement(const ShaftsDesc& s) {
         c.set("from", p.from);
         c.set("to", p.to);
         c.setNumber("displacement", p.displacement, 9);
+        e.append(c);
+    }
+    for (const auto& y : s.cylinders) {  // v49
+        xml::Element c("cylinder");
+        if (!y.name.empty()) c.set("name", y.name);
+        c.set("joint", y.joint);
+        c.set("in", y.in);
+        c.set("out", y.out);
+        c.setNumber("areain", y.areaIn, 9);
+        c.setNumber("areaout", y.areaOut, 9);
+        e.append(c);
+    }
+    for (const auto& v : s.reliefValves) {  // v49
+        xml::Element c("reliefvalve");
+        if (!v.name.empty()) c.set("name", v.name);
+        c.set("node", v.node);
+        if (v.to != "tank") c.set("to", v.to);
+        c.setNumber("cracking", v.cracking, 9);
+        c.setNumber("fullopen", v.fullOpen, 9);
+        c.setNumber("area", v.area, 9);
+        c.setNumber("drains", v.drains, 9);
+        c.setNumber("length", v.length, 9);
+        c.setNumber("density", v.density, 9);
+        c.setNumber("viscosity", v.viscosity, 9);
         e.append(c);
     }
     for (const auto& l : s.jointLinks) {
@@ -2523,7 +2549,7 @@ xml::Element shaftsElement(const ShaftsDesc& s) {
 ShaftsDesc shaftsFromXml(const xml::Element& e, Warn& warn) {
     ShaftsDesc s;
     warnUnknownChildren(e, {"shaft", "gear", "planetary", "clutch", "torqueconverter", "jointlink", "electricmotor",
-                         "engine", "hydraulicnode", "pipe", "pump"}, "<shafts>",
+                         "engine", "hydraulicnode", "pipe", "pump", "cylinder", "reliefvalve"}, "<shafts>",
                         warn);
     s.tankPressure = e.number("tankpressure", 0.0);  // v48
     for (const auto& c : e.children()) {
@@ -2549,6 +2575,12 @@ ShaftsDesc shaftsFromXml(const xml::Element& e, Warn& warn) {
             p.density = c.number("density", 800.0);
             p.viscosity = c.number("viscosity", 1.0e-5);
             p.flow = c.number("flow", 0.0);
+            p.maxFlow = c.number("maxflow", 0.0);  // v49
+            p.pumping = c.boolean("pumping", false);
+            if (p.pumping && !(p.maxFlow > 0.0)) {
+                warn("<shafts><pipe pumping> needs maxflow > 0 - pumping ignored");
+                p.pumping = false;
+            }
             if (p.name.empty() || p.from.empty() || p.to.empty() || p.from == p.to || !(p.length > 0.0) ||
                 !(p.diameter > 0.0) || !(p.density > 0.0) || p.viscosity < 0.0) {
                 warn("<shafts><pipe> needs name=, from= / to= (different nodes or \"tank\"), length > 0, "
@@ -2572,6 +2604,45 @@ ShaftsDesc shaftsFromXml(const xml::Element& e, Warn& warn) {
                 continue;
             }
             s.pumps.push_back(p);
+            continue;
+        }
+        if (c.name() == "cylinder") {  // v49
+            ShaftsDesc::Cylinder y;
+            y.name = c.attr("name");
+            y.joint = c.attr("joint");
+            y.in = c.attr("in");
+            y.out = c.attr("out");
+            y.areaIn = c.number("areain", 0.0);
+            y.areaOut = c.number("areaout", 0.0);
+            if (y.joint.empty() || y.in.empty() || y.out.empty() || y.in == y.out || !(y.areaIn > 0.0) ||
+                !(y.areaOut > 0.0)) {
+                warn("<shafts><cylinder> needs joint=, in= / out= (different nodes or \"tank\"), areain > 0 and "
+                     "areaout > 0 - ignored");
+                continue;
+            }
+            s.cylinders.push_back(y);
+            continue;
+        }
+        if (c.name() == "reliefvalve") {  // v49
+            ShaftsDesc::ReliefValve v;
+            v.name = c.attr("name");
+            v.node = c.attr("node");
+            v.to = c.attr("to");
+            if (v.to.empty()) v.to = "tank";
+            v.cracking = c.number("cracking", 0.0);
+            v.fullOpen = c.number("fullopen", v.cracking);
+            v.area = c.number("area", 0.0);
+            v.drains = int(c.number("drains", 6.0));
+            v.length = c.number("length", 0.1);
+            v.density = c.number("density", 800.0);
+            v.viscosity = c.number("viscosity", 1.0e-5);
+            if (v.node.empty() || v.node == v.to || v.drains < 1 || !(v.area > 0.0) || !(v.length > 0.0) ||
+                !(v.density > 0.0) || v.viscosity < 0.0 || (v.drains > 1 && !(v.fullOpen > v.cracking))) {
+                warn("<shafts><reliefvalve> needs node= (different from to=), area > 0, drains >= 1, "
+                     "fullopen > cracking (when drains > 1), length > 0, density > 0 and viscosity >= 0 - ignored");
+                continue;
+            }
+            s.reliefValves.push_back(v);
             continue;
         }
         if (c.name() == "shaft") {

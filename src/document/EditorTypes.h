@@ -1214,6 +1214,21 @@ struct ShaftsDesc {
         double density = 800.0;                // kg/m^3
         double viscosity = 1.0e-5;             // 動粘度 m^2/s
         double flow = 0.0;                     // 初めの流量 (m^3/s、from → to が正)
+        double maxFlow = 0.0;                  // v49: > 0 なら |Q| <= maxflow（定流量の弁）
+        bool pumping = false;                  // v49: Q = maxflow に保つ（流れの源）
+    };
+    // v49: 直動ジョイント joint の 2 つの部屋を節点 in / out に結ぶシリンダ（伸びで in の部屋が areain v 増え、
+    // out の部屋が areaout v 減る。力 P_in areain − P_out areaout）。
+    struct Cylinder {
+        std::string name, joint, in, out;
+        double areaIn = 0.0, areaOut = 0.0;  // m^2
+    };
+    // v49: 節点 node から to（既定 tank）へ逃がすリリーフ弁（cracking で開き始め fullopen で drains 本すべて開く）。
+    struct ReliefValve {
+        std::string name, node, to = "tank";
+        double cracking = 0.0, fullOpen = 0.0, area = 0.0;
+        int drains = 6;
+        double length = 0.1, density = 800.0, viscosity = 1.0e-5;
     };
     struct Pump {
         std::string name, shaft, from, to;
@@ -1222,6 +1237,8 @@ struct ShaftsDesc {
     std::vector<HydraulicNode> hydraulicNodes;  // v48
     std::vector<Pipe> pipes;                    // v48
     std::vector<Pump> pumps;                    // v48
+    std::vector<Cylinder> cylinders;            // v49
+    std::vector<ReliefValve> reliefValves;      // v49
     double tankPressure = 0.0;                  // v48（Pa）
     std::vector<JointLink> jointLinks;
     std::vector<ElectricMotor> motors;

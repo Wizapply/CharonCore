@@ -77,7 +77,10 @@
 //                <soft type="tetra">）、
 //           47 = シャフト網のトルクコンバータ（ShaftTorqueConverterDesc）、
 //           48 = シャフト網の油圧（HydraulicNodeDesc / HydraulicPipeDesc / HydraulicPumpDesc と
-//                World::hydraulicState。文書の <shafts><hydraulicnode> / <pipe> / <pump>）。
+//                World::hydraulicState。文書の <shafts><hydraulicnode> / <pipe> / <pump>）、
+//           49 = 油圧のシリンダ・流量を抑えるパイプ・リリーフ弁（HydraulicCylinderDesc /
+//                HydraulicReliefValveDesc、HydraulicPipeDesc::maxFlow / pumping と World::hydraulicDeviceState。
+//                文書の <shafts><cylinder> / <reliefvalve>、<pipe maxflow pumping>）。
 
 #include <cstddef>
 
@@ -91,7 +94,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 48;
+constexpr int kApiVersion = 49;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -318,6 +321,30 @@ struct HydraulicPipeDesc {
     double density = 800.0;                // kg/m^3
     double viscosity = 1.0e-5;             // 動粘度 (m^2/s)
     double flow = 0.0;                     // 初めの流量 (m^3/s、from → to が正)
+    // v49: 流量を抑えるパイプ（定流量の弁）。maxFlow > 0 なら |Q| <= maxFlow（それを超える加速だけを止める）。
+    // pumping なら必要なだけの圧力を足して Q = maxFlow（from → to）に保つ（流れを作る源になる）。
+    double maxFlow = 0.0;
+    bool pumping = false;
+};
+// 油圧のシリンダ（v49）: 直動ジョイント joint（body1 が body2 に対して axis の正へ動く向きが伸び）の
+// 2 つの部屋を節点 in / out に結ぶ。伸びの速さ v で in の部屋の体積が areaIn v 増え（節点 in から
+// areaIn v が出る）、out の部屋が areaOut v 減る（節点 out へ areaOut v が入る）。ジョイントの向きの力
+// F = P_in areaIn − P_out areaOut を body1 に +、body2 に −。部屋の閉じた側にタンクの圧力は掛けない。
+struct HydraulicCylinderDesc {
+    std::size_t joint = static_cast<std::size_t>(-1);
+    int in = -1, out = -1;  // 節点の番号（-1 はタンク）
+    double areaIn = 0.0, areaOut = 0.0;  // m^2（> 0）
+};
+// リリーフ弁（v49）: 節点 node から to（-1 はタンク）へ drains 本の逃がし道。k 本目（0 始まり）は
+// 圧力差 P_node − P_to が p_k = cracking + k (fullOpen − cracking) / (drains − 1)（drains = 1 なら cracking）を
+// 超えている間だけ開き、(ρ L / a) dQ/dt = (P_node − P_to − p_k) − R Q、Q >= 0（a = area / drains、
+// R は径 a の層流）。閉じている間 Q = 0。全部開くのは fullOpen で、それより上の圧力の上がりは止めない。
+struct HydraulicReliefValveDesc {
+    int node = -1, to = -1;
+    double cracking = 0.0, fullOpen = 0.0;  // Pa（cracking < fullOpen、drains = 1 なら fullOpen は使わない）
+    double area = 0.0;                      // 全部開いたときの面積 m^2（> 0）
+    int drains = 6;
+    double length = 0.1, density = 800.0, viscosity = 1.0e-5;
 };
 struct HydraulicPumpDesc {
     int shaft = -1;  // 回す軸（shafts の番号）
@@ -331,6 +358,14 @@ struct HydraulicPipeState {
 struct HydraulicPumpState {
     double flow = 0.0;    // m^3/s
     double torque = 0.0;  // 軸に掛けたトルク (N m)
+};
+struct HydraulicCylinderState {  // v49
+    double force = 0.0;     // ジョイントの向きの力 (N、伸ばす向きが正)
+    double velocity = 0.0;  // 伸びの速さ (m/s)
+};
+struct HydraulicReliefValveState {  // v49
+    double flow = 0.0;  // 逃がした流量の和 (m^3/s)
+    int open = 0;       // 開いている逃がし道の数
 };
 // 配列は呼び出しの間だけ有効。
 struct ShaftNetworkDesc {
@@ -356,6 +391,10 @@ struct ShaftNetworkDesc {
     std::size_t pipeCount = 0;
     const HydraulicPumpDesc* pumps = nullptr;  // v48
     std::size_t pumpCount = 0;
+    const HydraulicCylinderDesc* cylinders = nullptr;  // v49
+    std::size_t cylinderCount = 0;
+    const HydraulicReliefValveDesc* reliefValves = nullptr;  // v49
+    std::size_t reliefValveCount = 0;
     double tankPressure = 0.0;  // v48（Pa）
 };
 struct ShaftState {
@@ -828,6 +867,9 @@ public:
     // 網が無い・数が違えば false。油圧を持たないエンジンは false を返す。
     virtual bool hydraulicState(double* pressures, std::size_t nodeCount, HydraulicPipeState* pipes,
                                 std::size_t pipeCount, HydraulicPumpState* pumps, std::size_t pumpCount) = 0;
+    // シリンダとリリーフ弁（v49）の直前の step の後の値を setShaftNetwork と同じ並びで書く。数が違えば false。
+    virtual bool hydraulicDeviceState(HydraulicCylinderState* cylinders, std::size_t cylinderCount,
+                                      HydraulicReliefValveState* valves, std::size_t valveCount) = 0;
 
     // ---- 触れたら外す（v42）----
     // 組 a（na 個のボディ）と組 b（nb 個）のどれか 1 組の接触がある刻みの衝突判定で初めて見つかったら、
