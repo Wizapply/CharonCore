@@ -1,0 +1,343 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SIMVR MASSIVE（型番 WPMV2001BK）= 6 軸の電動モーションプラットフォーム。
+     寸法・性能・仮定の唯一の定義は samples/simvr_massive/massgeom.py（直したら gen.py で作り直す）。
+       機構 = 実機の制御の設定値: B 点の円 1225.6 mm・P 点の円 670.4 mm・中立の高さ 480.8 mm・
+              シリンダ 580.8〜780.8 mm（中立 681.4 mm）
+       見た目と点の角度 = CAD（WPMV2001BK.igs）
+       上限 = 公開の仕様表: 並進 ±90 mm・100 mm/s・5 m/s²、回転 ±20 度・20 度/s・650 度/s²（ヨー 600）、
+              アクチュエータ 100 mm/s・5000 mm/s²・2790 N/本、追従遅れ 50 ms
+
+     機構（Chrono の拘束、冗長なし）: 脚ごとに B 点 = universal（土台 ⇄ シリンダ本体）、act1..6 = slide の位置モータ
+       （本体 ⇄ ロッド）、P 点 = ball（ロッド ⇄ 天板）。6 本の長さが決まると姿勢が 1 つに決まる。
+     脚の番号: 上から見て右前から時計回り（仮定）。前 = -Z（三角の土台の頂点の側、製品の写真から）。
+     仮定: 質量の配分（合計 90 kg は仕様表）、天板の上の重り 200 kg（要らなければ payload を消す）。
+
+     使い方: シミュレートすると中立（高さ 666 mm）から 1 軸ずつ順に動く。制御盤（Scene タブ「🎛 制御盤（コントローラ）」）で
+     動かし方（手動 / 順送り / 正弦 / 合成波）・振幅・周波数・追従遅れを選ぶ。カメラ: cam0 = 斜め前、front = 正面、
+     side = 右、top = 真上、ride = 天板に乗った視点（XR カメラ。CharonCore xr simvr_massive で HMD から乗れる）。 -->
+<wizengine model="simvr_massive" version="4">
+  <option gravity="0 -9.81 0" rate="240" substeps="4" iterations="100" envelope="0.002"
+          recovery="10" friction="0.6" restitution="0" lineardamping="0"
+          angulardamping="0" sleeping="false" solver="bb"/>
+  <visual>
+    <quality shadowMap="2048" cascades="3" shadow="pcss" msaa="4" fxaa="true"/>
+    <postprocess ssao="true" bloom="0.03" vignette="0.15"/>
+  </visual>
+  <asset>
+    <formula name="motion">
+      <source line="# 姿勢の指令を作る（中立からの変位）。出力は変数 var:cmd_&lt;軸&gt;（m, rad）。別の制御器から動かしたいときは、"/>
+      <source line="# この制御器を無効にして同じ変数に書けばよい（シリンダを動かすのは制御器 massive）。"/>
+      <source line="use &quot;lib/hexapod&quot;"/>
+      <source line="degree = pi / 180"/>
+      <source line="mm = 0.001"/>
+      <source line="# ---- 仕様表の上限（1 軸だけを動かすとき。範囲・最大速度・最大瞬間加速度）"/>
+      <source line="# 軸の番号: 0 前後・1 左右・2 上下（m）、3 ロール・4 ピッチ・5 ヨー（rad）"/>
+      <source line="range_lin = 0.09"/>
+      <source line="range_rot = 20 * degree"/>
+      <source line="v_lin = 0.1"/>
+      <source line="v_rot = 20 * degree"/>
+      <source line="a_lin = 5"/>
+      <source line="a_rp = 650 * degree      # ロール・ピッチ"/>
+      <source line="a_yaw = 600 * degree"/>
+      <source line="combined = 0.75           # 複合動作で保証される範囲の割合"/>
+      <source line=""/>
+      <source line="# ---- 動かし始めと停止（1.5 秒で大きくする / 止める）"/>
+      <source line="T_go = 1.5"/>
+      <source line="running = param:power &gt; 0.5"/>
+      <source line="go = clamp(delay(go) + select(running, 1, -1) * dt / T_go, 0, 1)"/>
+      <source line="fade = smoothstep(0, 1, go)"/>
+      <source line=""/>
+      <source line="# ---- 動かし方（切り替えは 1 秒で混ぜる）"/>
+      <source line="mode = round(param:mode)"/>
+      <source line="def blend(on) = smoothstep(0, 1, ratelimit(on, 1, 1))"/>
+      <source line="w_manual = blend(mode == 0)"/>
+      <source line="w_demo = blend(mode == 1)"/>
+      <source line="w_sine = blend(mode == 2)"/>
+      <source line="w_wave = blend(mode == 3)"/>
+      <source line=""/>
+      <source line="# 0 手動: スライダーの値（mm・度）をなめらかに追う"/>
+      <source line="def slider(x, unit) = lowpass2(x * unit, 0.8, 1)"/>
+      <source line=""/>
+      <source line="# 1 順送り: 1 軸 10 秒ずつ、範囲の 95% まで正負に 1 往復（いちばん速い所で最高速度の約 92%）"/>
+      <source line="T_axis = 10"/>
+      <source line="t1 = timer(w_demo &gt; 0)"/>
+      <source line="step = mod(floor(t1 / T_axis), 6)"/>
+      <source line="tau = mod(t1, T_axis) / T_axis"/>
+      <source line="wiggle = 0.95 * sin(2 * pi * tau) * sin(pi * tau)^2 / 0.6495 * w_demo"/>
+      <source line=""/>
+      <source line="# 2 正弦: 選んだ軸を、その周波数で仕様表が許す最大の片振幅に対する % で振る。"/>
+      <source line="# 最大の片振幅 = 範囲・速度の上限 / (2 pi f)・加速度の上限 / (2 pi f)^2 のいちばん小さい値（仕様表のグラフと同じ）"/>
+      <source line="f = lowpass2(param:freq, 0.8, 1)"/>
+      <source line="omega = 2 * pi * max(f, 0.01)"/>
+      <source line="ph = select(w_sine &gt; 0, delay(ph) + omega * dt, 0)"/>
+      <source line="axis = round(param:axis)"/>
+      <source line="rotary = axis &gt; 2.5"/>
+      <source line="by_range = select(rotary, range_rot, range_lin)"/>
+      <source line="by_speed = select(rotary, v_rot, v_lin) / omega"/>
+      <source line="by_accel = select(rotary, select(axis &gt; 4.5, a_yaw, a_rp), a_lin) / (omega * omega)"/>
+      <source line="amp_max = min(by_range, min(by_speed, by_accel))"/>
+      <source line="swing = w_sine * lowpass2(param:amp / 100, 0.8, 1) * amp_max * sin(ph)"/>
+      <source line="scope:sine_limit = amp_max * select(rotary, 1 / degree, 1000)   # いまの周波数で許される片振幅 (mm・度)"/>
+      <source line="scope:sine_limit_by = select(by_range &lt;= amp_max, 1, select(by_speed &lt;= amp_max, 2, 3))   # 1 = 範囲、2 = 速度、3 = 加速度"/>
+      <source line=""/>
+      <source line="# 3 合成波: 全部の軸を同時に、周期の合わない正弦の和で（波の上のような動き）。複合動作の範囲（75%）に対する強さ"/>
+      <source line="wave = w_wave * lowpass2(param:gain, 0.8, 1) * combined"/>
+      <source line="def ride(f1, f2, p) = 0.75 * sin(2 * pi * f1 * time + p) + 0.25 * sin(2 * pi * f2 * time + 2 * p)"/>
+      <source line="ride_surge = ride(0.13, 0.41, 0.0)"/>
+      <source line="ride_sway = ride(0.11, 0.47, 1.1)"/>
+      <source line="ride_heave = ride(0.19, 0.53, 2.3)"/>
+      <source line="ride_roll = ride(0.15, 0.43, 0.7)"/>
+      <source line="ride_pitch = ride(0.17, 0.49, 1.9)"/>
+      <source line="ride_yaw = ride(0.09, 0.37, 3.1)"/>
+      <source line=""/>
+      <source line="# ---- 指令: 混ぜた後、軸ごとに仕様表の範囲・速度・加速度で切る（k = 軸の番号）"/>
+      <source line="for w, k, u, r, v, a in surge 0 mm range_lin v_lin a_lin, sway 1 mm range_lin v_lin a_lin, heave 2 mm range_lin v_lin a_lin, roll 3 degree range_rot v_rot a_rp, pitch 4 degree range_rot v_rot a_rp, yaw 5 degree range_rot v_rot a_yaw"/>
+      <source line="  want_{w} = fade * (w_manual * slider(param:{w}, {u}) + {r} * (wiggle * (step == {k}) + wave * ride_{w}) + swing * (axis == {k}))"/>
+      <source line="  var:cmd_{w} = motion_limit(want_{w}, 0, -{r}, {r}, {v}, {a})"/>
+      <source line="end"/>
+    </formula>
+    <formula name="massive">
+      <source line="# 姿勢の指令 → 逆運動学 → 電動シリンダ 6 本の長さ → 直動の位置モータ。動いた結果は Chrono が解き、"/>
+      <source line="# 天板の姿勢・シリンダのストローク・力を測ってスコープへ出す。"/>
+      <source line="use &quot;lib/hexapod&quot;"/>
+      <source line="front = -1                 # 前 = front * Z"/>
+      <source line="# ---- 寸法（m、ワールド。実機の設定値の直径・高さと CAD の角度）"/>
+      <source line="P_x = [0.273701, 0.304437, 0.030735, -0.030735, -0.304437, -0.273701]"/>
+      <source line="P_z = [-0.193512, -0.140276, 0.333788, 0.333788, -0.140276, -0.193512]"/>
+      <source line="B_x = [0.032787, 0.546334, 0.513547, -0.513547, -0.546334, -0.032787]"/>
+      <source line="B_z = [-0.611922, 0.277567, 0.334356, 0.334356, 0.277567, -0.611922]"/>
+      <source line="B_y = 0.104206"/>
+      <source line="y_mid = 0.585006                 # P 点の面の高さ: 中立（B 点の面から 0.4808 m）"/>
+      <source line="L_min = 0.5808                  # シリンダの最短・最長（実機の設定値）"/>
+      <source line="L_max = 0.7808"/>
+      <source line="v_max = 0.1                 # 仕様表: アクチュエータの最高速度 (m/s)"/>
+      <source line="a_max = 5                 # 同: 最大加減速度 (m/s^2)"/>
+      <source line="thrust = 2790               # 同: 機械推力 (N/本)"/>
+      <source line=""/>
+      <source line="# ---- 追従遅れ（仕様表 50 ms。10 Hz まで振幅が落ちないので、形を変えない時間遅れにする）"/>
+      <source line="late = max(0, clamp(param:latency, 0, 200) / 1000 - 2 * dt)   # 指令 → モータ → 計測で 2 ステップ遅れるぶんを引く"/>
+      <source line="for w in surge, sway, heave, roll, pitch, yaw"/>
+      <source line="  c_{w} = tdelay(var:cmd_{w}, late, 0, 1024)"/>
+      <source line="end"/>
+      <source line=""/>
+      <source line="# ---- ストロークに収める: 足りない脚があれば、姿勢の指令を中立へ向けて丸ごと縮める（軸どうしの比は保つ）"/>
+      <source line="for i = 1, 6"/>
+      <source line="  rest[i] = hexa_leg(0, 0, 0, 0, 0, 0, 0, y_mid, front, P_x[i], P_z[i], B_x[i], B_y, B_z[i])"/>
+      <source line="end"/>
+      <source line="scale[0] = 1"/>
+      <source line="for n = 1, 4                    # 長さは倍率にほぼ比例するので、4 回で収まる"/>
+      <source line="  for i = 1, 6"/>
+      <source line="    trial[n * 10 + i] = hexa_leg(scale[n - 1], c_surge, c_sway, c_heave, c_roll, c_pitch, c_yaw, y_mid, front, P_x[i], P_z[i], B_x[i], B_y, B_z[i])"/>
+      <source line="    fit[n * 10 + i] = hexa_shrink(trial[n * 10 + i], rest[i], L_min, L_max)"/>
+      <source line="  end"/>
+      <source line="  scale[n] = scale[n - 1] * min(min(min(fit[n * 10 + 1], fit[n * 10 + 2]), min(fit[n * 10 + 3], fit[n * 10 + 4])), min(fit[n * 10 + 5], fit[n * 10 + 6]))"/>
+      <source line="end"/>
+      <source line="k = scale[4]"/>
+      <source line="scope:scale_pct = 100 * k       # 指令を何 % にしたか（100 = そのまま）"/>
+      <source line=""/>
+      <source line="# ---- 逆運動学 → シリンダの長さ"/>
+      <source line="# どれかの脚が最高速度を超えるときは、6 本を同じ割合で遅らせる（全軸同期。1 本ずつ切ると姿勢がゆがむ）"/>
+      <source line="for i = 1, 6"/>
+      <source line="  want[i] = hexa_leg(k, c_surge, c_sway, c_heave, c_roll, c_pitch, c_yaw, y_mid, front, P_x[i], P_z[i], B_x[i], B_y, B_z[i])"/>
+      <source line="  from[i] = select(time &gt; 0, delay(sync[i]), rest[i])"/>
+      <source line="  gap[i] = abs(want[i] - from[i])"/>
+      <source line="end"/>
+      <source line="gap_all = [gap[1], gap[2], gap[3], gap[4], gap[5], gap[6]]"/>
+      <source line="part = min(1, v_max * dt / max(maxof(gap_all), 1e-12))"/>
+      <source line="for i = 1, 6"/>
+      <source line="  sync[i] = from[i] + part * (want[i] - from[i])"/>
+      <source line="  cmd[i] = motion_limit(sync[i], rest[i], L_min, L_max, v_max, a_max)"/>
+      <source line="  joint:act{i}.target = cmd[i] - rest[i]"/>
+      <source line="end"/>
+      <source line=""/>
+      <source line="# ---- 計測: シリンダ"/>
+      <source line="for i = 1, 6"/>
+      <source line="  st[i] = joint:act{i}.pos"/>
+      <source line="  scope:stroke{i}_mm = 1000 * st[i]                   # 中立からの伸び（範囲 -100.6..99.4）"/>
+      <source line="  scope:force{i}_N = joint:act{i}.force               # シリンダが受ける力の大きさ（軸の力と横の力の合力）"/>
+      <source line="  len[i] = rest[i] + st[i]"/>
+      <source line="  off[i] = abs(len[i] - select(time &gt; 0, delay(want[i]), rest[i]))"/>
+      <source line="end"/>
+      <source line="off_all = [off[1], off[2], off[3], off[4], off[5], off[6]]"/>
+      <source line="scope:length_err_mm = 1000 * maxof(off_all)           # 目標の長さとのずれ"/>
+      <source line="v = [joint:act1.vel, joint:act2.vel, joint:act3.vel, joint:act4.vel, joint:act5.vel, joint:act6.vel]"/>
+      <source line="scope:cyl_speed_mm_s = 1000 * max(maxof(v), -minof(v))   # いちばん速いシリンダ（上限 100）"/>
+      <source line="len_all = [len[1], len[2], len[3], len[4], len[5], len[6]]"/>
+      <source line="longest = maxof(len_all)"/>
+      <source line="shortest = minof(len_all)"/>
+      <source line="scope:margin_mm = 1000 * min(L_max - longest, shortest - L_min)   # ストロークの端までの残り（いちばん少ない脚）"/>
+      <source line="force = [joint:act1.force, joint:act2.force, joint:act3.force, joint:act4.force, joint:act5.force, joint:act6.force]"/>
+      <source line="load = maxof(force)"/>
+      <source line="scope:thrust_pct = 100 * load / thrust                # 機械推力に対する割合（いちばん重い脚）"/>
+      <source line="check:thrust = time &lt; 0.1 or load &lt; thrust            # 推力が足りている"/>
+      <source line="check:stroke = longest &lt; L_max + 1e-4 and shortest &gt; L_min - 1e-4   # シリンダが範囲を出ていない"/>
+      <source line=""/>
+      <source line="# ---- 計測: 天板の姿勢（中立からの変位。P 点の面の中心）"/>
+      <source line="use &quot;lib/kinematics&quot;"/>
+      <source line="hx, hy, hz = rotate_quat(body:platform.qw, body:platform.qx, body:platform.qy, body:platform.qz, 0, 0.055, 0)"/>
+      <source line="mx = body:platform.x - hx"/>
+      <source line="my = body:platform.y - hy"/>
+      <source line="mz = body:platform.z - hz"/>
+      <source line="roll, pitch, yaw = hexa_angles(body:platform.qw, body:platform.qx, body:platform.qy, body:platform.qz, front)"/>
+      <source line="surge = front * mz"/>
+      <source line="sway = -front * mx"/>
+      <source line="heave = my - y_mid"/>
+      <source line="for w in surge, sway, heave"/>
+      <source line="  var:pose_{w} = {w}"/>
+      <source line="  scope:{w}_mm = 1000 * {w}"/>
+      <source line="  scope:{w}_mm_s = 1000 * derivative({w})"/>
+      <source line="  scope:{w}_m_s2 = lowpass(derivative(derivative({w})), 60)   # 加速度（重力は含まない）"/>
+      <source line="  scope:cmd_{w}_mm = 1000 * var:cmd_{w}               # 遅れる前・縮める前の指令（グラフで重ねて見る）"/>
+      <source line="end"/>
+      <source line="for w in roll, pitch, yaw"/>
+      <source line="  var:pose_{w} = {w}"/>
+      <source line="  scope:{w}_deg = deg({w})"/>
+      <source line="  scope:{w}_deg_s = deg(derivative({w}))"/>
+      <source line="  scope:{w}_deg_s2 = lowpass(deg(derivative(derivative({w}))), 60)"/>
+      <source line="  scope:cmd_{w}_deg = deg(var:cmd_{w})"/>
+      <source line="end"/>
+      <source line="# 遅らせて縮めた後の指令とのずれ: 前のステップの指令と、いまの姿勢を比べる"/>
+      <source line="def last(x) = select(time &gt; 0, delay(x), x)"/>
+      <source line="scope:err_mm = 1000 * norm3(surge - last(k * c_surge), sway - last(k * c_sway), heave - last(k * c_heave))"/>
+      <source line="scope:err_deg = deg(norm3(roll - last(k * c_roll), pitch - last(k * c_pitch), yaw - last(k * c_yaw)))"/>
+      <source line=""/>
+      <source line="# ---- 点の名札（脚の番号）"/>
+      <source line="for i = 1, 6"/>
+      <source line="  ui:B{i}:t.visible = param:labels"/>
+      <source line="end"/>
+    </formula>
+    <mesh name="mv_base" file="models/simvr_massive/base.glb" scale="1"/>
+    <mesh name="mv_platform" file="models/simvr_massive/platform.glb" scale="1"/>
+    <mesh name="mv_cyl_a" file="models/simvr_massive/cyl_a.glb" scale="1"/>
+    <mesh name="mv_cyl_b" file="models/simvr_massive/cyl_b.glb" scale="1"/>
+    <mesh name="mv_rod_a" file="models/simvr_massive/rod_a.glb" scale="1"/>
+    <mesh name="mv_rod_b" file="models/simvr_massive/rod_b.glb" scale="1"/>
+  </asset>
+  <worldbody>
+    <environment hdr="env/engine_studio.hdr" intensity="26000" skybox="false"/>
+    <ground size="6" visual="5" tile="1" rgba="0.36 0.37 0.39 1" roughness="0.75"/>
+    <light name="key" type="sun" pos="0 5 0" euler="38 150 0" intensity="70000" castshadow="true"/>
+    <light name="fill" type="point" pos="-2.2 1.4 -2" intensity="60000" falloff="10" castshadow="false"/>
+    <camera name="cam0" target="0 0.36 0" azimuth="215" elevation="16" radius="2.5"/>
+    <camera name="front" target="0 0.4 0" azimuth="180" elevation="3" radius="2.4"/>
+    <camera name="side" target="0 0.4 0" azimuth="90" elevation="3" radius="2.4"/>
+    <camera name="top" target="0 0.4 0" azimuth="180" elevation="85" radius="2.8"/>
+    <camera name="ride" type="xr" body="platform" pos="0 0.02517 0" yaw="180" height="1.1"/>
+    <body name="base" pos="0 0 0" fixed="true">
+      <geom type="mesh" mesh="mv_base" collision="none" size="0.1" mass="19.62"/>
+    </body>
+    <body name="platform" pos="0 0.640006 0">
+      <geom type="mesh" mesh="mv_platform" collision="none" size="0.1" mass="12" inertia="0.8861 1.8052 0.9241"/>
+    </body>
+    <body name="payload" pos="0 0.729174 0">
+      <geom type="box" size="0.25 0.064 0.2" rgba="0.10 0.11 0.13 1" roughness="0.45" metallic="0.7" mass="200"/>
+    </body>
+    <body name="cyl1" pos="0.116229 0.239622 -0.467404" euler="-50.78602 -37.88405 63.38596">
+      <geom type="mesh" mesh="mv_cyl_a" collision="none" size="0.1" mass="6.46" inertia="0.01597 0.0707 0.08053"/>
+    </body>
+    <body name="rod1" pos="0.19851 0.434566 -0.324703" euler="-50.78602 -37.88405 63.38596">
+      <geom type="mesh" mesh="mv_rod_a" collision="none" size="0.1" mass="3.27" inertia="0.00204 0.0317 0.03172"/>
+    </body>
+    <body name="cyl2" pos="0.462898 0.239622 0.133045" euler="129.36646 37.8236 116.70761">
+      <geom type="mesh" mesh="mv_cyl_b" collision="none" size="0.1" mass="6.46" inertia="0.01597 0.0707 0.08053"/>
+    </body>
+    <body name="rod2" pos="0.380456 0.434566 -0.009563" euler="129.36646 37.8236 116.70761">
+      <geom type="mesh" mesh="mv_rod_b" collision="none" size="0.1" mass="3.27" inertia="0.00204 0.0317 0.03172"/>
+    </body>
+    <body name="cyl3" pos="0.346669 0.239622 0.334359" euler="179.95247 0.04773 135.11959">
+      <geom type="mesh" mesh="mv_cyl_a" collision="none" size="0.1" mass="6.46" inertia="0.01597 0.0707 0.08053"/>
+    </body>
+    <body name="rod3" pos="0.181946 0.434566 0.334266" euler="179.95247 0.04773 135.11959">
+      <geom type="mesh" mesh="mv_rod_a" collision="none" size="0.1" mass="3.27" inertia="0.00204 0.0317 0.03172"/>
+    </body>
+    <body name="cyl4" pos="-0.346669 0.239622 0.334359" euler="0.04753 0.04773 44.88041">
+      <geom type="mesh" mesh="mv_cyl_b" collision="none" size="0.1" mass="6.46" inertia="0.01597 0.0707 0.08053"/>
+    </body>
+    <body name="rod4" pos="-0.181946 0.434566 0.334266" euler="0.04753 0.04773 44.88041">
+      <geom type="mesh" mesh="mv_rod_b" collision="none" size="0.1" mass="3.27" inertia="0.00204 0.0317 0.03172"/>
+    </body>
+    <body name="cyl5" pos="-0.462898 0.239622 0.133045" euler="50.63354 37.8236 63.29239">
+      <geom type="mesh" mesh="mv_cyl_a" collision="none" size="0.1" mass="6.46" inertia="0.01597 0.0707 0.08053"/>
+    </body>
+    <body name="rod5" pos="-0.380456 0.434566 -0.009563" euler="50.63354 37.8236 63.29239">
+      <geom type="mesh" mesh="mv_rod_a" collision="none" size="0.1" mass="3.27" inertia="0.00204 0.0317 0.03172"/>
+    </body>
+    <body name="cyl6" pos="-0.116229 0.239622 -0.467404" euler="-129.21398 -37.88405 116.61404">
+      <geom type="mesh" mesh="mv_cyl_b" collision="none" size="0.1" mass="6.46" inertia="0.01597 0.0707 0.08053"/>
+    </body>
+    <body name="rod6" pos="-0.19851 0.434566 -0.324703" euler="-129.21398 -37.88405 116.61404">
+      <geom type="mesh" mesh="mv_rod_b" collision="none" size="0.1" mass="3.27" inertia="0.00204 0.0317 0.03172"/>
+    </body>
+    <canvas name="B1" mode="world" body="base" follow="position" billboard="full" pos="0.03974 0.13421 -0.74174" size="0.10 0.07" height="90">
+      <text id="1" name="t" anchor="0 0 1 1" pos="0 0" size="0 0" text="1" fontSize="72" align="center" color="1 0.75 0.2 1" outline="0.12" outlineColor="0 0 0 1"/>
+    </canvas>
+    <canvas name="B2" mode="world" body="base" follow="position" billboard="full" pos="0.66223 0.13421 0.33645" size="0.10 0.07" height="90">
+      <text id="1" name="t" anchor="0 0 1 1" pos="0 0" size="0 0" text="2" fontSize="72" align="center" color="1 0.75 0.2 1" outline="0.12" outlineColor="0 0 0 1"/>
+    </canvas>
+    <canvas name="B3" mode="world" body="base" follow="position" billboard="full" pos="0.62249 0.13421 0.40529" size="0.10 0.07" height="90">
+      <text id="1" name="t" anchor="0 0 1 1" pos="0 0" size="0 0" text="3" fontSize="72" align="center" color="1 0.75 0.2 1" outline="0.12" outlineColor="0 0 0 1"/>
+    </canvas>
+    <canvas name="B4" mode="world" body="base" follow="position" billboard="full" pos="-0.62249 0.13421 0.40529" size="0.10 0.07" height="90">
+      <text id="1" name="t" anchor="0 0 1 1" pos="0 0" size="0 0" text="4" fontSize="72" align="center" color="1 0.75 0.2 1" outline="0.12" outlineColor="0 0 0 1"/>
+    </canvas>
+    <canvas name="B5" mode="world" body="base" follow="position" billboard="full" pos="-0.66223 0.13421 0.33645" size="0.10 0.07" height="90">
+      <text id="1" name="t" anchor="0 0 1 1" pos="0 0" size="0 0" text="5" fontSize="72" align="center" color="1 0.75 0.2 1" outline="0.12" outlineColor="0 0 0 1"/>
+    </canvas>
+    <canvas name="B6" mode="world" body="base" follow="position" billboard="full" pos="-0.03974 0.13421 -0.74174" size="0.10 0.07" height="90">
+      <text id="1" name="t" anchor="0 0 1 1" pos="0 0" size="0 0" text="6" fontSize="72" align="center" color="1 0.75 0.2 1" outline="0.12" outlineColor="0 0 0 1"/>
+    </canvas>
+  </worldbody>
+  <equality>
+    <joint name="payload" type="weld" body1="payload" body2="platform" anchor="0 0.665174 0" axis="0 1 0"/>
+    <joint name="B1" type="universal" body1="cyl1" body2="base" anchor="0.032787 0.104206 -0.611922" axis="0.353569 0.7056291 0.6140656"/>
+    <joint name="act1" type="slide" body1="rod1" body2="cyl1" anchor="0.153244 0.344606 -0.402717" axis="0.353569 0.7056291 0.6140656" motor="position" target="0"/>
+    <joint name="P1" type="ball" body1="rod1" body2="platform" anchor="0.273701 0.585006 -0.193512" axis="0.353569 0.7056291 0.6140656"/>
+    <joint name="B2" type="universal" body1="cyl2" body2="base" anchor="0.546334 0.104206 0.277567" axis="-0.3550119 0.7056291 -0.6132325"/>
+    <joint name="act2" type="slide" body1="rod2" body2="cyl2" anchor="0.425385 0.344606 0.068645" axis="-0.3550119 0.7056291 -0.6132325" motor="position" target="0"/>
+    <joint name="P2" type="ball" body1="rod2" body2="platform" anchor="0.304437 0.585006 -0.140276" axis="-0.3550119 0.7056291 -0.6132325"/>
+    <joint name="B3" type="universal" body1="cyl3" body2="base" anchor="0.513547 0.104206 0.334356" axis="-0.7085809 0.7056291 -0.0008331"/>
+    <joint name="act3" type="slide" body1="rod3" body2="cyl3" anchor="0.272141 0.344606 0.334072" axis="-0.7085809 0.7056291 -0.0008331" motor="position" target="0"/>
+    <joint name="P3" type="ball" body1="rod3" body2="platform" anchor="0.030735 0.585006 0.333788" axis="-0.7085809 0.7056291 -0.0008331"/>
+    <joint name="B4" type="universal" body1="cyl4" body2="base" anchor="-0.513547 0.104206 0.334356" axis="0.7085809 0.7056291 -0.0008331"/>
+    <joint name="act4" type="slide" body1="rod4" body2="cyl4" anchor="-0.272141 0.344606 0.334072" axis="0.7085809 0.7056291 -0.0008331" motor="position" target="0"/>
+    <joint name="P4" type="ball" body1="rod4" body2="platform" anchor="-0.030735 0.585006 0.333788" axis="0.7085809 0.7056291 -0.0008331"/>
+    <joint name="B5" type="universal" body1="cyl5" body2="base" anchor="-0.546334 0.104206 0.277567" axis="0.3550119 0.7056291 -0.6132325"/>
+    <joint name="act5" type="slide" body1="rod5" body2="cyl5" anchor="-0.425385 0.344606 0.068645" axis="0.3550119 0.7056291 -0.6132325" motor="position" target="0"/>
+    <joint name="P5" type="ball" body1="rod5" body2="platform" anchor="-0.304437 0.585006 -0.140276" axis="0.3550119 0.7056291 -0.6132325"/>
+    <joint name="B6" type="universal" body1="cyl6" body2="base" anchor="-0.032787 0.104206 -0.611922" axis="-0.353569 0.7056291 0.6140656"/>
+    <joint name="act6" type="slide" body1="rod6" body2="cyl6" anchor="-0.153244 0.344606 -0.402717" axis="-0.353569 0.7056291 0.6140656" motor="position" target="0"/>
+    <joint name="P6" type="ball" body1="rod6" body2="platform" anchor="-0.273701 0.585006 -0.193512" axis="-0.353569 0.7056291 0.6140656"/>
+  </equality>
+  <events/>
+  <control>
+    <controller formula="motion" period="0"/>
+    <controller formula="massive" period="0"/>
+    <param name="power" value="1" min="0" max="1" step="1" label="動かす（切ると中立へ戻す）"/>
+    <param name="mode" value="1" min="0" max="3" step="1" label="動かし方" options="手動|1 軸ずつ順送り|正弦|合成波"/>
+    <param name="surge" value="0" min="-90" max="90" step="1" label="手動: 前後（+ 前） mm"/>
+    <param name="sway" value="0" min="-90" max="90" step="1" label="手動: 左右（+ 右） mm"/>
+    <param name="heave" value="0" min="-90" max="90" step="1" label="手動: 上下（+ 上） mm"/>
+    <param name="roll" value="0" min="-20" max="20" step="0.1" label="手動: ロール（+ 右下がり） 度"/>
+    <param name="pitch" value="0" min="-20" max="20" step="0.1" label="手動: ピッチ（+ 頭上げ） 度"/>
+    <param name="yaw" value="0" min="-20" max="20" step="0.1" label="手動: ヨー（+ 右回り） 度"/>
+    <param name="axis" value="2" min="0" max="5" step="1" label="正弦: 軸" options="前後|左右|上下|ロール|ピッチ|ヨー"/>
+    <param name="amp" value="100" min="0" max="100" step="5" label="正弦: 振幅（その周波数で出せる最大に対する %）"/>
+    <param name="freq" value="0.5" min="0.05" max="20" step="0.05" label="正弦: 周波数 (Hz)"/>
+    <param name="gain" value="0.3" min="0" max="0.6" step="0.05" label="合成波: 強さ（複合動作の範囲 = 75% に対して）"/>
+    <param name="latency" value="50" min="0" max="200" step="5" label="追従遅れ (ms、仕様表の実測 50。0 = 理想)"/>
+    <param name="labels" value="1" min="0" max="1" step="1" label="脚の番号の名札"/>
+    <chart title="位置 (mm、上限 ±90): 前後・左右・上下" signals="massive/scope:surge_mm massive/scope:sway_mm massive/scope:heave_mm" span="30"/>
+    <chart title="姿勢 (度、上限 ±20): ロール・ピッチ・ヨー" signals="massive/scope:roll_deg massive/scope:pitch_deg massive/scope:yaw_deg" span="30"/>
+    <chart title="上下: 指令と実際 (mm)" signals="massive/scope:cmd_heave_mm massive/scope:heave_mm" span="30"/>
+    <chart title="速度 (mm/s、上限 100)" signals="massive/scope:surge_mm_s massive/scope:sway_mm_s massive/scope:heave_mm_s" span="30"/>
+    <chart title="角速度 (度/s、上限 20)" signals="massive/scope:roll_deg_s massive/scope:pitch_deg_s massive/scope:yaw_deg_s" span="30"/>
+    <chart title="加速度 (m/s²、上限 5)" signals="massive/scope:surge_m_s2 massive/scope:sway_m_s2 massive/scope:heave_m_s2" span="30"/>
+    <chart title="シリンダの伸び (mm、中立から -101〜+99)" signals="massive/scope:stroke1_mm massive/scope:stroke2_mm massive/scope:stroke3_mm massive/scope:stroke4_mm massive/scope:stroke5_mm massive/scope:stroke6_mm" span="30"/>
+    <chart title="いちばん速いシリンダ (mm/s、上限 100)" signals="massive/scope:cyl_speed_mm_s" span="30"/>
+    <chart title="シリンダの力 (N、機械推力 2790)" signals="massive/scope:force1_N massive/scope:force2_N massive/scope:force3_N massive/scope:force4_N massive/scope:force5_N massive/scope:force6_N" span="30"/>
+    <chart title="ストロークの端までの残り (mm)" signals="massive/scope:margin_mm" span="30"/>
+    <chart title="指令の縮小 (%、100 = そのまま)" signals="massive/scope:scale_pct" span="30"/>
+    <chart title="正弦: この周波数で出せる片振幅 (mm・度)" signals="motion/scope:sine_limit" span="30"/>
+    <chart title="指令とのずれ (mm・度、遅れを除く)" signals="massive/scope:err_mm massive/scope:err_deg" span="30"/>
+  </control>
+</wizengine>

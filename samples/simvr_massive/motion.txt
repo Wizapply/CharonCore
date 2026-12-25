@@ -1,0 +1,70 @@
+# 姿勢の指令を作る（中立からの変位）。出力は変数 var:cmd_<軸>（m, rad）。別の制御器から動かしたいときは、
+# この制御器を無効にして同じ変数に書けばよい（シリンダを動かすのは制御器 massive）。
+use "lib/hexapod"
+degree = pi / 180
+mm = 0.001
+# ---- 仕様表の上限（1 軸だけを動かすとき。範囲・最大速度・最大瞬間加速度）
+# 軸の番号: 0 前後・1 左右・2 上下（m）、3 ロール・4 ピッチ・5 ヨー（rad）
+range_lin = {RANGE_LIN}
+range_rot = {RANGE_ROT} * degree
+v_lin = {SPEED_LIN}
+v_rot = {SPEED_ROT} * degree
+a_lin = {ACCEL_LIN}
+a_rp = {ACCEL_RP} * degree      # ロール・ピッチ
+a_yaw = {ACCEL_YAW} * degree
+combined = {COMBINED}           # 複合動作で保証される範囲の割合
+
+# ---- 動かし始めと停止（1.5 秒で大きくする / 止める）
+T_go = 1.5
+running = param:power > 0.5
+go = clamp(delay(go) + select(running, 1, -1) * dt / T_go, 0, 1)
+fade = smoothstep(0, 1, go)
+
+# ---- 動かし方（切り替えは 1 秒で混ぜる）
+mode = round(param:mode)
+def blend(on) = smoothstep(0, 1, ratelimit(on, 1, 1))
+w_manual = blend(mode == 0)
+w_demo = blend(mode == 1)
+w_sine = blend(mode == 2)
+w_wave = blend(mode == 3)
+
+# 0 手動: スライダーの値（mm・度）をなめらかに追う
+def slider(x, unit) = lowpass2(x * unit, 0.8, 1)
+
+# 1 順送り: 1 軸 10 秒ずつ、範囲の 95% まで正負に 1 往復（いちばん速い所で最高速度の約 92%）
+T_axis = 10
+t1 = timer(w_demo > 0)
+step = mod(floor(t1 / T_axis), 6)
+tau = mod(t1, T_axis) / T_axis
+wiggle = 0.95 * sin(2 * pi * tau) * sin(pi * tau)^2 / 0.6495 * w_demo
+
+# 2 正弦: 選んだ軸を、その周波数で仕様表が許す最大の片振幅に対する % で振る。
+# 最大の片振幅 = 範囲・速度の上限 / (2 pi f)・加速度の上限 / (2 pi f)^2 のいちばん小さい値（仕様表のグラフと同じ）
+f = lowpass2(param:freq, 0.8, 1)
+omega = 2 * pi * max(f, 0.01)
+ph = select(w_sine > 0, delay(ph) + omega * dt, 0)
+axis = round(param:axis)
+rotary = axis > 2.5
+by_range = select(rotary, range_rot, range_lin)
+by_speed = select(rotary, v_rot, v_lin) / omega
+by_accel = select(rotary, select(axis > 4.5, a_yaw, a_rp), a_lin) / (omega * omega)
+amp_max = min(by_range, min(by_speed, by_accel))
+swing = w_sine * lowpass2(param:amp / 100, 0.8, 1) * amp_max * sin(ph)
+scope:sine_limit = amp_max * select(rotary, 1 / degree, 1000)   # いまの周波数で許される片振幅 (mm・度)
+scope:sine_limit_by = select(by_range <= amp_max, 1, select(by_speed <= amp_max, 2, 3))   # 1 = 範囲、2 = 速度、3 = 加速度
+
+# 3 合成波: 全部の軸を同時に、周期の合わない正弦の和で（波の上のような動き）。複合動作の範囲（75%）に対する強さ
+wave = w_wave * lowpass2(param:gain, 0.8, 1) * combined
+def ride(f1, f2, p) = 0.75 * sin(2 * pi * f1 * time + p) + 0.25 * sin(2 * pi * f2 * time + 2 * p)
+ride_surge = ride(0.13, 0.41, 0.0)
+ride_sway = ride(0.11, 0.47, 1.1)
+ride_heave = ride(0.19, 0.53, 2.3)
+ride_roll = ride(0.15, 0.43, 0.7)
+ride_pitch = ride(0.17, 0.49, 1.9)
+ride_yaw = ride(0.09, 0.37, 3.1)
+
+# ---- 指令: 混ぜた後、軸ごとに仕様表の範囲・速度・加速度で切る（k = 軸の番号）
+for w, k, u, r, v, a in surge 0 mm range_lin v_lin a_lin, sway 1 mm range_lin v_lin a_lin, heave 2 mm range_lin v_lin a_lin, roll 3 degree range_rot v_rot a_rp, pitch 4 degree range_rot v_rot a_rp, yaw 5 degree range_rot v_rot a_yaw
+  want_{w} = fade * (w_manual * slider(param:{w}, {u}) + {r} * (wiggle * (step == {k}) + wave * ride_{w}) + swing * (axis == {k}))
+  var:cmd_{w} = motion_limit(want_{w}, 0, -{r}, {r}, {v}, {a})
+end

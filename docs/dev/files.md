@@ -102,6 +102,7 @@ samples/         見本シーンの素材を作るもの（エンジンのビル
                  rz34/ = RZ34 相当の走る車のシーン（V6 → AT → デフ → サス → タイヤ）と部品の .glb を作る Python
                  model3/ = Model 3 相当の電気自動車のシーン（電池 → 前後のモーター → サス → タイヤ）と部品の .glb を作る Python
                  hexapod/ = 6 軸モーションベース（スチュワートプラットフォーム）のシーンと部品の .glb を作る Python
+                 simvr_massive/ = SIMVR MASSIVE のシーンと、CAD（IGES）から部品の .glb を作る Python、仕様表との照合
                  earthquake/ = 地震体験の見本（Unity のアセットパック → .glb とシーン文書、合成の
                  地震波形と揺れの音、室内の環境マップと窓の外の空を作る Python。モデルとシーンは
                  ライセンス品なので .gitignore）

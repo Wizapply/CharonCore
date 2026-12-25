@@ -41,10 +41,10 @@ def hexa_shrink(L, L0, lo, hi) -> r
 end
 
 # ---- シリンダの駆動
-# 目標の長さ want を、速さ vmax・加速度 amax・範囲 lo..hi の中で追う（余裕があれば遅れなし。範囲の端の手前で
-# amax の 7 割で止まれる速さまで落とす）。始めの長さは lo
-def cylinder_drive(want, lo, hi, vmax, amax) -> x
-  xp = select(time > 0, delay(x), lo)
+# 目標 want を、速さ vmax・加速度 amax・範囲 lo..hi の中で追う（余裕があれば遅れなし。範囲の端の手前で
+# amax の 7 割で止まれる速さまで落とす）。始めの値は start（姿勢の 1 軸にも使える）
+def motion_limit(want, start, lo, hi, vmax, amax) -> x
+  xp = select(time > 0, delay(x), start)
   wp = select(time > 0, delay(want), want)
   e = wp - xp
   chase = (want - wp) / dt + sign(e) * min(abs(e) / dt, sqrt(amax * abs(e)))
@@ -54,6 +54,8 @@ def cylinder_drive(want, lo, hi, vmax, amax) -> x
   v = clamp(clamp(chase, vlo, vhi), vp - amax * dt, vp + amax * dt)
   x = clamp(xp + v * dt, lo, hi)
 end
+# 目標の長さ want を追う。始めの長さは lo（ホーム = 最も縮んだ位置から始まる機械）
+def cylinder_drive(want, lo, hi, vmax, amax) = motion_limit(want, lo, lo, hi, vmax, amax)
 
 # ---- 回転盤
 # 角度のずれ e (rad) と目標の動く速さ ff (rad/s) → 回す速さ (rad/s)。速さ wmax・角加速度 acc の中で、acc の 7 割で
