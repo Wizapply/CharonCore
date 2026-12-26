@@ -30,6 +30,13 @@ namespace {
 
 // 記録の上限（制御器ごと）。240 Hz で約 3.5 分。
 constexpr std::size_t kMaxRows = 50000;
+// 記録 1 本が持つ値の数の上限（約 40 MB）。出力が数千〜数万ある制御器で毎刻みの行が
+// 溜まり続けてメモリを食い尽くさないよう、行の数をこの値 / 行の幅に下げる（最低 200 行）。
+constexpr std::size_t kMaxSeriesValues = 5000000;
+constexpr std::size_t kMinRows = 200;
+// 状態の公開（0.2 秒ごと）で 1 つの制御器から出す出力の名前と値の数の上限。超えた分は
+// 数（outputCount）だけ出す（数十万の名前を毎回 JSON にすると物理の刻みより重くなる）。
+constexpr std::size_t kStatusMaxOutputs = 2000;
 
 ctl::Vec3 toVec(const chrono::ChVector3d& v) { return ctl::Vec3{v.x(), v.y(), v.z()}; }
 chrono::ChVector3d toChrono(const ctl::Vec3& v) { return chrono::ChVector3d(v.x, v.y, v.z); }
@@ -396,7 +403,9 @@ void ControlComponent::onPhysicsStep(Scene& scene, double dt) {
             if (r < series_.size()) {
                 Series& s = series_[r];
                 s.rows.emplace_back(++seq_, std::move(row));
-                if (s.rows.size() > kMaxRows) s.rows.pop_front();
+                const std::size_t width = std::max<std::size_t>(1, s.rows.back().second.size());
+                const std::size_t maxRows = std::max(kMinRows, std::min(kMaxRows, kMaxSeriesValues / width));
+                while (s.rows.size() > maxRows) s.rows.pop_front();
             }
         }
         applyOutputs(scene, rt, dt);
@@ -1256,9 +1265,18 @@ void ControlComponent::applyOutputs(Scene& scene, Runtime& rt, double dt) {
                 break;
             }
             case ctl::Source::Body: {
-                Load& l = loads[b.object];
-                const ctl::BodyState s = bodyState(scene, b.object);
+                // 荷重の表と体の状態は力・トルクの出力のときだけ作る（enabled・kinematic・速度などの
+                // 出力が数万ある制御器で、毎刻み全部の体の姿勢と速度を読まないため）。
+                const ctl::Quantity q = b.ref.quantity;
+                const bool isLoad = q == ctl::Quantity::Fx || q == ctl::Quantity::Fy || q == ctl::Quantity::Fz ||
+                                    q == ctl::Quantity::Tx || q == ctl::Quantity::Ty || q == ctl::Quantity::Tz ||
+                                    q == ctl::Quantity::LFx || q == ctl::Quantity::LFy || q == ctl::Quantity::LFz ||
+                                    q == ctl::Quantity::LTx || q == ctl::Quantity::LTy || q == ctl::Quantity::LTz;
+                if (isLoad && v == 0.0) break;  // 0 の力は足しても変わらない（表に入れない）
+                Load dummy;
+                Load& l = isLoad ? loads[b.object] : dummy;
                 auto local = [&](double x, double y, double z) {
+                    const ctl::BodyState s = bodyState(scene, b.object);
                     return ctl::rotate(s.q, ctl::Vec3{x, y, z});
                 };
                 switch (b.ref.quantity) {
@@ -1702,13 +1720,23 @@ void ControlComponent::publishStatus() {
         c["ok"] = rt.instance != nullptr;
         c["backend"] = rt.instance ? rt.instance->backend() : "";
         c["inputs"] = rt.inNames;
-        c["outputs"] = rt.outNames;
+        // 出力が多い制御器は頭の kStatusMaxOutputs 個だけ（数は outputCount）
+        const std::size_t nOut = std::min(rt.outNames.size(), kStatusMaxOutputs);
+        c["outputCount"] = rt.outNames.size();
+        if (nOut == rt.outNames.size()) {
+            c["outputs"] = rt.outNames;
+        } else {
+            c["outputs"] = std::vector<std::string>(rt.outNames.begin(), rt.outNames.begin() + std::ptrdiff_t(nOut));
+        }
         c["errors"] = rt.errors;
         c["warnings"] = rt.warnings;
         c["execs"] = rt.execs;
         c["failures"] = rt.failures;
         c["last"] = nlohmann::json::array();
-        for (double v : rt.outVals) c["last"].push_back(std::isfinite(v) ? v : 0.0);
+        for (std::size_t i = 0; i < rt.outVals.size() && i < kStatusMaxOutputs; ++i) {
+            const double v = rt.outVals[i];
+            c["last"].push_back(std::isfinite(v) ? v : 0.0);
+        }
         list.push_back(std::move(c));
     }
     nlohmann::json vars = nlohmann::json::object();
