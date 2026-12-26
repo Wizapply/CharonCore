@@ -129,6 +129,13 @@ void warnUnsupportedAnisotropic(pl::World& w, const BodyOptions& o) {
 }
 
 // 円錐 + friction2（v53）を箱へ倒すプラグインに、そのことを 1 度だけ知らせる。
+void warnNoCohesion(pl::World& w, const BodyOptions& o) {
+    static bool warned = false;
+    if (warned || !(o.cohesion > 0.0f) || w.supports(pl::Feature::Cohesion)) return;
+    warned = true;
+    LOGW("physics", "cohesion is not supported by this physics plugin - ignored");
+}
+
 void warnConeAsBox(pl::World& w, const BodyOptions& o) {
     static bool warned = false;
     if (warned || o.frictionModel != int(pl::FrictionModelKind::Cone) || o.friction2 < 0.0f) return;
@@ -232,6 +239,8 @@ void PluginWorld::setBodySurface(std::size_t id, const BodyOptions& options) {
     warnConeAsBox(*w_, options);
     w_->setBodyFrictionModel(id, frictionModelOf(options));  // v23。既定 = 元に戻す
     w_->setBodyContactReduction(id, std::max(0, options.contactReduce));  // v24。0 = 元に戻す
+    warnNoCohesion(*w_, options);
+    w_->setBodyCohesion(id, std::max(0.0f, options.cohesion), std::max(0.0f, options.cohesionDist));  // v56
 }
 
 void PluginWorld::setSurfaceCombine(int mode) { w_->setSurfaceCombine(mode); }
@@ -501,6 +510,11 @@ std::size_t PluginWorld::withOptions(std::size_t id, const BodyOptions& options)
     // 接触点の間引き（v24）は 0 でないときだけ呼ぶ。
     if (id != kInvalidId && options.contactReduce > 0) {
         w_->setBodyContactReduction(id, options.contactReduce);
+    }
+    // 接触の粘り（v56）は力が正のときだけ呼ぶ。
+    if (id != kInvalidId && options.cohesion > 0.0f) {
+        warnNoCohesion(*w_, options);
+        w_->setBodyCohesion(id, options.cohesion, std::max(0.0f, options.cohesionDist));
     }
     return id;
 }

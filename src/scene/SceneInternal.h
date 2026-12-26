@@ -242,6 +242,7 @@ inline BodyOptions toBodyOptions(const ed::BodyDesc& d) {
     o.restitution = d.surface.restitution;
     o.rolling = d.surface.rolling;
     o.cohesion = d.surface.cohesion;
+    o.cohesionDist = d.surface.cohesionDist;
     o.layer = d.layer;
     o.nocollide = 0;
     for (const int L : d.nocollide) {

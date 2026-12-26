@@ -477,6 +477,7 @@ struct SurfaceDesc {
     float restitution = -1.0f;  // 反発係数（-1 = シーン設定）
     float rolling = -1.0f;      // 転がり摩擦（-1 = シーン既定 kRollingFriction）
     float cohesion = 0.0f;      // 粘着力 (N)。0 = 無し
+    float cohesionDist = 0.0f;  // 粘着が効く重なりの距離 (m)。0 = エンジンの既定（約束 v56）
     // SMC（ペナルティ法）のときだけ効く: ヤング率 (Pa) とポアソン比
     // （-1 = シーン設定 SimSettings::young / poisson）。NSC では無視。
     float young = -1.0f;
@@ -532,6 +533,7 @@ inline SurfaceDesc clampSurface(SurfaceDesc s) {
     if (s.rolling >= 0.0f) s.rolling = cl(s.rolling, 0.0f, 1.0f, d.rolling);
     else s.rolling = -1.0f;
     s.cohesion = cl(s.cohesion, 0.0f, 100000.0f, d.cohesion);
+    s.cohesionDist = cl(s.cohesionDist, 0.0f, 1.0f, d.cohesionDist);
     if (s.young >= 0.0f) s.young = cl(s.young, 1000.0f, 1.0e12f, d.young);
     else s.young = -1.0f;
     if (s.poisson >= 0.0f) s.poisson = cl(s.poisson, 0.0f, 0.49f, d.poisson);
@@ -574,7 +576,7 @@ inline SurfaceDesc clampSurface(SurfaceDesc s) {
 }
 inline bool operator==(const SurfaceDesc& a, const SurfaceDesc& b) {
     return a.friction == b.friction && a.restitution == b.restitution &&
-           a.rolling == b.rolling && a.cohesion == b.cohesion &&
+           a.rolling == b.rolling && a.cohesion == b.cohesion && a.cohesionDist == b.cohesionDist &&
            a.young == b.young && a.poisson == b.poisson && a.velocity.x == b.velocity.x &&
            a.velocity.y == b.velocity.y && a.velocity.z == b.velocity.z &&
            a.frictionModel == b.frictionModel && a.frictionSolve == b.frictionSolve &&
@@ -2272,6 +2274,7 @@ inline nlohmann::json toJson(const BodyDesc& b) {
                     {"restitution", b.surface.restitution},
                     {"rolling", b.surface.rolling},
                     {"cohesion", b.surface.cohesion},
+                    {"cohesionDist", b.surface.cohesionDist},
                     {"young", b.surface.young},
                     {"poisson", b.surface.poisson},
                     {"velocity", toJson(b.surface.velocity)},
@@ -2313,6 +2316,7 @@ inline SurfaceDesc surfaceFromJson(const nlohmann::json& j, const SurfaceDesc& b
     s.restitution = float(jsonNumber(j, "restitution", s.restitution));
     s.rolling = float(jsonNumber(j, "rolling", s.rolling));
     s.cohesion = float(jsonNumber(j, "cohesion", s.cohesion));
+    s.cohesionDist = float(jsonNumber(j, "cohesionDist", s.cohesionDist));
     s.young = float(jsonNumber(j, "young", s.young));
     s.poisson = float(jsonNumber(j, "poisson", s.poisson));
     s.velocity = vec3FromJson(j.value("velocity", nlohmann::json()), s.velocity);

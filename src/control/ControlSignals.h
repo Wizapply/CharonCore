@@ -246,6 +246,7 @@ enum class Quantity {
     Target, Enabled,
     Fx, Fy, Fz, Tx, Ty, Tz, LFx, LFy, LFz, LTx, LTy, LTz,
     MeshScale,  // body:<名前>.meshscale（三角メッシュの当たりの形の倍率、約束 v45）
+    Kinematic,  // body:<名前>.kinematic（1 で速度 0 のキネマティックに固める、0 で動く物へ戻す）
     Throttle, Brake, Steer, Handbrake,
     EmitRate,
     AudioPlay, AudioTrigger, AudioVolume, AudioPitch,

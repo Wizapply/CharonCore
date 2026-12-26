@@ -1294,6 +1294,22 @@ void ControlComponent::applyOutputs(Scene& scene, Runtime& rt, double dt) {
                         b.lastApplied = v;
                         break;
                     }
+                    case ctl::Quantity::Kinematic: {
+                        // 0.5 をまたいだときだけ切り替える（最初の評価は今の状態と違うときだけ効く）。
+                        // 1 = その刻みの速度 0 でその場に固める（力・接触では動かない）。0 = 力で動く物へ
+                        // 戻す（速度は 0 から）。キネマティックへの切り替えは今の速度を引き継ぐので、先に 0 を書く。
+                        const bool on = v > 0.5;
+                        const GameObject& o = scene.object(std::size_t(b.object));
+                        if (!o.alive || o.physId == GameObject::kInvalidId) break;
+                        const bool was = b.applied ? b.lastApplied > 0.5 : physics.bodyKinematic(o.physId);
+                        b.applied = true;
+                        b.lastApplied = v;
+                        if (was == on) break;
+                        if (on) physics.setBodyVelocity(o.physId, chrono::ChVector3d(0, 0, 0), chrono::ChVector3d(0, 0, 0));
+                        physics.setBodyKinematic(o.physId, on);
+                        if (on) physics.setBodyVelocity(o.physId, chrono::ChVector3d(0, 0, 0), chrono::ChVector3d(0, 0, 0));
+                        break;
+                    }
                     case ctl::Quantity::MeshScale: {
                         // 三角メッシュの当たりの形の倍率（約束 v45）。密度を保つ（質量は倍率の 3 乗）。
                         // 同じ値は渡し直さない。0 以下は無視する。

@@ -37,6 +37,13 @@ void warnContactReduce(const BodyOptions& o) {
     warned = true;
     LOGW("physics", "contact reduction (contactreduce) needs a physics plugin - ignored by the built-in physics");
 }
+// 粘りの効く距離（cohesiondist、約束 v56）は Chrono の材質に欄が無い（力だけ使う）。1 度だけ知らせる。
+void warnCohesionDist(const BodyOptions& o) {
+    static bool warned = false;
+    if (warned || !(o.cohesionDist > 0.0f) || !(o.cohesion > 0.0f)) return;
+    warned = true;
+    LOGW("physics", "cohesiondist has no equivalent in the built-in physics - only the cohesion force is used");
+}
 }  // namespace
 
 namespace {
@@ -76,6 +83,7 @@ std::shared_ptr<ChContactMaterial> ContactMaterials::materialFor(const BodyOptio
     warnSurfaceVelocity(o);
     warnFrictionModel(o);
     warnContactReduce(o);
+    warnCohesionDist(o);
     const bool custom = hasCustomContact(o) || o.young >= 0.0f || o.poisson >= 0.0f;
     if (!custom) return mat_;
     auto m = make();

@@ -445,6 +445,7 @@ void setSurfaceAttrs(xml::Element& e, const BodyDesc& b) {
     }
     if (b.surface.rolling >= 0.0f) e.setNumber("rolling", b.surface.rolling, 4);
     if (b.surface.cohesion != 0.0f) e.setNumber("cohesion", b.surface.cohesion, 4);
+    if (b.surface.cohesionDist > 0.0f) e.setNumber("cohesiondist", b.surface.cohesionDist, 8);
     if (b.surface.young >= 0.0f) e.setNumber("young", b.surface.young);
     if (b.surface.poisson >= 0.0f) e.setNumber("poisson", b.surface.poisson, 4);
     if (surfaceHasVelocity(b.surface)) setVec3(e, "surfvel", b.surface.velocity);
@@ -505,6 +506,7 @@ void getSurfaceAttrs(const xml::Element& e, BodyDesc& b, const std::string& labe
     b.surface.restitution = float(e.number("restitution", b.surface.restitution));
     b.surface.rolling = float(e.number("rolling", b.surface.rolling));
     b.surface.cohesion = float(e.number("cohesion", b.surface.cohesion));
+    b.surface.cohesionDist = float(e.number("cohesiondist", b.surface.cohesionDist));
     b.surface.young = float(e.number("young", b.surface.young));
     b.surface.poisson = float(e.number("poisson", b.surface.poisson));
     b.surface.velocity = getVec3(e, "surfvel", b.surface.velocity);

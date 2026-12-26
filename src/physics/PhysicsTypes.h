@@ -199,6 +199,7 @@ struct BodyOptions {
     float restitution = -1.0f;
     float rolling = -1.0f;   // 転がり摩擦（スピン摩擦も同じ値）
     float cohesion = 0.0f;   // 粘着力 (N)
+    float cohesionDist = 0.0f;  // 粘着が効く重なりの距離 (m)。0 = エンジンの既定（約束 v56）
     // 衝突レイヤ（Chrono の衝突ファミリ 0〜7）と、当たらないレイヤのビット
     // マスク（bit i = レイヤ i）。8〜15 はソフトボディの粒子が使う。
     int layer = 0;
