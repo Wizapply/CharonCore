@@ -1778,6 +1778,9 @@ private:
     std::vector<BodyTransform> latestPoses_;  // one per box, in box order
     // 休ませた物（約束 v22、シミュレート中だけ）= 描かない。latestPoses_ と同じ並び（1 = 隠す）。
     std::vector<std::uint8_t> latestHidden_;
+    // 実行中にキネマティックにした物（制御器の body:<名前>.kinematic など、約束 v56）。
+    // latestPoses_ と同じ並び（1 = 今キネマティック）。/scene の objects の kinematicNow に出す。
+    std::vector<std::uint8_t> latestKinematic_;
     // latestPoses_ がどの時刻のものか（シミュレーション時刻 s）。snapshot() が
     // 姿勢と一緒に書く。外から測るとき、姿勢と時刻を別々に読むと 1 往復ぶん
     // ずれる（落下中は数 cm になる）ので、/scene の JSON に添えて返す。

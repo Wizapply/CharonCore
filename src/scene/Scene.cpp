@@ -1513,6 +1513,8 @@ void Scene::snapshot(bool cut) {
     // エディタでは置き場所を直せるよう描く）。
     const bool simulatingNow = editor_.mode() == ed::AppMode::Simulate;
     std::vector<std::uint8_t> hidden(boxes_.size(), 0);
+    // 今キネマティックの物の印（物理の世界の印を読むだけ。/scene の kinematicNow）。
+    std::vector<std::uint8_t> kin(boxes_.size(), 0);
     for (std::size_t i = 0; i < boxes_.size(); ++i) {
         const GameObject& obj = boxes_[i];
         // 消えたオブジェクトの physId は読まない: 系を作り直したあと
@@ -1525,6 +1527,7 @@ void Scene::snapshot(bool cut) {
         // ソフトボディの代表番号なら、粒子群に当てはめた剛体姿勢が返る。
         poses.push_back(physics_.bodyTransform(obj.physId));
         if (simulatingNow && !physics_.bodyEnabled(obj.physId)) hidden[i] = 1;
+        if (simulatingNow && physics_.bodyKinematic(obj.physId)) kin[i] = 1;
         if (obj.alive && obj.lattice) {
             physics_.softParticlePositions(obj.physId, soft[i]);
         }
@@ -1552,6 +1555,7 @@ void Scene::snapshot(bool cut) {
     std::lock_guard<std::mutex> lk(poseMutex_);
     latestPoses_.swap(poses);
     latestHidden_.swap(hidden);
+    latestKinematic_.swap(kin);
     latestPoseTime_ = simClock_ - poseTimeBase_;
     latestSoft_.swap(soft);
     latestCables_.swap(cables);

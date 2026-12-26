@@ -237,9 +237,11 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
     // touches the physics world from the HTTP thread.
     std::vector<BodyTransform> poses;
     std::vector<std::vector<float>> softNodes;  // 四面体のソフトボディの頂点（v46）
+    std::vector<std::uint8_t> kinNow;           // 今キネマティックの印（姿勢と同じ刻みの写し）
     {
         std::lock_guard<std::mutex> pl(poseMutex_);
         poses = latestPoses_;
+        kinNow = latestKinematic_;
         softNodes.resize(latestSoft_.size());
         for (std::size_t i = 0; i < latestSoft_.size() && i < boxes_.size(); ++i) {
             if (boxes_[i].desc.hasSoft && boxes_[i].desc.soft.isTetra()) softNodes[i] = latestSoft_[i];
@@ -559,6 +561,9 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
         e["shape"] = ed::shapeName(boxes_[i].desc.shape);
         if (boxes_[i].desc.fixed) e["fixed"] = true;
         if (boxes_[i].desc.kinematic) e["kinematic"] = true;
+        // 実行中の状態（シミュレート中に今キネマティックか）。文書の kinematic とは別に、
+        // 制御器が途中で固めた物も含む。立っている物だけ送る。
+        if (i < kinNow.size() && kinNow[i]) e["kinematicNow"] = true;
         // 名前は付けた物だけ送る（512個ぶんの既定名を毎回運ぶのは無駄）。
         if (!boxes_[i].desc.name.empty()) e["name"] = boxes_[i].desc.name;
         // 付いているイベントアセット（階層一覧の ⚡ バッジ）。付いていない
