@@ -25,7 +25,7 @@ python meshes.py cad.npz      # → assets/models/simvr_massive/*.glb
 | `massive.txt` | 制御器 `massive`: 指令 → 追従遅れ → 逆運動学 → シリンダ 6 本、計測（姿勢・シリンダの伸びは共有メモリへも出す） |
 | `verify.py` | 仕様表との照合 |
 | `massive_shm.py` | 共有メモリから Python で動かす見本（`../shm/charon_shm.py` を使う。標準ライブラリだけ） |
-| `verify_events.py` | Windows の Release 版を独立した設定・ポート・共有メモリで起動し、イベントから Python を操作する試験 |
+| `verify_events.py` | Windows / Linux の Release 版を独立した設定・ポート・共有メモリで起動し、イベントから Python を操作する試験 |
 
 ## 値の出どころ
 
@@ -58,16 +58,29 @@ python meshes.py cad.npz      # → assets/models/simvr_massive/*.glb
   足りなければ 6 本を同じ割合で遅らせる（全軸同期）。合成波は強さ 0.3 なら縮小も速度の制限も掛からない。
 - シーンの中の別の式から動かすなら制御器 `motion` を無効にして `var:cmd_*` に書く。
 
-## イベントから Python を自動起動する（Windows）
+## イベントから Python を自動起動する
 
-Release ビルド後、プロジェクト直下から PowerShell で実行する。初回にこの PC 用の設定を作る。
+Release ビルド後、プロジェクト直下から実行する。初回に実行先の OS 上で設定を作る。
 `config` は現在の Python とスクリプトの絶対パスを書き、既存ファイルは上書きしない。
+
+Windows（PowerShell）:
 
 ```powershell
 cd build
 python ..\samples\simvr_massive\massive_shm.py config simvr_auto.json
 .\Release\CharonCore.exe --config simvr_auto.json
 ```
+
+Linux（単一構成のビルド）:
+
+```bash
+cd build
+python3 ../samples/simvr_massive/massive_shm.py config simvr_auto.json
+./CharonCore --config simvr_auto.json
+```
+
+Linux ではエンジンと Python から同じ `/dev/shm` が見える必要がある。実行ファイルは絶対パスで登録し、
+別のプロセスグループに移るデーモンは使わない。Windows で生成した設定ファイルは Linux 側で作り直す。
 
 次回からは `build` で最後の 1 行だけ。専用設定はローカル接続限定で、ブラウザなしでも実行する。
 映像は `http://127.0.0.1:8080/cam0/`。通常の `config.json` を使う場合は `eventCommands` 節を
@@ -92,7 +105,9 @@ Reset では再び開始イベントが発火する。共有メモリの値は�
 二重に指令を書かないようにする。
 
 詳細は[登録コマンドの実行](../../docs/dev/events.md#登録コマンドの実行)。
-動作確認は `samples/simvr_massive` で `python verify_events.py`。
+動作確認は `samples/simvr_massive` で `python verify_events.py`（Linux は `python3 verify_events.py`）。
+ビルド先が `build` 以外の場合は第 1 引数にそのディレクトリを指定する。試験は専用のエンジンを
+起動し、最後に強制終了して、起動した Python も止まることを調べる。
 
 ## 動かし方（共有メモリから Python で）
 

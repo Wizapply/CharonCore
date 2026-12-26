@@ -15,10 +15,11 @@
       shm:stroke1_mm .. shm:stroke6_mm                  シリンダの伸び（脚 1..6 = 実機の番号）
       shm:scale_pct                                     指令の縮小率（100 = そのまま）
 
-開始イベントで自動起動する設定を作る（Windows、build で実行）:
+開始イベントで自動起動する設定を作る（Windows / Linux、build で実行）:
 
     python ../samples/simvr_massive/massive_shm.py config simvr_auto.json
-    .\\Release\\CharonCore.exe --config simvr_auto.json
+    .\\Release\\CharonCore.exe --config simvr_auto.json  # Windows
+    ./CharonCore --config simvr_auto.json              # Linux
 
 手動での使い方（エンジンを先に起動しておく）:
 
@@ -222,7 +223,7 @@ def main():
     p.add_argument("--name", default="CharonCore", help="shared memory name (config.json sharedMemory.name)")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    q = sub.add_parser("config", help="write a new Windows startup config for scene events")
+    q = sub.add_parser("config", help="write a new Windows/Linux startup config for scene events")
     q.add_argument("path", help="new JSON file, e.g. simvr_auto.json")
 
     q = sub.add_parser("pose", help="hold a pose target (mm, mm, mm, deg, deg, deg)")
