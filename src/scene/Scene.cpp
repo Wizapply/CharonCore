@@ -1474,6 +1474,8 @@ void Scene::snapshot(bool cut) {
     const bool simulatingNow = editor_.mode() == ed::AppMode::Simulate;
     std::vector<std::uint8_t>& hidden = snapHidden_;
     hidden.assign(boxes_.size(), 0);
+    std::vector<BodyStat>& stats = snapStats_;
+    stats.assign(boxes_.size(), BodyStat{});
     for (std::size_t i = 0; i < boxes_.size(); ++i) {
         const GameObject& obj = boxes_[i];
         // 消えたオブジェクトの physId は読まない: 系を作り直したあと
@@ -1486,6 +1488,8 @@ void Scene::snapshot(bool cut) {
         }
         // ソフトボディの代表番号なら、粒子群に当てはめた剛体姿勢が返る。
         poses.push_back(physics_.bodyTransform(obj.physId));
+        stats[i].mass = physics_.bodyMass(obj.physId);
+        stats[i].speed = physics_.bodyVelocity(obj.physId).Length();
         if (simulatingNow && !physics_.bodyEnabled(obj.physId)) hidden[i] = 1;
         if (obj.alive && obj.lattice) {
             // 中身は softParticlePositions が空にしてから詰める。
@@ -1523,6 +1527,7 @@ void Scene::snapshot(bool cut) {
     std::lock_guard<std::mutex> lk(poseMutex_);
     latestPoses_.swap(poses);
     latestHidden_.swap(hidden);
+    latestStats_.swap(stats);
     latestPoseTime_ = simClock_ - poseTimeBase_;
     latestSoft_.swap(soft);
     latestCables_.swap(cables);

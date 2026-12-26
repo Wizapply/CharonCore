@@ -1742,6 +1742,12 @@ private:
     std::vector<BodyTransform> latestPoses_;  // one per box, in box order
     // 休ませた物（約束 v22、シミュレート中だけ）= 描かない。latestPoses_ と同じ並び（1 = 隠す）。
     std::vector<std::uint8_t> latestHidden_;
+    // 階層一覧に出す今の重さ (kg) と速さ (m/s)。latestPoses_ と同じ並び。
+    struct BodyStat {
+        double mass = 0.0;
+        double speed = 0.0;
+    };
+    std::vector<BodyStat> latestStats_;
     // latestPoses_ がどの時刻のものか（シミュレーション時刻 s）。snapshot() が
     // 姿勢と一緒に書く。外から測るとき、姿勢と時刻を別々に読むと 1 往復ぶん
     // ずれる（落下中は数 cm になる）ので、/scene の JSON に添えて返す。
@@ -1757,6 +1763,7 @@ private:
     // latest* と swap する = 手元に残るのは 1 つ前の公開ぶんで、次の回に全部書き直す）。
     std::vector<BodyTransform> snapPoses_;
     std::vector<std::uint8_t> snapHidden_;
+    std::vector<BodyStat> snapStats_;
     std::vector<std::vector<float>> snapSoft_;
     std::vector<std::vector<float>> snapCables_;
     std::vector<double> snapTension_;

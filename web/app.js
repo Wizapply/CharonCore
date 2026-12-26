@@ -1746,7 +1746,7 @@
       html += '<div class="item' + (isMine ? ' sel' : '') + '" data-index="' + o.index +
               '" data-pick="object">' + dot +
               '<span>' + labelOf(o) + (o.fixed ? ' ⚓' : '') + tag + '</span>' + ev +
-              '<span class="sub">' + o.y.toFixed(2) + 'm</span></div>';
+              '<span class="sub" title="重さ · 今の速さ（速さはシミュレート中だけ）">' + bodyStatText(o) + '</span></div>';
     }
     if (rows.length > shown.length) {
       html += '<div class="item" style="cursor:default;opacity:.5">… ' +
@@ -1955,6 +1955,19 @@
     }
   }
   const round2 = (v) => Math.round((v || 0) * 1000) / 1000;
+  // 階層一覧の物の右の列: 重さと今の速さ。固定した物は動かないので「固定」だけ。
+  // 速さはシミュレート中だけ出す（エディタでは物が止まっている）。
+  // ノード＆ビーム構造は土台の剛体が固定なだけで構造は動くので、何も出さない。
+  function bodyStatText(o) {
+    if (o.nodebeam) return '';
+    if (o.fixed) return '固定';
+    if (typeof o.mass !== 'number') return '';
+    const m = o.mass;
+    const mass = (m >= 100 ? m.toFixed(0) : m >= 10 ? m.toFixed(1)
+                  : m >= 0.1 ? m.toFixed(2) : m.toFixed(4)) + ' kg';
+    return sceneData.mode === 'simulate'
+      ? mass + ' · ' + (o.speed || 0).toFixed(2) + ' m/s' : mass;
+  }
   // アセット名（イベント・計算式・プレハブ・テレイン）の正規化。サーバーの
   // 名前の規則（core/SafeName.h: 英数字と _ -、kSafeNameMaxLength 文字）と同じ。
   const ASSET_NAME_MAX = 64;

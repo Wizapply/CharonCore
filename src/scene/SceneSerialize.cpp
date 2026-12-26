@@ -373,9 +373,11 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex,
     // Objects. Positions come from the shared pose snapshot, so this never
     // touches the physics world from the HTTP thread.
     std::vector<BodyTransform> poses;
+    std::vector<BodyStat> stats;
     {
         std::lock_guard<std::mutex> pl(poseMutex_);
         poses = latestPoses_;
+        stats = latestStats_;
         // この姿勢のシミュレーション時刻。/stats の simTime を別に読むと 1 往復
         // ぶんずれるので、外から測るときはこちらを使う。
         j["poseTime"] = latestPoseTime_;
@@ -558,6 +560,11 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex,
             e["qz"] = poses[i].qz;
         }
         e["heldBy"] = heldBy[i];
+        // 階層一覧の右の列（重さ kg・速さ m/s）。
+        if (i < stats.size()) {
+            e["mass"] = stats[i].mass;
+            e["speed"] = stats[i].speed;
+        }
         e["shape"] = ed::shapeName(boxes_[i].desc.shape);
         if (boxes_[i].desc.fixed) e["fixed"] = true;
         if (boxes_[i].desc.kinematic) e["kinematic"] = true;

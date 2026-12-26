@@ -159,6 +159,9 @@
   ボタンなので、開く側は結局 ☰ が受け持っていた）。サイドバーのヘッダは
   「ロゴ / Charon / Version 1.0.0 (WizEngine)」の表記のみで、カメラ名は映像ヘッダーが
   受け持つ。
+- **Objects 一覧の物の右の列は「重さ · 今の速さ」**（`app.js` の `bodyStatText`）。値は `Scene::snapshot` が姿勢と
+  一緒に公開する `latestStats_`（`/scene` の `objects[].mass` / `speed`、kg と m/s）。速さはシミュレート中だけ。
+  固定した物は「固定」、ノード＆ビーム構造は空欄（土台の剛体の値で、構造の値ではないため）。
 - ブラウザ側のタブは **Scene / Inspector / World**（`web/index.html` +
   `app.js` の `renderEditor()`。Inspector の内部 id は `tabEditor` /
   `paneEditor`、World は `tabPhysics` / `panePhysics` のまま）。
