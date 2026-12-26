@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Windows の Release 版で開始イベント・メッセージ・停止を確認する（Python 標準ライブラリ）。"""
+"""Windows / Linux の Release 版で開始イベント・メッセージ・停止を確認する（Python 標準ライブラリ）。"""
 import json
 import os
 from pathlib import Path
 import re
+import secrets
 import socket
 import subprocess
 import sys
@@ -26,10 +27,26 @@ def wait_for(check, timeout=5):
     raise AssertionError(f"timeout at {check.__code__.co_firstlineno}")
 
 
+def stopped(pid):
+    if not _pid_alive(pid):
+        return True
+    if sys.platform.startswith("linux"):
+        # 親の強制終了後、コンテナの PID 1 が回収していない終了済みプロセスもある。
+        try:
+            stat = Path(f"/proc/{pid}/stat").read_bytes()
+            return stat.rsplit(b") ", 1)[1].startswith(b"Z ")
+        except FileNotFoundError:
+            return True
+    return False
+
+
 def verify(build, tmp):
     # 既存の設定・共有メモリ・HTTP ポートには触れない。
     cfg = event_config()
-    name = cfg["sharedMemory"]["name"] = f"MassiveTest_{os.getpid()}"
+    name = cfg["sharedMemory"]["name"] = "MassiveTest_" + secrets.token_hex(8)
+    exe = build / ("Release/CharonCore.exe" if os.name == "nt" else "CharonCore")
+    if not exe.exists() and os.name != "nt":
+        exe = build / "Release/CharonCore"  # 複数構成のジェネレータ
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = cfg["server"]["httpPort"] = sock.getsockname()[1]
@@ -57,7 +74,7 @@ def verify(build, tmp):
         return [int(p) for p in re.findall(r"started 'massive_roll' \(pid (\d+)\)", text)]
 
     with log.open("wb") as out:
-        proc = subprocess.Popen([build / "Release/CharonCore.exe", "--config", config],
+        proc = subprocess.Popen([exe, "--config", config],
                                 cwd=build, stdout=out, stderr=out)
         try:
             with wait_for(connect, 15) as shm:
@@ -91,14 +108,26 @@ def verify(build, tmp):
                 assert shm.get("ext_on") == 1
                 http("input", cmd="event.send", name="massive_demo")
                 wait_for(lambda: b"started 'massive_demo'" in log.read_bytes())
+                pid = int(re.search(rb"started 'massive_demo' \(pid (\d+)\)", log.read_bytes())[1])
+                if sys.platform.startswith("linux"):
+                    guard = os.getpgid(pid)
+                    assert guard != pid and guard != os.getpgid(proc.pid)
         except Exception:
             print(log.read_text(encoding="utf-8", errors="replace")[-2000:], file=sys.stderr)
             raise
         finally:
-            proc.terminate()
+            # 正常終了の後始末が走らない場合も子が止まることを確かめる。
+            proc.kill()
             proc.wait(timeout=5)
-    pid = int(re.search(rb"started 'massive_demo' \(pid (\d+)\)", log.read_bytes())[1])
-    wait_for(lambda: not _pid_alive(pid))
+            if sys.platform.startswith("linux"):
+                # SIGKILL では shm_unlink が走らない。試験専用に作った名前だけ消す。
+                try:
+                    (Path("/dev/shm") / name).unlink()
+                except FileNotFoundError:
+                    pass
+    wait_for(lambda: stopped(pid))
+    if sys.platform.startswith("linux"):
+        wait_for(lambda: stopped(guard))
     print("OK: auto-start, XML, roll, duplicate, home, release, reset, editor, scene scope, shutdown")
 
 
