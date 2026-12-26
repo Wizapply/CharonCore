@@ -6,11 +6,18 @@
 #include "core/MathConstants.h"
 #include "render/Renderer.h"
 
+namespace {
+// setPose で受ける距離の上限。注視点の向こう側の物も遠クリップ（Renderer の
+// kFarPlane = 2000 m）に収まるよう、その手前で止める。
+constexpr double kFarRadius = 1500.0;
+}  // namespace
+
 CameraObject::CameraObject(const Config& config)
     : cfg_(config),
       azim_(config.azimuth),
       elev_(config.elevation),
       radius_(config.radius),
+      maxRadius_(config.maxRadius),
       tx_(config.targetX),
       ty_(config.targetY),
       tz_(config.targetZ) {}
@@ -80,7 +87,7 @@ void CameraObject::dolly(double wheelDelta) {
         ty_.store(ty_.load() + fy * push);
         tz_.store(tz_.load() + fz * push);
     }
-    if (rNew > cfg_.maxRadius) rNew = cfg_.maxRadius;
+    if (rNew > maxRadius_.load()) rNew = maxRadius_.load();
     radius_.store(rNew);
 }
 
@@ -95,7 +102,10 @@ void CameraObject::setPose(double azimuthRad, double elevationRad,
     elev_.store(e);
     double r = radiusMetres;
     if (r < cfg_.minRadius) r = cfg_.minRadius;
-    if (r > cfg_.maxRadius) r = cfg_.maxRadius;
+    // 明示の距離は上限より優先する（上限を上げる）。数 km の地形などを映すため。
+    // 描画の遠クリップ（Renderer の kFarPlane）は超えない。
+    if (r > kFarRadius) r = kFarRadius;
+    if (r > maxRadius_.load()) maxRadius_.store(r);
     radius_.store(r);
 }
 
