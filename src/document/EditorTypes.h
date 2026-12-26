@@ -528,7 +528,9 @@ inline SurfaceDesc clampSurface(SurfaceDesc s) {
     const auto cl = clampFloatOrFallback;
     if (s.friction >= 0.0f) s.friction = cl(s.friction, 0.0f, 2.0f, d.friction);
     else s.friction = -1.0f;
-    if (s.restitution >= 0.0f) s.restitution = cl(s.restitution, 0.0f, 1.0f, d.restitution);
+    // 反発係数は 1 を超えてもよい（跳ねるたびに速くなる接触。外部の物理プラグインに渡すサンプルが
+    // 2.0 を使う）。上限 4。組み込みの物理は ContactMaterials で 1 に頭打ちにする。
+    if (s.restitution >= 0.0f) s.restitution = cl(s.restitution, 0.0f, 4.0f, d.restitution);
     else s.restitution = -1.0f;
     if (s.rolling >= 0.0f) s.rolling = cl(s.rolling, 0.0f, 1.0f, d.rolling);
     else s.rolling = -1.0f;
@@ -774,12 +776,14 @@ struct BodyDesc {
             const double r = size.x * 0.5;
             return (4.0 / 3.0) * kPi * r * r * r;
         }
+        // 下限は 10 µm 角（1e-15 m^3）。半径 0.15 mm の粒（1.4e-11 m^3）も密度 = mass / volume で渡す
+        // （以前は 1e-9 = 1 mm 角で、それより小さい物は密度 1000 に倒れて質量が指定と変わった）。
         const double v = size.x * size.y * size.z;
-        return v > 1e-9 ? v : 1e-9;
+        return v > 1e-15 ? v : 1e-15;
     }
     double density() const {
         const double v = volume();
-        return (mass > 0.0 && v > 1e-9) ? mass / v : 1000.0;
+        return (mass > 0.0 && v > 1e-15) ? mass / v : 1000.0;
     }
     // 選択判定・描画で使う代表半径（Sphere/Model）と半サイズ（Box）。
     double radius() const { return size.x * 0.5; }
@@ -3617,13 +3621,15 @@ inline SimSettings clampSim(SimSettings s) {
 inline BodyDesc clampBody(BodyDesc b) {
     const BodyDesc d;
     const auto cl = clampOrFallback;
-    // 下限 1 mm（以前は 1 cm で、それより小さい箱・球が黙って 1 cm に膨らみ、mm の物どうしが重なって弾けた）。
-    b.size.x = cl(b.size.x, 0.001, 50.0, d.size.x);
-    b.size.y = cl(b.size.y, 0.001, 50.0, d.size.y);
-    b.size.z = cl(b.size.z, 0.001, 50.0, d.size.z);
+    // 下限 10 µm（以前は 1 mm で、半径 0.15 mm の粒が黙って直径 1 mm に膨らんだ。その前は 1 cm で、
+    // mm の物どうしが重なって弾けた）。
+    b.size.x = cl(b.size.x, 1e-5, 50.0, d.size.x);
+    b.size.y = cl(b.size.y, 1e-5, 50.0, d.size.y);
+    b.size.z = cl(b.size.z, 1e-5, 50.0, d.size.z);
     // 上限 1e9 kg（以前は 1e5 kg = 100 t で、800 t の重りなどが黙って 100 t に丸められ、
     // 書いた慣性モーメントはそのまま = 質量と慣性が食い違った）。
-    b.mass = cl(b.mass, 0.001, 1e9, d.mass);
+    // 下限 1e-12 kg（以前は 1 g で、0.03 mg の粒が 1 g になった）。
+    b.mass = cl(b.mass, 1e-12, 1e9, d.mass);
     b.position.x = cl(b.position.x, -500.0, 500.0, d.position.x);
     b.position.y = cl(b.position.y, -500.0, 500.0, d.position.y);
     b.position.z = cl(b.position.z, -500.0, 500.0, d.position.z);

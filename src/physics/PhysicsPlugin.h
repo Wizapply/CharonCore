@@ -779,7 +779,8 @@ public:
     // ---- ボディごとの接触材質（v7）----
     // このボディの摩擦係数・反発係数・転がり抵抗（m、setRollingFriction と同じ意味。回転抵抗にも
     // 同じ値を使う）。負の欄は「全ボディ共通の値（setSurfaceMaterial / setRollingFriction）に従う」。
-    // 実行中に呼んでもよい（次の step から効く）。
+    // 実行中に呼んでもよい（次の step から効く）。反発係数は 1 を超えて来ることがある（文書は 4 まで。
+    // 跳ねるたびに速くなる接触）。受けないエンジンは 1 に丸めてよい。
     virtual void setBodySurface(std::size_t id, float friction, float restitution, float rolling) = 0;
     // 接触する 2 体の摩擦・反発の合わせ方（SurfaceCombine の値）。転がり抵抗はいつも小さいほう
     // （Charon の Chrono 版と同じ）。
