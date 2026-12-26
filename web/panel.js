@@ -210,7 +210,7 @@
 <section><h2>パラメータ（式からは param:名前）</h2><div id="params" class="params"></div></section>
 <section id="secTables" hidden><h2>表（CSV。式からは table:名前.列名。地震波形・走行ログなど）</h2>
   <div id="tables" class="tables"></div></section>
-<section id="secMsg" hidden><h2>メッセージ（イベントの 📨「メッセージを受けたら」へ送る。シミュレート中のみ）</h2>
+<section id="secMsg" hidden><h2>メッセージ（イベントの「メッセージを受けたら」へ送る。シミュレート中のみ）</h2>
   <div id="msgs" class="msgbar"></div></section>
 <section><h2>メーター（scope: の現在値）</h2><div id="meters" class="meters"></div></section>
 <section><h2>変数（var: の現在値。制御器の間で共有）</h2><div id="vars" class="meters"></div></section>
@@ -948,9 +948,8 @@
   }
 
   // ---- メッセージ（OnMessage）-----------------------------------------------------
-  // 付いているかに関わらず、イベントアセットの 📨 ノードが受ける名前をボタンにする
-  // （event.send {name}。サーバーはシミュレート中だけ受ける）。名前を書いていない 📨
-  // （どの名前でも受ける）があれば、名前を打って送る欄も出す。
+  // イベントアセットの onMessage ノードが受ける名前をボタンにする。未配置のアセットも対象。
+  // 名前の指定がないノードはどの名前でも受けるので、名前を入力して送る欄も出す。
   function panelMessageNames() {
     const names = new Set();
     let any = false;
@@ -985,7 +984,7 @@
     };
     for (const name of m.names) {
       const b = d.createElement('button');
-      b.textContent = '📨 ' + name;
+      b.textContent = name;
       b.title = sim ? 'メッセージ「' + name + '」を送る' : 'シミュレート中だけ送れます';
       b.disabled = !sim;
       b.addEventListener('click', () => sendMsg(name));
@@ -997,7 +996,7 @@
       inp.maxLength = 64;
       inp.placeholder = '名前（英数字と _ -）';
       const b = d.createElement('button');
-      b.textContent = '📨 送る';
+      b.textContent = '送る';
       b.disabled = !sim;
       const go = () => { if (inp.value.trim()) sendMsg(inp.value.trim()); };
       b.addEventListener('click', go);
