@@ -87,6 +87,7 @@ Linux ではエンジンと Python から同じ `/dev/shm` が見える必要が
 コピーして `sharedMemory.enabled = true` にし、`--scene simvr_massive` で起動する。
 
 シーン全体に `massive_commands` が付いている。開始時は `massive_roll` が 1 回発火する。
+下表は通常の `config` で作った設定。`config ... --emu` では開始時の `massive_roll` も `emu` を実行する。
 ⚡ イベントエディタでこのイベントを開くと、「メッセージを受けたら」の ▶ から次の操作を実行できる。
 
 | 名前 | Python の操作 |
@@ -95,6 +96,7 @@ Linux ではエンジンと Python から同じ `/dev/shm` が見える必要が
 | `massive_demo` | `demo`（上下・ロールとピッチ・複合姿勢を順に実行し、中立保持） |
 | `massive_home` | `home`（中立へ戻して保持） |
 | `massive_release` | `release`（制御盤へ戻す。既定は順送り） |
+| `massive_emu` | `emu`（WIZMO からの接続を待つ） |
 
 開始時の動作を変えるには「開始」の線を別の「登録コマンドを実行」につなぎ替えて保存する。
 自動起動だけをやめるには開始の線を外す。周波数や振幅は設定の `eventCommands.simvr_massive.massive_roll`
@@ -108,6 +110,55 @@ Reset では再び開始イベントが発火する。共有メモリの値は�
 動作確認は `samples/simvr_massive` で `python verify_events.py`（Linux は `python3 verify_events.py`）。
 ビルド先が `build` 以外の場合は第 1 引数にそのディレクトリを指定する。試験は専用のエンジンを
 起動し、最後に強制終了して、起動した Python も止まることを調べる。
+
+## WIZMO から接続する（MASSIVE KV・EMU モード）
+
+`massive_shm.py emu` は、WIZMO から **SIMVR MASSIVE KV（200 mm、シリアル `EMU`）** として見える。
+WIZMO を使うアプリ → UDP → `massive_shm.py` → 共有メモリ → シーンの順で動く。
+受信側は Python 標準ライブラリのみ。実機への誤接続を避けるため、送信側はシリアル `EMU` を指定する。
+
+**自動起動**（`build` で実行。設定を作るのは初回のみ）:
+
+```powershell
+python ../samples/simvr_massive/massive_shm.py config simvr_emu.json --emu
+.\Release\CharonCore.exe --config simvr_emu.json
+```
+
+Linux は `python3` で設定を作り、`./CharonCore --config simvr_emu.json` で起動する。
+**手動起動**は共有メモリを有効にし、`simvr_massive` をシミュレートしてから
+`python ../samples/simvr_massive/massive_shm.py emu` を実行する。自動起動と手動起動は併用しない。
+別の端末で `python ../samples/simvr_massive/massive_shm.py status` を実行すると、
+`EMU waiting` / `connected` と実測値が見える。
+
+**送信側の例**（`wizmo` パッケージと DLL / 共有ライブラリのある環境で、受信側の起動後に実行）:
+
+```python
+import time
+import wizmo
+
+with wizmo.wizmo(True) as wm:
+    wm.starter("", assign="EMU")
+    if not wm.wait_ready(10) or wm.get_serial_number() != "EMU" or wm.get_device() != wizmo.wizmoDevice.SIMVRMASSIVE_KV:
+        raise RuntimeError("MASSIVE KV emulator not connected")
+    wm.axis_processing_mode(wizmo.wizmoAxisMode.Manual)
+    wm.speed_gain_mode(wizmo.wizmoSpeedGain.Manual)
+    p = wizmo.wizmoPacket()
+    p.axis1, p.axis2, p.axis3 = 0.48, 0.50, 0.52
+    p.axis4, p.axis5, p.axis6 = 0.54, 0.56, 0.58
+    wm.packet_update(p)
+    time.sleep(5)
+```
+
+- `Manual` は Axis1～6 を実機の脚番号順に指定する。`0 / 0.5 / 1` は `580.8 / 680.8 / 780.8 mm`。
+  DLL 側で脚角度の制限と量子化が入る。`strokeN_mm` はモデルの中立長（約 681.378 mm）からの差なので、
+  `0.5` で約 −0.58 mm を示す。`GlobalPose` / `LocalPose` も DLL が計算した脚指令をそのまま受ける。
+- 既定は同じ PC からの接続のみ。別 PC からは信頼できる同一サブネットで `emu --peer 192.168.1.20`
+  のように **送信側** の IPv4 アドレスを指定する。UDP 33551（受信側）・33552（WIZMO 側）の競合と
+  ファイアウォールを確認する。送信元 IP の制限だけで通信の認証はない。
+- 有効な指令が 3 秒届かないと中立へ戻り、再接続を待つ。`home` で受信を終了して中立、`release` で制御盤へ戻る。
+  `origin_mode(True)` は WIZMO の乗降位置（全軸 0.03）で、中立とは異なる。
+- DLL なしの試験はエンジンと WIZMO を停止し、`samples/simvr_massive` で `python verify_events.py --emu`
+  （Linux は `python3`）。専用エンジンを起動し、ループバックで探索・不正電文・6 本の動作・切断・再接続を確認する。
 
 ## 動かし方（共有メモリから Python で）
 
@@ -149,6 +200,6 @@ python massive_shm.py release            # 制御盤の動かし方へ戻す
 
 ## 入れていないもの
 
-- 指令の更新周期 20 ms・位置の分解能 0.02 mm、モーターの電流や発熱、ピボット（回転の中心は P 点の面の中心）、
-  WIZMO-TOOLS からの入力、部品どうしの当たり。
+- 実機内部の更新周期 20 ms、モーターの電流や発熱、シーン側のピボット指定（回転の中心は P 点の面の中心）、
+  部品どうしの当たり。EMU は MASSIVE KV 200 mm 専用。速度・加速度の応答はモデルによる近似。
 - HMD（`CharonCore xr simvr_massive`）は未確認。

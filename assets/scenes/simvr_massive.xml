@@ -40,6 +40,9 @@
       <node id="8" type="onMessage" message="massive_release" pos="40 590"/>
       <node id="9" type="runCommand" command="massive_release" pos="380 590"/>
       <wire from="8" to="9"/>
+      <node id="10" type="onMessage" message="massive_emu" pos="40 740"/>
+      <node id="11" type="runCommand" command="massive_emu" pos="380 740"/>
+      <wire from="10" to="11"/>
     </event>
     <formula name="motion">
       <source line="# 姿勢の指令を作る（中立からの変位）。出力は変数 var:cmd_&lt;軸&gt;（m, rad）。別の制御器から動かしたいときは、"/>
@@ -65,8 +68,9 @@
       <source line="fade = smoothstep(0, 1, go)"/>
       <source line=""/>
       <source line="# ---- 動かし方（切り替えは 1 秒で混ぜる）"/>
-      <source line="# 共有メモリの ext_on = 1 で 4 外部に強制的に切り替わる（Python の massive_shm.py 等から。0 で戻る）"/>
+      <source line="# ext_on = 1 は姿勢、2 は WIZMO の脚指令（massive で適用）。0 で制御盤に戻る"/>
       <source line="mode = select(shm:ext_on &gt; 0.5, 4, round(param:mode))"/>
+      <source line="var:axis_fade = select(shm:ext_on == 2, fade, 0)"/>
       <source line="def blend(on) = smoothstep(0, 1, ratelimit(on, 1, 1))"/>
       <source line="w_manual = blend(mode == 0)"/>
       <source line="w_demo = blend(mode == 1)"/>
@@ -113,7 +117,7 @@
       <source line="# 4 外部: 共有メモリの shm:ext_&lt;軸&gt;_&lt;語尾&gt;（並進 mm・回転 度、中立からの変位）。速度・加速度の上限は"/>
       <source line="#         ここではなく下の var:cmd_ の motion_limit が掛ける（ステップ指令もなめらかに動く）"/>
       <source line="for w, k, u, s, r, v, a in surge 0 mm _mm range_lin v_lin a_lin, sway 1 mm _mm range_lin v_lin a_lin, heave 2 mm _mm range_lin v_lin a_lin, roll 3 degree _deg range_rot v_rot a_rp, pitch 4 degree _deg range_rot v_rot a_rp, yaw 5 degree _deg range_rot v_rot a_yaw"/>
-      <source line="  ext_{w} = shm:ext_{w}{s} * {u}"/>
+      <source line="  ext_{w} = select(shm:ext_on == 2, 0, shm:ext_{w}{s} * {u})"/>
       <source line="  want_{w} = fade * (w_manual * slider(param:{w}, {u}) + w_ext * ext_{w} + {r} * (wiggle * (step == {k}) + wave * ride_{w}) + swing * (axis == {k}))"/>
       <source line="  var:cmd_{w} = motion_limit(want_{w}, 0, -{r}, {r}, {v}, {a})"/>
       <source line="end"/>
@@ -159,18 +163,41 @@
       <source line="# ---- 共有メモリへ出す（外のプログラム = Python の massive_shm.py 等が読む。値が変わったときだけ書く）"/>
       <source line="shm:scale_pct = 100 * k"/>
       <source line=""/>
-      <source line="# ---- 逆運動学 → シリンダの長さ"/>
+      <source line="# ---- WIZMO KV（ext_on = 2）。一式を書いた後に更新する番号で取り込む。Reset 前の値は使わない"/>
+      <source line="direct = shm:ext_on == 2"/>
+      <source line="seq = shm:ext_seq"/>
+      <source line="fresh = direct and time &gt; 0 and seq &gt; 0 and seq != delay(seq)"/>
+      <source line="# DLL は指令が変わらないときも約 1 秒ごとに再送する。Python 自体が止まっても 3 秒で戻す"/>
+      <source line="age = select(fresh, 0, delay(age, 3) + dt)"/>
+      <source line="linked = direct and seq &gt; 0 and age &lt; 3"/>
+      <source line="shm:emu_link = linked"/>
+      <source line="def receive(raw, update) -&gt; held"/>
+      <source line="  held = select(update, raw, delay(held))"/>
+      <source line="end"/>
+      <source line="acc = tdelay(receive(shm:ext_acc, fresh), late, 0, 1024)"/>
+      <source line="driving = linked and param:power &gt; 0.5"/>
+      <source line="limit_a = select(driving and acc &gt; 0, a_max * min(acc, 1), a_max)"/>
+      <source line=""/>
+      <source line="# ---- 逆運動学 → シリンダの長さ（直接指令は実機の番号順。未接続・途絶時は中立）"/>
       <source line="# どれかの脚が最高速度を超えるときは、6 本を同じ割合で遅らせる（全軸同期。1 本ずつ切ると姿勢がゆがむ）"/>
       <source line="for i = 1, 6"/>
-      <source line="  want[i] = hexa_leg(k, c_surge, c_sway, c_heave, c_roll, c_pitch, c_yaw, y_mid, front, P_x[i], P_z[i], B_x[i], B_y, B_z[i])"/>
-      <source line="  from[i] = select(time &gt; 0, delay(sync[i]), rest[i])"/>
+      <source line="  ik[i] = hexa_leg(k, c_surge, c_sway, c_heave, c_roll, c_pitch, c_yaw, y_mid, front, P_x[i], P_z[i], B_x[i], B_y, B_z[i])"/>
+      <source line="  axis[i] = receive(shm:ext_axis{i}, fresh)"/>
+      <source line="  speed[i] = tdelay(receive(shm:ext_speed{i}, fresh), late, 0, 1024)"/>
+      <source line="  target[i] = L_min + (L_max - L_min) * clamp(axis[i], 0, 1)"/>
+      <source line="  offset[i] = tdelay(select(linked, var:axis_fade * (target[i] - rest[i]), 0), late, 0, 1024)"/>
+      <source line="  want[i] = select(direct, rest[i] + offset[i], ik[i])"/>
+      <source line="  from[i] = select(time &gt; 0, select(delay(direct), delay(cmd[i]), delay(sync[i])), rest[i])"/>
       <source line="  gap[i] = abs(want[i] - from[i])"/>
       <source line="end"/>
       <source line="gap_all = [gap[1], gap[2], gap[3], gap[4], gap[5], gap[6]]"/>
       <source line="part = min(1, v_max * dt / max(maxof(gap_all), 1e-12))"/>
       <source line="for i = 1, 6"/>
-      <source line="  sync[i] = from[i] + part * (want[i] - from[i])"/>
-      <source line="  cmd[i] = motion_limit(sync[i], rest[i], L_min, L_max, v_max, a_max)"/>
+      <source line="  # 直接指令は DLL が脚ごとに速度を指定するため、姿勢制御の同期を外す"/>
+      <source line="  sync[i] = select(direct, want[i], from[i] + part * (want[i] - from[i]))"/>
+      <source line="  # DLL の理論速度は 0.667 で 100 mm/s。これを超えても仕様表の上限を守る"/>
+      <source line="  limit_v[i] = select(driving, v_max * clamp(speed[i] / 0.667, 0, 1), v_max)"/>
+      <source line="  cmd[i] = motion_limit(sync[i], rest[i], L_min, L_max, limit_v[i], limit_a)"/>
       <source line="  joint:act{i}.target = cmd[i] - rest[i]"/>
       <source line="end"/>
       <source line=""/>
