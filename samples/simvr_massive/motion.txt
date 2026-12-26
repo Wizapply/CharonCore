@@ -21,8 +21,9 @@ go = clamp(delay(go) + select(running, 1, -1) * dt / T_go, 0, 1)
 fade = smoothstep(0, 1, go)
 
 # ---- 動かし方（切り替えは 1 秒で混ぜる）
-# 共有メモリの ext_on = 1 で 4 外部に強制的に切り替わる（Python の massive_shm.py 等から。0 で戻る）
+# ext_on = 1 は姿勢、2 は WIZMO の脚指令（massive で適用）。0 で制御盤に戻る
 mode = select(shm:ext_on > 0.5, 4, round(param:mode))
+var:axis_fade = select(shm:ext_on == 2, fade, 0)
 def blend(on) = smoothstep(0, 1, ratelimit(on, 1, 1))
 w_manual = blend(mode == 0)
 w_demo = blend(mode == 1)
@@ -69,7 +70,7 @@ ride_yaw = ride(0.09, 0.37, 3.1)
 # 4 外部: 共有メモリの shm:ext_<軸>_<語尾>（並進 mm・回転 度、中立からの変位）。速度・加速度の上限は
 #         ここではなく下の var:cmd_ の motion_limit が掛ける（ステップ指令もなめらかに動く）
 for w, k, u, s, r, v, a in surge 0 mm _mm range_lin v_lin a_lin, sway 1 mm _mm range_lin v_lin a_lin, heave 2 mm _mm range_lin v_lin a_lin, roll 3 degree _deg range_rot v_rot a_rp, pitch 4 degree _deg range_rot v_rot a_rp, yaw 5 degree _deg range_rot v_rot a_yaw
-  ext_{w} = shm:ext_{w}{s} * {u}
+  ext_{w} = select(shm:ext_on == 2, 0, shm:ext_{w}{s} * {u})
   want_{w} = fade * (w_manual * slider(param:{w}, {u}) + w_ext * ext_{w} + {r} * (wiggle * (step == {k}) + wave * ride_{w}) + swing * (axis == {k}))
   var:cmd_{w} = motion_limit(want_{w}, 0, -{r}, {r}, {v}, {a})
 end

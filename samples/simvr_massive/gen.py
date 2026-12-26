@@ -92,7 +92,7 @@ def build():
     a('    <event name="massive_commands">')
     a('      <node id="1" type="onStart" pos="40 30"/>')
     a('      <wire from="1" to="3"/>')
-    for i, cmd in enumerate(("massive_roll", "massive_demo", "massive_home", "massive_release")):
+    for i, cmd in enumerate(("massive_roll", "massive_demo", "massive_home", "massive_release", "massive_emu")):
         n, y = 2 + 2 * i, 140 + 150 * i
         a(f'      <node id="{n}" type="onMessage" message="{cmd}" pos="40 {y}"/>')
         a(f'      <node id="{n+1}" type="runCommand" command="{cmd}" pos="380 {y}"/>')

@@ -5,6 +5,7 @@
 読み込み・シミュレートする。制御器 motion の「外部（共有メモリ）」モードを使う:
 
   * shm:ext_on = 1 で制御盤の動かし方を無視して外部指令に切り替わる（0 で戻る）
+  * shm:ext_on = 2 は WIZMO の EMU モード。KV の 6 本の脚指令を UDP で受け取る。
   * 指令（中立からの変位）:
       shm:ext_surge_mm / ext_sway_mm / ext_heave_mm     並進・mm（範囲 ±90）
       shm:ext_roll_deg / ext_pitch_deg / ext_yaw_deg    回転・度（範囲 ±20）
@@ -18,12 +19,14 @@
 開始イベントで自動起動する設定を作る（Windows / Linux、build で実行）:
 
     python ../samples/simvr_massive/massive_shm.py config simvr_auto.json
+    python ../samples/simvr_massive/massive_shm.py config simvr_emu.json --emu  # EMU を自動起動
     .\\Release\\CharonCore.exe --config simvr_auto.json  # Windows
     ./CharonCore --config simvr_auto.json              # Linux
 
 手動での使い方（エンジンを先に起動しておく）:
 
     python massive_shm.py demo               #  Neutral → 上下正弦 → ロール+ピッチ → 四隅 → 中立
+    python massive_shm.py emu                # 同じ PC 上の WIZMO からの接続を待つ
     python massive_shm.py pose 0 0 40 0 0 0  # 上下 +40 mm を保持
     python massive_shm.py sine heave 0.5 40  # 上下・0.5 Hz・振幅 40 mm を 20 秒
     python massive_shm.py status             # 実測の姿勢・シリンダの伸び
@@ -34,9 +37,12 @@
 共有メモリの読み書きは samples/shm/charon_shm.py（標準ライブラリだけ）。
 """
 import argparse
+import ipaddress
 import json
 import math
 import os
+import socket
+import struct
 import sys
 import time
 
@@ -51,7 +57,7 @@ RANGE = {"surge": 90.0, "sway": 90.0, "heave": 90.0, "roll": 20.0, "pitch": 20.0
 RATE = 50.0  # 指令を書く間隔（Hz）。エンジン側の motion_limit がなめらかにするので十分
 
 
-def event_config():
+def event_config(emu=False):
     """この Python と見本の絶対パスで、このシーンだけの起動設定を作る。"""
     base = [sys.executable, "-I", os.path.abspath(__file__), "--name", "{shm}"]
     return {
@@ -59,7 +65,9 @@ def event_config():
         "scene": {"startupScene": "simvr_massive", "startMode": "simulate", "idleWhenUnwatched": False},
         "sharedMemory": {"enabled": True, "name": "CharonCore"},
         "eventCommands": {"simvr_massive": {
-            "massive_roll": base + ["sine", "roll", "0.3", "10"],
+            # 開始イベントの配線は共通で、専用設定ではロールの代わりに EMU を起動する。
+            "massive_roll": base + (["emu"] if emu else ["sine", "roll", "0.3", "10"]),
+            "massive_emu": base + ["emu"],
             "massive_demo": base + ["demo"],
             "massive_home": base + ["home"],
             "massive_release": base + ["release"],
@@ -90,6 +98,91 @@ def take_over(s):
     print("external control on (ext_on = 1)")
 
 
+# ---- WIZMO ControllerLAN::SendUpdateKV ----------------------------------------------
+KV_PACKET = struct.Struct("!14H")
+DEVICE_PORT, CLIENT_PORT = 33551, 33552
+
+
+def decode_kv(data):
+    """語数、位置 6、速度 6、加速度。範囲外のパケットは一式捨てる。"""
+    if len(data) != KV_PACKET.size:
+        return None
+    words = KV_PACKET.unpack(data)
+    if (words[0] != 14 or max(words[1:7]) > 10000 or
+            max(words[7:13]) > 15000 or words[13] > 10000):
+        return None
+    return ([v / 10000 for v in words[1:7]], [v / 15000 for v in words[7:13]], words[13] / 10000)
+
+
+def local_ip(ip):
+    # 探索は各 NIC のブロードキャスト宛て。自機のアドレスから来たものだけを受ける。
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.bind((ip, 0))
+        return True
+    except OSError:
+        return False
+
+
+def cmd_emu(s, a):
+    """シミュレータを MASSIVE KV（200 mm ストローク）の LAN 機体として公開する。"""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+        udp.bind(("", DEVICE_PORT))
+        udp.settimeout(0.05)
+        peer = None
+        last_packet = 0
+        seq = 0
+        s.set("ext_seq", 0)
+        s.set("ext_on", 2)
+        print("SIMVRMASSIVEKV-EMU: UDP %d, client: %s" % (DEVICE_PORT, a.peer or "local PC"), flush=True)
+        try:
+            while not s.stale() and s.get("ext_on") == 2:
+                if peer and time.monotonic() - last_packet >= 3:
+                    s.set("ext_seq", 0)
+                    peer = None
+                    print("EMU timeout: returning to neutral", flush=True)
+                try:
+                    data, addr = udp.recvfrom(65535)
+                except (socket.timeout, ConnectionResetError):
+                    # Windows では相手が先に閉じると直前の ACK に対する ICMP が届く。
+                    continue
+                ip, port = addr
+                if port != CLIENT_PORT or (peer and ip != peer):
+                    continue
+                if not peer:
+                    allowed = ip == a.peer if a.peer else local_ip(ip)
+                    if not allowed:
+                        continue
+                frame = s.frame()
+                if (frame["scene"] != "simvr_massive" or frame["mode"] != "simulate"
+                        or s.channel("emu_link", create=False) < 0):
+                    continue
+                if data == b"SIMVR-PING":
+                    udp.sendto(b"SIMVRMASSIVEKV-EMU", addr)
+                    continue
+                packet = decode_kv(data)
+                if packet is None:
+                    continue
+                if not peer:
+                    peer = ip
+                    print("EMU connected:", ip, flush=True)
+                last_packet = time.monotonic()
+                axes, speeds, accel = packet
+                for i, (axis, speed) in enumerate(zip(axes, speeds), 1):
+                    s.set("ext_axis%d" % i, axis)
+                    s.set("ext_speed%d" % i, speed)
+                s.set("ext_acc", accel)
+                seq += 1
+                s.set("ext_seq", seq)
+                udp.sendto(b"ACK", addr)
+        except (KeyboardInterrupt, OSError) as e:
+            if not s.stale() and s.get("ext_on") == 2:
+                s.set("ext_seq", 0)
+                cmd_home(s, None)
+            if isinstance(e, OSError):
+                raise
+
+
 # ---- 読み取り -----------------------------------------------------------------------
 def read_state(s):
     """{名前: 値} の組（同じステップの値）。"""
@@ -105,6 +198,8 @@ def print_state(s):
     if None in v.values():
         raise ShmError("SIMVR MASSIVE measurements are not available; start simulation first")
     print("t = %6.2f s (step %d, %s)" % (g["simTime"], g["step"], g["mode"]))
+    if s.get("ext_on") == 2:
+        print("  EMU    " + ("connected" if s.get("emu_link") else "waiting"))
     print("  pose   surge %+7.1f mm   sway %+7.1f mm   heave %+7.1f mm   scale %.0f %%"
           % (v["pose_surge_mm"], v["pose_sway_mm"], v["pose_heave_mm"], v["scale_pct"]))
     print("         roll  %+7.2f deg  pitch %+7.2f deg  yaw   %+7.2f deg"
@@ -125,8 +220,8 @@ def cmd_pose(s, a):
 
 
 def cmd_home(s, _a):
-    take_over(s)
     write_pose(s)
+    take_over(s)
     print("command: neutral (hold)")
 
 
@@ -225,6 +320,12 @@ def main():
 
     q = sub.add_parser("config", help="write a new Windows/Linux startup config for scene events")
     q.add_argument("path", help="new JSON file, e.g. simvr_auto.json")
+    q.add_argument("--emu", action="store_true", help="start the WIZMO emulator on simulation start")
+
+    q = sub.add_parser("emu", help="emulate SIMVR MASSIVE KV for WIZMO (UDP 33551)")
+    q.add_argument("--peer", type=lambda ip: str(ipaddress.IPv4Address(ip)),
+                   help="accept only this WIZMO client IPv4 address (default: local PC only)")
+    q.set_defaults(fn=cmd_emu)
 
     q = sub.add_parser("pose", help="hold a pose target (mm, mm, mm, deg, deg, deg)")
     q.add_argument("axes", nargs=6, type=float, metavar="SURGE SWAY HEAVE ROLL PITCH YAW")
@@ -256,7 +357,7 @@ def main():
 
     a = p.parse_args()
     if a.cmd == "config":
-        cfg = event_config()
+        cfg = event_config(emu=a.emu)
         cfg["sharedMemory"]["name"] = a.name
         try:
             with open(a.path, "x", encoding="utf-8") as out:
@@ -273,6 +374,9 @@ def main():
         print("error: %s" % e, file=sys.stderr)
         print("hint: start CharonCore with sharedMemory.enabled = true and load the simvr_massive scene",
               file=sys.stderr)
+        return 1
+    except OSError as e:
+        print("error: %s" % e, file=sys.stderr)
         return 1
     return 0
 
