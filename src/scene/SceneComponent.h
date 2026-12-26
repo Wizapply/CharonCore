@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <string>
 
 #include <nlohmann/json.hpp>
 
@@ -54,6 +55,10 @@ public:
     // 実行状態はここで全部捨てる（残すと同じ番号の新しい物が前の物の続きになる）。
     // 描画の実体は RENDER でしか消せないので、そちらは Scene::objectsEpoch の変化で捨てる。
     virtual void onObjectsCleared(Scene& scene) { (void)scene; }
+
+    // PHYSICS スレッド。シーンのイベントからの起動依頼と、停止・やり直し時の取り消し。
+    virtual void onEventCommand(Scene&, const std::string&) {}
+    virtual void onEventReset() {}
 
     virtual void onRender(Scene& scene) { (void)scene; }
 

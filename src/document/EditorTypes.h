@@ -1321,6 +1321,8 @@ enum class NodeKind {
     // に使う（「体験者を座らせてから押す」ボタン・開始など、いつ合わせるかはシーンが決める）。
     // HMD の無い起動では何もしない。target は持たない。
     XrRecenter,
+    // ホストがこのシーンに許可したコマンドの名前（element）。実行ファイルや引数は持たない。
+    RunCommand,
 };
 
 // マウスの入力のトリガーか（INPUT スレッドで評価する種類。物理のステップでは見ない）。
@@ -1452,6 +1454,7 @@ inline const char* nodeKindName(NodeKind k) {
         case NodeKind::CameraPan: return "cameraPan";
         case NodeKind::CameraZoom: return "cameraZoom";
         case NodeKind::LoadScene: return "loadScene";
+        case NodeKind::RunCommand: return "runCommand";
         case NodeKind::XrRecenter: return "xrRecenter";
         case NodeKind::OnCollision: break;
     }
@@ -1486,6 +1489,7 @@ inline NodeKind nodeKindFromName(const std::string& s, NodeKind fallback) {
     if (s == "playAudio" || s == "playSound" || s == "play") return NodeKind::PlayAudio;
     if (s == "stopAudio" || s == "stopSound" || s == "stop") return NodeKind::StopAudio;
     if (s == "loadScene" || s == "switchScene") return NodeKind::LoadScene;
+    if (s == "runCommand") return NodeKind::RunCommand;
     if (s == "xrRecenter" || s == "recenter") return NodeKind::XrRecenter;
     return fallback;
 }
@@ -1535,6 +1539,7 @@ inline NodeTargetKind nodeTargetKind(NodeKind k) {
         case NodeKind::OnMouseDrag:
         case NodeKind::OnWheel:
         case NodeKind::LoadScene:
+        case NodeKind::RunCommand:
         case NodeKind::XrRecenter: break;
     }
     return NodeTargetKind::None;
@@ -3690,6 +3695,8 @@ inline NodeDesc clampNode(NodeDesc n) {
     n.vec.y = cl(n.vec.y, -vecLimit, vecLimit, d.vec.y);
     n.vec.z = cl(n.vec.z, -vecLimit, vecLimit, d.vec.z);
     // UI の名前は名前の決まり（英数字と _ -）。文字の欄は上限で切る（字の途中で切らない）。
+    // 不正な文字を取り除いて別の登録名に化けるのを防ぐ。
+    if (n.kind == NodeKind::RunCommand && !wizengine::isSafeName(n.element)) n.element.clear();
     n.element = sanitizeSafeName(n.element);
     n.prop = sanitizeSafeName(n.prop);
     n.text.resize(utf8PrefixLength(n.text, kMaxNodeTextBytes));

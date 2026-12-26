@@ -65,6 +65,7 @@
 #include "app/AppConfig.h"
 #include "app/BatchRun.h"
 #include "app/EngineComponents.h"
+#include "app/EventCommands.h"
 #include "app/FileDialog.h"
 #include "app/PhysicsLoop.h"
 #include "app/XrControllerModels.h"
@@ -756,6 +757,8 @@ int run(int argc, char** argv) {
     // プレハブ・テレイン）。順番と理由は app/EngineComponents.cpp（XR ビューアも同じ）。
     const EngineComponents engine = addEngineComponents(
         scene, tuning, cfg.sharedMemory.enabled ? &cfg.sharedMemory.options : nullptr);
+    wizengine::installEventCommands(scene, cfg.eventCommands,
+        engine.shm && engine.shm->table() ? engine.shm->table()->name() : "");
     VehicleComponent* vehicleComp = engine.vehicle;
     ControlComponent* controlComp = engine.control;
     ClothComponent* clothComp = engine.cloth;
@@ -930,6 +933,7 @@ int run(int argc, char** argv) {
                     }
                     // AI のシーン自動構築の状態（🤖 AI モーダルが描く）。
                     j["ai"] = aiComp->statusJson(scene.editor().sceneFile());
+                    j["eventCommands"] = wizengine::eventCommandNames(cfg.eventCommands, scene.editor().sceneFile());
                     // 制御器の実行状態（コンパイルの成否・警告・評価回数）。
                     j["control"] = controlComp->statusJson();
                 });
@@ -1177,6 +1181,7 @@ int run(int argc, char** argv) {
         controlHttp->setSceneProvider([&] {
             return scene.hierarchyJson(0, [&](nlohmann::json& j) {
                 j["ai"] = aiComp->statusJson(scene.editor().sceneFile());
+                j["eventCommands"] = wizengine::eventCommandNames(cfg.eventCommands, scene.editor().sceneFile());
                 j["control"] = controlComp->statusJson();
                 j["window"] = true;
             });

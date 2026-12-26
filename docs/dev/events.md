@@ -1,5 +1,54 @@
 # イベントアセット（ノードベースのイベント設計）
 
+## 登録コマンドの実行
+
+Windows 版の本体で、⚡ イベントエディタの「登録コマンドを実行」をトリガーにつなぐ。
+例: シーン全体に付けたイベントで「開始」→ `massive_roll` とすると、シミュレートの最初のステップで
+1 回起動する。エディタで開いただけでは発火しない。Reset すると再び開始する。
+`onMessage` や `onTimer`、UI クリック、衝突にもつなげる。ドラッグ・ホイールはカメラ入力専用。
+
+```xml
+<event name="start_motion">
+  <node id="1" type="onStart" pos="40 40"/>
+  <node id="2" type="runCommand" command="massive_roll" pos="380 40"/>
+  <wire from="1" to="2"/>
+</event>
+```
+
+上の定義は `<asset>` に置き、`<events><event name="start_motion"/></events>` で取り付ける。
+PC 側の `config.json` には次のように登録する。パスはその PC に合わせる。
+
+```json
+{
+  "sharedMemory": {"enabled": true},
+  "eventCommands": {
+    "simvr_massive": {
+      "massive_roll": ["C:/Python312/python.exe", "-I", "../samples/simvr_massive/massive_shm.py",
+                       "--name", "{shm}", "sine", "roll", "0.3", "10"]
+    }
+  }
+}
+```
+
+- キーはシーンのファイル名（拡張子なし）と登録名。どちらも英数字・`_`・`-` の 1〜64 字。
+  値は文字列の配列。先頭は `.exe` の絶対パス。引数は空白を含んでも 1 要素ずつ書く。作業ディレクトリは
+  エンジンと同じ。引数全体が `{shm}` のときだけ、エンジンが作成した共有メモリ名に置換する。
+  共有メモリを確保できなければ、この引数を使うコマンドを起動しない。
+- 登録は既定で空。`/scene` の `eventCommands` は現在のシーン用の名前一覧だけ。XML と
+  `/input` も名前（`NodeDesc::element`）だけを扱う。ホストはシェルを介さず `CreateProcessW` で起動する。
+  **シーンを編集できる人やメッセージを送れる人は登録済みの操作を実行できる**。シーン名は認証には
+  使えない。実行してよい操作だけを登録し、スクリプトや設定をアップロード先から分け、必要に応じて
+  `server.httpLocalOnly = true` にする。設定を変更したら本体を再起動する。
+- `SceneEvents.cpp` → `onEventCommand` → `src/app/EventCommands.cpp` の専用スレッド。
+  同時実行は 1 件。実行中と同じコマンドは重ねず、別のコマンドに切り替えると前のプロセスを終了する。
+  未処理の依頼は最新の 1 件を保持し、起動間隔を 0.5 秒以上空ける。起動・終了コード・失敗は `command` ログ。
+  `resetGraphRuntime`（停止・Reset・シーン切り替え）とエンジン終了時には子プロセスをジョブごと終了する。
+  一時停止や視聴者不在で物理が止まっている間も起動済みプロセスの時間は進む。
+  `batch` と XR ビューアには起動処理を登録しない。
+- 動作する見本と設定の生成は [SIMVR MASSIVE](../../samples/simvr_massive/README.md#イベントから-python-を自動起動するwindows)。
+
+## イベントの構成
+
 映像上のノードエディタ（ギズモバーの ⚡、Node-RED 風）で組む「トリガー →
 アクション」。**中身（ノードとワイヤー）は名前付きの「イベントアセット」で、
 オブジェクトかシーン全体に付けて初めて動く**（Unity のスクリプト資産と同じ

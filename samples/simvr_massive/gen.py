@@ -77,7 +77,8 @@ def build():
      仮定: 質量の配分（合計 {g.MASS_TOTAL:.0f} kg は仕様表）、天板の上の重り {g.PAYLOAD:.0f} kg（要らなければ payload を消す）。
 
      使い方: シミュレートすると中立（高さ 666 mm）から 1 軸ずつ順に動く。制御盤（Scene タブ「🎛 制御盤（コントローラ）」）で
-     動かし方（手動 / 順送り / 正弦 / 合成波）・振幅・周波数・追従遅れを選ぶ。カメラ: cam0 = 斜め前、front = 正面、
+     動かし方（手動 / 順送り / 正弦 / 合成波 / 外部）・振幅・周波数・追従遅れを選ぶ。config.json で massive_roll を
+     登録すると開始時に Python からロールを動かす（samples/simvr_massive/README.md）。カメラ: cam0 = 斜め前、front = 正面、
      side = 右、top = 真上、ride = 天板に乗った視点（XR カメラ。CharonCore xr simvr_massive で HMD から乗れる）。 -->''')
     a('<wizengine model="simvr_massive" version="4">')
     a('  <option gravity="0 -9.81 0" rate="240" substeps="4" iterations="100" envelope="0.002"')
@@ -88,6 +89,15 @@ def build():
     a('    <postprocess ssao="true" bloom="0.03" vignette="0.15"/>')
     a('  </visual>')
     a('  <asset>')
+    a('    <event name="massive_commands">')
+    a('      <node id="1" type="onStart" pos="40 30"/>')
+    a('      <wire from="1" to="3"/>')
+    for i, cmd in enumerate(("massive_roll", "massive_demo", "massive_home", "massive_release")):
+        n, y = 2 + 2 * i, 140 + 150 * i
+        a(f'      <node id="{n}" type="onMessage" message="{cmd}" pos="40 {y}"/>')
+        a(f'      <node id="{n+1}" type="runCommand" command="{cmd}" pos="380 {y}"/>')
+        a(f'      <wire from="{n}" to="{n+1}"/>')
+    a('    </event>')
     for name in ("motion", "massive"):
         a(f'    <formula name="{name}">')
         for line in fill(name + ".txt").rstrip("\n").split("\n"):
@@ -147,12 +157,14 @@ def build():
     a('  <equality>')
     L.extend("    " + j for j in J)
     a('  </equality>')
-    a('  <events/>')
+    a('  <events>')
+    a('    <event name="massive_commands"/>')
+    a('  </events>')
     a('  <control>')
     a('    <controller formula="motion" period="0"/>')
     a('    <controller formula="massive" period="0"/>')
     a('    <param name="power" value="1" min="0" max="1" step="1" label="動かす（切ると中立へ戻す）"/>')
-    a('    <param name="mode" value="1" min="0" max="3" step="1" label="動かし方" options="手動|1 軸ずつ順送り|正弦|合成波"/>')
+    a('    <param name="mode" value="1" min="0" max="4" step="1" label="動かし方" options="手動|1 軸ずつ順送り|正弦|合成波|外部（共有メモリ）"/>')
     for k in g.AXES:
         lin = k in g.LINEAR
         r = g.RANGE[k] * 1000 if lin else math.degrees(g.RANGE[k])

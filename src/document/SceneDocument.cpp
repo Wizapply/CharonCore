@@ -1992,6 +1992,7 @@ xml::Element nodeElement(const NodeDesc& n) {
     if (nodeIsAudio(n.kind) && !n.element.empty()) e.set("source", n.element);
     // メッセージのトリガー: 受ける名前（空 = どの名前でも）。
     if (nodeIsMessage(n.kind) && !n.element.empty()) e.set("message", n.element);
+    if (n.kind == NodeKind::RunCommand && !n.element.empty()) e.set("command", n.element);
     // シーンの切り替え: 切り替え先の名前（空 = 今のシーンを読み直す）とフェード。フェードの
     // 欄は既定値（使わない・kSceneFadeSeconds・黒）なら書かない = フェードの無い切り替えは
     // 従来の文書のまま。秒数と色は使わないときも既定値でなければ書く（チェックを外して
@@ -2054,6 +2055,12 @@ NodeDesc nodeFromXml(const xml::Element& e, Warn& warn) {
         n.element = e.attr("source");
     } else if (nodeIsMessage(n.kind)) {
         n.element = e.attr("message");
+    } else if (n.kind == NodeKind::RunCommand) {
+        n.element = e.attr("command");
+        if (!n.element.empty() && !wizengine::isSafeName(n.element)) {
+            warn("<node type=\"runCommand\"> invalid command name - ignored");
+            n.element.clear();
+        }
     } else if (nodeIsScene(n.kind)) {
         n.element = e.attr("scene");
         // 名前はファイル名の決まり（英数字と _ -）。拡張子やフォルダを書いたら黙って別の

@@ -14,6 +14,7 @@
 | `cpu` | `physicsCores` / `renderCores`（"0-11" 形式）・`physicsThreads` |
 | `log` | `level`（debug / info / warn / error。環境変数 `WIZENGINE_LOG` が優先） |
 | `sharedMemory` | `enabled`（既定 false）・`name`（英数字と _ - .）・`channels`（1〜65536）・`bodies`（0〜100000）。下の「共有メモリ」の章 |
+| `eventCommands` | Windows 本体の[登録コマンド](events.md#登録コマンドの実行)。シーン名 → コマンド名 → `[exe の絶対パス, 引数 ...]`。既定 `{}`（無効）。 |
 | `scene` | `startupScene`・`startMode`・`maxCameras`・`editorCamera`・`idleWhenUnwatched` |
 | `physics` | `backend`（core / multicore / plugin）・`plugin`（外部物理プラグインの DLL / .so）・`multicoreForSoftBodies`・`multicoreMinBodies`・`terrainForcesCore` |
 | `ai` | `llm`（url / model / apiKey / temperature / timeoutSec / repairs / maxSceneKB）・`meshy`（url / apiKey / refine / artStyle / aiModel / targetPolycount / pollSec / timeoutSec / maxDownloadMB）・`vision`（rounds / width / detail / quality）・`history`・`maxMeshes`・`caFile`・`generatedDir` |

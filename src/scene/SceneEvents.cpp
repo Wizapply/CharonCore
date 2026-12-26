@@ -803,6 +803,11 @@ void Scene::runGraphAction(const ed::NodeDesc& n, const GraphContext& ctx,
             }
             return;
         }
+        case ed::NodeKind::RunCommand:
+            if (!n.element.empty()) {
+                for (auto& c : components_) c->onEventCommand(*this, n.element);
+            }
+            return;
         case ed::NodeKind::LoadScene: {
             // 頼むだけ。読み込みはこのステップのイベントを全部終えてから（stepPhysics の
             // 終わり = startSceneSwitch）。同じステップに何度来ても最後の 1 つ。
@@ -839,6 +844,7 @@ void Scene::collectMessages() {
 }
 
 void Scene::resetGraphRuntime() {
+    for (auto& c : components_) c->onEventReset();
     graphRt_.version = ~std::uint64_t(0);  // 次のステップで取り込み直す
     graphRt_.messages.clear();
     {

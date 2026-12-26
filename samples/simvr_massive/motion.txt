@@ -21,12 +21,14 @@ go = clamp(delay(go) + select(running, 1, -1) * dt / T_go, 0, 1)
 fade = smoothstep(0, 1, go)
 
 # ---- 動かし方（切り替えは 1 秒で混ぜる）
-mode = round(param:mode)
+# 共有メモリの ext_on = 1 で 4 外部に強制的に切り替わる（Python の massive_shm.py 等から。0 で戻る）
+mode = select(shm:ext_on > 0.5, 4, round(param:mode))
 def blend(on) = smoothstep(0, 1, ratelimit(on, 1, 1))
 w_manual = blend(mode == 0)
 w_demo = blend(mode == 1)
 w_sine = blend(mode == 2)
 w_wave = blend(mode == 3)
+w_ext = blend(mode == 4)
 
 # 0 手動: スライダーの値（mm・度）をなめらかに追う
 def slider(x, unit) = lowpass2(x * unit, 0.8, 1)
@@ -63,8 +65,11 @@ ride_roll = ride(0.15, 0.43, 0.7)
 ride_pitch = ride(0.17, 0.49, 1.9)
 ride_yaw = ride(0.09, 0.37, 3.1)
 
-# ---- 指令: 混ぜた後、軸ごとに仕様表の範囲・速度・加速度で切る（k = 軸の番号）
-for w, k, u, r, v, a in surge 0 mm range_lin v_lin a_lin, sway 1 mm range_lin v_lin a_lin, heave 2 mm range_lin v_lin a_lin, roll 3 degree range_rot v_rot a_rp, pitch 4 degree range_rot v_rot a_rp, yaw 5 degree range_rot v_rot a_yaw
-  want_{w} = fade * (w_manual * slider(param:{w}, {u}) + {r} * (wiggle * (step == {k}) + wave * ride_{w}) + swing * (axis == {k}))
+# ---- 指令: 混ぜた後、軸ごとに仕様表の範囲・速度・加速度で切る（k = 軸の番号、s = チャンネル名の語尾）
+# 4 外部: 共有メモリの shm:ext_<軸>_<語尾>（並進 mm・回転 度、中立からの変位）。速度・加速度の上限は
+#         ここではなく下の var:cmd_ の motion_limit が掛ける（ステップ指令もなめらかに動く）
+for w, k, u, s, r, v, a in surge 0 mm _mm range_lin v_lin a_lin, sway 1 mm _mm range_lin v_lin a_lin, heave 2 mm _mm range_lin v_lin a_lin, roll 3 degree _deg range_rot v_rot a_rp, pitch 4 degree _deg range_rot v_rot a_rp, yaw 5 degree _deg range_rot v_rot a_yaw
+  ext_{w} = shm:ext_{w}{s} * {u}
+  want_{w} = fade * (w_manual * slider(param:{w}, {u}) + w_ext * ext_{w} + {r} * (wiggle * (step == {k}) + wave * ride_{w}) + swing * (axis == {k}))
   var:cmd_{w} = motion_limit(want_{w}, 0, -{r}, {r}, {v}, {a})
 end
