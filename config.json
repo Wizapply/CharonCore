@@ -84,6 +84,10 @@
     "bodies": 1024               // 公開する物の最大数（0〜100000。0 = 公開しない）
   },
 
+  // イベントから起動できるコマンド（Windows）。シーン名 → 登録名 → [exe の絶対パス, 引数 ...]。
+  // 信頼できるものだけ登録する。例は samples/simvr_massive/README.md。
+  "eventCommands": {},
+
   "scene": {
     "startupScene": "default",   // 起動時に読む assets/scenes/<名前>.xml。"" = 空のシーン
     "startMode": "simulate",     // simulate | editor

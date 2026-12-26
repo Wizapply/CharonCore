@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -29,6 +30,9 @@
 //   * JSON として壊れているときだけ失敗（行と列付き）。起動は止める - 壊れた
 //     設定で黙って既定値のまま動くと、どの設定が効いているのか分からなくなる
 namespace wizengine {
+
+// シーン名 → 登録名 → [実行ファイルの絶対パス, 引数 ...]。シーン文書からは変更できない。
+using EventCommands = std::map<std::string, std::map<std::string, std::vector<std::string>>>;
 
 struct AppConfig {
     struct Server {
@@ -100,6 +104,7 @@ struct AppConfig {
         bool enabled = false;              // false = 作らない（shm: の信号は 0 を読むだけ）
         shm::ShmOptions options;           // name / channels / bodies
     } sharedMemory;
+    EventCommands eventCommands;
 
     SceneSystemConfig scene;               // "scene" + "physics"
     autogen::AiConfig ai;                  // "ai"

@@ -5,7 +5,9 @@ config.json の `sharedMemory.enabled = true` で起動時に名前付きの領�
 ファイルマッピング `CreateFileMappingW`（ログオンセッションの名前空間、ページファイルが裏付け）、
 Linux = `shm_open` + `mmap` = `/dev/shm/<名前>`。Android は「使えない」を返す = bionic に shm_open が
 無い）。見本は `assets/scenes/shm_demo.xml`、外のプログラムの見本は `samples/shm/`
-（`charon_shm.py` = 標準ライブラリだけの Python、`shm_tool.cpp` = C++ の道具、README.md）。
+（`charon_shm.py` = 標準ライブラリだけの Python、`shm_tool.cpp` = C++ の道具、 README.md）。
+シーンから使う見本は `samples/simvr_massive/massive_shm.py`（モーションプラットフォームの指令と
+計測を Python から）。
 
 ```
 src/shm/ShmLayout.h      … 並びの唯一の定義（ヘッダ 256 B・チャンネル 128 B × N・スナップショット

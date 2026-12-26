@@ -13,7 +13,8 @@
      仮定: 質量の配分（合計 90 kg は仕様表）、天板の上の重り 200 kg（要らなければ payload を消す）。
 
      使い方: シミュレートすると中立（高さ 666 mm）から 1 軸ずつ順に動く。制御盤（Scene タブ「🎛 制御盤（コントローラ）」）で
-     動かし方（手動 / 順送り / 正弦 / 合成波）・振幅・周波数・追従遅れを選ぶ。カメラ: cam0 = 斜め前、front = 正面、
+     動かし方（手動 / 順送り / 正弦 / 合成波 / 外部）・振幅・周波数・追従遅れを選ぶ。config.json で massive_roll を
+     登録すると開始時に Python からロールを動かす（samples/simvr_massive/README.md）。カメラ: cam0 = 斜め前、front = 正面、
      side = 右、top = 真上、ride = 天板に乗った視点（XR カメラ。CharonCore xr simvr_massive で HMD から乗れる）。 -->
 <wizengine model="simvr_massive" version="4">
   <option gravity="0 -9.81 0" rate="240" substeps="4" iterations="100" envelope="0.002"
@@ -24,6 +25,22 @@
     <postprocess ssao="true" bloom="0.03" vignette="0.15"/>
   </visual>
   <asset>
+    <event name="massive_commands">
+      <node id="1" type="onStart" pos="40 30"/>
+      <wire from="1" to="3"/>
+      <node id="2" type="onMessage" message="massive_roll" pos="40 140"/>
+      <node id="3" type="runCommand" command="massive_roll" pos="380 140"/>
+      <wire from="2" to="3"/>
+      <node id="4" type="onMessage" message="massive_demo" pos="40 290"/>
+      <node id="5" type="runCommand" command="massive_demo" pos="380 290"/>
+      <wire from="4" to="5"/>
+      <node id="6" type="onMessage" message="massive_home" pos="40 440"/>
+      <node id="7" type="runCommand" command="massive_home" pos="380 440"/>
+      <wire from="6" to="7"/>
+      <node id="8" type="onMessage" message="massive_release" pos="40 590"/>
+      <node id="9" type="runCommand" command="massive_release" pos="380 590"/>
+      <wire from="8" to="9"/>
+    </event>
     <formula name="motion">
       <source line="# 姿勢の指令を作る（中立からの変位）。出力は変数 var:cmd_&lt;軸&gt;（m, rad）。別の制御器から動かしたいときは、"/>
       <source line="# この制御器を無効にして同じ変数に書けばよい（シリンダを動かすのは制御器 massive）。"/>
@@ -48,12 +65,14 @@
       <source line="fade = smoothstep(0, 1, go)"/>
       <source line=""/>
       <source line="# ---- 動かし方（切り替えは 1 秒で混ぜる）"/>
-      <source line="mode = round(param:mode)"/>
+      <source line="# 共有メモリの ext_on = 1 で 4 外部に強制的に切り替わる（Python の massive_shm.py 等から。0 で戻る）"/>
+      <source line="mode = select(shm:ext_on &gt; 0.5, 4, round(param:mode))"/>
       <source line="def blend(on) = smoothstep(0, 1, ratelimit(on, 1, 1))"/>
       <source line="w_manual = blend(mode == 0)"/>
       <source line="w_demo = blend(mode == 1)"/>
       <source line="w_sine = blend(mode == 2)"/>
       <source line="w_wave = blend(mode == 3)"/>
+      <source line="w_ext = blend(mode == 4)"/>
       <source line=""/>
       <source line="# 0 手動: スライダーの値（mm・度）をなめらかに追う"/>
       <source line="def slider(x, unit) = lowpass2(x * unit, 0.8, 1)"/>
@@ -90,9 +109,12 @@
       <source line="ride_pitch = ride(0.17, 0.49, 1.9)"/>
       <source line="ride_yaw = ride(0.09, 0.37, 3.1)"/>
       <source line=""/>
-      <source line="# ---- 指令: 混ぜた後、軸ごとに仕様表の範囲・速度・加速度で切る（k = 軸の番号）"/>
-      <source line="for w, k, u, r, v, a in surge 0 mm range_lin v_lin a_lin, sway 1 mm range_lin v_lin a_lin, heave 2 mm range_lin v_lin a_lin, roll 3 degree range_rot v_rot a_rp, pitch 4 degree range_rot v_rot a_rp, yaw 5 degree range_rot v_rot a_yaw"/>
-      <source line="  want_{w} = fade * (w_manual * slider(param:{w}, {u}) + {r} * (wiggle * (step == {k}) + wave * ride_{w}) + swing * (axis == {k}))"/>
+      <source line="# ---- 指令: 混ぜた後、軸ごとに仕様表の範囲・速度・加速度で切る（k = 軸の番号、s = チャンネル名の語尾）"/>
+      <source line="# 4 外部: 共有メモリの shm:ext_&lt;軸&gt;_&lt;語尾&gt;（並進 mm・回転 度、中立からの変位）。速度・加速度の上限は"/>
+      <source line="#         ここではなく下の var:cmd_ の motion_limit が掛ける（ステップ指令もなめらかに動く）"/>
+      <source line="for w, k, u, s, r, v, a in surge 0 mm _mm range_lin v_lin a_lin, sway 1 mm _mm range_lin v_lin a_lin, heave 2 mm _mm range_lin v_lin a_lin, roll 3 degree _deg range_rot v_rot a_rp, pitch 4 degree _deg range_rot v_rot a_rp, yaw 5 degree _deg range_rot v_rot a_yaw"/>
+      <source line="  ext_{w} = shm:ext_{w}{s} * {u}"/>
+      <source line="  want_{w} = fade * (w_manual * slider(param:{w}, {u}) + w_ext * ext_{w} + {r} * (wiggle * (step == {k}) + wave * ride_{w}) + swing * (axis == {k}))"/>
       <source line="  var:cmd_{w} = motion_limit(want_{w}, 0, -{r}, {r}, {v}, {a})"/>
       <source line="end"/>
     </formula>
@@ -134,6 +156,8 @@
       <source line="end"/>
       <source line="k = scale[4]"/>
       <source line="scope:scale_pct = 100 * k       # 指令を何 % にしたか（100 = そのまま）"/>
+      <source line="# ---- 共有メモリへ出す（外のプログラム = Python の massive_shm.py 等が読む。値が変わったときだけ書く）"/>
+      <source line="shm:scale_pct = 100 * k"/>
       <source line=""/>
       <source line="# ---- 逆運動学 → シリンダの長さ"/>
       <source line="# どれかの脚が最高速度を超えるときは、6 本を同じ割合で遅らせる（全軸同期。1 本ずつ切ると姿勢がゆがむ）"/>
@@ -154,6 +178,7 @@
       <source line="for i = 1, 6"/>
       <source line="  st[i] = joint:act{i}.pos"/>
       <source line="  scope:stroke{i}_mm = 1000 * st[i]                   # 中立からの伸び（範囲 -100.6..99.4）"/>
+      <source line="  shm:stroke{i}_mm = 1000 * st[i]                     # 共有メモリへ（脚の番号は実機のアクチュエータ番号）"/>
       <source line="  scope:force{i}_N = joint:act{i}.force               # シリンダが受ける力の大きさ（軸の力と横の力の合力）"/>
       <source line="  len[i] = rest[i] + st[i]"/>
       <source line="  off[i] = abs(len[i] - select(time &gt; 0, delay(want[i]), rest[i]))"/>
@@ -191,6 +216,7 @@
       <source line="for w in surge, sway, heave"/>
       <source line="  var:pose_{w} = {w}"/>
       <source line="  scope:{w}_mm = 1000 * {w}"/>
+      <source line="  shm:pose_{w}_mm = 1000 * {w}                        # 実測の姿勢（中立から。共有メモリへ）"/>
       <source line="  scope:{w}_mm_s = 1000 * derivative({w})"/>
       <source line="  scope:{w}_m_s2 = lowpass(derivative(derivative({w})), 60)   # 加速度（重力は含まない）"/>
       <source line="  scope:cmd_{w}_mm = 1000 * var:cmd_{w}               # 遅れる前・縮める前の指令（グラフで重ねて見る）"/>
@@ -198,6 +224,7 @@
       <source line="for w in roll, pitch, yaw"/>
       <source line="  var:pose_{w} = {w}"/>
       <source line="  scope:{w}_deg = deg({w})"/>
+      <source line="  shm:pose_{w}_deg = deg({w})                         # 実測の姿勢（共有メモリへ）"/>
       <source line="  scope:{w}_deg_s = deg(derivative({w}))"/>
       <source line="  scope:{w}_deg_s2 = lowpass(deg(derivative(derivative({w}))), 60)"/>
       <source line="  scope:cmd_{w}_deg = deg(var:cmd_{w})"/>
@@ -314,12 +341,14 @@
     <joint name="act6" type="slide" body1="rod6" body2="cyl6" anchor="-0.153244 0.344606 -0.402717" axis="-0.353569 0.7056291 0.6140656" motor="position" target="0"/>
     <joint name="P6" type="ball" body1="rod6" body2="platform" anchor="-0.273701 0.585006 -0.193512" axis="-0.353569 0.7056291 0.6140656"/>
   </equality>
-  <events/>
+  <events>
+    <event name="massive_commands"/>
+  </events>
   <control>
     <controller formula="motion" period="0"/>
     <controller formula="massive" period="0"/>
     <param name="power" value="1" min="0" max="1" step="1" label="動かす（切ると中立へ戻す）"/>
-    <param name="mode" value="1" min="0" max="3" step="1" label="動かし方" options="手動|1 軸ずつ順送り|正弦|合成波"/>
+    <param name="mode" value="1" min="0" max="4" step="1" label="動かし方" options="手動|1 軸ずつ順送り|正弦|合成波|外部（共有メモリ）"/>
     <param name="surge" value="0" min="-90" max="90" step="1" label="手動: 前後（+ 前） mm"/>
     <param name="sway" value="0" min="-90" max="90" step="1" label="手動: 左右（+ 右） mm"/>
     <param name="heave" value="0" min="-90" max="90" step="1" label="手動: 上下（+ 上） mm"/>

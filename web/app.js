@@ -4275,6 +4275,7 @@
     // シーンの切り替え（Unity の SceneManager.LoadScene）。シミュレート中に発火したら
     // assets/scenes/<名前>.xml でシミュレートを始め直す。止めると切り替える前のシーンへ戻る。
     loadScene:      { icon: '🎬', label: 'シーンを切り替える', trigger: false, target: 'none' },
+    runCommand:     { icon: '▶', label: '登録コマンドを実行', trigger: false, target: 'none' },
     // OpenXR の HMD の視点を合わせる（今の頭の位置と向き → HMD の XR カメラの足元と正面）。
     xrRecenter:     { icon: '🥽', label: 'XR の視点を合わせる', trigger: false, target: 'none' },
   };
@@ -4836,7 +4837,7 @@
                              'setMotor', 'lightColor', 'lightIntensity', 'cameraLookAt',
                              'cameraBehind', 'cameraOrbit', 'cameraRotate', 'cameraPan',
                              'cameraZoom', 'setUiProp', 'playAudio', 'stopAudio', 'loadScene',
-                             'xrRecenter'];
+                             'runCommand', 'xrRecenter'];
   function nodeMenuItems(x, y) {
     const item = (kind) => {
       const def = NODE_DEF[kind];
@@ -5600,6 +5601,20 @@
         o += '<option value="' + ndEsc(n.element) + '" selected>? ' + ndEsc(n.element) + '</option>';
       }
       h += ndRow('音源', '<select class="strSel" title="鳴らす / 止める音源（Inspector の「オーディオソース」）" ' +
+                 'onchange="ndPatch(' + n.id + ',{element:this.value})">' + o + '</select>');
+    }
+    if (n.kind === 'runCommand') {
+      // パスと引数はホストだけが持つ。別の PC で開いたときも未登録の名前は残す。
+      const names = sceneData.eventCommands || [];
+      let o = '<option value="">' + (names.length ? '(選択)' : '(登録なし)') + '</option>';
+      for (const name of names) {
+        o += '<option value="' + ndEsc(name) + '"' + (name === n.element ? ' selected' : '') +
+             '>' + ndEsc(name) + '</option>';
+      }
+      if (n.element && !names.includes(n.element)) {
+        o += '<option selected value="' + ndEsc(n.element) + '">未登録: ' + ndEsc(n.element) + '</option>';
+      }
+      h += ndRow('コマンド', '<select class="strSel" title="config.json の eventCommands にこのシーン用のコマンドを登録してください" ' +
                  'onchange="ndPatch(' + n.id + ',{element:this.value})">' + o + '</select>');
     }
     if (n.kind === 'loadScene') {

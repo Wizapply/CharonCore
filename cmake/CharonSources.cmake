@@ -7,6 +7,7 @@ endif()
 
 set(WIZ_APP_SOURCES
     ${CHARON_ROOT}/src/app/AppConfig.cpp
+    ${CHARON_ROOT}/src/app/EventCommands.cpp
     ${CHARON_ROOT}/src/app/BatchRun.cpp
     ${CHARON_ROOT}/src/app/FileDialog.cpp)
 # 物理のループと、エンジンの係（SceneComponent）の登録。配信も config.json も知らないので、

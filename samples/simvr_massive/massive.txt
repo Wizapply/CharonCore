@@ -35,6 +35,8 @@ for n = 1, 4                    # 長さは倍率にほぼ比例するので、4
 end
 k = scale[4]
 scope:scale_pct = 100 * k       # 指令を何 % にしたか（100 = そのまま）
+# ---- 共有メモリへ出す（外のプログラム = Python の massive_shm.py 等が読む。値が変わったときだけ書く）
+shm:scale_pct = 100 * k
 
 # ---- 逆運動学 → シリンダの長さ
 # どれかの脚が最高速度を超えるときは、6 本を同じ割合で遅らせる（全軸同期。1 本ずつ切ると姿勢がゆがむ）
@@ -55,6 +57,7 @@ end
 for i = 1, 6
   st[i] = joint:act{i}.pos
   scope:stroke{i}_mm = 1000 * st[i]                   # 中立からの伸び（範囲 {ST_LO}..{ST_HI}）
+  shm:stroke{i}_mm = 1000 * st[i]                     # 共有メモリへ（脚の番号は実機のアクチュエータ番号）
   scope:force{i}_N = joint:act{i}.force               # シリンダが受ける力の大きさ（軸の力と横の力の合力）
   len[i] = rest[i] + st[i]
   off[i] = abs(len[i] - select(time > 0, delay(want[i]), rest[i]))
@@ -92,6 +95,7 @@ heave = my - y_mid
 for w in surge, sway, heave
   var:pose_{w} = {w}
   scope:{w}_mm = 1000 * {w}
+  shm:pose_{w}_mm = 1000 * {w}                        # 実測の姿勢（中立から。共有メモリへ）
   scope:{w}_mm_s = 1000 * derivative({w})
   scope:{w}_m_s2 = lowpass(derivative(derivative({w})), 60)   # 加速度（重力は含まない）
   scope:cmd_{w}_mm = 1000 * var:cmd_{w}               # 遅れる前・縮める前の指令（グラフで重ねて見る）
@@ -99,6 +103,7 @@ end
 for w in roll, pitch, yaw
   var:pose_{w} = {w}
   scope:{w}_deg = deg({w})
+  shm:pose_{w}_deg = deg({w})                         # 実測の姿勢（共有メモリへ）
   scope:{w}_deg_s = deg(derivative({w}))
   scope:{w}_deg_s2 = lowpass(deg(derivative(derivative({w}))), 60)
   scope:cmd_{w}_deg = deg(var:cmd_{w})
