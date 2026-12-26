@@ -38,7 +38,7 @@ ml.MATS.update({
     "mv_chrome": ((0.86, 0.87, 0.89), 1.0, 0.10),      # ロッド
     "mv_steel":  ((0.55, 0.56, 0.58), 1.0, 0.28),      # ロッドエンド
     "mv_dark":   ((0.10, 0.10, 0.11), 0.6, 0.50),      # 継手の軸受け
-    "mv_plate":  ((0.45, 0.46, 0.47), 0.9, 0.50),      # 電装の板
+    "mv_plate":  ((0.055, 0.057, 0.062), 0.3, 0.50),   # 電装の板（ダークグレー）
     "mv_amp":    ((0.018, 0.018, 0.020), 0.0, 0.45),   # サーボアンプ（黒）
     "mv_power":  ((0.62, 0.61, 0.57), 0.0, 0.55),      # 電源などの箱（明るい灰）
     "mv_plc":    ((0.05, 0.055, 0.06), 0.0, 0.50),     # 制御装置
@@ -62,6 +62,57 @@ LOW = 300                                               # これより下 = 土�
 N_PARTS, N_FACES = 490, 20582                           # WPMV2001BK.igs（2026-12-25 の 2 回目）
 DENSITY = {"mv_alu": 2700, "mv_zinc": 7850, "mv_chrome": 7850, "mv_steel": 7850, "mv_dark": 7850,
            "mv_housing": 2700, "mv_motor": 3200}
+
+
+def unit_rows(v):
+    return v / np.maximum(np.linalg.norm(v, axis=1), 1e-30)[:, None]
+
+
+def shade(m, deg=35.0):
+    """折り目 deg で頂点を分け、頂点ごとの法線を付ける。同じ点に集まる面のうち、向きが deg 以内のものだけを角の大きさと
+    面積で重み付けして平均する（隣どうしのつながりを見ないので、両面にした面や縁だけで接した形でも乱れない）。"""
+    pid = np.unique(np.round(m.vertices, 6), axis=0, return_inverse=True)[1].ravel()
+    f = m.faces
+    t = m.vertices[f]
+    n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+    a = np.linalg.norm(n, axis=1)
+    f, t, n = f[a > 1e-14], t[a > 1e-14], n[a > 1e-14] / a[a > 1e-14][:, None]
+    e = np.stack([unit_rows(t[:, (k + 1) % 3] - t[:, k]) for k in range(3)], 1)
+    ang = np.stack([np.arccos(np.clip(-(e[:, k] * e[:, k - 1]).sum(1), -1, 1)) for k in range(3)], 1).ravel()
+    w = ang * np.repeat(a[a > 1e-14], 3)                                    # 角の大きさ × 面積（広い平面を角の丸みに引っ張らせない）
+    fc, pc = np.repeat(np.arange(len(f)), 3), pid[f].ravel()                # 角ごとの面と点
+    order = np.argsort(pc, kind="stable")
+    start = np.searchsorted(pc[order], np.arange(pc.max() + 2))
+    cnt = (start[1:] - start[:-1])[pc]                                      # 角ごとの相手の数
+    left = np.repeat(np.arange(len(pc)), cnt)
+    right = order[np.arange(cnt.sum()) - np.repeat(np.cumsum(cnt) - cnt, cnt) + np.repeat(start[pc], cnt)]
+    ok = (n[fc[left]] * n[fc[right]]).sum(1) > np.cos(np.radians(deg))
+    left, right = left[ok], right[ok]
+    vn = np.stack([np.bincount(left, w[right] * n[fc[right], c], len(pc)) for c in range(3)], 1)
+    vn = unit_rows(vn)
+    key = np.column_stack([pc, np.round(vn, 3)])
+    _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
+    return trimesh.Trimesh(m.vertices[f.ravel()[first]], inv.reshape(-1, 3), vertex_normals=vn[first], process=False)
+
+
+def export(parts, path):
+    """[(メッシュ, 材質)] → .glb。法線は部品ごとに作る（別の部品と混ぜない）。(バイト数, 三角形の数)"""
+    by_mat = {}
+    for m, mat in parts:
+        by_mat.setdefault(mat, []).append(shade(ml.to_tri(m) if isinstance(m, ml.Manifold) else m))
+    scene = trimesh.Scene()
+    for k, (mat, ms) in enumerate(by_mat.items()):
+        off = np.cumsum([0] + [len(m.vertices) for m in ms])
+        t = trimesh.Trimesh(np.vstack([m.vertices for m in ms]), np.vstack([m.faces + o for m, o in zip(ms, off)]),
+                            vertex_normals=np.vstack([m.vertex_normals for m in ms]), process=False)
+        col, metal, rough = ml.MATS[mat]
+        t.visual = trimesh.visual.TextureVisuals(material=trimesh.visual.material.PBRMaterial(
+            name=mat, baseColorFactor=[*col, 1.0], metallicFactor=metal, roughnessFactor=rough, doubleSided=False))
+        scene.add_geometry(t, node_name=f"{mat}_{k}", geom_name=f"{mat}_{k}")
+    data = trimesh.exchange.gltf.export_glb(scene, include_normals=True)
+    with open(path, "wb") as fh:
+        fh.write(data)
+    return len(data), sum(len(m.faces) for ms in by_mat.values() for m in ms)
 
 
 class Cad:
@@ -201,10 +252,7 @@ def main():
         return
     os.makedirs(OUT, exist_ok=True)
     for name, parts in build(cad).items():
-        m = ml.Model()
-        for s, mat in parts:
-            m.add(s, mat)
-        size, tris = m.export(os.path.join(OUT, name + ".glb"))
+        size, tris = export(parts, os.path.join(OUT, name + ".glb"))
         print(f"{name:9s} {size / 1024:7.0f} KB  {tris} triangles")
 
 

@@ -145,8 +145,11 @@ def orient(v, f):
     mid = np.stack([np.bincount(piece, area * t.mean(1)[:, c], k) for c in range(3)], 1) / np.maximum(A, 1e-12)[:, None]
     vol = np.bincount(piece, np.einsum("ij,ij->i", t.mean(1) - mid[piece], nrm), k) / 3
     f = np.where((vol < 0)[piece][:, None], f[:, ::-1], f)
-    # 平たくて表裏の決まらない塊（重なった座金の間の輪など）。10.6 = 6 * sqrt(pi)（球なら 1 になる比）
-    both = (np.abs(vol) < 0.03 * A ** 1.5 / 10.6)[piece]
+    edge = np.zeros(m, bool)                             # 塊の端（2 枚で共有していない縁）を持つ三角形
+    edge[tri[cnt[ids] != 2]] = True
+    # 端があり、平たくて表裏の決まらない塊（重なった座金の間の輪など。閉じた薄い板は体積の符号で決まる）。
+    # 10.6 = 6 * sqrt(pi)（球なら 1 になる比）
+    both = ((np.bincount(piece, edge, k) > 0) & (np.abs(vol) < 0.03 * A ** 1.5 / 10.6))[piece]
     if is_open and m < SMALL:                                # 小さくて開いた部品（ナットの側面など）は迷わず両面
         both[:] = True
     return np.vstack([f, f[both][:, ::-1]]).astype(np.int32), int(both.sum())
