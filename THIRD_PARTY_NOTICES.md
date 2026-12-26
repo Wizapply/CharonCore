@@ -13,6 +13,7 @@ Charon（旧コードネーム WizEngine）が使っている外部ソフトウ�
 
 | ソフトウェア | 版 | ライセンス | 使い方 |
 |---|---|---|---|
+| [WIZMO-TOOLS](https://wizapply.com/) | 5.03（Python モジュール） | Python パッケージは MIT（`wizmo_python/setup.py` の記載） | `wizmo_python/` に送信側の見本と DLL・共有ライブラリを同梱。SIMVR MASSIVE の EMU 受信側は Python 標準ライブラリのみで動作する |
 | [Project Chrono](https://projectchrono.org/) | 9.0.0 | BSD-3-Clause | 物理エンジン。静的 / 動的リンク（Core、任意で Multicore・Parsers・Modal・Pardiso / MUMPS モジュール） |
 | [Eigen](https://eigen.tuxfamily.org/) | 3.4.0 | MPL-2.0（一部のファイルは BSD / LGPL - 既定の設定では MPL-2.0 の範囲のみ） | ヘッダのみ。Chrono の線形代数と `Versions.cpp` の版表示 |
 | [Blaze](https://bitbucket.org/blaze-lib/blaze) | 3.8.2 | BSD-3-Clause | ヘッダのみ。Chrono::Multicore のビルドにだけ要る |
