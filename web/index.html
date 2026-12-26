@@ -149,20 +149,6 @@
           <input id="gzScaleStep" class="num" type="number" step="0.05" min="0.001"
                  title="寸法の刻み (m)" onchange="applyGizmo()">
         </div>
-        <div class="edRow">
-          <span>グリッド (Y=0)</span>
-          <input id="gzGrid" type="checkbox" onchange="applyGizmo()">
-        </div>
-        <div class="edRow">
-          <span>グリッド間隔 (m)</span>
-          <input id="gzGridStep" class="num" type="number" step="0.25" min="0.25"
-                 max="10" onchange="applyGizmo()">
-        </div>
-        <div class="edRow">
-          <span>ジョイント線</span>
-          <input id="gzJointLines" type="checkbox" onchange="applyGizmo()"
-                 title="ジョイントを結ぶ線を表示する（エディタ・シミュレートとも）">
-        </div>
         <div class="edHint">ギズモは選択中のオブジェクトに出ます。移動 / 回転 /
           拡縮の切り替えは映像左上のボタンか W / E / R、スナップは X。矢印を
           ドラッグで軸に沿って、四角で平面上を、中央の箱で一様に。選択中の物は
@@ -1396,6 +1382,49 @@
     </div><!-- /paneEditor -->
 
     <div id="panePhysics" class="sbPane" hidden>
+      <!-- 表示: 画面に重ねる目印の出し入れ。シーンに保存する（<visual> の <marks>）。
+           実行時の値は GizmoSettings で、edit.gizmo として送る。edit.* なのでエディタカメラの
+           ページでだけ出す。 -->
+      <section class="sbSec" id="secView" hidden>
+        <div class="sbSecHead">表示（シーンに保存）</div>
+        <div class="edRow">
+          <span>グリッド (Y=0)</span>
+          <input id="gzGrid" type="checkbox" onchange="applyGizmo()"
+                 title="高さ 0 の格子。エディタのときだけ出る">
+        </div>
+        <div class="edRow">
+          <span>グリッド間隔 (m)</span>
+          <input id="gzGridStep" class="num" type="number" step="0.25" min="0.25"
+                 max="10" onchange="applyGizmo()">
+        </div>
+        <div class="edRow">
+          <span>アイコン</span>
+          <input id="gzIcons" type="checkbox" onchange="applyGizmo()"
+                 title="ライト（黄）とカメラ（水色）のアイコン。エディタのときだけ出る。消しても選択中の 1 個は出る（選ぶのは Scene タブの一覧から）">
+        </div>
+        <div class="edRow">
+          <span>ジョイント線</span>
+          <input id="gzJointLines" type="checkbox" onchange="applyGizmo()"
+                 title="ジョイントを結ぶ線を表示する（エディタ・シミュレートとも、全カメラ）">
+        </div>
+        <div class="edLabel">物理の目印（このカメラの画面だけ）</div>
+        <div class="edRow">
+          <span>重心</span>
+          <input id="gzCenters" type="checkbox" onchange="applyGizmo()"
+                 title="動く物の重心（水色の十字。物に隠れない）">
+        </div>
+        <div class="edRow">
+          <span>接触点と力</span>
+          <input id="gzContacts" type="checkbox" onchange="applyGizmo()"
+                 title="物が当たっている点と、そこで受けている力の向き（橙）。線の長さは力が 10 倍になるごとに一段長い。シミュレート中だけ。スリープした物には出ない">
+        </div>
+        <div class="edRow">
+          <span>当たり判定の枠</span>
+          <input id="gzColliders" type="checkbox" onchange="applyGizmo()"
+                 title="物理が使っている形の輪郭（動く物 = 緑、固定の物 = 青緑）。テレインは出ない">
+        </div>
+      </section>
+
       <!-- シミュレート設定（Inspector タブから移設）。ここの値はシーンと
            一緒に保存される。どのカメラのページからでも変えられる。 -->
       <section class="sbSec">
@@ -2006,7 +2035,7 @@
                 title="ギズモの座標系を切り替え（World ⇄ Local）">🌐 World</button>
         <span class="gzSep"></span>
         <button id="gzSettings" onclick="toggleGizmoSettings()"
-                title="ギズモ設定（スナップ・刻み・グリッド）を Inspector に開く">⚙&#xFE0E;</button>
+                title="ギズモ設定（スナップ・刻み）を Inspector に開く">⚙&#xFE0E;</button>
         <button id="gzNodes" onclick="toggleNodeEditor()"
                 title="イベント設計（ノードエディタ）を開閉">⚡&#xFE0E;</button>
       </div>

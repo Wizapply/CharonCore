@@ -653,6 +653,7 @@ ed::SceneDocument Scene::document() {
     doc.hasEnvironment = true;
     doc.render = render_;
     doc.hasVisual = true;
+    doc.marks = editor_.gizmo().marks;
     // テレイン。無ければ節を書かない（hasTerrain = false = 読み戻しても無し）。
     doc.hasTerrain = hasTerrain_;
     if (hasTerrain_) doc.terrain = terrain_;
@@ -877,6 +878,7 @@ void Scene::loadDocument(const ed::SceneDocument& doc, bool keepSameTerrain) {
         doc.hasEnvironment ? doc.environment : ed::EnvironmentDesc{});
     // 描画設定（<visual>）も同じ。書いていない文書は既定値 = 従来の絵。
     setRenderDesc(doc.hasVisual ? doc.render : ed::RenderDesc{});
+    editor_.setViewMarks(doc.marks);
 
     // ライト。文書がライトを 1 つも持たなければ初期構成へ戻す（旧 v1 の保存や、
     // 手で書いた最小の XML）。読み込んだシーンが保存時と同じ見た目になるのが

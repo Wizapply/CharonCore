@@ -1988,7 +1988,11 @@
       scaleStep: num('gzScaleStep', 0.1),
       grid: document.getElementById('gzGrid').checked,
       gridStep: num('gzGridStep', 1),
-      jointLines: document.getElementById('gzJointLines').checked
+      icons: document.getElementById('gzIcons').checked,
+      jointLines: document.getElementById('gzJointLines').checked,
+      centers: document.getElementById('gzCenters').checked,
+      contacts: document.getElementById('gzContacts').checked,
+      colliders: document.getElementById('gzColliders').checked
     }, patch || {}));
   }
   function setGizmoMode(mode) { applyGizmo({ mode: mode }); }
@@ -1997,7 +2001,7 @@
     const g = (sceneData && sceneData.gizmo) || {};
     setGizmoSpace(g.space === 'local' ? 'world' : 'local');
   }
-  // ギズモ設定（スナップ・刻み・グリッド）は普段は隠し、ツールバーの ⚙ で
+  // ギズモ設定（スナップ・刻み）は普段は隠し、ツールバーの ⚙ で
   // Inspector に開く。Inspector を「選択しているオブジェクトの内容」だけに
   // しておくため。ブラウザ内の見た目の話なのでサーバーには送らない。
   let gizmoSettingsOpen = false;
@@ -3228,6 +3232,7 @@
     // edit.environment / edit.render / edit.event.* = エディタカメラの
     // ページ専用の操作（サーバーが他のページからのぶんを弾く）。押しても
     // 効かない欄は出さない - Inspector にあった頃と同じ見え方。
+    document.getElementById('secView').hidden = !editorHere;
     document.getElementById('secWorld').hidden = !editorHere;
     document.getElementById('secRender').hidden = !editorHere;
 
@@ -3307,7 +3312,11 @@
       setField('gzScaleStep', gz.scaleStep);
       setField('gzGrid', gz.grid);
       setField('gzGridStep', gz.gridStep);
+      setField('gzIcons', gz.icons !== false);
       setField('gzJointLines', gz.jointLines !== false);
+      setField('gzCenters', gz.centers);
+      setField('gzContacts', gz.contacts);
+      setField('gzColliders', gz.colliders);
     }
     // 地面（secGround 節）と環境光（World 節）。入力欄は「フォーカス中は
     // 触らない」の既定どおり setField 経由で。

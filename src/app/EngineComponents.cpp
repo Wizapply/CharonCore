@@ -11,6 +11,7 @@
 #include "components/PhysicsControlComponent.h"
 #include "components/PrefabComponent.h"
 #include "components/SoftTireComponent.h"
+#include "components/DebugMarksComponent.h"
 #include "components/ScatterComponent.h"
 #include "components/SharedMemoryComponent.h"
 #include "components/NodeBeamComponent.h"
@@ -75,6 +76,8 @@ EngineComponents addEngineComponents(Scene& scene, PhysicsTuning& tuning,
     scene.addComponent(std::move(vehicleOwner));
     // プレハブ（見た目の部品）の描画。車両の車輪姿勢は VehicleComponent から。
     scene.addComponent(std::make_unique<PrefabComponent>(out.vehicle));
+    // 物理の目印（重心・接触点・当たり判定の枠）。World タブの「表示」で出す。
+    scene.addComponent(std::make_unique<DebugMarksComponent>());
     // テレインの散布物（木や小物）の描画。
     scene.addComponent(std::make_unique<ScatterComponent>());
     return out;

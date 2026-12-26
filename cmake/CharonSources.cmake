@@ -41,6 +41,7 @@ set(WIZ_PHYSICS_SOURCES
     ${CHARON_ROOT}/src/physics/BodyMotion.cpp
     ${CHARON_ROOT}/src/physics/BodyRegistry.cpp
     ${CHARON_ROOT}/src/physics/Cables.cpp
+    ${CHARON_ROOT}/src/physics/ColliderLines.cpp
     ${CHARON_ROOT}/src/physics/ContactMaterials.cpp
     ${CHARON_ROOT}/src/physics/ContactReport.cpp
     ${CHARON_ROOT}/src/physics/Diagnostics.cpp
@@ -152,6 +153,7 @@ set(WIZ_COMPONENT_SOURCES
     ${CHARON_ROOT}/src/components/SoftTireComponent.cpp
     ${CHARON_ROOT}/src/components/SharedMemoryComponent.cpp
     ${CHARON_ROOT}/src/components/FluidComponent.cpp
+    ${CHARON_ROOT}/src/components/DebugMarksComponent.cpp
     ${CHARON_ROOT}/src/components/GizmoComponent.cpp
     ${CHARON_ROOT}/src/components/PrefabComponent.cpp
     ${CHARON_ROOT}/src/components/ScatterComponent.cpp

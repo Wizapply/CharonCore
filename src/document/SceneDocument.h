@@ -56,6 +56,9 @@
 //       <postprocess enabled ssao ssaoIntensity bloom ssr dof dofBlur vignette/>
 //       <exposure aperture shutter sensitivity/>   ... 物理カメラ（F 値・秒・ISO）
 //       <grading tonemap contrast saturation temperature tint/>
+//       <marks grid gridStep icons jointLines centers contacts colliders/>
+//                                         ... 画面に重ねる目印（editor::ViewMarks。
+//                                           既定と違う項目だけ書く。全部既定なら節ごと無し）
 //     </visual>
 //     <asset>
 //       <mesh name="apple" file="apple2.glb" scale="1"/>
@@ -363,6 +366,9 @@ struct SceneDocument {
     std::string model;  // <wizengine model="...">。ふつうは保存名
     SimSettings sim;
     RenderDesc render;  // <visual>（描画品質・露出・トーンマップ）
+    // 画面に重ねる目印（<visual> の <marks>）。絵づくりのプリセットで変わる物では
+    // ないので RenderDesc には入れない（実行時の値は GizmoSettings::marks）。
+    ViewMarks marks;
     std::vector<MeshAssetDesc> meshes;  // <asset> の <mesh> 宣言
     GroundDesc ground;
     EnvironmentDesc environment;

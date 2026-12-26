@@ -803,6 +803,10 @@ void Scene::endPhysicsPass() {
     for (auto& c : components_) c->onPhysicsPassEnd(*this);
 }
 
+void Scene::pausedPhysicsPass() {
+    for (auto& c : components_) c->onPhysicsPaused(*this);
+}
+
 void Scene::updateJointStats() {
     std::vector<JointStat> stats(jointPhysIds_.size());
     for (std::size_t i = 0; i < jointPhysIds_.size(); ++i) {
@@ -2210,7 +2214,8 @@ void Scene::applyToRenderer() {
     editor_.jointsIfChanged(renderJointsVersion_, renderJoints_);
     const std::vector<ed::JointDesc>& joints = renderJoints_;
     const bool editing = editor_.isEditor();
-    const bool showJointLines = editor_.gizmo().jointLines;  // ⚙ の「ジョイント線」
+    // World タブの「ジョイント線」（シーンに保存）。config.json で禁じた起動では常に描かない。
+    const bool showJointLines = jointLinesAllowed_ && editor_.gizmo().marks.jointLines;
     // 縄（rope）は点列の区間ごとに 1 本（2 本より多ければ後ろへ足す）。
     std::size_t extraLines = 0;
     for (const auto& j : joints) {

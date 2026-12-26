@@ -230,6 +230,25 @@ inline GizmoSpace gizmoSpaceFromName(const std::string& s, GizmoSpace fallback) 
     return fallback;
 }
 
+// 画面に重ねる目印（World タブの「表示」）。ギズモの設定と一緒に運ぶが、これだけは
+// **シーンに保存する**（<visual> の <marks>。既定値と同じ項目は書かない）。
+// 映るのはエディタカメラだけ（ジョイントの線だけは全ビュー）。
+struct ViewMarks {
+    // Y=0 の格子グリッド（エディタ中の置き場の目印）と間隔 (m)。
+    bool grid = true;
+    double gridStep = 1.0;
+    // ライト / カメラの線画アイコン（エディタ中）。false でも選択中の 1 個は出す。
+    bool icons = true;
+    // ジョイントの線（A → アンカー → B）。機構の多いシーン（V6 など）では
+    // 線が部品に重なって見づらいので消せるようにする。描くのはサーバー
+    // （全ビュー共通）なので、エディタ / シミュレートとも同じ設定に従う。
+    bool jointLines = true;
+    // 物理の目印（DebugMarksComponent）: 重心・接触点と力・当たり判定の枠。
+    bool centers = false;
+    bool contacts = false;
+    bool colliders = false;
+};
+
 // ギズモの設定。ブラウザの Inspector タブから変える。
 struct GizmoSettings {
     GizmoMode mode = GizmoMode::Translate;
@@ -238,13 +257,7 @@ struct GizmoSettings {
     double moveStep = 0.25;   // m
     double rotateStep = 15.0; // 度
     double scaleStep = 0.1;   // 倍率ではなく寸法の刻み (m)
-    // Y=0 の格子グリッド（エディタ中の置き場の目印）。
-    bool grid = true;
-    double gridStep = 1.0;    // 格子の間隔 (m)
-    // ジョイントの線（A → アンカー → B）。機構の多いシーン（V6 など）では
-    // 線が部品に重なって見づらいので消せるようにする。描くのはサーバー
-    // （全ビュー共通）なので、エディタ / シミュレートとも同じ設定に従う。
-    bool jointLines = true;
+    ViewMarks marks;          // 画面に重ねる目印（ここだけシーンに保存する）
 };
 
 struct Color3 {
@@ -3288,10 +3301,23 @@ inline nlohmann::json toJson(const GizmoSettings& g) {
     j["moveStep"] = g.moveStep;
     j["rotateStep"] = g.rotateStep;
     j["scaleStep"] = g.scaleStep;
-    j["grid"] = g.grid;
-    j["gridStep"] = g.gridStep;
-    j["jointLines"] = g.jointLines;
+    j["grid"] = g.marks.grid;
+    j["gridStep"] = g.marks.gridStep;
+    j["icons"] = g.marks.icons;
+    j["jointLines"] = g.marks.jointLines;
+    j["centers"] = g.marks.centers;
+    j["contacts"] = g.marks.contacts;
+    j["colliders"] = g.marks.colliders;
     return j;
+}
+
+// グリッドの間隔。下限は使い勝手（100m 幅で 0.25m だと 800 本 =
+// これ以上細かくしてもモアレで見えない）。
+inline ViewMarks clampMarks(ViewMarks m) {
+    if (!std::isfinite(m.gridStep)) m.gridStep = ViewMarks{}.gridStep;
+    if (m.gridStep < 0.25) m.gridStep = 0.25;
+    if (m.gridStep > 10.0) m.gridStep = 10.0;
+    return m;
 }
 
 inline GizmoSettings gizmoFromJson(const nlohmann::json& j,
@@ -3308,19 +3334,18 @@ inline GizmoSettings gizmoFromJson(const nlohmann::json& j,
     g.moveStep = j.value("moveStep", g.moveStep);
     g.rotateStep = j.value("rotateStep", g.rotateStep);
     g.scaleStep = j.value("scaleStep", g.scaleStep);
-    g.grid = j.value("grid", g.grid);
-    g.gridStep = j.value("gridStep", g.gridStep);
-    if (j.contains("jointLines") && j["jointLines"].is_boolean()) {
-        g.jointLines = j["jointLines"].get<bool>();
-    }
+    g.marks.grid = jsonBool(j, "grid", g.marks.grid);
+    g.marks.gridStep = jsonNumber(j, "gridStep", g.marks.gridStep);
+    g.marks.icons = jsonBool(j, "icons", g.marks.icons);
+    g.marks.jointLines = jsonBool(j, "jointLines", g.marks.jointLines);
+    g.marks.centers = jsonBool(j, "centers", g.marks.centers);
+    g.marks.contacts = jsonBool(j, "contacts", g.marks.contacts);
+    g.marks.colliders = jsonBool(j, "colliders", g.marks.colliders);
+    g.marks = clampMarks(g.marks);
     // 刻みが 0 だとスナップの割り算が壊れる。
     if (g.moveStep < 1e-4) g.moveStep = 0.25;
     if (g.rotateStep < 1e-4) g.rotateStep = 15.0;
     if (g.scaleStep < 1e-4) g.scaleStep = 0.1;
-    // グリッドの間隔。下限は使い勝手（100m 幅で 0.25m だと 800 本 =
-    // これ以上細かくしてもモアレで見えない）。
-    if (g.gridStep < 0.25) g.gridStep = 0.25;
-    if (g.gridStep > 10.0) g.gridStep = 10.0;
     return g;
 }
 

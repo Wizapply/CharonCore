@@ -758,6 +758,9 @@ struct IconHit {
 };
 IconHit pickIcon(Scene& scene, const Projector& pr, double px, double py) {
     IconHit best;
+    // アイコンを出していないときは選べない（見えない物を選ばせない。選択中の 1 個は
+    // 呼び手が先にギズモの対象として見ている）。
+    if (!scene.editor().gizmo().marks.icons) return best;
     double bestDistance = kIconPick;
     auto lk = scene.lockObjects();
     for (std::size_t i = 0; i < scene.lightCount(); ++i) {
@@ -1326,12 +1329,12 @@ void GizmoComponent::onRender(Scene& scene) {
     // ---- グリッド（細線セット）------------------------------------------
     // 頂点を作り直すのは表示状態か間隔が変わったときだけ。静止している
     // フレームでは何も送らない（作業目安にフレーム毎のコストを払わない）。
-    const bool showGrid = editing && g.grid;
-    if (showGrid != gridShown_ || (showGrid && gridStep_ != g.gridStep)) {
+    const bool showGrid = editing && g.marks.grid;
+    if (showGrid != gridShown_ || (showGrid && gridStep_ != g.marks.gridStep)) {
         gridShown_ = showGrid;
-        gridStep_ = g.gridStep;
+        gridStep_ = g.marks.gridStep;
         std::vector<filament::math::float3> gray, xAxis, zAxis;
-        if (showGrid) buildGridPoints(gray, xAxis, zAxis, g.gridStep);
+        if (showGrid) buildGridPoints(gray, xAxis, zAxis, g.marks.gridStep);
         scene.renderer().setLineSet(gizmo::kGridSetGray, gray);
         scene.renderer().setLineSet(gizmo::kGridSetX, xAxis);
         scene.renderer().setLineSet(gizmo::kGridSetZ, zAxis);
@@ -1359,7 +1362,8 @@ void GizmoComponent::onRender(Scene& scene) {
             pr.basis = scenemath::cameraBasis(scene.camera(c));
 
             // ---- ライト・カメラのアイコン ---------------------------------
-            // エディタ中は常に出す（クリックで選べることが見えるように）。
+            // エディタ中は出す（クリックで選べることが見えるように）。World タブの
+            // 「表示」で消したときは選択中の 1 個だけ。
             // 選択中のものはハイライト色。エディタカメラ自身のアイコンは
             // 出さない（自分の目の位置なので、映るとしても画面の縁）。
             // RENDER スレッド: applyToRenderer が objectsMutex_ を握ったまま
@@ -1374,6 +1378,7 @@ void GizmoComponent::onRender(Scene& scene) {
                     if (!scene.lightAlive(i)) continue;
                     const bool on = selKind == EditorState::SelKind::Light &&
                                     selIndex == int(i);
+                    if (!on && !g.marks.icons) continue;
                     buildLightIcon(icons, on ? kBatchActive : kBatchLight,
                                    scene.lightItem(i).desc, pr.basis);
                 }
@@ -1381,6 +1386,7 @@ void GizmoComponent::onRender(Scene& scene) {
                     if (!scene.cameraActive(k) || k == c) continue;
                     const bool on = selKind == EditorState::SelKind::Camera &&
                                     selIndex == int(k);
+                    if (!on && !g.marks.icons) continue;
                     buildCameraIcon(icons, on ? kBatchActive : kBatchCam,
                                     scene.camera(k), pr.basis);
                 }

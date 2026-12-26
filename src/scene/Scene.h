@@ -519,6 +519,8 @@ public:
     bool runInputEvents(std::size_t camIndex, const InputEvent& ev);
 
     PhysicsWorld& physics() { return physics_; }
+    // 直前のステップの接触（物理スレッド専用。updateContactStats が取った一覧）。
+    const std::vector<ContactInfo>& stepContacts() const { return stepContacts_; }
     wizengine::Renderer& renderer() { return renderer_; }
 
     // オブジェクト一覧へのアクセス。ロックは取らない: 物理スレッド（唯一の
@@ -768,6 +770,8 @@ public:
     // 回し終えたら呼ぶ。最新の姿勢を描画補間用のフレームとして公開する
     // （前回のフレームと合わせて、描画はその間を補間する）。
     void endPhysicsPass();
+    // PHYSICS thread: 一時停止中で 1 ステップも進めなかったパス（部品の onPhysicsPaused）。
+    void pausedPhysicsPass();
     // Re-drop the boxes (browser Reset / R key).
     // Integration substeps per physics update (perf/stability trade-off).
     int substeps() const;
@@ -780,6 +784,9 @@ public:
     bool idleWhenUnwatched() const;
     // エディタ機能を使えるか（SceneSystemConfig::editorEnabled。Window モードは false）。
     bool editorEnabled() const;
+    // ジョイントの線を描いてよいか（config.json の window.jointLines。Window / OpenXR モード）。
+    // false ならシーンの設定に関わらず描かない。スレッドを起こす前に 1 回だけ呼ぶ。
+    void setJointLinesAllowed(bool on) { jointLinesAllowed_ = on; }
     void reset();
     void applyToRenderer();
 
@@ -1499,6 +1506,7 @@ private:
     std::uint64_t objectsEpoch_ = 0;
     // 実行環境の設定（コンストラクタで受けて以後は読むだけ）。
     SceneSystemConfig sys_;
+    bool jointLinesAllowed_ = true;  // setJointLinesAllowed
     std::vector<std::unique_ptr<SceneComponent>> components_;
     EditorState editor_;
     wizengine::UiState ui_;

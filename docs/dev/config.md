@@ -8,7 +8,7 @@
 | 節 | 中身 |
 |---|---|
 | `server` | `mode`（web / window / stream / rtsp / xr）・`httpPort`（exe 引数 `--port N` で上書き）・`httpLocalOnly`（true = 127.0.0.1 だけで待ち受ける。LAN から見えず、ファイアウォールの確認も出ない = 配布版で使う）・`streamHost` / `streamPort`・`rtspUrl` |
-| `window` | `fullscreen`（Window モードの窓を全画面で始める。exe 引数 `--fullscreen` / `--windowed` で上書き）・`hideCursor`（全画面で 5 秒動かさないマウスカーソルを消す）・`allCameras`（有効なカメラごとに窓を出す）・`monitors`（カメラ N の窓を出すモニターの番号）・`width` / `height`（始めの窓の中身の大きさ。描画の解像度 `video` とは別。-1 = 画面サイズ、0 = もう片方から縦横比で、両方 0 = 映像と同じ）・`jointLines`（ジョイントの線を描く。Window / OpenXR モード。web は ⚙ の「ジョイント線」） |
+| `window` | `fullscreen`（Window モードの窓を全画面で始める。exe 引数 `--fullscreen` / `--windowed` で上書き）・`hideCursor`（全画面で 5 秒動かさないマウスカーソルを消す）・`allCameras`（有効なカメラごとに窓を出す）・`monitors`（カメラ N の窓を出すモニターの番号）・`width` / `height`（始めの窓の中身の大きさ。描画の解像度 `video` とは別。-1 = 画面サイズ、0 = もう片方から縦横比で、両方 0 = 映像と同じ）・`jointLines`（false = ジョイントの線を全シーンで描かない。Window / OpenXR モード。true ならシーンの設定 = World タブの「ジョイント線」に従う） |
 | `audio` | `enabled`・`volume`（0〜2）・`muted`・`sink`（Window / OpenXR モードで、このマシンの音声デバイスへ出す音。web モードでは使わない） |
 | `video` | `width` / `height`（偶数）・`fps`・`codec`（h264 / h265 / av1 / vp9）・`encoder`・`bitrate`・`gpuConvert` |
 | `cpu` | `physicsCores` / `renderCores`（"0-11" 形式）・`physicsThreads` |

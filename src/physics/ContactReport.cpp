@@ -31,7 +31,7 @@ public:
                      std::vector<ContactInfo>& out)
         : bodies_(bodies), out_(out) {}
 
-    bool OnReportContact(const ChVector3d&, const ChVector3d&,
+    bool OnReportContact(const ChVector3d& pointA, const ChVector3d& pointB,
                          const ChMatrix33<>& plane, const double& distance,
                          const double&, const ChVector3d& reactForce,
                          const ChVector3d&, ChContactable* objA,
@@ -47,12 +47,18 @@ public:
         c.b = ib;
         if (c.a == c.b) return true;
         const ChVector3d n = matrixXAxis(plane, 0);  // A から B へ向く法線
+        const ChVector3d p = (pointA + pointB) * 0.5;
+        ChVector3d f = plane * reactForce;  // B が受ける力（法線成分は n の向きが正）
         if (c.a > c.b) {
             std::swap(c.a, c.b);
             c.nx = -n.x(); c.ny = -n.y(); c.nz = -n.z();
+            f = -f;
         } else {
             c.nx = n.x(); c.ny = n.y(); c.nz = n.z();
         }
+        c.hasPoint = true;
+        c.px = p.x(); c.py = p.y(); c.pz = p.z();
+        c.fx = f.x(); c.fy = f.y(); c.fz = f.z();
         c.force = reactForce.Length();
         c.normalForce = reactForce.x();
         c.depth = -distance;  // Chrono は「重なり = 負の距離」
@@ -90,6 +96,7 @@ std::vector<ContactInfo> activeContacts(const PhysicsSystem& system, const BodyR
         if (a > b) {  // 番号順に揃え、法線も a → b のまま保つ
             std::swap(out.a, out.b);
             out.nx = -out.nx; out.ny = -out.ny; out.nz = -out.nz;
+            out.fx = -out.fx; out.fy = -out.fy; out.fz = -out.fz;
         }
         contacts[kept++] = out;
     }

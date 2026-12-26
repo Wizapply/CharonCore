@@ -428,6 +428,8 @@ public:
     // 他の設定と同じ mutex で足りる。
     wizengine::editor::GizmoSettings gizmo() const;
     void setGizmo(const wizengine::editor::GizmoSettings& g);
+    // 画面の目印だけはシーンに保存する値（<visual> の <marks>）。読み込みのときに入れる。
+    void setViewMarks(const wizengine::editor::ViewMarks& marks);
 
     // ---- UI 向けの状態 ---------------------------------------------------
     // 直近の操作結果（「保存しました」「ジョイントを作成」など）。

@@ -56,10 +56,28 @@
   （X 軸）・青（Z 軸）の 3 本立てで、エディタ専用レイヤに乗る。
   広さは `kGridHalf`（50m ＝ 100×100m。見える地面 16m・物理の床 20m より
   広い作業目安なので、床の外はシミュレートで落ちる）。表示と間隔は
-  GizmoSettings（`grid` / `gridStep`、Inspector タブ、下限 0.25m）。
-- **ジョイント線の表示**も GizmoSettings（`jointLines`、⚙ の「ジョイント線」）。
+  World タブの「表示」（`ViewMarks` の `grid` / `gridStep`、下限 0.25m）。
+- **画面に重ねる目印は World タブの「表示」**（`editor::ViewMarks` = `GizmoSettings::marks`。送る口はギズモの設定と
+  同じ `edit.gizmo`）。GizmoSettings のうちここだけは**シーンに保存する** = `<visual>` の `<marks grid gridStep icons
+  jointLines centers contacts colliders/>`。既定と違う項目だけを書く（全部既定なら要素ごと無し = 既存のファイルは
+  変わらない）。項目を足すときは `ViewMarks`・JSON（`toJson` / `gizmoFromJson`）・`marksElement` / `marksFromXml`・
+  `index.html` の `secView`・`app.js` の `applyGizmo` と表示の反映。
+- **アイコン**（`icons`）を消しても選択中の 1 個は出す（掴んで動かせるように）。消えている物は映像のクリックでは
+  選べない（`pickIcon`）。
+- **物理の目印**（`centers` / `contacts` / `colliders`、`DebugMarksComponent`）はエディタ専用レイヤ = エディタカメラ
+  だけに映る。物の中にある物も見えるよう、深度を見ずに最後に描く（`addLineBatch` / `addLineSet` の `onTop`）。
+  物理スレッドがパスの終わり（エディタ・一時停止中は毎パス）に元の値を公開し、描画は物と同じ `renderAlpha` で補間する。
+  計算には関わらない（読むだけ）。
+  - 重心: 固定でないオブジェクト。組み込みの Chrono は原点 = 重心、`com` のずらしは物理プラグインのときだけ足す。
+  - 接触点と力: `ContactInfo` の点と力（摩擦込み）。線は動く側の物が受ける向き、動く物どうしなら番号の大きい方が
+    受ける向き。長さは log10(1 + 力)。スリープした物は接触を計算しないので出ない。物理プラグインは点を返さないので出ない。
+  - 当たり判定の枠: `PhysicsWorld::colliderBodies`（`physics/ColliderLines`）が Chrono の衝突モデルの形（箱・球・円柱・
+    凸包・三角メッシュ）をボディのローカルの線分にし、形が変わるまで使い回す。平らにつながる辺は省く。合計 60,000 本で
+    打ち切る（警告 1 回）。テレインは形を持たないので出ない。物理プラグインのときも出ない。
+- **ジョイント線**（`jointLines`）だけは全カメラに映る。
   線はサーバーが全ビュー共通で描く（`Scene::applyToRenderer`）ので、切ると
   エディタ / シミュレート・全カメラで消える。地面につないだジョイントは「アンカーの
   真下の床」まで線を引くので、宙に浮いた機構（V6 のピストン・バルブ・カム）では
-  床へ伸びる縦線が並ぶ - そのための切替。⚙ の無い Window / OpenXR モードでは
-  config.json の `window.jointLines` で決める（配布版の既定は非表示）。
+  床へ伸びる縦線が並ぶ - そのための切替。Window / OpenXR モードでは
+  config.json の `window.jointLines` が false ならシーンの設定によらず描かない（`Scene::setJointLinesAllowed`。
+  配布版の既定は非表示）。

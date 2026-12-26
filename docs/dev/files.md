@@ -14,7 +14,7 @@ src/
                  使える小さな部品はここに 1 つだけ置く）
   physics/       PhysicsWorld（Chrono の窓口。実装は PhysicsWorld*.cpp と、担当ごとの部品 =
                  PhysicsSystem, BodyFactory, BodyRegistry, BodyMotion, BodyLoads, Joints /
-                 JointsManual, Cables, ContactMaterials, ContactReport, SoftBodies, Sleeping,
+                 JointsManual, Cables, ColliderLines, ContactMaterials, ContactReport, SoftBodies, Sleeping,
                  GravityOverride, VelocityDamping, StaticPairs, TerrainContact, ModalAnalysis,
                  Diagnostics。入れ物は PhysicsParts.h、Chrono の版の差は ChronoCompat.h）,
                  MeshCollision（glTF / スプラットの凸包）, ModelImport（URDF 等の取込）, PhysicsTuning,
@@ -56,7 +56,7 @@ src/
                  TableImport（時系列の表の CSV を確かめて替える）,
                  UiState / UiOps / UiJson / UiFiles / UiLibraryOps（UI の設計値の持ち主と編集）,
                  UiHit（板・overlay のボタンの当たり。マウスと手のレイが共用）
-  components/    EditorComponent, GizmoComponent, PhysicsControlComponent,
+  components/    EditorComponent, GizmoComponent, DebugMarksComponent, PhysicsControlComponent,
                  StreamControlComponent, VehicleComponent, PrefabComponent,
                  AutoGenComponent, ControlComponent, EffectsComponent（パーティクル）,
                  ClothComponent（布をワーカースレッドで解いて描く）,

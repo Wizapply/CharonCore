@@ -19,6 +19,7 @@ class Scene;
 //                   (all substeps + catch-up). Publish render-side state here
 //                   so it lines up with the pose frames the renderer
 //                   interpolates between (Scene::renderAlpha).
+//   onPhysicsPaused : PHYSICS thread, every pass while paused in SIMULATE mode.
 //   onRender      : RENDER thread, once per frame, before poses are drawn.
 //   onRenderUnlocked : （宣言の説明を参照）
 //   onCommand     : INPUT thread, for each browser JSON command.
@@ -45,6 +46,9 @@ public:
     // 終えたあと。描画が補間する姿勢のフレームはここで切り替わるので、自前の
     // 描画用の値（車輪の姿勢など）を同じ区切りで「前回 / 今回」に回す。
     virtual void onPhysicsPassEnd(Scene& scene) { (void)scene; }
+    // シミュレート中に一時停止しているあいだ、物理スレッドが 1 ステップも進めなかった
+    // パスごと。止めたまま表示を切り替えられる物（物理の目印）が使う。
+    virtual void onPhysicsPaused(Scene& scene) { (void)scene; }
     // 物理スレッド。シーンの読込・全消しでオブジェクトの一覧を空にした直後
     // （Scene::compactObjects）。番号は 0 から振り直されるので、番号をキーに持っている
     // 実行状態はここで全部捨てる（残すと同じ番号の新しい物が前の物の続きになる）。

@@ -283,6 +283,7 @@ void runPhysicsLoop(const PhysicsLoopContext& ctx) {
         // このパスの終わりの姿勢を描画の補間用に公開する（描画は前回と
         // 今回のパスの間を補間する = 物理 30 Hz でも 60 fps で滑らか）。
         if (stepped > 0) guarded("end of pass", [&] { scene.endPhysicsPass(); });
+        else if (paused) guarded("paused pass", [&] { scene.pausedPhysicsPass(); });
         const auto t1 = std::chrono::steady_clock::now();
 
         if (stepped > 0) {

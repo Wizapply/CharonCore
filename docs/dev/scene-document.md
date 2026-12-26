@@ -17,6 +17,7 @@ Scene（Chrono / Filament の実体） <-> SceneDocument <-> XML テキスト
       <postprocess ssao="true" bloom="0.08" ssr="true" vignette="0.25" .../>
       <exposure aperture="16" shutter="125" sensitivity="100"/>
       <grading tonemap="aces" contrast="1.05" saturation="1.02" .../>
+      <marks jointLines="false" centers="true"/>  <!-- 画面の目印。既定と違う項目だけ（gizmo.md） -->
     </visual>
     <asset>
       <mesh name="apple" file="apple2.glb" scale="1"/>

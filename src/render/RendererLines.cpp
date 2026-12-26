@@ -64,6 +64,9 @@ void buildTube(filament::math::float3* out, const filament::math::float3& a,
     out[7] = {b.x - vx, b.y - vy, b.z - vz};
 }
 
+// 深度を見ない線の描く順（0 = 最初 〜 7 = 最後。既定は 4）。
+constexpr uint8_t kOnTopPriority = 7;
+
 }  // namespace
 
 namespace wizengine {
@@ -209,7 +212,7 @@ void Renderer::configureLineBatches(
 }
 
 std::size_t Renderer::addLineBatch(const filament::math::float3& c,
-                                   std::size_t maxSegments, uint8_t layer) {
+                                   std::size_t maxSegments, uint8_t layer, bool onTop) {
     if (maxSegments == 0) maxSegments = 1;
     // 三角形の並びは固定（線分あたり 8 頂点 / 12 インデックス）。毎フレーム
     // 書き換えるのは頂点座標だけで、ジオメトリの構成には触らない。
@@ -260,6 +263,7 @@ std::size_t Renderer::addLineBatch(const filament::math::float3& c,
         batch.mi = lineMaterial_->createInstance();
         batch.mi->setParameter("baseColor", RgbaType::PREMULTIPLIED_LINEAR,
                                float4{c.x, c.y, c.z, 1.0f});
+        if (onTop) batch.mi->setDepthCulling(false);
 
         batch.entity = EntityManager::get().create();
         RenderableManager::Builder(1)
@@ -275,6 +279,8 @@ std::size_t Renderer::addLineBatch(const filament::math::float3& c,
 
         auto& rm = engine_->getRenderableManager();
         rm.setLayerMask(rm.getInstance(batch.entity), 0xFF, layer);
+        // 深度を見ない線は最後に描く（後から描いた物に塗りつぶされない）。
+        if (onTop) rm.setPriority(rm.getInstance(batch.entity), kOnTopPriority);
 
         lineBatches_.push_back(std::move(batch));
     }
@@ -346,11 +352,13 @@ void Renderer::setLineBatch(std::size_t index,
     }
 }
 
-std::size_t Renderer::addLineSet(const filament::math::float3& color) {
+std::size_t Renderer::addLineSet(const filament::math::float3& color, bool onTop) {
     LineSet set;
+    set.onTop = onTop;
     set.mi = lineMaterial_->createInstance();
     set.mi->setParameter("baseColor", RgbaType::PREMULTIPLIED_LINEAR,
                          float4{color.x, color.y, color.z, 1.0f});
+    if (onTop) set.mi->setDepthCulling(false);
     // エンティティとバッファは最初の setLineSet で本数が決まってから作る。
     lineSets_.push_back(set);
     return lineSets_.size() - 1;
@@ -423,6 +431,10 @@ void Renderer::setLineSet(std::size_t id,
         set.entity = buildEditorRenderable(
             *engine_, RenderableManager::PrimitiveType::LINES, set.vb, set.ib,
             vertexCount, set.mi);
+        if (set.onTop) {
+            auto& rm = engine_->getRenderableManager();
+            rm.setPriority(rm.getInstance(set.entity), kOnTopPriority);
+        }
     }
 
     set.vb->setBufferAt(*engine_, 0,

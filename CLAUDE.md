@@ -102,7 +102,7 @@ PhysicsWorld.step(dt)
 | `photoreal.md` | フォトリアル描画（`<visual>`、材質、環境光、背景のパノラマ） |
 | `gaussian-splatting.md` | ガウシアンスプラッティング（3DGS の .ply） |
 | `prefab.md` | プレハブ（見た目の部品、collide、編集モード） |
-| `gizmo.md` | ギズモ（移動 / 回転 / 拡縮、線バッチ、グリッド） |
+| `gizmo.md` | ギズモ（移動 / 回転 / 拡縮、線バッチ、グリッド）、画面の目印（World タブの「表示」、重心・接触点・当たり判定の枠） |
 | `ui-canvas.md` | UI（Canvas、3D の板、手のレイ。書式は `docs/ui-xml.md`） |
 | `xr-camera.md` | XR カメラ（一人称のリグ）、OpenXR モード、手、コントローラのモデル |
 | `xr-viewer.md` | XR ビューア（Quest / Pico / Android、画面モード） |

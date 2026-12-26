@@ -424,9 +424,9 @@ public:
     // 太線バッチを 1 つ足して番号を返す（色 1 つ・最大 maxSegments 本・レイヤ layer）。
     // configureLineBatches はこれをエディタ専用レイヤで色の数だけ呼ぶ。XR の手の印と
     // レイ（Scene::updateXrHands）はシーンのレイヤ（kLayerScene = HMD の目にも映る）で
-    // 足す。RENDER スレッド。
+    // 足す。onTop = 物に隠れない（重心のように物の中にある目印）。RENDER スレッド。
     std::size_t addLineBatch(const filament::math::float3& color, std::size_t maxSegments,
-                             uint8_t layer);
+                             uint8_t layer, bool onTop = false);
 
     // ---- 細線セット（グリッド用の軽量パス）-------------------------------
     // 1 ピクセルの LINES をひとつのレンダラブルに詰める。太線バッチは 1 本を
@@ -439,7 +439,8 @@ public:
     // だけ呼ぶ約束（グリッドなら間隔の変更時のみ）。本数が変わったら
     // レンダラブルごと作り直す - 実行中にプリミティブ数を変える API は版に
     // よって名前が違うので使わない。RENDER スレッド。
-    std::size_t addLineSet(const filament::math::float3& color);
+    // onTop = 物に隠れない（当たり判定の枠）。
+    std::size_t addLineSet(const filament::math::float3& color, bool onTop = false);
     // points は 2 個で 1 本。空にすると非表示。
     void setLineSet(std::size_t id,
                     const std::vector<filament::math::float3>& points);
@@ -1071,6 +1072,7 @@ private:
     // 細線セット（グリッド用）。バッファは今の本数ぶんだけ確保し、本数が
     // 変わったら作り直す（変わるのは設定変更のときだけ）。
     struct LineSet {
+        bool onTop = false;  // 物に隠れない（深度を見ず、最後に描く）
         utils::Entity entity;
         filament::VertexBuffer* vb = nullptr;
         filament::IndexBuffer* ib = nullptr;

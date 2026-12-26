@@ -3,6 +3,7 @@
 // PhysicsWorld の窓口でやり取りする値の型（Chrono の系を知らなくても使える）を集めたヘッダ。
 
 #include <cstddef>
+#include <memory>
 #include <vector>
 
 #include <chrono/core/ChQuaternion.h>
@@ -297,6 +298,20 @@ struct ContactInfo {
     double normalForce = 0.0;      // 法線方向の成分 (N)
     double nx = 0.0, ny = 0.0, nz = 0.0;  // 接触の法線（a から b へ向く）
     double depth = 0.0;            // めり込み (m、正 = 重なっている)
+    // 接触点（ワールド）と、b がその点で受ける力（摩擦込み、N）。画面の目印用。
+    // 物理プラグインは点を返さない（hasPoint = false）。
+    bool hasPoint = false;
+    double px = 0.0, py = 0.0, pz = 0.0;
+    double fx = 0.0, fy = 0.0, fz = 0.0;
+};
+
+// 当たり判定の形の輪郭（PhysicsWorld::colliderBodies）。画面の目印用。
+struct ColliderBody {
+    std::size_t id = 0;  // physId（プレハブの部品など、Scene が知らない番号も出る）
+    BodyTransform pose{0, 0, 0, 1, 0, 0, 0};
+    bool fixed = false;
+    // ボディのローカルの線分（xyz × 2 で 1 本）。形が変わるまで同じ物を指す。
+    std::shared_ptr<const std::vector<float>> lines;
 };
 
 // 線分の当たり（PhysicsWorld::rayCast の結果）。

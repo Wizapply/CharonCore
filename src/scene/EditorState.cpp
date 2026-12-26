@@ -1162,6 +1162,11 @@ void EditorState::setGizmo(const wizengine::editor::GizmoSettings& g) {
     gizmo_ = g;
 }
 
+void EditorState::setViewMarks(const wizengine::editor::ViewMarks& marks) {
+    std::lock_guard<std::mutex> lk(mutex_);
+    gizmo_.marks = marks;
+}
+
 void EditorState::setStatus(std::string text) {
     std::lock_guard<std::mutex> lk(mutex_);
     status_ = std::move(text);
