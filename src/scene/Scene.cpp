@@ -2376,7 +2376,16 @@ void Scene::applyToRenderer() {
         copyTerrainFieldAndPose(pose);  // 末端のロック
         renderer_.setTerrainTransform(toFilament(pose));
     }
+    // 掘れる地面から離れた粒（v55）。頂点はロックの外で作る。
+    bool looseDirty = false;
+    std::vector<float> loosePending;
+    if (deformParticlesDirty_) {
+        deformParticlesDirty_ = false;
+        looseDirty = true;
+        loosePending = deformParticles_;
+    }
     lk.unlock();
+    if (looseDirty) drawLooseParticles(loosePending);
     if (terrainMesh || terrainSurface || !terrainChunks.empty() || !terrainSplat.empty()) {
         syncTerrain(terrainMesh, terrainChunks, terrainSplat, terrainSurface, terrainOn,
                     terrainPending, terrainLayersPending, terrainFieldPending);

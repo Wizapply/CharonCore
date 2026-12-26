@@ -88,7 +88,8 @@
 //           53 = 向きで違う円錐の摩擦（kind が Cone で secondaryFriction があるとき、1 本目 μ・2 本目
 //                secondaryFriction の楕円の円錐。任意の機能 Feature::AnisotropicCone。持たないエンジンは箱へ倒す）、
 //           54 = ねじ（Screw）の範囲と速度モータ（range = 軸方向の位置 m、motor="speed" = 回転の速さ rad/s と
-//                トルクの上限 N·m。下の約束。持たないエンジンは log で知らせて無視してよい）。
+//                トルクの上限 N·m。下の約束。持たないエンジンは log で知らせて無視してよい）、
+//           55 = 掘れる地面から離れた粒の位置（World::looseParticles。見せる用。持たないエンジンは 0）。
 
 #include <cstddef>
 
@@ -102,7 +103,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 54;
+constexpr int kApiVersion = 55;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -927,6 +928,10 @@ public:
     virtual bool setDiggingTool(std::size_t body, const DiggingToolDesc& tool) = 0;
     // 道具の状態（直前の step の値）。道具でなければ false。
     virtual bool diggingToolState(std::size_t body, DiggingToolState& out) = 0;
+    // 掘れる地面から離れて粒になった土（v55。見せる用）。粒 1 個 = ワールドの位置 x, y, z と半径 r
+    // （m）の 4 個で、xyzr に max 個まで書く。粒の全部の数を返す（max より多ければ書いたのは先頭の
+    // max 個）。粒を持たない・地面が無いなら 0。呼ばれるのは step と step の間。
+    virtual std::size_t looseParticles(double* xyzr, std::size_t max) = 0;
 
     // ---- 1 次元のシャフト網（v35。任意の機能 Feature::ShaftNetwork）----
     // 文書の <shafts> の網を張る（前のがあれば置き換える。shaftCount・hydraulicNodeCount・pipeCount がどれも 0 なら外すだけ）。ボディと

@@ -383,6 +383,9 @@ public:
     std::size_t terrainHeights(std::vector<double>& out, bool includeLoose);
     bool setDiggingTool(std::size_t body, const DiggingToolSpec& tool);
     bool diggingToolState(std::size_t body, DiggingToolStats& out);
+    // 地面から離れた粒（約束 v55。4 個で 1 粒 = ワールドの x, y, z, 半径）。out を書いた数ぶんに
+    // 縮め、粒の全部の数を返す（max 個まで書く）。持たない物理は 0。
+    std::size_t looseParticles(std::vector<double>& out, std::size_t max);
 
     // ---- ジョイント -------------------------------------------------------
     // anchor / axis はワールド座標。axis は Revolute の回転軸、Prismatic の

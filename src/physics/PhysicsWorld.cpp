@@ -408,6 +408,14 @@ bool PhysicsWorld::setDeformableTerrain(const DeformableTerrainSpec& spec) {
 std::size_t PhysicsWorld::terrainHeights(std::vector<double>& out, bool includeLoose) {
     return plugin_ ? plugin_->terrainHeights(out, includeLoose) : 0;
 }
+
+std::size_t PhysicsWorld::looseParticles(std::vector<double>& out, std::size_t max) {
+    if (!plugin_) {
+        out.clear();
+        return 0;
+    }
+    return plugin_->looseParticles(out, max);
+}
 bool PhysicsWorld::setDiggingTool(std::size_t body, const DiggingToolSpec& tool) {
     return plugin_ && plugin_->setDiggingTool(body, tool);
 }

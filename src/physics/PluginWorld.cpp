@@ -642,6 +642,13 @@ std::size_t PluginWorld::terrainHeights(std::vector<double>& out, bool includeLo
     return w_->terrainHeights(out.data(), out.size(), includeLoose);
 }
 
+std::size_t PluginWorld::looseParticles(std::vector<double>& out, std::size_t max) {
+    out.resize(max * 4);
+    const std::size_t total = max > 0 ? w_->looseParticles(out.data(), max) : 0;
+    out.resize(std::min(total, max) * 4);
+    return total;
+}
+
 bool PluginWorld::setDiggingTool(std::size_t body, const DiggingToolSpec& tool) {
     if (body == kInvalidId) return false;
     pl::DiggingToolDesc d;

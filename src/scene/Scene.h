@@ -1412,6 +1412,7 @@ private:
     // 掘れる地面（約束 v34。SceneTerrainDeform.cpp）。start は張れたら true（false = 動かない地面へ）。
     bool startDeformableTerrain(std::shared_ptr<const wizengine::terrain::HeightField> field);
     void pullDeformableTerrain();     // 物理のパスの後: 変わった高さを描画の格子へ
+    void drawLooseParticles(const std::vector<float>& xyzr);  // RENDER: 離れた粒を玉で描く（v55）
     nlohmann::json deformTerrainJson() const;  // /scene の terrainDeform（張っていなければ null）
     // 1 次元のシャフト網（約束 v35。SceneShafts.cpp）。build は buildJoints の最後から呼ぶ。
     void buildShafts();
@@ -1677,6 +1678,15 @@ private:
     std::vector<double> deformHeights_;
     std::vector<DeformToolStat> deformStats_;
     double deformTime_ = 0.0;
+    // 地面から離れた粒（v55。4 個で 1 粒 = x, y, z, 半径）。deformParticles_ / Dirty_ は
+    // objectsMutex_、Total_ は terrainFieldMutex_ の中で読み書きし（/scene が読む）、描画の
+    // スロットと頂点は RENDER スレッドだけが触る。
+    std::vector<float> deformParticles_;
+    bool deformParticlesDirty_ = false;
+    std::size_t deformParticleTotal_ = 0;
+    std::size_t deformParticleShape_ = static_cast<std::size_t>(-1);
+    std::size_t deformParticleShapeCount_ = 0;
+    std::vector<float> deformParticlePos_, deformParticleNrm_;
     // シャフト網（v35）。shaftMutex_ の中で読み書きする（/scene が読む）。shaftWarned_ は物理スレッドだけ。
     mutable std::mutex shaftMutex_;
     bool shaftLive_ = false;
