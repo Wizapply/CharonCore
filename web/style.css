@@ -1,7 +1,11 @@
 /* WizEngine web UI styles. Served from web/style.css; edit + reload,
    no rebuild needed (the build copies web/ next to the executable). */
   body { font-family: system-ui, sans-serif; background:#20242c; color:#e8e8e8;
-         margin:0; padding:0; }
+         margin:0; padding:0; -webkit-user-select:none; user-select:none; }
+  /* ドラッグ操作中の文字選択を防ぎ、入力欄では選択・コピーを許可する。 */
+  input, textarea, [contenteditable]:not([contenteditable="false"]) {
+    -webkit-user-select: text; user-select: text;
+  }
   /* One scrollbar look for the whole app: the OS default is a bright slab on
      this dark page. Firefox reads the two scrollbar-* properties, Chromium and
      Safari the ::-webkit- rules. */
@@ -856,6 +860,10 @@
     display: flex; align-items: center; justify-content: center;
   }
   #nodeEd[hidden] { display: none; }
+  #nodeEd:not(.preview) #ndSource,
+  #nodeEd.preview :is(#ndAssetSel, #ndTextBtn, .ndHeadHint, .ndHint, .ndDel, .ndNode button, .wireHit) { display: none; }
+  #nodeEd.preview :is(.ndTitleRow, .ndPort) { cursor: default; }
+  #nodeEd.preview .ndNode :is(input, select, textarea) { pointer-events: none; }
   .ndBack {
     position: absolute; inset: 0;
     /* ぼかしの効かないブラウザ向けの下地: 濃いめに沈めて主役を渡す。 */
@@ -1538,6 +1546,22 @@ input[type="checkbox"]:disabled { opacity: .4; cursor: default; }
 .asCrumb .link:hover { text-decoration: underline; }
 .asCrumb .asLock { margin-left: 8px; font-size: 11px; color: #8b8f99; }
 .asItem.folder .ico { filter: saturate(.8); }
+#assetPreview {
+  width: min(860px, 88vw); padding: 14px; border: 1px solid #414957;
+  border-radius: 9px; color: #e8e8e8; background: #20242c; color-scheme: dark;
+}
+#assetPreview::backdrop { background: #090d14aa; }
+#assetPreview header, #previewTabs { display: flex; gap: 10px; align-items: center; }
+#previewTitle { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#assetPreview header span { font-size: 12px; color: #a6b0c0; }
+#assetPreview button { padding: 5px 10px; margin: 0; background: #343b48; font-size: 13px; }
+#previewTabs:not(:empty) { margin-top: 10px; }
+#previewTabs [aria-pressed="true"] { background: #345580; }
+#assetPreview textarea {
+  display: block; box-sizing: border-box; width: 100%; height: min(60vh, 620px);
+  margin-top: 12px; padding: 12px; resize: none; border: 1px solid #373f4e; border-radius: 5px;
+  color: #dce5ef; background: #14171c; font: 14px/1.65 Consolas, monospace; tab-size: 4;
+}
 /* ドラッグで運んでいる先のフォルダ（タイル・木）。 */
 .asItem.dropover, .atNode.dropover {
   background: #1f3326; border-color: #5fb37a; box-shadow: inset 0 0 0 1px #5fb37a;

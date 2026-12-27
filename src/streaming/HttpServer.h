@@ -58,6 +58,9 @@ public:
     // "<prefix>/assets/tree": アセットパネルのフォルダの木（JSON。scene/AssetFolders の
     // listTree）。ブラウザは /scene の assetTreeVersion が変わったときだけ読む。
     void setAssetTreeProvider(std::function<std::string()> provider);
+    // "<prefix>/assets/preview?path=..."。閲覧できる種類とパスは提供側で制限する。
+    using AssetPreviewProvider = std::function<bool(const std::string&, std::string&)>;
+    void setAssetPreviewProvider(AssetPreviewProvider provider);
     // Served at "<prefix>/control?since=N": 制御器の記録（スコープ）の差分 JSON。
     // "<prefix>/control.csv?formula=名前": 1 つの制御器の記録を CSV で。
     // "<prefix>/control/values?formula=名前": その計算式のノードごとの今の値（JSON。ノード
@@ -133,6 +136,7 @@ private:
     std::function<std::string()> sceneProvider_;
     std::function<std::string()> sceneXmlProvider_;
     std::function<std::string()> assetTreeProvider_;
+    AssetPreviewProvider assetPreviewProvider_;
     std::function<std::string(std::uint64_t)> controlProvider_;
     std::function<std::string(const std::string&)> controlCsvProvider_;
     std::function<std::string(const std::string&)> controlValuesProvider_;

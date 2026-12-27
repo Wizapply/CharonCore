@@ -2723,7 +2723,9 @@
     } else if (r.kind === 'scene') {
       showAssetStatus('取込: シーン「' + r.name + '」（ダブルクリックで読込）');
     } else if (LIB_DIR[r.kind]) {
-      showAssetStatus('取込: グローバルの' + label + '「' + r.name + '」（ダブルクリックでこのシーンで使う）');
+      const hint = ['event', 'formula', 'nodebeam'].includes(r.kind)
+        ? 'ダブルクリックで中身を見る ／ 右クリックでこのシーンで使う' : 'ダブルクリックでこのシーンで使う';
+      showAssetStatus('取込: グローバルの' + label + '「' + r.name + '」（' + hint + '）');
     } else {
       showAssetStatus('取込: ' + label + ' ' + where);
     }
@@ -3838,11 +3840,10 @@
     // 種類ごとに組み、フォルダの見え方（assetfolders.js）がそのフォルダのぶんを並べる
     // （assets/events を開けばイベント、assets/models/v6 を開けばそこのモデル）。
     // このシーンで使っているもの（参照）は濃く、使っていないものは薄く。
-    const libTile = (attr, name, ico, kind, what) =>
-      tile(attr + '="' + ndEsc(name) + '" onclick="importLibraryAsset(\'' + what +
-           '\', this.getAttribute(\'' + attr + '\'))"',
-           'グローバル（assets/' + what + 's/' + name + '.xml）。このシーンではまだ使っていません\n' +
-           'クリック: このシーンで使う ／ 右クリック: メニュー',
+    const libTile = (attr, name, ico, kind) =>
+      tile(attr + '="' + ndEsc(name) + '" onclick="previewAsset(this)"',
+           'グローバル（このシーンではまだ使っていません）\n' +
+           'クリック: 中身を見る ／ 右クリック: このシーンで使うなど',
            ico + BADGE, ndEsc(name), kind, 'lib');
     // kinds = 名前で引く種類（フォルダの名前）ごとの「名前 → タイル」の表。フォルダの見え方は、
     // そのフォルダ（サブフォルダも）にあるファイルの名前でここから引いて並べる。
@@ -3850,12 +3851,12 @@
     let m = new Map();
     const usedEvents = new Set(events.map((e) => e.name));
     for (const e of events) if (e.file) m.set(e.name, eventTile(e));
-    for (const n of eventLibrary()) if (!usedEvents.has(n)) m.set(n, libTile('data-evlib', n, '⚡&#xFE0E;', 'event', 'event'));
+    for (const n of eventLibrary()) if (!usedEvents.has(n)) m.set(n, libTile('data-evlib', n, '⚡&#xFE0E;', 'event'));
     pieces.kinds.events = m;
     m = new Map();
     const usedFormulas = new Set(formulas.map((f) => f.name));
     for (const f of formulas) if (f.file) m.set(f.name, formulaTile(f));
-    for (const n of libFormulas) if (!usedFormulas.has(n)) m.set(n, libTile('data-flib', n, '🧮', 'formula', 'formula'));
+    for (const n of libFormulas) if (!usedFormulas.has(n)) m.set(n, libTile('data-flib', n, '🧮', 'formula'));
     pieces.kinds.formulas = m;
     m = new Map();
     const usedPrefabs = new Set(prefabs.map((p) => p.name));
@@ -4277,6 +4278,7 @@
     xrRecenter:     { icon: '🥽', label: 'XR の視点を合わせる', trigger: false, target: 'none' },
   };
   let nodeEdOpen = false;
+  let ndPreview = null;  // 未使用のファイルを表示中だけ。シーンの選択名は変えない。
   let ndGraphKey = '';   // 前回組み立てたグラフ+選択肢のキー（変化検知）
   let ndDrag = null;     // ノード移動中 {id, el, offX, offY, x, y}
   let ndWireDrag = null; // 結線中 {from, x1, y1, x2, y2}
@@ -4306,6 +4308,7 @@
   let ndKind = 'event';   // 'event' | 'formula'
   let ndFormula = '';     // いま編集している計算式の名前
   function currentFormula() {
+    if (ndPreview && ndKind === 'formula') return ndPreview.graph;
     const list = formulaAssets();
     let a = list.find((x) => x.name === ndFormula);
     if (!a && list.length) {
@@ -4538,6 +4541,7 @@
     ]);
   }
   function currentAsset() {
+    if (ndPreview && ndKind === 'event') return ndPreview.graph;
     const list = eventAssets();
     let a = list.find((x) => x.name === ndAsset);
     if (!a && list.length) {
@@ -4566,6 +4570,10 @@
   }
   function ndFillAssetSelect() {
     const sel = document.getElementById('ndAssetSel');
+    if (ndPreview) {
+      document.getElementById('ndTitle').textContent = ndPreview.path + '（読み取り専用）';
+      return;
+    }
     const ev = eventAssets(), fm = formulaAssets();
     let h = '';
     if (ev.length) {
@@ -4609,7 +4617,7 @@
     if (!clean) return;
     if (isShared && eventLibrary().includes(clean)) {
       await uiAlert('ライブラリに「' + clean + '」があります。読み込むならアセットパネルの' +
-                    'そのタイルをダブルクリックしてください。');
+                    'そのタイルを右クリックして「このシーンで使う」を選んでください。');
       return;
     }
     ndAsset = clean;   // 作られたら次のポーリングでこれが選ばれる
@@ -4846,7 +4854,7 @@
                                          NODE_MENU_ACTIONS.map(item));
   }
 
-  function openNodeEditor() { nodeEdOpen = true; renderNodeEditor(true); }
+  function openNodeEditor() { nodeEdOpen = true; renderNodeEditor(true); ndFitView(); }
 
   // ---- 計算式のノードの値（シミュレート中、ノードエディタで開いている式だけ）--------
   // サーバーの /control/values が返す {ノード id: 値} を各ノードの見出しの札に出す。頼んでいる
@@ -4864,7 +4872,7 @@
   }
   async function fUpdateValues() {
     if (fValuesBusy) return;
-    const live = nodeEdOpen && ndKind === 'formula' && ndFormula && sceneData &&
+    const live = nodeEdOpen && !ndPreview && ndKind === 'formula' && ndFormula && sceneData &&
                  sceneData.mode === 'simulate';
     if (!live) { fClearValues(); return; }
     const running = ((sceneData.control || {}).controllers || []).some((c) => c.formula === ndFormula);
@@ -4874,7 +4882,7 @@
       const r = await fetch('control/values?formula=' + encodeURIComponent(ndFormula));
       if (!r.ok) return;
       const j = await r.json();
-      if (j.formula !== ndFormula) return;
+      if (ndPreview || j.formula !== ndFormula) return;
       const vals = j.values || {};
       document.querySelectorAll('#ndNodes .ndNode.fml[data-id]').forEach((el) => {
         const num = +el.dataset.id;
@@ -4899,8 +4907,17 @@
     }
   }
   setInterval(fUpdateValues, 250);
-  function closeNodeEditor() { nodeEdOpen = false; renderNodeEditor(); renderEditor(); }
+  function closeNodeEditor() {
+    if (ndPreview) {
+      ndKind = ndPreview.previousKind;
+      ndPreview = null;
+    }
+    nodeEdOpen = false;
+    renderNodeEditor();
+    renderEditor();
+  }
   function toggleNodeEditor() {
+    if (nodeEdOpen) { closeNodeEditor(); return; }
     nodeEdOpen = !nodeEdOpen;
     renderNodeEditor(true);
     renderEditor();
@@ -5187,7 +5204,7 @@
             '" style="left:' + n.x + 'px;top:' + n.y + 'px">';
     h += '<div class="ndTitleRow" data-drag="' + n.id + '" title="' +
          ndEsc(title) + (sub ? '（' + ndEsc(sub) + '）' : '') + (note ? '&#10;' + ndEsc(note) : '') +
-         '&#10;ドラッグで移動（' + n.type + ' #' + n.id + (n.line ? '、数式の ' + n.line + ' 行目' : '') + '）">' +
+         '&#10;ダブルクリックで中身を見る ／ ドラッグで移動（' + n.type + ' #' + n.id + (n.line ? '、数式の ' + n.line + ' 行目' : '') + '）">' +
          '<span class="ndName">' + ndEsc(title) +
          (sub ? ' <small>' + ndEsc(sub) + '</small>' : '') + '</span>' +
          '<span class="ndDel" title="ノードを削除" onclick="ndRemoveNode(' + n.id +
@@ -5241,6 +5258,11 @@
   // 線が描かれなかった（数式から起こした大きな計算式で起きた）。
   const ND_MIN_W = 2000, ND_MIN_H = 1400;
   function ndFitCanvas(nodes) {
+    if (ndPreview) {
+      for (const el of document.querySelectorAll('#ndNodes .ndBody:not(.fvOpen), #ndNodes .ndDel')) {
+        el.inert = true;
+      }
+    }
     let w = ND_MIN_W, h = ND_MIN_H;
     for (const n of nodes || []) {
       w = Math.max(w, (n.x || 0) + NODE_W + 400);
@@ -5468,7 +5490,7 @@
       ? '<span class="ndFire" title="発火回数">⚡' + n.fired + '</span>' : '';
     let h = '<div class="ndNode ' + (def.trigger ? 'trig' : 'act') +
             '" data-id="' + n.id + '" style="left:' + n.x + 'px;top:' + n.y + 'px">';
-    h += '<div class="ndTitleRow" data-drag="' + n.id + '" title="ドラッグで移動">' +
+    h += '<div class="ndTitleRow" data-drag="' + n.id + '" title="ダブルクリックで中身を見る ／ ドラッグで移動">' +
          '<span>' + def.icon + '</span><span class="ndName">' + def.label + '</span>' +
          fired +
          '<span class="ndDel" title="ノードを削除" onclick="ndRemoveNode(' +
@@ -5764,9 +5786,11 @@
     // サーバー側でもエディタカメラ限定で弾かれる。
     const show = nodeEdOpen && !!sceneData && isEditorCam() && owner;
     panel.hidden = !show;
+    panel.classList.toggle('preview', !!ndPreview);
     if (!show) { ndGraphKey = ''; return; }
     if (ndKind === 'formula') { renderFormulaEditor(force); return; }
 
+    fvRenderCrumbs();
     const g = currentGraph();
     // グラフか選択肢（名前・数）が変わったときだけ組み直す。操作中
     // （ドラッグ / ノード内の入力にフォーカス）は据え置き - キーを更新しない
@@ -5862,14 +5886,19 @@
     // 中ボタンの既定の動き（Windows の自動スクロール・Linux の貼り付け）を止める。
     canvas.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
     canvas.addEventListener('auxclick', (e) => { if (e.button === 1) e.preventDefault(); });
-    // 何もない所のダブルクリック = 全体を表示。
+    // 関数の箱は formulaview.js で開く。入力欄のダブルクリックは文字選択に残す。
     canvas.addEventListener('dblclick', (e) => {
-      if (e.target.closest && e.target.closest('.ndNode, path.wireHit')) return;
+      if (e.target.closest('input, textarea, select, button, .ndDel, .ndPort, path.wireHit, [data-fvgroup], .fvPin')) return;
+      const node = e.target.closest('.ndNode');
+      if (node) {
+        previewGraphNode(node);
+        return;
+      }
       ndFitView();
     });
 
     nodesEl.addEventListener('pointerdown', (e) => {
-      if (!owner) return;
+      if (!owner || ndPreview) return;
       if (e.button !== 0) return;   // ノードの移動・線を引くのは左ボタンだけ（中ボタンは移動）
       const fout = e.target.closest('[data-fout]');
       // 階層で見せている計算式（テキストが正）は線を引いて直さない（📝 数式で直す）。
@@ -5908,14 +5937,18 @@
         const el = head.closest('.ndNode');
         const p = canvasPos(e);
         ndDrag = { id: parseInt(head.dataset.drag, 10), el: el,
+                   startX: e.clientX, startY: e.clientY,
                    offX: p.x - parseFloat(el.style.left),
                    offY: p.y - parseFloat(el.style.top) };
-        nodesEl.setPointerCapture(e.pointerId);
+        // 見出しをダブルクリックしたときの送信先をノード内に保つ。
+        head.setPointerCapture(e.pointerId);
         e.preventDefault();
       }
     });
     nodesEl.addEventListener('pointermove', (e) => {
       if (ndDrag) {
+        // ダブルクリック中のわずかな揺れで位置編集を送らない。
+        if (ndDrag.x === undefined && Math.hypot(e.clientX - ndDrag.startX, e.clientY - ndDrag.startY) < 3) return;
         const p = canvasPos(e);
         ndDrag.x = Math.max(0, Math.round(p.x - ndDrag.offX));
         ndDrag.y = Math.max(0, Math.round(p.y - ndDrag.offY));
@@ -5944,9 +5977,9 @@
             send('edit.node.set',
                  ndArgs({ id: ndDrag.id, x: ndDrag.x, y: ndDrag.y }));
           }
+          ndGraphKey = '';  // 移動したときだけ次のポーリングで描き直す
         }
         ndDrag = null;
-        ndGraphKey = '';  // 次のポーリングでサーバーの答え合わせ
         return;
       }
       if (ndWireDrag && ndWireDrag.kind === 'formula') {
@@ -6016,6 +6049,7 @@
     // 作成 / 削除、ノードの上ならそのノードの削除。ブラウザ既定のメニューは
     // 出さない（キャンバスは作業面なので、こちらのメニューが要る）。
     canvas.addEventListener('contextmenu', (e) => {
+      if (ndPreview) { e.preventDefault(); return; }
       if (!owner) return;
       const nodeEl = e.target.closest ? e.target.closest('.ndNode') : null;
       if (nodeEl) {

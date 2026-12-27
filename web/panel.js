@@ -53,7 +53,11 @@
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
-  body { margin: 0; background: #14171c; color: #d7dce4; font: 13px system-ui, sans-serif; }
+  body { margin: 0; background: #14171c; color: #d7dce4; font: 13px system-ui, sans-serif;
+         -webkit-user-select: none; user-select: none; }
+  input, textarea, [contenteditable]:not([contenteditable="false"]) {
+    -webkit-user-select: text; user-select: text;
+  }
   header { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center;
            gap: 6px 10px;
            padding: 8px 12px; background: #1c2027; border-bottom: 1px solid #2c323c; }

@@ -45,6 +45,7 @@
 #include "streaming/AudioPlayer.h"
 #include "document/AudioTypes.h"
 #include "document/EditorTypes.h"
+#include "document/SceneDocument.h"
 #include "core/PortScan.h"
 #include "components/PhysicsControlComponent.h"
 #include "components/StreamControlComponent.h"
@@ -1019,6 +1020,30 @@ int run(int argc, char** argv) {
             // シーン文書そのもの（保存されるのと同じ XML）。ブラウザの
             // アセットパネルの「📄 XML」から開く。
             ep->http->setSceneXmlProvider([&scene] { return scene.documentXml(); });
+            ep->http->setAssetPreviewProvider([&scene, camIndex](const std::string& path, std::string& reply) {
+                namespace ed = wizengine::editor;
+                std::string text, error, kind;
+                if (!scene.editorEnabled() || camIndex != scene.editorCamera() ||
+                    !wizengine::assetfolders::readPreview(path, kind, text)) return false;
+                // シーンに登録せず、通常の読み込みと同じノード・配線・関数の階層を返す。
+                nlohmann::json j;
+                j["kind"] = kind;
+                if (kind == "event") {
+                    ed::EventAssetDesc event;
+                    if (ed::parseEventAssetXml(text, event, error)) {
+                        j["graph"] = ed::toJson(event);
+                    }
+                } else if (kind == "formula") {
+                    wizengine::formula::FormulaGraphDesc formula;
+                    if (ed::parseFormulaLibraryXml(text, formula, error)) {
+                        j["graph"] = ed::toJson(formula);
+                        j["graph"]["fromText"] = !formula.source.empty();
+                    }
+                }
+                j["text"] = std::move(text);
+                reply = wizengine::jsonDumpLenient(j);
+                return true;
+            });
             // アセットパネルのフォルダの木（assets/ の本物のフォルダ。HTTP のスレッドで読む）。
             ep->http->setAssetTreeProvider([&scene] {
                 bool truncated = false;

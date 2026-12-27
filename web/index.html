@@ -2117,6 +2117,7 @@
       <div class="ndWin">
       <div class="ndHead">
         <span class="ndTitle" id="ndTitle">⚡&#xFE0E; イベント設計</span>
+        <button id="ndSource" onclick="showPreviewSource()">ソースを見る</button>
         <!-- どのイベントアセットを編集しているか。ノードはアセットの中に
              属するので、まずここで選ぶ（アセットパネルの ⚡ タイルを
              クリックしても切り替わる）。 -->
@@ -2401,11 +2402,21 @@
     </div>
   </aside>
 </div>
+<dialog id="assetPreview" aria-labelledby="previewTitle">
+  <header>
+    <strong id="previewTitle"></strong>
+    <span>読み取り専用</span>
+    <button type="button" onclick="this.closest('dialog').close()">閉じる</button>
+  </header>
+  <div id="previewTabs"></div>
+  <textarea readonly spellcheck="false" wrap="off" aria-label="プレビュー"></textarea>
+</dialog>
 <script src="dialog.js"></script>
 <script src="app.js"></script>
 <script src="formulaview.js"></script>
 <script src="nodebeam.js"></script>
 <script src="assetfolders.js"></script>
+<script src="assetpreview.js"></script>
 <script src="ui.js"></script>
 <script src="ui-inspector.js"></script>
 <script src="terrain.js"></script>

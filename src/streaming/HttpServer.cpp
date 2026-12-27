@@ -265,6 +265,22 @@ void HttpServer::registerRoutes(httplib::Server& srv,
         res.set_content(provider(), "application/json");
     });
 
+    srv.Get(prefix + "/assets/preview", [this](const httplib::Request& req, httplib::Response& res) {
+        AssetPreviewProvider provider;
+        {
+            std::lock_guard<std::mutex> lock(offerMutex_);
+            provider = assetPreviewProvider_;
+        }
+        std::string text;
+        if (!provider || !provider(req.get_param_value("path"), text)) {
+            res.status = 404;
+            return;
+        }
+        res.set_header("Cache-Control", "no-store");
+        res.set_header("X-Content-Type-Options", "nosniff");
+        res.set_content(text, "application/json");
+    });
+
     // シーン文書（XML）。保存ファイルと同じ中身を、保存せずに読む口。
     srv.Get(prefix + "/scene.xml", [this](const httplib::Request&,
                                           httplib::Response& res) {
@@ -545,6 +561,11 @@ void HttpServer::setSceneProvider(std::function<std::string()> provider) {
 void HttpServer::setAssetTreeProvider(std::function<std::string()> provider) {
     std::lock_guard<std::mutex> lock(offerMutex_);
     assetTreeProvider_ = std::move(provider);
+}
+
+void HttpServer::setAssetPreviewProvider(AssetPreviewProvider provider) {
+    std::lock_guard<std::mutex> lock(offerMutex_);
+    assetPreviewProvider_ = std::move(provider);
 }
 
 void HttpServer::setSceneXmlProvider(std::function<std::string()> provider) {
