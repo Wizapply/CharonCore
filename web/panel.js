@@ -4,9 +4,9 @@
 // （文書の <control><chart>）を並べる。制御器の操作の口はここと 🧮 タイルの
 // 右クリックだけ（World タブにあった「制御器」節は廃止）。
 //
-// 窓の見出しの ▶ Play / ⏸ Pause / ■ 停止 / ⟲ Reset と速さで、シミュレーションを回す・
-// 止める・始め直す・スローにする（Play はエディタならシミュレートを始め、一時停止中なら
-// 再開する。■ 停止 = エディタへ戻る、はエディタのある起動だけ）。一時停止と速さは
+// 窓の見出しの ▶ プレイ / ⏸ ポーズ / ■ ストップ / ⟲ リセット と速さで、シミュレーションを回す・
+// 止める・始め直す・スローにする（プレイはエディタならシミュレートを始め、一時停止中なら
+// 再開する。■ ストップ = エディタへ戻る、はエディタのある起動だけ）。一時停止と速さは
 // /stats の paused / timeScale を窓が自分で読む。
 //
 // **単独のページとしても開ける**（panel.html + panel-host.js。Window モードの
@@ -196,10 +196,10 @@
   <span class="ttl">🎛 制御盤</span><span class="scn" id="scn"></span>
   <span class="state" id="state"></span><span class="sp"></span>
   <span class="grp">
-    <button id="bPlay" class="play" title="シミュレートを始める / 一時停止から再開する">▶ Play</button>
-    <button id="bPause" title="一時停止する（時間を止める）">⏸ Pause</button>
-    <button id="bStop" title="エディタへ戻る（止めて置いた姿勢へ）">■ 停止</button>
-    <button id="bReset" title="置いた姿勢から始め直す">⟲ Reset</button>
+    <button id="bPlay" class="play" title="シミュレートを始める / 一時停止から再開する">▶ プレイ</button>
+    <button id="bPause" title="一時停止する（時間を止める）">⏸ ポーズ</button>
+    <button id="bStop" title="エディタへ戻る（止めて置いた姿勢へ）">■ ストップ</button>
+    <button id="bReset" title="置いた姿勢から始め直す">⟲ リセット</button>
   </span>
   <label class="spd" title="時間の速さ（スローモーション。物理の結果は速さによらず同じ）">速さ
     <select id="speed"></select></label>
@@ -394,7 +394,7 @@
     return col < 0 ? null : st.rows[st.rows.length - 1][col + 1];
   }
 
-  // ---- 再生の操作（▶ Play / ⏸ Pause）--------------------------------------------
+  // ---- 再生の操作（▶ プレイ / ⏸ ポーズ）--------------------------------------------
   // サーバーの pause は「切り替え」なので、今の状態（/stats の paused）を見てから送る。
   // 押した直後は手元の写しも書き換える（次の /stats を待たずにボタンが変わる）。
   function panelSim() { return !!sceneData && sceneData.mode === 'simulate'; }
@@ -433,7 +433,7 @@
     const paused = sim && panelPaused();
     const scale = (panel.stats && panel.stats.timeScale) || 1;
     const turbo = !!(panel.stats && (panel.stats.turbo || panel.stats.runUntil >= 0));
-    // エディタの無い起動（Window モード）は ■ 停止（エディタへ戻る）を出さない。
+    // エディタの無い起動（Window モード）は ■ ストップ（エディタへ戻る）を出さない。
     const hasEditor = !sceneData || sceneData.editorEnabled !== false;
     d.getElementById('scn').textContent = (sceneData && sceneData.sceneFile) || '(無題のシーン)';
     const st = d.getElementById('state');

@@ -68,15 +68,13 @@
   }
   setControlsEnabled(false);
 
-  // The button always names the action it will perform: "Pause" while the
-  // sim runs, "Play" while it is paused. Clicking flips the label at once
-  // (the server round-trip is invisible), and the 500 ms stats poll then
-  // keeps it truthful - e.g. when someone on another camera page pauses.
+  // クリック直後に表示を切り替え、他のカメラからの操作も統計の更新時に反映する。
+  let playPaused = false;
   function setPlayLabel(paused) {
+    playPaused = !!paused;
     const b = document.getElementById('btnPlay');
-    // \ufe0e forces text (not emoji) presentation: the emoji font has
-    // taller glyph metrics and made the button grow on "Pause".
-    b.textContent = paused ? '\u25b6\ufe0e Play' : '\u23f8\ufe0e Pause';
+    // ボタンの高さが変わらないように \ufe0e で記号をテキスト表示にする。
+    b.textContent = playPaused ? '\u25b6\ufe0e プレイ' : '\u23f8\ufe0e ポーズ';
   }
   // ---- 時間の速さ（スローモーション）-------------------------------------
   // サーバーは 0.01〜64 の任意の値を受ける（timescale {scale}。1 より大きい = 速送り。
@@ -133,8 +131,7 @@
   }
   function togglePause() {
     send('pause');
-    setPlayLabel(document.getElementById('btnPlay')
-                     .textContent.indexOf('Play') >= 0 ? false : true);
+    setPlayLabel(!playPaused);
   }
   // ---- Stream format (resolution / fps / bitrate) --------------------------
   // The server stores the requested format and applies it to the NEXT WebRTC

@@ -39,10 +39,10 @@
 
     <div id="paneScene" class="sbPane">
     <div class="sbRow playRow">
-      <button id="btnPlay" class="wide" onclick="togglePause()">⏸&#xFE0E; Pause</button>
-      <button class="wide" onclick="send('reset')">⟲ Reset</button>
+      <button id="btnPlay" class="wide" onclick="togglePause()">⏸&#xFE0E; ポーズ</button>
+      <button class="wide" onclick="send('reset')">⟲ リセット</button>
     </div>
-    <div id="simTime" title="Simulated time (resets with ⟲)">t = 0.00 s</div>
+    <div id="simTime" title="シミュレーション時間（⟲ リセットで 0 に戻る）">t = 0.00 s</div>
     <!-- 時間の速さ（スローモーション）。実時間 1x から 0.01x まで。Play / Reset と
          同じくシミュレート中だけ出る（app.js の renderEditor）。どのカメラの
          ページからでも変えられる（Pause と同じ = シーンの書き換えではない）。
