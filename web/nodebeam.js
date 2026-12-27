@@ -316,7 +316,7 @@ function nodeBeamTiles(tile, BADGE) {
     'ノード＆ビーム構造（ノード ' + a.nodes + '・ビーム ' + a.beams + (a.wheels ? '・車輪 ' + a.wheels : '') + '）' +
     (a.file ? '\nグローバル（' + a.file + '）' : '') +
     '\nクリック: 中身を見る ／ 右クリック: カメラ正面に置くなど',
-    '🕸' + (a.file ? BADGE : ''), ndEsc(a.name), 'nodebeam');
+    '🕸' + (a.file ? BADGE : ''), ndEsc(a.name), 'nodebeam', '', a.file ? 'global' : 'local');
   // byName = グローバルのタイルを名前で引く表（アセットパネルのフォルダの見え方が使う）。
   let local = '', global = '';
   const byName = new Map();
@@ -330,7 +330,7 @@ function nodeBeamTiles(tile, BADGE) {
     const t = tile('data-nblib="' + ndEsc(n) + '" onclick="previewAsset(this)"',
       'グローバル（assets/nodebeams/ の ' + n + '.xml）。このシーンではまだ使っていません\n' +
       'クリック: 中身を見る ／ 右クリック: カメラ正面に置くなど',
-      '🕸' + BADGE, ndEsc(n), 'nodebeam', 'lib');
+      '🕸' + BADGE, ndEsc(n), 'nodebeam', 'lib', 'global');
     global += t;
     byName.set(n, t);
   }
@@ -348,7 +348,9 @@ async function placeLibraryNodeBeam(name) {
 async function newNodeBeamAsset() {
   const name = await uiPrompt('新しい（空の）ノード＆ビーム構造の名前（英数字と _ -）', 'structure',
                               { title: 'ノード＆ビーム構造' });
-  if (name) send('edit.nodebeam.add', { name: name });
+  if (!validNewAssetName(name)) return;
+  watchNewAsset('nodebeam', name);
+  send('edit.nodebeam.add', { name });
 }
 function nodeBeamTileMenuItems(tileEl, sel) {
   const libName = tileEl.dataset.nblib;

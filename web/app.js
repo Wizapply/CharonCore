@@ -1104,12 +1104,14 @@
   function makeSplitter(el, opts) {
     let start = 0, startSize = 0;
     el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
       e.preventDefault();
       el.setPointerCapture(e.pointerId);
       el.classList.add('dragging');
       document.body.classList.add(opts.vertical ? 'resizing-col' : 'resizing-row');
       start = opts.vertical ? e.clientX : e.clientY;
-      startSize = readSize(opts.varName, opts.fallback);
+      // 画面幅で制限されているときも、現在見えている境界から動かす。
+      startSize = opts.currentSize ? opts.currentSize() : readSize(opts.varName, opts.fallback);
     });
     el.addEventListener('pointermove', (e) => {
       if (!el.hasPointerCapture(e.pointerId)) return;
@@ -1143,6 +1145,18 @@
     vertical: true, varName: '--sb-width', fallback: 250,
     min: SB_MIN, max: () => Math.min(SB_MAX, window.innerWidth - 240)
   });
+  {
+    const tree = document.getElementById('assetTree');
+    makeSplitter(document.getElementById('assetTreeResize'), {
+      vertical: true, varName: '--asset-tree-width', fallback: 174, min: 100,
+      currentSize: () => tree.getBoundingClientRect().width,
+      // 復元時はパネルが非表示。表示中は右にタイルとつまみの分を確保する。
+      max: () => {
+        const width = tree.parentElement.clientWidth;
+        return width ? Math.max(100, width - 124) : Infinity;
+      }
+    });
+  }
   // One splitter per section: dragging a grip resizes the section directly
   // above it. The sections below simply move, and the last one takes whatever
   // room is left, so no drag can push content out of the panel.
@@ -1970,6 +1984,13 @@
   const ASSET_NAME_MAX = 64;
   function cleanAssetName(s) {
     return String(s).replace(/[^A-Za-z0-9_-]/g, '').slice(0, ASSET_NAME_MAX);
+  }
+  // 新規作成時に入力名を黙って削ったり、空になったまま終了したりしない。
+  function validNewAssetName(name, win = window) {
+    if (name === null) return false;
+    if (name && name === cleanAssetName(name)) return true;
+    uiAlert('名前は半角英数字と _ - を使って1～' + ASSET_NAME_MAX + '文字で入力してください。', {win});
+    return false;
   }
 
   // モードが変わるなら筆はすぐ下ろす（次のポーリングで mode が変わるまで
@@ -3711,6 +3732,7 @@
       return;
     }
     if (terrainRenameActive()) return;  // テレインの名前を打っている間は組み直さない
+    const created = revealNewAsset();
 
     const files = sceneData.files || [];
     const meshes = sceneData.meshes || [];
@@ -3727,13 +3749,16 @@
     // タイルを選んで強調するだけ（パネルの上で何気なく押して物が増えないように）。
     // 呼び手は従来どおり onclick= で書き、ここで ondblclick= に直す（説明の
     // 「クリック」も「ダブルクリック」に。右クリックはそのまま）。
-    const tile = (attrs, title, ico, name, kind, cls) =>
+    const tile = (attrs, title, ico, name, kind, cls, scope) =>
       '<div class="asItem' + (cls ? ' ' + cls : '') + '" ' +
+      (scope ? 'data-scope="' + scope + '" ' : '') +
       attrs.replace(/\bonclick=/g, 'ondblclick=') + ' title="' +
       ndEsc(title.replace(/(.?)クリック/g, (m, pre) =>
         (pre === '右' || pre === 'ル') ? m : pre + 'ダブルクリック')) +
       '"><span class="ico">' + ico + '</span><span class="name">' +
-      name + '</span><span class="kind">' + kind + '</span></div>';
+      name + '</span><span class="kind">' + kind + '</span>' +
+      (scope ? '<span class="asScope">' + (scope === 'local' ? 'ローカル' : 'グローバル') + '</span>' : '') +
+      '</div>';
     const uiTiles = uiAssetTiles(tile, BADGE);  // 宣言した UI と共用 UI（ui.js）
     const nbTiles = nodeBeamTiles(tile, BADGE);  // ノード＆ビーム構造（nodebeam.js）
     const key = files.join('|') + '@' + (sceneData.sceneFile || '') + '#' +
@@ -3797,7 +3822,7 @@
       local += tile('onclick="addMeshAsset(' + i + ')"',
                     'クリックでカメラ正面に配置（' + m.file + '）' +
                     (splat ? '\nガウシアンスプラッティング: 固定・当たり判定なしで置きます' : ''),
-                    splat ? '💠' : '🧊', ndEsc(m.name), 'mesh');
+                    splat ? '💠' : '🧊', ndEsc(m.name), 'mesh', '', 'local');
     });
     // イベントアセット（ノードで組むスクリプト）。クリックでノードエディタ、
     // 右クリックで付ける・グローバルにする・削除。
@@ -3810,7 +3835,7 @@
                   (e.dirty ? '・未保存（シーンの保存で書きます）' : '') : '') +
         ' ／ 右クリック: メニュー',
         '⚡&#xFE0E;' + (global ? BADGE : ''), ndEsc(e.name) + (e.dirty ? ' *' : ''),
-        'event', cur ? 'sel' : '');
+        'event', cur ? 'sel' : '', global ? 'global' : 'local');
     };
     const formulaTile = (f) => {
       const cur = ndKind === 'formula' && f.name === ndFormula;
@@ -3821,20 +3846,24 @@
         ' ／ 右クリック: メニュー',
         '🧮' + (global ? BADGE : ''), ndEsc(f.name),
         typeof isControllerFormula === 'function' && isControllerFormula(f.name)
-          ? 'control' : 'formula', cur ? 'sel' : '');
+          ? 'control' : 'formula', cur ? 'sel' : '', global ? 'global' : 'local');
     };
     const prefabTile = (p) => {
       const global = !!p.file;
       return tile('data-prefab="' + p.name + '" onclick="attachPrefabTile(this.dataset.prefab)"',
         p.parts + ' 部品' + (global ? '\nグローバル（' + p.file + '）' : '') +
         '\nクリック: 選択オブジェクトに付ける（未選択ならカメラ正面に置く） ／ 右クリック: メニュー',
-        '🧩' + (global ? BADGE : ''), ndEsc(p.name), 'prefab');
+        '🧩' + (global ? BADGE : ''), ndEsc(p.name), 'prefab', '', global ? 'global' : 'local');
     };
-    for (const e of events) if (!e.file) local += eventTile(e);
-    for (const f of formulas) if (!f.file) local += formulaTile(f);
-    for (const p of prefabs) if (!p.file) local += prefabTile(p);
-    local += nbTiles.local;
-    local += uiTiles.local;
+    // 同じタイルを「このシーン」と種類別の一覧で使う。ファイルと同名でも別々に表示する。
+    const localByKind = {
+      events: events.filter((a) => !a.file).map(eventTile).join(''),
+      formulas: formulas.filter((a) => !a.file).map(formulaTile).join(''),
+      prefabs: prefabs.filter((a) => !a.file).map(prefabTile).join(''),
+      nodebeams: nbTiles.local,
+      ui: uiTiles.local,
+    };
+    local += Object.values(localByKind).join('');
 
     // ---- 🌐 グローバル（全シーン共通 = assets/ のファイル）--------------------------
     // 種類ごとに組み、フォルダの見え方（assetfolders.js）がそのフォルダのぶんを並べる
@@ -3844,10 +3873,10 @@
       tile(attr + '="' + ndEsc(name) + '" onclick="previewAsset(this)"',
            'グローバル（このシーンではまだ使っていません）\n' +
            'クリック: 中身を見る ／ 右クリック: このシーンで使うなど',
-           ico + BADGE, ndEsc(name), kind, 'lib');
+           ico + BADGE, ndEsc(name), kind, 'lib', 'global');
     // kinds = 名前で引く種類（フォルダの名前）ごとの「名前 → タイル」の表。フォルダの見え方は、
     // そのフォルダ（サブフォルダも）にあるファイルの名前でここから引いて並べる。
-    const pieces = { create: create, local: local, tile: tile, kinds: {} };
+    const pieces = { create, local, localByKind, tile, kinds: {} };
     let m = new Map();
     const usedEvents = new Set(events.map((e) => e.name));
     for (const e of events) if (e.file) m.set(e.name, eventTile(e));
@@ -3868,7 +3897,7 @@
       m.set(n, tile('data-plib="' + ndEsc(n) + '" onclick="useLibraryPrefab(this.dataset.plib)"',
         'グローバル（assets/prefabs/ の ' + n + '.xml）。このシーンではまだ使っていません\n' +
         'クリック: このシーンで使い、選択オブジェクトに付ける（未選択ならカメラ正面に置く） ／ 右クリック: メニュー',
-        '🧩' + BADGE, ndEsc(n), 'prefab', 'lib'));
+        '🧩' + BADGE, ndEsc(n), 'prefab', 'lib', 'global'));
     }
     pieces.kinds.prefabs = m;
     pieces.kinds.nodebeams = nbTiles.byName;
@@ -3897,12 +3926,13 @@
                   '\nクリック: ' + (used ? 'カメラ正面に配置' : 'このシーンに宣言してカメラ正面に配置') +
                   (splat ? '\nガウシアンスプラッティング: 固定・当たり判定なしで置きます' : '') +
                   '\nドラッグ: 別のフォルダへ移す',
-                  (splat ? '💠' : '🧊') + BADGE, ndEsc(base), 'model', used ? '' : 'lib');
+                  (splat ? '💠' : '🧊') + BADGE, ndEsc(base), 'model', used ? '' : 'lib', 'global');
     };
 
     // 左のフォルダの木と、右の中身（今のフォルダのぶん）は assetfolders.js が組む。
     const html = assetFolderHtml(pieces);
     document.getElementById('assetList').innerHTML = html;
+    if (created) highlightNewAsset(created);
   }
   // プレハブのタイルのダブルクリック: 選択中のオブジェクトがあればそれに付ける（右クリックの
   // 「＋ 選択オブジェクトに付ける」と同じ edit.prefab.attach）、無ければプレハブだけの物
@@ -4337,13 +4367,12 @@
     const W = host && host.document ? host : window;
     const name = await uiPrompt('新しい計算式の名前（英数字と _ -）', 'formula',
                                 { title: '新しい計算式', win: W });
-    if (name === null) return;
-    const clean = cleanAssetName(name);
-    if (!clean) return;
+    if (!validNewAssetName(name, W)) return;
+    if (W === window) watchNewAsset('formula', name);
     ndKind = 'formula';
-    ndFormula = clean;
+    ndFormula = name;
     ndGraphKey = '';
-    send('edit.formula.add', { name: clean, template: 'empty' });
+    send('edit.formula.add', { name, template: 'empty' });
   }
   async function removeFormulaAsset(name) {
     const target = name || ndFormula;
@@ -4360,10 +4389,9 @@
   async function newPrefabAsset() {
     const name = await uiPrompt('新しいプレハブの名前（英数字と _ -）', 'prefab',
                                 { title: '新しいプレハブ' });
-    if (name === null) return;
-    const clean = cleanAssetName(name);
-    if (!clean) return;
-    send('edit.prefab.add', { name: clean });
+    if (!validNewAssetName(name)) return;
+    watchNewAsset('prefab', name);
+    send('edit.prefab.add', { name });
   }
   // ---- ソフトボディ（Inspector の節）----------------------------------------
   // 設定は edit.set の "soft" キー 1 個にまとめて送る（部分更新なので、触った
@@ -4612,17 +4640,16 @@
     const isShared = shared !== false;
     const name = await uiPrompt((isShared ? '新しい共通イベント' : '新しいイベント（このシーン専用）') +
                                 'の名前（英数字と _ -）', 'event', { title: '新しいイベント' });
-    if (name === null) return;
-    const clean = cleanAssetName(name);
-    if (!clean) return;
-    if (isShared && eventLibrary().includes(clean)) {
-      await uiAlert('ライブラリに「' + clean + '」があります。読み込むならアセットパネルの' +
+    if (!validNewAssetName(name)) return;
+    if (isShared && eventLibrary().includes(name)) {
+      await uiAlert('ライブラリに「' + name + '」があります。読み込むならアセットパネルの' +
                     'そのタイルを右クリックして「このシーンで使う」を選んでください。');
       return;
     }
-    ndAsset = clean;   // 作られたら次のポーリングでこれが選ばれる
+    watchNewAsset('event', name);
+    ndAsset = name;   // 作られたら次のポーリングでこれが選ばれる
     ndGraphKey = '';
-    send('edit.event.add', { name: clean, shared: isShared });
+    send('edit.event.add', { name, shared: isShared });
   }
   // イベントライブラリ（共通化したイベント）の一覧。
   function eventLibrary() {
