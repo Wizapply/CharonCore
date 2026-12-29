@@ -122,7 +122,7 @@ OpenXR の HMD（`server.mode="xr"`、下の「OpenXR モード」の項）が�
     空間 × OpenXR の目。**HMD の視線をリグの頭へ**（`xrSetHead`）= 「頭の向きに進む」と
     ミラーの窓が HMD に付いていく。コントローラ（アクションセット `locomotion`: 左スティック
     = 歩く、右スティック X = 回る / Y = 上下（fly）、左スティック押し込み = 走る。
-    Oculus Touch・Valve Index・WMR・Vive のバインディング、デッドゾーン 0.15）は
+    Oculus Touch・Valve Index・WMR・Vive・Pico 4・Steam Frame のバインディング、デッドゾーン 0.15）は
     触っている間だけ `xrSetInput`（離した瞬間に 0 を 1 回 = 窓のキーを潰さない）。
   * **位置合わせ（シーンが頼んだとき）**: STAGE 空間の原点はプレイエリアの中心なので、座った場所が
     中心から離れているぶん視点がリグの足元からずれる（Quest 3 の実機で地震の椅子の視点が
@@ -177,7 +177,7 @@ OpenXR の HMD（`server.mode="xr"`、下の「OpenXR モード」の項）が�
 - **手（Phase 3。OpenXR モードの HMD だけ。`scene/SceneXrHands.cpp` + `xr/XrHand.h`）**:
   コントローラの**握りボタン（squeeze）で掴み**、**トリガーでテレポート**する。
   * **OpenXR の入力**（`OpenXrSession`）: アクションセット `locomotion` に、左右の subaction を
-    持つ `grab`（squeeze。Touch / Index は squeeze/value = ランタイムのしきい値、WMR / Vive は
+    持つ `grab`（squeeze。Touch / Index は squeeze/value = ランタイムのしきい値、WMR / Vive / Steam Frame は
     squeeze/click）・`teleport`（trigger）・`grip_pose` / `aim_pose`（手の姿勢と指す向き）を
     足した。姿勢は目と同じ表示時刻に `xrLocateSpace`（握りは速度と角速度も）で測る
     （`Session::hands` → `HandPose`、空間の座標）。main がリグの置き場所（`xrStage`）で
@@ -216,8 +216,8 @@ OpenXR の HMD（`server.mode="xr"`、下の「OpenXR モード」の項）が�
   * **確認**: Windows で Release ビルドが通るところまで。**HMD での実機確認は未**（握り /
     トリガーのバインディング、手の向き = grip / aim の -Z、掴み心地の利得、投げ、テレポート）。
 - **コントローラの本物のモデル**（`openxr/OpenXrRenderModels.{h,cpp}` + `app/XrControllerModels.{h,cpp}`）:
-  3D を作らず、**ランタイムが拡張で渡すデバイス本物の glTF（GLB）**を手に描く。拡張はランタイムが
-  持つ最初の 1 つだけを有効にする（`RenderModels::chooseExtensions`、起動ログの
+  **ランタイムが拡張で渡すデバイス本物の glTF（GLB）**を手に描く。
+  拡張はランタイムが持つ最初の 1 つだけを有効にする（`RenderModels::chooseExtensions`、起動ログの
   `controller model extensions offered by the runtime:` に出ている物の一覧）:
   ①**XR_EXT_interaction_render_model**（+ XR_EXT_render_model + XR_EXT_uuid。Khronos 共通。SteamVR が
   出しているのを確認）= 最初の xrSyncActions の後とモデルが入れ替わったイベントで ID を数え上げ、ID ごとに
@@ -225,14 +225,24 @@ OpenXR の HMD（`server.mode="xr"`、下の「OpenXR モード」の項）が�
   置き場所はモデルの空間（原点 = glTF の原点）を目と同じ表示時刻で測り、追えていなければ描かない。
   どの手かは `xrGetRenderModelPoseTopLevelUserPathEXT`（毎フレーム）。ボタン・トリガー・スティックの
   ノードは `xrGetRenderModelStateEXT`（親のノードの座標で glTF のノードの local を置き換える。見えない
-  ノードはスケール 0）。glTF の拡張は gltfio が読める物の一覧を渡す（`kGltfExtensions`）。
+  ノードはスケール 0）。[Steam Frame 版](xr-viewer.md#steam-frame)の EXT モデルは本体が消えないよう、
+  非表示や姿勢の取得失敗、親から 20 cm を超える位置、不正な回転では `frameMotion` で入力から補う。
+  SteamVR の部品名を使い、GLB の初期姿勢に筐体基準の支点まわりの回転と押し込みを重ねる。
+  スティックは最大 20°、十字キーは最大 7°、A/B/X/Y は 1.4 mm。入力が無い部品は初期姿勢に戻す。
+  スティックは移動の入力、左右のトリガー・握りは `trigger/value`・`squeeze/value` の連続値で
+  最大 12.5°・9.5° まで回す。クリック時は 14°・11°。連続値と `FrameButtons` の追加のクリックは
+  表示専用で、掴み・テレポートの判定には使わない。割り当てを拒まれたら連続値、追加クリックの順に
+  除いて再度提案する。
+  実体を作るときに `setModelInstanceTint` で地色を 1.5 倍にして無彩色の発光を 0.016 加える。
+  モデルの原点と握りの距離が 20 cm を超えるか
+  有限でない場合は、追跡中の握りの位置と回転を使う。glTF の拡張は gltfio が読める物の一覧を渡す（`kGltfExtensions`）。
   ②**XR_FB_render_model**（Meta。PC の Meta のランタイムは出していない = Quest 単体向け。APK の
   マニフェストに `com.oculus.permission.RENDER_MODEL`）= `/model_fb/controller/left|right` の性質を
   60 フレームごとに見て、鍵が出たら `xrLoadRenderModelFB`。動くノードは無い。
   ③**XR_MSFT_controller_model**（WMR、EXT に置き換えられた古い物）= 手ごとの鍵 → GLB・ノード（名前 +
   親の名前）→ 毎フレームのノードの姿勢。
   **FB と MSFT の「モデルの原点 = 握りの姿勢（grip）」は仕様の本文で確かめていない**（実機で向き・位置が
-  ずれていたらここ）。glTF とモデルの空間の座標は変換せずそのまま使っている（EXT も実機で確認していない）。
+  ずれていたらここ）。glTF とモデルの空間の座標は変換せずそのまま使っている。
   OpenXR の値は `Session::controllerModels`（`ControllerModel` = 鍵・GLB・ノード名・ルートとノードの姿勢。
   OpenXR の型を出さない）で、描画のループ（main の xr モードと XR ビューアの EngineApp）が目を描く前に
   `XrControllerModels::update` へ渡す: GLB が替わったら `Renderer::loadModelFromMemory`（`GltfLoader` に
@@ -252,13 +262,20 @@ OpenXR の HMD（`server.mode="xr"`、下の「OpenXR モード」の項）が�
   真偽、スティック = 左手は歩く・右手は回る / 上下の値）で 0.05 s なまらせて動かす。動かすのは置いた姿勢に
   重ねる形（`setModelInstanceNodeTransform` の relative = GltfLoader が名前の表を作るときに glTF の元の
   local を覚える）。ノード名と動き方を変えたら gen_controller.py の冒頭と XrControllerModels.cpp の両方を
-  直す。ランタイムのモデルを読めなかった手も汎用に替わる、汎用も読めなければ線の印のまま。本物のモデルは
-  あるがそのフレームは追えていない手は何も描かない（汎用に替えない）。
+  直す。ランタイムのモデルを読めないときやモデルの空間だけを見失ったときは、その手を汎用に替える。
+  握りの姿勢が無ければ照準（aim）の姿勢で表示だけを近似し、掴み・投げの判定は変えない。
+  どの姿勢も無効なら隠す。モデルの追跡が戻るとランタイムの実体を再利用する。汎用も読めなければ
+  握りの姿勢がある手には線の印を出す。表示が切り替わると `controller display (left/right)` を記録する。
+  エンジン版の `CharonXrViewer --check-controllers` で、模擬した左右の姿勢と同梱 GLB を使い、
+  汎用・ランタイム・追跡の途切れと復帰・原点のずれ・照準のみ・両手とも無効の描画を確認できる。
+  Steam Frame の模擬入力では部品の姿勢による動きと実体ごとの明るさに加え、全部品の姿勢が
+  無効でも左右それぞれのスティックと右 A が入力で動き、離すと戻ることを画素の差で検査する。
+  左右のトリガー・握りは 0 → 40% → 80% → クリック → 0 の各段階を比較する。
   **確認**: Windows で本体と XR ビューア（PC 版）の Release ビルドが通る、SteamVR のランタイムで 3 つの
   EXT の拡張を有効にしたインスタンスが作れる（HMD が無いので xrGetSystem で窓モードへ）、PC の Meta の
-  ランタイムはどれも出さない。汎用のモデルは一時シーンに置いて形をブラウザで確かめた。**HMD での実機確認は
-  未**（モデルが出るか・向きと位置・ボタンの動き・FB の Quest 単体・MSFT、汎用のモデルの握りの姿勢への
-  合い方とノードの動き）。
+  ランタイムはどれも出さない。Steam Frame 実機では汎用・固有モデルの表示と固有モデルのスティック、
+  ボタン、トリガー・握りの半押しを確認。SteamVR 2.19.5 では初回表示時に左 9・右 12 ノードが一致しても
+  有効な部品姿勢が左右とも 0 件で、入力から動きを補う経路を使った。FB の Quest 単体・MSFT は未確認。
 - **UI**: 3D の板（camera / world の Canvas）は HMD の目に出て、手のレイ + トリガーでボタンを押せる
   （下の「UI（Canvas）」の章。overlay の Canvas は映像の重ね描きなので HMD には出ない）。
 - **未（次の段）**: HMD の目に出す overlay の UI、

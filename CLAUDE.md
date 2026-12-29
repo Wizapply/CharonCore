@@ -105,7 +105,7 @@ PhysicsWorld.step(dt)
 | `gizmo.md` | ギズモ（移動 / 回転 / 拡縮、線バッチ、グリッド）、画面の目印（World タブの「表示」、重心・接触点・当たり判定の枠） |
 | `ui-canvas.md` | UI（Canvas、3D の板、手のレイ。書式は `docs/ui-xml.md`） |
 | `xr-camera.md` | XR カメラ（一人称のリグ）、OpenXR モード、手、コントローラのモデル |
-| `xr-viewer.md` | XR ビューア（Quest / Pico / Android、画面モード） |
+| `xr-viewer.md` | XR ビューア（Steam Frame / Linux ARM64、Quest / Pico / Android、画面モード） |
 | `config.md` | 起動設定（config.json）、Window モード、物理プラグイン |
 | `shared-memory.md` | 共有メモリ（チャンネル、スナップショット、フレーム） |
 | `ai-autogen.md` | AI によるシーン自動構築と、シミュレート中の操作 AI |

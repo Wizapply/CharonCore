@@ -25,7 +25,9 @@ Charon（旧コードネーム WizEngine）が使っている外部ソフトウ�
 | [stb](https://github.com/nothings/stb)（`stb_image.h` / `stb_perlin.h`） | master | MIT または Public Domain（Unlicense）の選択 | ヘッダのみ。テクスチャと HDR 環境マップの読み込み、テレインの高さのノイズ（Perlin の fbm） |
 | [stb](https://github.com/nothings/stb)（`stb_truetype.h` / `stb_rect_pack.h`） | v1.26 / v1.01 | MIT または Public Domain（Unlicense）の選択 | ヘッダのみ。UI の字の SDF と字の置き場（アトラス）の詰め込み |
 | [Noto Sans JP](https://github.com/notofonts/noto-cjk)（`assets/fonts/NotoSansJP-Regular.otf`） | noto-cjk main（Sans/SubsetOTF/JP） | SIL Open Font License 1.1（`assets/fonts/OFL.txt`） | 同梱のフォント。UI の文字の既定のフォント |
-| [Google Filament](https://github.com/google/filament) | 1.81.2 | Apache-2.0 | 描画エンジン。公式プレビルド（`filament` / `gltfio` / `ibl` など）をリンク |
+| [Google Filament](https://github.com/google/filament) | 1.81.2 | Apache-2.0 | 描画エンジン。公式プレビルドまたはソースから作ったライブラリ（`filament` / `gltfio` / `ibl` など）をリンク |
+| [LLVM libc++ / libc++abi](https://llvm.org/) | 17 以降（ツールチェーンの版） | Apache-2.0 WITH LLVM-exception | Steam Frame 版の C++ 標準ライブラリを静的リンク |
+| [libX11](https://www.x.org/) | システムの版 | MIT / X11 | Steam Frame 版で Filament の WebGPU 対応プレビルドを使うときに動的リンク |
 | Filament の bluevk と Vulkan のヘッダ（`third_parties/filament-bluevk`） | 1.81.2（`libs/bluevk/include`） | Apache-2.0（Vulkan のヘッダは Apache-2.0 または MIT） | ヘッダのみ。OpenXR モードが Filament の Vulkan の platform を差し替えるため（Filament の配布物に入っていない） |
 | [OpenXR SDK](https://github.com/KhronosGroup/OpenXR-SDK)（ローダー） | 1.1.65 | Apache-2.0（同梱の jsoncpp は MIT / Public Domain） | OpenXR モード（HMD）。ローダーをソースからビルドして静的リンク（`-DWIZ_WITH_OPENXR=OFF` で外せる） |
 | [OpenSSL](https://www.openssl.org/) | 3.x 以降（4.x も可。システムの版。任意） | Apache-2.0 | AI のシーン生成が HTTPS の API（OpenAI 互換 / Meshy 互換）を呼ぶため。見つかったときだけ動的リンク（`-DWIZ_WITH_OPENSSL=OFF` で外せる） |

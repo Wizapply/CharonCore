@@ -22,6 +22,9 @@ set(WIZ_ENGINE_LOOP_SOURCES
 set(WIZ_OPENXR_SOURCES
     ${CHARON_ROOT}/src/openxr/OpenXrSession.cpp
     ${CHARON_ROOT}/src/openxr/OpenXrRenderModels.cpp)
+# Steam Frame の公式 Filament 配布物を古い glibc とつなぐ場合だけ使う。
+set(WIZ_STEAM_FRAME_COMPAT_SOURCES
+    ${CHARON_ROOT}/src/xrviewer/FilamentGlibcCompat.cpp)
 # 共有メモリ（Windows / Linux。Android は「使えない」を返す）。エンジンの他の部分に
 # 依存しないので、外のプログラム（samples/shm/）もこの 2 ファイルだけで使える。
 set(WIZ_SHM_SOURCES

@@ -1,4 +1,6 @@
-# XR ビューア（Quest / Pico のスタンドアロン。`src/xrviewer/` + `xrviewer/` + `android/`）
+# XR ビューア（Steam Frame / Quest / Pico のスタンドアロン。`src/xrviewer/` + `xrviewer/` + `android/`）
+
+[Steam Frame のビルドと転送](#steam-frame) / [Android 版の手順](../../android/README.md)
 
 PC 無しで HMD の上で動かすための殻。2 つの版がある:
 - **エンジン版**（Android と PC の既定。`src/xrviewer/EngineApp.cpp`）: 本体と同じ **Scene + Chrono（Core）**。
@@ -125,3 +127,102 @@ PC 無しで HMD の上で動かすための殻。2 つの版がある:
   スマホのスピーカーで audio の見本が鳴ることを耳で確認。**定位・途切れの詳しい確認と、AAudio の
   開き直しは未**。
 - **次の段**: Android の WAV 以外の音（NDK の AMediaExtractor / AMediaCodec）、assets の APK への同梱。
+
+## Steam Frame
+
+SteamOS 上で動く Linux ARM64 の実行ファイル `CharonXrViewer` を作る。Android SDK・APK は不要。
+`CHARON_STEAM_FRAME=ON` ではエンジン版（Chrono Core + FEA）を必須にする。
+描画は Vulkan、両眼と入力は SteamVR の OpenXR。ブラウザ・配信・エディタは含まない。
+
+### ビルド
+
+ビルド用の **Linux ARM64 環境**で、リポジトリのルートから実行する。
+実機と互換性のある glibc とシステムライブラリを使うこと。対象は
+[Steam Linux Runtime 3.0 ARM64 (Sniper)](https://partner.steamgames.com/doc/steamhardware/steamframe/loadgames)。
+Windows や Linux x86_64 で直接スクリプトを実行すると、別の CPU 用の成果物を作らずに終了する。
+
+必要なものは Bash、Git、CMake 3.22.1 以上、Ninja、Python 3、binutils、Clang と libc++ /
+libc++abi（静的ライブラリを含む、17 以上）、X11 / XCB の開発用ヘッダー。
+[Filament の Linux ビルド要件](https://github.com/google/filament/blob/v1.81.2/BUILDING.md)も参照。
+音を出す場合は ARM64 の pkg-config 用に `gstreamer-1.0` と `gstreamer-app-1.0` の開発パッケージ、
+実行先に対応するライブラリと音声出力プラグインが必要。検出できなければ音なしでビルドする。
+
+```bash
+# 初回のみ。Filament の配布済み Linux x86_64 版は使用しない。
+git submodule update --init --recursive
+git clone --depth 1 --branch v1.81.2 https://github.com/google/filament.git third_parties/filament-1.81.2
+
+bash xrviewer/build-steam-frame.sh
+```
+
+`CC=clang-18 CXX=clang++-18` のようにコンパイラを指定できる。並列数は
+`CMAKE_BUILD_PARALLEL_LEVEL`（既定 4）。ソースの場所は `FILAMENT_SRC` と `CHRONO_SRC`
+（既定は上記の Filament と `third_parties/chrono` の 9.0.0）で変更できる。
+スクリプトは `build-steam-frame/` に Filament（Vulkan・matc）、Chrono（静的・
+`CH_NO_PROFILE=1`・OpenMP なし）、ビューアと OpenXR ローダーの順に Release でビルドする。
+既存の Windows / Android 用のライブラリは使わない。
+
+**Filament の公式 ARM64 版を使う場合**は、上の `git clone` を省略し、
+[v1.81.2 のリリース](https://github.com/google/filament/releases/tag/v1.81.2)の
+`filament-v1.81.2-arm-linux.tgz` を `third_parties/filament-v1.81.2-arm-linux/` に展開する。
+`FILAMENT_ROOT="$PWD/third_parties/filament-v1.81.2-arm-linux/filament" bash xrviewer/build-steam-frame.sh`
+で Filament の再構築を省ける。同梱の `matc` がビルド環境で動かない場合は `MATC` に同じ版の
+実行可能なものを指定する。公式配布版は WebGPU のライブラリと libX11 もリンクする。
+glibc 2.38 未満のヘッダーを使う場合、配布版が参照する C23 の `strto*` 4 種と `sscanf`
+は `FilamentGlibcCompat.cpp` で従来の関数に渡す（C23 の `0b` と `%b` は非対応）。
+
+**依存を準備済みの場合**は次のように直接構成できる。
+
+```bash
+cmake -S xrviewer -B build-steam-frame/viewer -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCHARON_STEAM_FRAME=ON -DFILAMENT_ROOT="$FILAMENT_ROOT" -DCHARON_CHRONO_ROOT="$CHARON_CHRONO_ROOT" \
+  -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS=-stdlib=libc++ \
+  -DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ "-DCMAKE_CXX_STANDARD_LIBRARIES=-l:libc++.a -l:libc++abi.a"
+cmake --build build-steam-frame/viewer --target CharonXrViewer
+cmake --install build-steam-frame/viewer --prefix dist/steam-frame
+```
+
+Filament の `lib/aarch64` または `lib/arm64` と Chrono の `lib/libChronoEngine.a` が必要。
+C++ 標準ライブラリとリンク設定は依存と揃える（スクリプトの末尾を参照）。クロスビルドでは
+Linux ARM64 用の `CMAKE_TOOLCHAIN_FILE` とホストで動く同じ版の `-DMATC=<matc のパス>` を指定する。
+GStreamer を使うときは `PKG_CONFIG_LIBDIR` もターゲット用に設定する。
+
+### 転送と確認
+
+1. 最後に `Local Folder:` と表示された `build-steam-frame/package.XXXXXXXX/`（直接構成なら `dist/steam-frame/`）を使う。
+   ELF64 AArch64 の実行ファイル、その隣の `assets/`（シーン・モデル・`.filamat` 等）と
+   `THIRD_PARTY_NOTICES.md` が入る。`assets/confidential/`、`generated/`、`earthquake.xml`、
+   マテリアルのソースは除く。ほかのローカル素材も入るので、転送前に中身を確認する。
+2. Steam Frame の Settings → System → Developer Mode を有効にし、
+   Settings → Developer → Pair new host から PC の SteamOS Devkit Client とペアリングする。
+3. Title Upload で **Local Folder** に上記フォルダ、**Start Command** に `CharonXrViewer`、
+   **Runtime** に `Steam Linux Runtime 3.0 ARM64 (Sniper)` を指定し、Upload → Start。
+   PC 経由でファイルを移す場合は実行権限を維持する。
+4. 既定の `xr_gallery` で両眼・頭と左右のコントローラの追従、左スティック移動と押し込みで走る操作、右スティック旋回、
+   握りボタンの掴み、トリガーのテレポートを確認する。
+   [Steam Frame の入力](https://partner.steamgames.com/doc/steamhardware/steamframe/input)は
+   `XR_VALVE_frame_controller_interaction` があれば `/interaction_profiles/valve/frame_controller_valve`
+   を提案する。拡張が無いときにも Oculus Touch 等の既存の割り当てを提案する。
+
+Steam Frame 版では **起動引数なしで左右の実機モデルを優先** する。SteamVR が OpenXR 経由で
+渡す GLB を直接読み、スティックやボタンをランタイムが返す部品ごとの姿勢で動かす。
+部品の姿勢が無効なら、左右のスティック、右 A/B/X/Y、左の十字キー、トリガー、握りボタン、
+バンパー、View/Menu を OpenXR の操作値から動かす。Touch 互換では区別できないボタンがある。
+トリガーと握りボタンは押し込み量に追従し、最後のクリックでさらに沈む。連続値を取得できない
+場合はクリックのみを反映する。掴み・テレポートの判定は従来どおり。
+暗い場所でも見分けやすいように実機モデルだけを明るくする。モデルの取得・
+読み込み・追跡ができない手には同梱モデル（`assets/models/xr/generic_controller.glb`）を使う。
+Steam ライブラリの **Devkit Game:（タイトル名）→ プロパティ → 起動オプション** で
+`--generic-controllers` を指定すると同梱モデルに固定する。空欄または `--runtime-controllers` で既定に戻る。
+ログの `controller display (left)` / `(right)` で、`EXT/frame`（実機モデル）、`generic/grip`（汎用・握り）、
+`generic/aim`（照準で代用）、`hidden`（非表示）と各姿勢の有無を確認できる。`controller parts` は
+表示開始時に GLB のノードと一致した部品の数と、有効な姿勢を受け取った部品の数を出す。
+`controller nodes` は実際の部品名、`controller input motion` は姿勢が無効な部品を入力で
+初めて動かしたときの名前（左右それぞれスティックとそれ以外で 1 回ずつ）。
+`controller analog` はトリガーと握りの中間値を初めて読んだときに手と部品ごとに記録する。
+`--check-controllers` は [HMD なしの描画テスト](xr-camera.md) を実行して終了する。
+
+Vulkan の使える Linux ARM64 環境では `./CharonXrViewer xr_gallery --check` で OpenXR を起動せず
+読み込みを検査できる。Linux 版に画面モードの窓は無く、通常起動には OpenXR ランタイムと HMD が必要。
+シーンだけを更新するときは `cmake --install build-steam-frame/viewer --component SteamFrameAssets
+--prefix <転送フォルダ>`。削除したファイルは残るため、配布前には新しいフォルダに作り直す。

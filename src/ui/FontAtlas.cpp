@@ -94,17 +94,6 @@ struct FontAtlas::Font {
     FontMetrics metrics;
 };
 
-struct FontAtlas::Record {
-    std::vector<std::uint8_t> bitmap;
-    int bw = 0, bh = 0;
-    float xoff = 0.0f, yoff = 0.0f, advance = 0.0f;
-    int x = 0, y = 0;
-    bool placed = false;
-    bool used = true;
-    bool tofu = false;   // どのフォントにも字が無い
-    bool empty = false;  // 絵の無い字（空白）
-};
-
 struct FontAtlas::Packer {
     stbrp_context context{};
     std::vector<stbrp_node> nodes;

@@ -119,6 +119,9 @@ third_parties/   依存ライブラリのサブモジュール
 
 ## ビルド
 
+Steam Frame 単体で動く XR ビューアは別ターゲットです。
+[Linux ARM64 版のビルドと実機への転送](docs/dev/xr-viewer.md#steam-frame)を参照してください。
+
 ### 必要なもの
 
 | 依存 | 入手 |

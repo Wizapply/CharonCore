@@ -82,6 +82,10 @@ struct Options {
     // true = OpenXR を使わず、ヘッドレスの Filament でシーンを読み込んで終わる（HMD の無い
     // PC で、シーン・アセット・マテリアルが読めるかを確かめる）。
     bool check = false;
+    // HMD を使わず、模擬した手の姿勢でコントローラの描画を検査する（エンジン版）。
+    bool checkControllers = false;
+    // モデル拡張だけを無効にして同梱の汎用コントローラを使う。
+    bool genericControllers = false;
     // 画面モードの窓。window が空なら画面モードは無い（OpenXR が使えなければ終わる）。
     Screen screen;
     // true = OpenXR を試さずに画面モードで始める。
