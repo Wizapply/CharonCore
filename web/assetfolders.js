@@ -93,10 +93,18 @@ function assetTreeRefresh() {
       if (!dirs.has(parent)) dirs.set(parent, []);
       dirs.get(parent).push(e);
     }
-    const byPath = new Map();
-    for (const e of j.entries || []) byPath.set(e.path, e);
+    const byPath = new Map(), onDisk = new Map();
+    for (const e of j.entries || []) {
+      byPath.set(e.path, e);
+      if (e.kind === 'dir') continue;
+      e.searchKey = hierarchyKey(e.path);
+      const top = assetTopOf(e.path);
+      if (ASSET_NAMED.get(top)?.kind !== e.kind) continue;
+      if (!onDisk.has(top)) onDisk.set(top, new Set());
+      onDisk.get(top).add(assetStemOf(e.path));
+    }
     assetTree = { version: v, entries: j.entries || [], dirs: dirs, byPath: byPath,
-                  truncated: !!j.truncated };
+                  onDisk, truncated: !!j.truncated };
     // 開いていたフォルダが消えた（移した・名前を変えた）なら、残っている親へ。
     if (!assetFolder.startsWith(':')) {
       while (assetFolder !== '' && !dirs.has(assetFolder)) assetFolder = assetParentOf(assetFolder);
@@ -118,6 +126,7 @@ function openAssetFolder(path) {
   renderAssets();
 }
 function selectAssetFolder(path) {
+  assetTools.clearSearch();
   assetFolder = path;
   if (!path.startsWith(':')) {
     // 開いたフォルダまでの木を開く。
@@ -147,6 +156,10 @@ function assetTreeHtml() {
               assetFolder === ':create', '組み込み（Box・ライト・地面など）');
   h += row('onclick="openAssetFolder(\':scene\')"', 0, '', '📍', 'このシーン',
            assetFolder === ':scene', 'このシーンだけの資産（中身はシーンの XML に入る）');
+  h += row('onclick="openAssetFolder(\':favorites\')"', 0, '', '⭐', 'お気に入り',
+           assetFolder === ':favorites', 'このブラウザで登録したアセット');
+  h += row('onclick="openAssetFolder(\':recent\')"', 0, '', '🕒', '最近使用',
+           assetFolder === ':recent', '最近ダブルクリックしたアセット');
   const walk = (path, depth) => {
     const children = (assetTree.dirs.get(path) || []).filter((e) => e.kind === 'dir');
     const open = assetTreeOpen.has(path);
@@ -181,7 +194,6 @@ function assetTreeHtml() {
 
 // 右の中身。pieces = app.js の renderAssets が組んだタイル。
 function assetContentHtml(pieces) {
-  const tile = pieces.tile;
   if (assetFolder === ':create') return pieces.create;
   if (assetFolder === ':scene') {
     return pieces.local ||
@@ -219,45 +231,47 @@ function assetContentHtml(pieces) {
   }
   // ローカルはカテゴリ直下にだけ並べる。ファイル移動用のパスは付けない。
   if (kindTop && path === kindTop) h += pieces.localByKind[kindTop] || '';
+  for (const e of items) {
+    if (e.kind !== 'dir') h += assetFileTile(pieces, e);
+  }
+  if (path === kindTop && pieces.kinds[kindTop]) {
+    h += assetUnsavedTiles(pieces, kindTop);
+  }
+  if (h === crumb) h += '<div class="asEmpty">空のフォルダです' +
+    (assetSealed(path) ? '' : '（タイルをここへドラッグして移せます）') + '</div>';
+  return h;
+}
+
+function assetFileTile(pieces, e) {
   // ファイルのタイル。名前で引くフォルダ（とそのサブフォルダ）の資産は、その種類のタイル
   // （pieces.kinds の名前 → タイル）にドラッグの印を足して並べる。モデルは置ける、他は情報と
   // ドラッグでの移動・名前の変更。
-  const assetKind = ASSET_NAMED.get(kindTop)?.kind;
-  const kindTiles = pieces.kinds[kindTop];
-  const withDrag = (html, p) =>
-    html.replace('<div class="asItem', '<div data-apath="' + ndEsc(p) + '" draggable="true" class="asItem');
-  for (const e of items) {
-    if (e.kind === 'dir') continue;
-    if (kindTiles && e.kind === assetKind) {
-      const t = kindTiles.get(assetStemOf(e.path));
-      if (t) { h += withDrag(t, e.path); continue; }
+    const kindTop = assetNamedKindOf(e.path);
+    const assetKind = ASSET_NAMED.get(kindTop)?.kind;
+    if (e.kind === assetKind) {
+      const t = pieces.kinds[kindTop]?.get(assetStemOf(e.path));
+      if (t) return t.replace('<div class="asItem', () =>
+        '<div data-apath="' + ndEsc(e.path) + '" draggable="true" class="asItem');
     }
-    if (e.kind === 'model' || e.kind === 'splat') {
-      h += pieces.modelTile(e.path);
-      continue;
-    }
+    if (e.kind === 'model' || e.kind === 'splat') return pieces.modelTile(e.path);
     const name = assetNameOf(e.path);
     const robot = e.kind === 'robot';
     const preview = ['formulalib', 'formula', 'event', 'nodebeam'].includes(e.kind);
     const renamable = !e.fixed && !kindTop;
-    h += tile('data-apath="' + ndEsc(e.path) + '" data-afile="1"' + (e.fixed ? '' : ' draggable="true"') +
+    return pieces.tile('data-apath="' + ndEsc(e.path) + '" data-afile="1"' + (e.fixed ? '' : ' draggable="true"') +
               (preview ? ' onclick="previewAsset(this)"' :
                robot ? ' onclick="send(\'edit.import\', { file: this.dataset.apath })"' : ''),
               'assets/' + e.path + (preview ? '\nクリック: 中身を見る' : robot ? '\nクリック: 今のシーンに取り込む' : '') +
               (e.fixed ? '' : '\nドラッグ: 別のフォルダへ移す' + (renamable ? ' ／ 右クリック: 名前の変更' : '')),
               ASSET_FILE_ICON[e.kind] || '📄', ndEsc(name), ASSET_FILE_LABEL[e.kind] || e.kind, '',
               (e.kind === 'formulalib' || (kindTop in pieces.localByKind && e.kind === assetKind)) ? 'global' : '');
-  }
+}
+
+function assetUnsavedTiles(pieces, kindTop) {
   // 名前で引くフォルダの直下: ファイルがまだ無い資産（保存していない新しいテレインなど）も出す。
-  if (kindTiles && path === kindTop) {
-    const onDisk = new Set();
-    for (const e of assetTree.entries) {
-      if (e.kind === assetKind && assetTopOf(e.path) === kindTop) onDisk.add(assetStemOf(e.path));
-    }
-    for (const [name, t] of kindTiles) if (!onDisk.has(name)) h += t;
-  }
-  if (h === crumb) h += '<div class="asEmpty">空のフォルダです' +
-    (assetSealed(path) ? '' : '（タイルをここへドラッグして移せます）') + '</div>';
+  let h = '';
+  const onDisk = assetTree.onDisk?.get(kindTop);
+  for (const [name, t] of pieces.kinds[kindTop]) if (!onDisk?.has(name)) h += t;
   return h;
 }
 
@@ -265,7 +279,7 @@ function assetContentHtml(pieces) {
 function assetFolderHtml(pieces) {
   const tree = document.getElementById('assetTree');
   if (tree) tree.innerHTML = assetTreeHtml();
-  return assetContentHtml(pieces);
+  return assetTools.results(pieces) ?? assetContentHtml(pieces);
 }
 
 // 作成要求の受理と実際の追加は別のタイミング。/scene またはフォルダの木に

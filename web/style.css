@@ -2,6 +2,77 @@
    no rebuild needed (the build copies web/ next to the executable). */
   body { font-family: system-ui, sans-serif; background:#20242c; color:#e8e8e8;
          margin:0; padding:0; -webkit-user-select:none; user-select:none; }
+  /* 応力の設定欄。単位は入力欄の右端にそろえる。 */
+  #sidebar { --panel-bg:#1c1f26; --panel-edge:#363b45; --field-bg:#13161c;
+    --field-edge:#3b424e; --panel-label:#b2c6e5; }
+  .stressPanel, .propertyGroup, .sbPane > .sbSec:not(#secObj,#secAddComp) {
+    box-sizing:border-box; min-width:0; border:1px solid var(--panel-edge); border-radius:6px; background:var(--panel-bg);
+    font-size:12px; line-height:1.5; font-variant-numeric:tabular-nums; color:#d2d7e0; }
+  .stressPanel summary, .propertyGroup summary { cursor:pointer; }
+  .stressPanel > summary, .propertyGroup > summary { display:flex; align-items:center; gap:7px; padding:7px 8px;
+    font-weight:600; color:#e6eaf2; border-radius:5px; }
+  .stressPanel > summary:hover, .propertyGroup > summary:hover { background:#262b35; }
+  :is(.stressPanel,.propertyGroup) > summary::before, #sidebar button.sbSecHead::before {
+    content:""; width:5px; height:5px; flex:none;
+    border:solid #aab4c4; border-width:0 1.5px 1.5px 0; transform:rotate(-45deg); }
+  :is(.stressPanel,.propertyGroup)[open] > summary::before, #sidebar button.sbSecHead[aria-expanded=true]::before {
+    transform:rotate(45deg) translateY(-2px); }
+  .stressBadge { margin-left:auto; padding:1px 5px; color:#afbacb; background:#303541;
+    border-radius:4px; font-size:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:38%; }
+  .stressBadge.on { color:#86e4bd; background:#1d3f38; }
+  .stressPanel .warn { color:#ffb381; }
+  .stressBody, .propertyBody { border-top:1px solid #343943; padding:8px; }
+  .stressBody, .stressBody :is(form,#strengthFields,#stParams,#solidForces):not([hidden]) {
+    display:grid; grid-template-columns:minmax(0,1fr); gap:6px; }
+  .stressHeading { display:flex; justify-content:space-between; color:#b2c6e5; font-size:11px;
+    font-weight:600; margin-top:4px; padding-top:7px; border-top:1px solid #343943; }
+  .stressHeading:first-child { margin:0; border:0; padding:0; }
+  .stressField:not([hidden]) { display:grid; grid-template-columns:clamp(77px,40%,150px) minmax(0,1fr);
+    align-items:center; gap:5px; position:relative; }
+  #sidebar .edRow[data-unit] { position:relative; }
+  #sidebar .edRow[data-unit] > input.num { padding-right:34px; }
+  :is(.stressField,.edRow)[data-unit]::after { content:attr(data-unit); position:absolute; right:6px;
+    color:#a4adbd; font-size:10px; pointer-events:none; }
+  #paneEditor .stressPanel :is(input,select) { width:100%; min-width:0; max-width:none;
+    box-sizing:border-box; padding:3px 6px; margin:0; height:25px; border-radius:4px;
+    font:inherit; background:var(--field-bg); color:#edf0f6; border:1px solid var(--field-edge); color-scheme:dark; }
+  #paneEditor .stressField[data-unit] .num { padding-right:34px; }
+  #sidebar :is(input,select,button,summary):focus-visible {
+    outline:2px solid #7baff3; outline-offset:1px; }
+  .solidTriple { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; }
+  .solidTriple label { display:flex; gap:4px; min-width:0; align-items:center; font-size:11px; color:#ff9997; }
+  .solidTriple label:nth-child(2) { color:#97d395; }
+  .solidTriple label:nth-child(3) { color:#8cbcff; }
+  .stressActions, .stressPresets { display:flex; gap:5px; }
+  #paneEditor .stressPanel button { background:#2c313b; color:#dae0eb; border:1px solid #414958;
+    font-size:12px; padding:5px 9px; border-radius:4px; min-width:0; }
+  #paneEditor .stressPanel .stressApply { flex:1; background:#315582; border-color:#4e77aa; color:white; }
+  #paneEditor .stressPresets button { flex:1; font-size:11px; padding:3px 1px; }
+  #paneEditor .stressPresets button[aria-pressed=true] { color:#bcdcff; background:#233851; border-color:#507aa9; }
+  #paneEditor .stressPanel button:hover:enabled { filter:brightness(1.22); }
+  #paneEditor .stressPanel button:disabled { opacity:.5; cursor:default; }
+  .stressBody small, .stressHelp, .stressNote { font-size:11px; line-height:1.55; color:#abb5c4; }
+  .stressHelp summary { color:#a6bfe3; }
+  .stressNote { white-space:pre-line; overflow-wrap:anywhere; }
+  .stressNote:empty { display:none; }
+  .stressResults:not([hidden]) { background:#12171f; padding:7px 8px; border-radius:4px; }
+  .stressResults > div:not([hidden]) { display:flex; justify-content:space-between; gap:4px; }
+  .stressResults b { color:#d0e5ff; }
+  .stressResults small { display:block; margin-top:4px; }
+  #stResult .stressResults { margin-top:6px; font-size:12px; }
+  #solidLegend { position:absolute; top:12px; right:12px; z-index:3; pointer-events:none;
+    background:#101722e8; color:#f6f8fc; border:1px solid #ffffff24; border-radius:7px;
+    padding:8px 11px; font-size:12px; line-height:1.5; width:180px; max-width:60%; box-sizing:border-box;
+    overflow-wrap:anywhere; font-variant-numeric:tabular-nums; box-shadow:0 3px 10px #0002; }
+  .solidLegendHead { display:flex; justify-content:space-between; align-items:center; gap:6px; }
+  #solidName { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #solidSource { flex:none; color:#b7c6d9; font-size:10px; }
+  #solidReading { color:#d1dbeb; font-size:11px; }
+  #solidReading b { display:block; font-size:15px; color:white; }
+  #solidScale { font-size:10px; color:#cbd6e5; }
+  #solidScale > div { height:6px; border-radius:3px; margin:5px 0 2px;
+    background:linear-gradient(to right,#2753db,#10bff3,#20d286,#ffd530,#ed3a2f); }
+  #solidUpper { float:right; }
   /* ドラッグ操作中の文字選択を防ぎ、入力欄では選択・コピーを許可する。 */
   input, textarea, [contenteditable]:not([contenteditable="false"]) {
     -webkit-user-select: text; user-select: text;
@@ -277,38 +348,24 @@
   .sbTitle { font-weight: 600; font-size: 15px; }
   .sbSub { opacity: .55; font-size: 11px; }
 
-  /* Tabs: Scene (what is in the world) and Physics (how it is simulated).
-     Browser-style: a darker strip spans the sidebar, tabs have rounded top
-     corners, and the active tab shares the sidebar background and sits 1px
-     over the strip's bottom border so it visually opens into the pane. */
+  /* 選択したタブを下のパネルにつなげる。 */
   .sbTabs {
-    display: flex; gap: 3px; flex: 0 0 auto; align-items: flex-end;
-    margin: 0 -10px;            /* strip runs edge-to-edge of the sidebar */
-    padding: 5px 8px 0;
-    background: #101114;
-    border-bottom: 1px solid #303239;
+    display:flex; gap:3px; flex:none; align-items:stretch;
+    margin:0 -10px; padding:5px 8px 0;
+    background:#101114; border-bottom:1px solid #303239;
   }
   .sbTab {
-    flex: 1 1 0; margin: 0; padding: 7px 10px 8px; font-size: 12px;
-    background: transparent; color: #9aa0aa;
-    border: 1px solid transparent; border-bottom: none;
-    border-radius: 8px 8px 0 0;
-    position: relative; top: 1px;  /* overlaps the strip border when active */
+    flex:1 1 0; min-width:0; margin:0; padding:7px 0 8px;
+    font-size:clamp(10px, 4.1cqi, 12px); text-wrap:balance;
+    background:transparent; color:#9aa0aa; border:1px solid transparent; border-bottom:none;
+    border-radius:8px 8px 0 0; position:relative; top:1px;
   }
-  /* World タブは文字の幅だけ（他のタブより狭く）。残りの幅は
-     Scene / Inspector が分け合う。 */
-  #tabPhysics { flex: 0 0 auto; }
   .sbTab:hover:enabled { background: #1c1e24; color: #c3c8d0; }
-  .sbTab.active {
-    background: #17181c;        /* = sidebar bg: tab and pane become one */
-    color: #e6e9ee;
-    border-color: #303239;      /* outlined sides + top, open at the bottom */
-  }
-  .sbTab.active:hover { background: #17181c; }
+  .sbTab.active, .sbTab.active:hover:enabled { background:#17181c; color:#e6e9ee; border-color:#303239; }
   /* A pane fills the panel and, like the sidebar itself, only lets the
      hierarchy shrink - see .sbSec.grow. */
   .sbPane {
-    display: flex; flex-direction: column; gap: 12px;
+    display: flex; flex-direction: column; gap: 8px;
     flex: 1 1 auto; min-height: 0;
     /* The pane is the sidebar's scroll container: on short windows the
        content used to be clipped by #sidebar's overflow:hidden - now it
@@ -325,7 +382,7 @@
     border: 1px solid #262930; border-radius: 4px; padding: 7px 9px;
   }
   .versions .vTitle { color: #c8cdd6; font-size: 12px; }
-  .versions .vLib { display: flex; justify-content: space-between; gap: 8px; }
+  .versions .vLib { display:flex; justify-content:space-between; gap:0 8px; flex-wrap:wrap; overflow-wrap:anywhere; }
   .strSel {
     background: #212329; color: #dfe2e7; border: 1px solid #3a3d45;
     border-radius: 4px; font-size: 12px; padding: 3px 6px; max-width: 55%;
@@ -367,12 +424,43 @@
   .sbSecHead, .sbRow, .filter, .inspector, #sidebar button.wide,
   .list > .item { flex: 0 0 auto; }
   .sbSecHead {
-    font-size: 10px; letter-spacing: .09em; text-transform: uppercase;
-    color: #8b8f99; border-bottom: 1px solid #303239; padding-bottom: 4px;
-    display: flex; justify-content: space-between; align-items: baseline;
-    cursor: pointer; user-select: none;
+    font-size:12px; line-height:1.5; font-weight:600; color:#e6eaf2;
+    display:flex; justify-content:space-between; align-items:center; gap:7px;
+    user-select:none; padding:7px 8px; border-bottom:1px solid var(--panel-edge);
   }
-  .sbSecHead:hover { color: #b8bcc4; }
+  #sidebar button.sbSecHead { text-align:left; justify-content:flex-start; background:none;
+    font:inherit; font-weight:600; color:#e6eaf2; border:0; border-radius:5px;
+    margin:0 -8px; padding:7px 8px; cursor:pointer; }
+  #sidebar button.sbSecHead[aria-expanded=true] {
+    border-radius:5px 5px 0 0; border-bottom:1px solid var(--panel-edge); }
+  #sidebar button.sbSecHead:hover:enabled { background:#262b35; }
+  :is(#paneEditor,#panePhysics) > .sbSec:not(#secObj,#secAddComp) { padding:0 8px 8px; }
+  :is(#paneEditor,#panePhysics) > .sbSec.settingsClosed:not(#secObj,#secAddComp) { padding-bottom:0; }
+  /* 一部の動的な欄は style.display を持つので、畳んだ節の中だけ優先する。 */
+  .sbSec.settingsClosed > :not(.sbSecHead) { display:none !important; }
+  #secObj > .sbSecHead { padding:1px 0 5px; color:var(--panel-label); }
+  #edProps:not([hidden]), .propertyBody, #edProps > :is(#edSoftBlock,#edVehicleBlock,#edNodeBeamObj):not([hidden]) {
+    display:flex; flex-direction:column; gap:6px; min-width:0; }
+  #edProps > :is(#edSoftBlock,#edVehicleBlock,#edNodeBeamObj):not([hidden]) {
+    padding:8px; border:1px solid var(--panel-edge); border-radius:6px; background:var(--panel-bg); }
+  #sidebar .sbCount:not(:empty) { color:var(--panel-label); padding:1px 6px; background:#303541;
+    font-size:10px; line-height:1.5; margin-left:auto; border-radius:4px; font-variant-numeric:tabular-nums; }
+  #sidebar .edLabel { margin:5px 0 0; padding-top:7px; border-top:1px solid var(--panel-edge);
+    font-weight:600; font-size:11px; letter-spacing:normal; text-transform:none; color:var(--panel-label); }
+  #sidebar .edLabel:first-child { margin-top:0; border:0; padding:0; }
+  #sidebar .edLabel > span:only-child { float:right; font-weight:400; color:#abb5c4; }
+  #sidebar .edHint:not(.warn) { color:#aab4c4; overflow-wrap:anywhere; }
+  #sidebar .sbSec :is(.num,.txt,select):not(.stressPanel *) {
+    background:var(--field-bg); color:#edf0f6; border:1px solid var(--field-edge); border-radius:4px;
+    box-sizing:border-box; min-width:0; min-height:25px; font-size:12px; font-family:inherit;
+    font-variant-numeric:tabular-nums; color-scheme:dark; }
+  #sidebar .sbSec select { max-width:100%; padding:2px 4px; }
+  #sidebar .sbSec :is(input,select):disabled { opacity:.52; }
+  #sidebar .sbSec :is(input,select):not(:disabled):hover { border-color:#566479; }
+  #sidebar .edRow.btnRow { flex-wrap:wrap; gap:5px; }
+  #sidebar .edRow.btnRow button { overflow-wrap:anywhere; }
+  #sidebar :is(.edRow,.tuneRow,.propertyBody) button:not(.danger,.on,.stressApply) {
+    min-height:25px; border-radius:4px; }
   /* Collapsible sections: the caret rotates and the body is hidden. A
      collapsed section must not keep its flex-grow either, or it would still
      reserve the space it is no longer using. */
@@ -387,6 +475,19 @@
   .sbSec.collapsed .secBody { display: none; }
   /* A collapsed section leaves nothing to drag. */
   .sbSec.collapsed + .rowResize { display: none; }
+  #paneScene .sbSecHead { cursor:pointer; }
+  #paneScene .sbSecHead:hover { background:#262b35; border-radius:5px; }
+  #paneScene .collapsed .sbSecHead { border-bottom:none; }
+  #paneScene .secBody { padding:0 5px 5px; }
+  #paneScene .filter { background:var(--field-bg); border-color:var(--field-edge); }
+  #paneScene .item.sel { background:#233851; border-color:#507aa9; }
+  #paneScene .item .sub:not(.busy) { color:#abb5c4; }
+  #paneScene .item > span:not(.dot) { overflow:hidden; text-overflow:ellipsis; }
+  #playback { padding:6px; }
+  #playback #simTime { margin:0; color:#d0e5ff; }
+  #playback #btnPlay:enabled { background:#315582; border-color:#4e77aa; color:white; }
+  #playback #btnPlay:hover:enabled { background:#3d679a; }
+  #playback .speedRow:not(.fast) select { background:var(--field-bg); border-color:var(--field-edge); color-scheme:dark; }
   .secBody { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
   .secBody.grow { flex: 1 1 auto; }
   .playRow { flex: 0 0 auto; flex-direction: row !important; gap: 8px; }
@@ -766,21 +867,32 @@
   #assets.collapsed .asList { display: none; }
   #assets.collapsed .asBar { display: none; }
   #assets.collapsed .caret { transform: rotate(0deg); }
-  /* 見出し下の操作列: 新規オブジェクトの初期値（大きさ・色）とシーンの
-     保存/全消し。.num/.txt の width:100% はここでは邪魔なので固定幅に。 */
+  /* アセットの取込・整理・検索・表示切替 */
   .asBar {
-    display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center;
+    display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
     padding: 7px 2px 0; font-size: 11.5px; color: #8b8f99;
   }
   .asBar .asGroup { display: flex; align-items: center; gap: 6px; }
-  .asBar .num { width: 62px; }
-  .asBar .txt { width: 130px; }
-  .asBar button {
-    margin: 0; padding: 4px 9px; font-size: 11.5px;
+  #asSearch { flex:1 1 116px; min-width:95px; color-scheme:dark; }
+  .asBar button[aria-pressed=true] { background:#233851; color:#d0e5ff; border-color:#507aa9; }
+  .asBar #asFavorite[aria-pressed=true] { background:#443820; color:#ffdb87; border-color:#83652b; }
+  .asBar button:disabled { opacity:.5; cursor:default; }
+  #asSize { width:72px; accent-color:#7ba7e7; margin:0; }
+  #sceneActions:not([hidden]) { display:flex; gap:4px; flex:none; }
+  #sceneActions button { flex:1 0 auto; padding:6px 3px; font-size:12px; white-space:nowrap; }
+  #sceneActions button span { margin-right:3px; }
+  @container sidebar (max-width: 214px) {
+    #sceneActions button span { display:none; }
+    #sceneActions button { font-size:11px; padding-inline:1px; }
+  }
+  .asBar button { padding:4px 7px; font-size:11.5px; min-height:26px; }
+  .asBar #asFavorite { min-width:88px; }
+  .asBar button, #sceneActions button {
+    margin: 0;
     background: #2a2d34; color: #dfe2e7; border: 1px solid #3a3d45;
     border-radius: 4px;
   }
-  .asBar button:hover:enabled { background: #343841; }
+  .asBar button:hover:enabled, #sceneActions button:hover:enabled { background: #343841; }
   .asBar button.danger { border-color: #6b3535; color: #e7b4b4; }
   .asBar button.danger:hover:enabled { background: #4a2a2a; }
   /* タイルは折り返して並べ、入りきらなければ縦スクロール。resize は
@@ -804,7 +916,8 @@
     /* overscroll-behavior はここに書かない（上の #assets.active .asList）。 */
   }
   .asItem {
-    flex: 0 0 auto; width: 78px; padding: 8px 4px 6px; text-align: center;
+    flex: 0 0 auto; width:var(--tile-width,78px); max-width:calc(100% - 10px);
+    padding: 8px 4px 6px; text-align: center;
     background: #1c1e24; border: 1px solid #2a2d34; border-radius: 6px;
     cursor: pointer; user-select: none;
   }
@@ -818,7 +931,23 @@
   .asItem.sel:not([data-scope]) { background: #232b3a; }
   /* シングルクリックで選んだタイル（操作はダブルクリック）。 */
   .asItem.pick { border-color: #7aa7ef; box-shadow: inset 0 0 0 1px #7aa7ef; }
-  .asItem .ico { font-size: 24px; line-height: 1.35; display: block; }
+  .asItem .ico { font-size:calc(var(--tile-width,78px) * .31); line-height:1.35; display:block; }
+  .asItem .asPath { display:block; font-size:10px; color:#a6b6cc; white-space:nowrap;
+    text-overflow:ellipsis; overflow:hidden; }
+  .asList.asRows { gap:4px; }
+  .asRows .asItem { display:flex; align-items:center; gap:8px; text-align:left;
+    box-sizing:border-box; padding:4px 7px; width:100%; max-width:100%; }
+  .asRows .asItem .ico { flex:none; width:24px; font-size:16px; }
+  .asRows .asItem .name { flex:1; margin:0; min-width:0; font-size:12px; }
+  .asRows .asItem .asPath { max-width:30%; }
+  .asRows .asItem .kind, .asRows .asItem .asScope { margin:0; color:#adbbce; font-size:10px; }
+  .asRows .asItem .asScope { color:var(--scope-color); }
+  #assetList { container-type:inline-size; }
+  @container (max-width: 260px) {
+    .asRows .asItem { flex-wrap:wrap; gap:2px 6px; }
+    .asRows .asItem .name { flex-basis:calc(100% - 32px); }
+    .asRows .asItem .asPath { max-width:100%; }
+  }
   .asItem .name {
     display: block; font-size: 11px; color: #c3c8d0; margin-top: 2px;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -854,8 +983,7 @@
     background: #14161a; color: #dfe2e7; border: 1px solid #4a70ad;
     border-radius: 3px;
   }
-  /* 操作列の右端のステータス（見た目は .xmStatus。折り返した行でも縮める）。 */
-  .asBar #asStatus { min-width: 0; max-width: 45%; }
+  .asHead #asStatus { min-width:0; max-width:75%; letter-spacing:normal; text-transform:none; }
 
   /* ---- ノードエディタ（Node-RED 風のイベント設計）------------------------ */
   /* 画面中央の大きなウィンドウ（各辺 90%、.ndWin）。外側の全画面レイヤ
@@ -1472,9 +1600,19 @@
 :is(#panePhysics, #paneEditor) .edRow:has(> select:first-child + button:last-child) > select {
   flex: 1 1 auto; max-width: none; min-width: 0;
 }
-/* Transform の行（位置 / 回転 / スケール）の見出しの幅を、表の見出しの列と同じにする。 */
-:is(#panePhysics, #paneEditor) .trRow { grid-template-columns: calc(var(--setLabel) + 4px) repeat(3, minmax(0, 1fr)); gap: 4px; }
-:is(#panePhysics, #paneEditor) .trName { overflow: hidden; text-overflow: ellipsis; }
+/* 位置・回転・スケールは幅に応じて見出しを上に移す。 */
+:is(#panePhysics, #paneEditor) .trRow { grid-template-columns: minmax(0,1fr) repeat(3,minmax(0,1fr)); gap:4px; }
+:is(#panePhysics, #paneEditor) .trName { white-space:normal; overflow-wrap:anywhere; }
+#sidebar .trCell { align-items:center; gap:3px; }
+#sidebar .trCell .axis { background:none; padding:0; font-size:10px; }
+#sidebar .trCell .axX { color:#ff9997; }
+#sidebar .trCell .axY { color:#97d395; }
+#sidebar .trCell .axZ { color:#8cbcff; }
+#sidebar { container-type:inline-size; container-name:sidebar; }
+@container sidebar (max-width: 315px) {
+  :is(#panePhysics, #paneEditor) .trRow { grid-template-columns:repeat(3,minmax(0,1fr)); row-gap:2px; }
+  #sidebar .trName { grid-column:1/-1; }
+}
 /* 数の欄のスピンボタンは消す（狭い欄では数字が隠れる。値はキーの ↑↓ とホイールでも変わる）。 */
 :is(#panePhysics, #paneEditor) .num { -moz-appearance: textfield; padding-left: 4px; padding-right: 4px; }
 :is(#panePhysics, #paneEditor) .num::-webkit-inner-spin-button,
@@ -1493,6 +1631,26 @@
 #panePhysics .tuneRow .btns button { flex: 1 1 0; min-width: 30px; }
 #panePhysics .tuneRow > :nth-child(2):is(select, .strSel, input[type="range"]) {
   width: 100%; max-width: none; min-width: 0; box-sizing: border-box; margin: 0;
+}
+@container sidebar (max-width: 205px) {
+  #objList .item { flex-wrap:wrap; row-gap:0; flex-shrink:0; }
+  #objList .item .sub { flex-basis:100%; text-align:right; }
+  #sidebar .sbTabs { padding-inline:3px; gap:1px; }
+  #sidebar .sbTab { font-size:10px; padding-inline:0; }
+  #tabPhysics > span { display:none; }
+  #sidebar .sbSecHead { flex-wrap:wrap; gap:4px; }
+  #sidebar :is(.stressField,.tuneRow):not([hidden]),
+  #sidebar :is(#paneEditor,#panePhysics) .edRow:has(> span:first-child + :last-child):not(:has(> input[type=checkbox])) {
+    grid-template-columns:minmax(0,1fr); row-gap:2px;
+  }
+  #sidebar [data-unit]::after { bottom:5px; }
+  #sidebar .stepRow { flex-wrap:wrap; }
+  #sidebar .stepRow #runToBtn { flex-basis:100%; }
+  #sidebar .playRow button.wide { padding-inline:0; font-size:11px; }
+  #sidebar .speedRow { flex-direction:column; align-items:stretch; gap:3px; }
+  #sidebar .stressActions { flex-direction:column; }
+  #sidebar .stressPanel > summary { flex-wrap:wrap; }
+  #sidebar .stressResults > div { flex-wrap:wrap; }
 }
 
 /* ---- チェックボックス ---------------------------------------------------------
