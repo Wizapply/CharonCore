@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "physics/PhysicsTypes.h"
+#include "physics/ShaftTypes.h"
 
 namespace wizengine {
 namespace physics {
@@ -139,7 +140,15 @@ public:
     bool setDiggingTool(std::size_t body, const DiggingToolSpec& tool);
     bool diggingToolState(std::size_t body, DiggingToolStats& out);
 
+    // 1 次元のシャフト網（約束 v35）。軸・歯車・ジョイントへの接続・電気モータだけを渡す
+    // （遊星・クラッチなど Core の部品が入っていれば張らずに false）。
+    bool supportsShaftNetwork() const;
+    bool setShaftNetwork(const wizengine::physics::ShaftNetworkSpec& spec);
+    bool readShaftNetwork(wizengine::physics::ShaftNetworkState& out) const;
+
 private:
+    // 張ったシャフト網の軸と電気モータの数（readShaftNetwork が読む数。0 = 網が無い）。
+    std::size_t netShafts_ = 0, netMotors_ = 0;
     // 折れ線に沿う面の速度（v28）をプラグインへ渡す（2 点未満 = 外す）。
     void setSurfacePath(std::size_t id, const BodyOptions& options);
     // 回転の面の速度（v31）をプラグインへ渡す（角速度が零 = 外す）。

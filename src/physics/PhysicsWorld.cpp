@@ -183,6 +183,16 @@ std::size_t PhysicsWorld::addShaftNetwork(const wizengine::physics::ShaftNetwork
 
 void PhysicsWorld::removeAllShaftNetworks() { p_->shafts.removeAll(); }
 
+bool PhysicsWorld::supportsPluginShaftNetwork() const {
+    return plugin_ && plugin_->supportsShaftNetwork();
+}
+bool PhysicsWorld::setPluginShaftNetwork(const wizengine::physics::ShaftNetworkSpec& spec) {
+    return plugin_ && plugin_->setShaftNetwork(spec);
+}
+bool PhysicsWorld::readPluginShaftNetwork(wizengine::physics::ShaftNetworkState& out) const {
+    return plugin_ && plugin_->readShaftNetwork(out);
+}
+
 void PhysicsWorld::setShaftLoads(std::size_t net, const std::vector<double>& torque) {
     p_->shafts.setLoads(net, torque);
 }

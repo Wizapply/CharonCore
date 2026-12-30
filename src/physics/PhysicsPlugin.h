@@ -60,7 +60,9 @@
 //           32 = モータの柔らかさ（JointDesc の motorCompliance。速度 / 位置モータが目標を守る固さ）、
 //           33 = 点列を通る縄（JointKind::Rope。JointDesc の points / pointCount と pointOwners）、
 //           34 = 掘れる地面（Feature::DeformableTerrain。World::setDeformableTerrain / terrainHeights /
-//                setDiggingTool / diggingToolState）。
+//                setDiggingTool / diggingToolState）、
+//           35 = 1 次元のシャフト網（Feature::ShaftNetwork。World::setShaftNetwork / shaftNetworkState。
+//                軸・歯車・ヒンジの相対回転への接続・直流の電気モータ）。
 
 #include <cstddef>
 
@@ -74,7 +76,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 34;
+constexpr int kApiVersion = 35;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -119,7 +121,7 @@ struct FrictionModel {
 // 任意の機能（v29。World::supports で聞く）。持たない機能を使う文書には Charon が 1 度警告する。
 // - AnisotropicFriction: FrictionModel の secondaryFriction / slipViscosity / slipViscosity2。
 // - DeformableTerrain（v34）: 掘れる地面（World::setDeformableTerrain ほか）。
-enum class Feature : int { AnisotropicFriction = 1, DeformableTerrain = 2 };
+enum class Feature : int { AnisotropicFriction = 1, DeformableTerrain = 2, ShaftNetwork = 3 };
 
 // 重力場（v6）。Uniform は setGravity の一様な重力（場が無い = 既定）。
 // Point: 重心から center へ向かう大きさ strength（m/s^2）の加速度。距離によらず一定。
@@ -199,6 +201,51 @@ struct DiggingToolState {
     double soilMass = 0.0;
     double looseMass = 0.0;
     std::size_t looseCount = 0;
+};
+
+// 1 次元のシャフト網（v35）。軸は回転の 1 自由度（慣性と角速度）を持つ部品で、剛体ではない。
+// 番号は shafts の並び（0 から）。
+struct ShaftDesc {
+    double inertia = 0.0;  // kg m²。0 以下 = エンジンの既定
+    double w0 = 0.0;       // 初めの角速度 (rad/s)
+};
+// 歯車: ω_b = ratio ω_a（負 = 逆回転）。角速度の拘束（角度の比をどこまで保つかはエンジンに任せる）。
+struct ShaftGearDesc {
+    int a = -1, b = -1;
+    double ratio = 1.0;
+};
+// 軸を Revolute のジョイント joint の相対回転（a が b に対して軸まわりに回る角速度、角度の向きは
+// jointAngle と同じ）に結ぶ: 軸の角速度 = ジョイントの相対角速度。軸に掛かるトルクはジョイントの
+// 2 体へ反対向きに返る。
+struct ShaftJointLinkDesc {
+    int shaft = -1;
+    std::size_t joint = static_cast<std::size_t>(-1);
+};
+// 直流の電気モータ（軸 shaft を回す）: L di/dt = V - R i - Ke ω、軸へのトルク Kt i（反トルクは固定の
+// ケース = 世界へ）。i は初め 0。
+struct ElectricMotorDesc {
+    int shaft = -1;
+    double voltage = 0.0, resistance = 1.0, inductance = 0.0;
+    double torqueConstant = 1.0, emfConstant = 1.0;
+};
+// 配列は呼び出しの間だけ有効。
+struct ShaftNetworkDesc {
+    const ShaftDesc* shafts = nullptr;
+    std::size_t shaftCount = 0;
+    const ShaftGearDesc* gears = nullptr;
+    std::size_t gearCount = 0;
+    const ShaftJointLinkDesc* jointLinks = nullptr;
+    std::size_t jointLinkCount = 0;
+    const ElectricMotorDesc* motors = nullptr;
+    std::size_t motorCount = 0;
+};
+struct ShaftState {
+    double angle = 0.0;  // 初めからの回転角 (rad)
+    double w = 0.0;      // 角速度 (rad/s)
+};
+struct ElectricMotorState {
+    double current = 0.0;  // 電流 (A)
+    double torque = 0.0;   // 軸へのトルク Kt i (N m)
 };
 
 struct RayHit {
@@ -625,6 +672,16 @@ public:
     virtual bool setDiggingTool(std::size_t body, const DiggingToolDesc& tool) = 0;
     // 道具の状態（直前の step の値）。道具でなければ false。
     virtual bool diggingToolState(std::size_t body, DiggingToolState& out) = 0;
+
+    // ---- 1 次元のシャフト網（v35。任意の機能 Feature::ShaftNetwork）----
+    // 文書の <shafts> の網を張る（前のがあれば置き換える。shaftCount = 0 は外すだけ）。ボディと
+    // ジョイントの追加の後、最初の step の前に呼ばれ、ジョイントを張り直したときにも呼ばれる。
+    // 張れたら true。持たないエンジンは false を返す（Charon は 1 度警告して網を無視する）。
+    virtual bool setShaftNetwork(const ShaftNetworkDesc& desc) = 0;
+    // 直前の step の後の軸とモータの状態を、setShaftNetwork と同じ並びで書く（shafts / motors は
+    // それぞれ shaftCount / motorCount 個）。網が無い・数が違えば false。呼ばれるのは step と step の間。
+    virtual bool shaftNetworkState(ShaftState* shafts, std::size_t shaftCount,
+                                   ElectricMotorState* motors, std::size_t motorCount) = 0;
 
 protected:
     ~World() = default;  // destroy を通す
