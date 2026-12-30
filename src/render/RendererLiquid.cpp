@@ -93,7 +93,10 @@ void Renderer::setLiquidMesh(std::size_t id, const float* positions, const float
 
     if (indexCount > 0) {
         // 位置と、法線から作る接空間の四元数（lit の材質は TANGENTS で法線を受ける）。
-        std::vector<float3> pos(vertexCount), nrm(vertexCount);
+        // 位置と接空間は転送に渡す領域へ直接組む（作業用に組んでから写すと毎回 2 回ずつに
+        // なる）。どちらも vertexCount 個ぶん全部に値が入る（下のループと getQuats）。
+        std::unique_ptr<float3[]> pos(new float3[vertexCount]);
+        std::vector<float3> nrm(vertexCount);
         float3 lo{1e30f}, hi{-1e30f};
         for (std::size_t i = 0; i < vertexCount; ++i) {
             pos[i] = float3{positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]};
@@ -101,15 +104,15 @@ void Renderer::setLiquidMesh(std::size_t id, const float* positions, const float
             lo = min(lo, pos[i]);
             hi = max(hi, pos[i]);
         }
-        std::vector<quatf> tan(vertexCount);
+        std::unique_ptr<quatf[]> tan(new quatf[vertexCount]);
         auto* orient = geometry::SurfaceOrientation::Builder()
                            .vertexCount(vertexCount)
                            .normals(nrm.data())
                            .build();
-        orient->getQuats(tan.data(), vertexCount);
+        orient->getQuats(tan.get(), vertexCount);
         delete orient;
-        mesh.vb->setBufferAt(*engine_, 0, copyToDescriptor(pos.data(), vertexCount));
-        mesh.vb->setBufferAt(*engine_, 1, copyToDescriptor(tan.data(), vertexCount));
+        mesh.vb->setBufferAt(*engine_, 0, adoptToDescriptor(std::move(pos), vertexCount));
+        mesh.vb->setBufferAt(*engine_, 1, adoptToDescriptor(std::move(tan), vertexCount));
         auto& rm = engine_->getRenderableManager();
         const float3 center = (lo + hi) * 0.5f;
         const float3 half = max((hi - lo) * 0.5f, float3{0.01f});
@@ -118,11 +121,12 @@ void Renderer::setLiquidMesh(std::size_t id, const float* positions, const float
     // インデックス: 今回のぶん + 前回より減ったぶんを 0（面積 0）で埋める。
     const std::size_t upload = std::max(indexCount, mesh.lastIndexCount);
     if (upload > 0) {
-        std::vector<uint32_t> idx(upload, 0u);
+        std::unique_ptr<uint32_t[]> idx(new uint32_t[upload]);
         for (std::size_t i = 0; i < indexCount; ++i) {
             idx[i] = std::min<uint32_t>(indices[i], uint32_t(vertexCount - 1));
         }
-        mesh.ib->setBuffer(*engine_, copyToDescriptor(idx.data(), upload));
+        std::fill(idx.get() + indexCount, idx.get() + upload, 0u);
+        mesh.ib->setBuffer(*engine_, adoptToDescriptor(std::move(idx), upload));
     }
     mesh.lastIndexCount = indexCount;
 }

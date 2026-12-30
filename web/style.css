@@ -1,7 +1,11 @@
 /* WizEngine web UI styles. Served from web/style.css; edit + reload,
    no rebuild needed (the build copies web/ next to the executable). */
   body { font-family: system-ui, sans-serif; background:#20242c; color:#e8e8e8;
-         margin:0; padding:0; }
+         margin:0; padding:0; -webkit-user-select:none; user-select:none; }
+  /* ドラッグ操作中の文字選択を防ぎ、入力欄では選択・コピーを許可する。 */
+  input, textarea, [contenteditable]:not([contenteditable="false"]) {
+    -webkit-user-select: text; user-select: text;
+  }
   /* One scrollbar look for the whole app: the OS default is a bright slab on
      this dark page. Firefox reads the two scrollbar-* properties, Chromium and
      Safari the ::-webkit- rules. */
@@ -741,7 +745,7 @@
   #assets.active { border-color: #4a70ad; }
   /* ファイルを運んでいる間（アセットの取込のドロップ先）。 */
   #assets.dropping { border-color: #5fb37a; box-shadow: 0 0 0 2px #5fb37a55 inset; }
-  #assets.active .asList {
+  #assets.active .asList, #assets.active .asTree {
     overflow-y: auto; scrollbar-color: #4a70ad transparent;
     /* 一覧の端に着いてもページへ流さない（アクティブ中は一覧がホイールを
        独占する）。非アクティブ中に付けてはいけない: overflow:hidden も
@@ -788,6 +792,8 @@
      クリックでアクティブになった間だけ auto に切り替える（上の
      #assets.active .asList）。hidden でも resize のつまみは効く。 */
   .asList {
+    /* 保存・復元する高さ（getBoundingClientRect）は余白込み。 */
+    box-sizing: border-box;
     height: 240px; min-height: 56px; max-height: 60vh;
     resize: vertical;
     display: flex; flex-wrap: wrap; gap: 8px; align-content: flex-start;
@@ -803,7 +809,13 @@
     cursor: pointer; user-select: none;
   }
   .asItem:hover { background: #23262e; border-color: #3a3d45; }
-  .asItem.sel { border-color: #4a70ad; background: #232b3a; }
+  /* 保存先の色は選択中も残し、選択状態は枠で示す。 */
+  .asItem[data-scope="local"] { background: #192923; border-color: #30483e; --scope-color: #8cd5ad; }
+  .asItem[data-scope="global"] { background: #1b2534; border-color: #334660; --scope-color: #98beef; }
+  .asItem .asScope { display: block; margin-top: 2px; font-size: 10px; color: var(--scope-color); }
+  .asItem[data-scope]:hover { border-color: var(--scope-color); }
+  .asItem.sel { border-color: #4a70ad; }
+  .asItem.sel:not([data-scope]) { background: #232b3a; }
   /* シングルクリックで選んだタイル（操作はダブルクリック）。 */
   .asItem.pick { border-color: #7aa7ef; box-shadow: inset 0 0 0 1px #7aa7ef; }
   .asItem .ico { font-size: 24px; line-height: 1.35; display: block; }
@@ -818,8 +830,8 @@
   .asItem .asBadge {
     position: absolute; right: 12px; bottom: -2px; font-size: 11px; line-height: 1;
   }
-  .asItem.lib { opacity: 0.55; border-style: dashed; }
-  .asItem.lib:hover { opacity: 0.9; }
+  .asItem.lib { opacity: 0.8; border-style: dashed; }
+  .asItem.lib:hover { opacity: 1; }
   /* 区分の見出し（🧱 作成 / 📍 ローカル / 🌐 グローバル）。タイルの折り返しの
      中で 1 行を丸ごと使う。色の帯で区分を見分ける。 */
   .asSec {
@@ -856,6 +868,10 @@
     display: flex; align-items: center; justify-content: center;
   }
   #nodeEd[hidden] { display: none; }
+  #nodeEd:not(.preview) #ndSource,
+  #nodeEd.preview :is(#ndAssetSel, #ndTextBtn, .ndHeadHint, .ndHint, .ndDel, .ndNode button, .wireHit) { display: none; }
+  #nodeEd.preview :is(.ndTitleRow, .ndPort) { cursor: default; }
+  #nodeEd.preview .ndNode :is(input, select, textarea) { pointer-events: none; }
   .ndBack {
     position: absolute; inset: 0;
     /* ぼかしの効かないブラウザ向けの下地: 濃いめに沈めて主役を渡す。 */
@@ -1510,14 +1526,27 @@ input[type="checkbox"]:disabled { opacity: .4; cursor: default; }
 /* ---- アセットパネルのフォルダ（assetfolders.js）----------------------------------
    左 = フォルダの木、右 = 開いているフォルダの中身。木の高さは右の一覧（右下のつまみで
    変える .asList の高さ）に揃う。 */
-.asBody { display: flex; gap: 8px; min-height: 0; }
+.asBody { display: flex; min-height: 0; }
 .asBody .asList { flex: 1 1 auto; min-width: 0; }
 .asTree {
-  flex: 0 0 170px; overflow-y: auto; overflow-x: hidden; padding: 8px 4px 2px 0;
-  border-right: 1px solid #2a2d34; font-size: 12px; color: #b8bcc4;
+  /* 行数を親の高さの計算から外し、右の一覧の高さに合わせてツリー内でスクロールする。 */
+  contain: size;
+  box-sizing: border-box; flex: 0 0 var(--asset-tree-width, 174px);
+  max-width: max(40%, 100% - 124px);
+  overflow-y: auto; overflow-x: hidden; padding: 8px 4px 2px 0;
+  font-size: 12px; color: #b8bcc4;
   scrollbar-width: thin; scrollbar-color: #3a3d45 transparent;
 }
-#assets.collapsed .asTree { display: none; }
+#assetTreeResize {
+  flex: 0 0 12px; display: grid; place-items: center;
+  cursor: col-resize; touch-action: none;
+  background: linear-gradient(#303239, #303239) center / 1px 100% no-repeat;
+}
+#assetTreeResize::after {
+  content: ''; width: 4px; height: 32px; border-radius: 2px; background: #4a4e58;
+}
+#assetTreeResize:hover::after, #assetTreeResize.dragging::after { background: #7c828e; }
+#assets.collapsed .asBody { display: none; }
 .atNode {
   display: flex; align-items: center; gap: 4px; padding: 3px 4px 3px calc(4px + var(--depth, 0) * 12px);
   border-radius: 4px; cursor: pointer; white-space: nowrap; user-select: none;
@@ -1538,6 +1567,22 @@ input[type="checkbox"]:disabled { opacity: .4; cursor: default; }
 .asCrumb .link:hover { text-decoration: underline; }
 .asCrumb .asLock { margin-left: 8px; font-size: 11px; color: #8b8f99; }
 .asItem.folder .ico { filter: saturate(.8); }
+#assetPreview {
+  width: min(860px, 88vw); padding: 14px; border: 1px solid #414957;
+  border-radius: 9px; color: #e8e8e8; background: #20242c; color-scheme: dark;
+}
+#assetPreview::backdrop { background: #090d14aa; }
+#assetPreview header, #previewTabs { display: flex; gap: 10px; align-items: center; }
+#previewTitle { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#assetPreview header span { font-size: 12px; color: #a6b0c0; }
+#assetPreview button { padding: 5px 10px; margin: 0; background: #343b48; font-size: 13px; }
+#previewTabs:not(:empty) { margin-top: 10px; }
+#previewTabs [aria-pressed="true"] { background: #345580; }
+#assetPreview textarea {
+  display: block; box-sizing: border-box; width: 100%; height: min(60vh, 620px);
+  margin-top: 12px; padding: 12px; resize: none; border: 1px solid #373f4e; border-radius: 5px;
+  color: #dce5ef; background: #14171c; font: 14px/1.65 Consolas, monospace; tab-size: 4;
+}
 /* ドラッグで運んでいる先のフォルダ（タイル・木）。 */
 .asItem.dropover, .atNode.dropover {
   background: #1f3326; border-color: #5fb37a; box-shadow: inset 0 0 0 1px #5fb37a;
