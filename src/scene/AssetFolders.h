@@ -46,6 +46,9 @@ struct Entry {
 // truncated を立てる。
 std::vector<Entry> listTree(std::size_t limit, bool& truncated);
 
+// 計算式・関数・イベント・ノード＆ビームのファイルを、シーンに取り込まずに読む。
+bool readPreview(const std::string& path, std::string& kind, std::string& text);
+
 // 名前で引くフォルダの名前（scenes / events …）か。rel のいちばん上の段を見る。
 bool isNamedKindTop(const std::string& top);
 // 動かせない・名前を変えられない物か（名前で引くフォルダそのもの・formulas/lib とその中・

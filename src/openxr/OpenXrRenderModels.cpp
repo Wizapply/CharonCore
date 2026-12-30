@@ -143,8 +143,7 @@ void RenderModels::init(XrInstance instance, XrSystemId system,
         if (ok) source_ = Source::Msft;
     }
     if (source_ == Source::None) {
-        LOGI("xr", "controller models: the runtime offers none of XR_EXT_interaction_render_model / "
-                   "XR_FB_render_model / XR_MSFT_controller_model - hands are drawn as markers");
+        LOGI("xr", "controller models: no runtime model extension active");
     } else {
         LOGI("xr", "controller models: using %s",
              source_ == Source::Ext  ? "XR_EXT_interaction_render_model"
@@ -358,7 +357,12 @@ void RenderModels::extUpdate(XrSpace base, XrTime time) {
         if (o.key != m.cacheKey) {
             o.key = m.cacheKey;
             o.glb = m.glb;
+#ifdef CHARON_STEAM_FRAME
+            o.source = "EXT/frame";
+            o.steamFrame = true;
+#else
             o.source = "EXT";
+#endif
             o.nodeNames = m.nodeNames;
             o.nodeParents.assign(m.nodeNames.size(), std::string());
             o.nodes.assign(m.nodeNames.size(), ControllerModelNode{});
@@ -371,11 +375,20 @@ void RenderModels::extUpdate(XrSpace base, XrTime time) {
             XrRenderModelStateEXT st{XR_TYPE_RENDER_MODEL_STATE_EXT};
             st.nodeStateCount = m.nodeCount;
             st.nodeStates = m.states.data();
-            if (XR_SUCCEEDED(getRenderModelState_(m.handle, &sgi, &st))) {
+            const XrResult result = getRenderModelState_(m.handle, &sgi, &st);
+            if (XR_SUCCEEDED(result)) {
                 for (std::size_t i = 0; i < o.nodes.size() && i < m.states.size(); ++i) {
                     o.nodes[i].visible = m.states[i].isVisible == XR_TRUE;
                     putPose(m.states[i].nodePose, o.nodes[i].pos, o.nodes[i].rot);
                 }
+            } else if (o.steamFrame) {
+                if (!m.stateErrorReported) {
+                    LOGW("xr", "controller %s: xrGetRenderModelStateEXT failed: %s",
+                         h == 0 ? "left" : "right", resultText(result).c_str());
+                    m.stateErrorReported = true;
+                }
+                // 押し込んだまま残らないよう、描画側で各部品の初期姿勢へ戻す。
+                for (auto& node : o.nodes) node.visible = false;
             }
         }
     }
