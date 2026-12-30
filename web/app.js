@@ -68,15 +68,13 @@
   }
   setControlsEnabled(false);
 
-  // The button always names the action it will perform: "Pause" while the
-  // sim runs, "Play" while it is paused. Clicking flips the label at once
-  // (the server round-trip is invisible), and the 500 ms stats poll then
-  // keeps it truthful - e.g. when someone on another camera page pauses.
+  // クリック直後に表示を切り替え、他のカメラからの操作も統計の更新時に反映する。
+  let playPaused = false;
   function setPlayLabel(paused) {
+    playPaused = !!paused;
     const b = document.getElementById('btnPlay');
-    // \ufe0e forces text (not emoji) presentation: the emoji font has
-    // taller glyph metrics and made the button grow on "Pause".
-    b.textContent = paused ? '\u25b6\ufe0e Play' : '\u23f8\ufe0e Pause';
+    // ボタンの高さが変わらないように \ufe0e で記号をテキスト表示にする。
+    b.textContent = playPaused ? '\u25b6\ufe0e プレイ' : '\u23f8\ufe0e ポーズ';
   }
   // ---- 時間の速さ（スローモーション）-------------------------------------
   // サーバーは 0.01〜64 の任意の値を受ける（timescale {scale}。1 より大きい = 速送り。
@@ -133,8 +131,7 @@
   }
   function togglePause() {
     send('pause');
-    setPlayLabel(document.getElementById('btnPlay')
-                     .textContent.indexOf('Play') >= 0 ? false : true);
+    setPlayLabel(!playPaused);
   }
   // ---- Stream format (resolution / fps / bitrate) --------------------------
   // The server stores the requested format and applies it to the NEXT WebRTC
@@ -517,20 +514,9 @@
   document.addEventListener('keydown', (e) => driveKey(e, true));
   document.addEventListener('keyup', (e) => driveKey(e, false));
 
-  // ---- キー（制御器のセンサ key:<名前> が数える）-----------------------------
-  // シミュレート中、押した瞬間に 1 回だけ送る（押しっぱなしの繰り返しは送らない）。
-  // 名前の綴りはサーバーが揃える（core/KeyName.h）。運転・XR の歩行と同じキーでも送る
-  // = 何に使うかはシーンの制御器が決める（地震の見本は Space = スタート、S = ストップ）。
-  document.addEventListener('keydown', (e) => {
-    if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
-    if (focusInField()) return;
-    if (!owner || !sceneData || sceneData.mode !== 'simulate') return;
-    if (nodeEdOpen || xmlEdOpen) return;
-    const k = e.code === 'Space' ? 'space' : String(e.key || '');
-    if (!k || ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Tab'].includes(k)) return;
-    if (k === 'space') e.preventDefault();  // Space でボタンを押したりページを流したりしない
-    send('key', { key: k });
-  });
+  // 運転・XR の歩行と同じキーでも計算式に送る。使い方はシーンの制御器が決める。
+  bindControlKeys(() => owner && sceneData && sceneData.mode === 'simulate' &&
+    !focusInField() && !nodeEdOpen && !xmlEdOpen);
   window.addEventListener('blur', () => {
     for (const k in driveKeys) {
       if (driveKeys[k]) { driveKeys[k] = false; driveDirty = true; }
@@ -1107,12 +1093,14 @@
   function makeSplitter(el, opts) {
     let start = 0, startSize = 0;
     el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
       e.preventDefault();
       el.setPointerCapture(e.pointerId);
       el.classList.add('dragging');
       document.body.classList.add(opts.vertical ? 'resizing-col' : 'resizing-row');
       start = opts.vertical ? e.clientX : e.clientY;
-      startSize = readSize(opts.varName, opts.fallback);
+      // 画面幅で制限されているときも、現在見えている境界から動かす。
+      startSize = opts.currentSize ? opts.currentSize() : readSize(opts.varName, opts.fallback);
     });
     el.addEventListener('pointermove', (e) => {
       if (!el.hasPointerCapture(e.pointerId)) return;
@@ -1146,6 +1134,18 @@
     vertical: true, varName: '--sb-width', fallback: 250,
     min: SB_MIN, max: () => Math.min(SB_MAX, window.innerWidth - 240)
   });
+  {
+    const tree = document.getElementById('assetTree');
+    makeSplitter(document.getElementById('assetTreeResize'), {
+      vertical: true, varName: '--asset-tree-width', fallback: 174, min: 100,
+      currentSize: () => tree.getBoundingClientRect().width,
+      // 復元時はパネルが非表示。表示中は右にタイルとつまみの分を確保する。
+      max: () => {
+        const width = tree.parentElement.clientWidth;
+        return width ? Math.max(100, width - 124) : Infinity;
+      }
+    });
+  }
   // One splitter per section: dragging a grip resizes the section directly
   // above it. The sections below simply move, and the last one takes whatever
   // room is left, so no drag can push content out of the panel.
@@ -1746,7 +1746,7 @@
       html += '<div class="item' + (isMine ? ' sel' : '') + '" data-index="' + o.index +
               '" data-pick="object">' + dot +
               '<span>' + labelOf(o) + (o.fixed ? ' ⚓' : '') + tag + '</span>' + ev +
-              '<span class="sub">' + o.y.toFixed(2) + 'm</span></div>';
+              '<span class="sub" title="重さ · 今の速さ（速さはシミュレート中だけ）">' + bodyStatText(o) + '</span></div>';
     }
     if (rows.length > shown.length) {
       html += '<div class="item" style="cursor:default;opacity:.5">… ' +
@@ -1955,11 +1955,31 @@
     }
   }
   const round2 = (v) => Math.round((v || 0) * 1000) / 1000;
+  // 階層一覧の物の右の列: 重さと今の速さ。固定した物は動かないので「固定」だけ。
+  // 速さはシミュレート中だけ出す（エディタでは物が止まっている）。
+  // ノード＆ビーム構造は土台の剛体が固定なだけで構造は動くので、何も出さない。
+  function bodyStatText(o) {
+    if (o.nodebeam) return '';
+    if (o.fixed) return '固定';
+    if (typeof o.mass !== 'number') return '';
+    const m = o.mass;
+    const mass = (m >= 100 ? m.toFixed(0) : m >= 10 ? m.toFixed(1)
+                  : m >= 0.1 ? m.toFixed(2) : m.toFixed(4)) + ' kg';
+    return sceneData.mode === 'simulate'
+      ? mass + ' · ' + (o.speed || 0).toFixed(2) + ' m/s' : mass;
+  }
   // アセット名（イベント・計算式・プレハブ・テレイン）の正規化。サーバーの
   // 名前の規則（core/SafeName.h: 英数字と _ -、kSafeNameMaxLength 文字）と同じ。
   const ASSET_NAME_MAX = 64;
   function cleanAssetName(s) {
     return String(s).replace(/[^A-Za-z0-9_-]/g, '').slice(0, ASSET_NAME_MAX);
+  }
+  // 新規作成時に入力名を黙って削ったり、空になったまま終了したりしない。
+  function validNewAssetName(name, win = window) {
+    if (name === null) return false;
+    if (name && name === cleanAssetName(name)) return true;
+    uiAlert('名前は半角英数字と _ - を使って1～' + ASSET_NAME_MAX + '文字で入力してください。', {win});
+    return false;
   }
 
   // モードが変わるなら筆はすぐ下ろす（次のポーリングで mode が変わるまで
@@ -1988,7 +2008,11 @@
       scaleStep: num('gzScaleStep', 0.1),
       grid: document.getElementById('gzGrid').checked,
       gridStep: num('gzGridStep', 1),
-      jointLines: document.getElementById('gzJointLines').checked
+      icons: document.getElementById('gzIcons').checked,
+      jointLines: document.getElementById('gzJointLines').checked,
+      centers: document.getElementById('gzCenters').checked,
+      contacts: document.getElementById('gzContacts').checked,
+      colliders: document.getElementById('gzColliders').checked
     }, patch || {}));
   }
   function setGizmoMode(mode) { applyGizmo({ mode: mode }); }
@@ -1997,7 +2021,7 @@
     const g = (sceneData && sceneData.gizmo) || {};
     setGizmoSpace(g.space === 'local' ? 'world' : 'local');
   }
-  // ギズモ設定（スナップ・刻み・グリッド）は普段は隠し、ツールバーの ⚙ で
+  // ギズモ設定（スナップ・刻み）は普段は隠し、ツールバーの ⚙ で
   // Inspector に開く。Inspector を「選択しているオブジェクトの内容」だけに
   // しておくため。ブラウザ内の見た目の話なのでサーバーには送らない。
   let gizmoSettingsOpen = false;
@@ -2709,7 +2733,9 @@
     } else if (r.kind === 'scene') {
       showAssetStatus('取込: シーン「' + r.name + '」（ダブルクリックで読込）');
     } else if (LIB_DIR[r.kind]) {
-      showAssetStatus('取込: グローバルの' + label + '「' + r.name + '」（ダブルクリックでこのシーンで使う）');
+      const hint = ['event', 'formula', 'nodebeam'].includes(r.kind)
+        ? 'ダブルクリックで中身を見る ／ 右クリックでこのシーンで使う' : 'ダブルクリックでこのシーンで使う';
+      showAssetStatus('取込: グローバルの' + label + '「' + r.name + '」（' + hint + '）');
     } else {
       showAssetStatus('取込: ' + label + ' ' + where);
     }
@@ -3228,6 +3254,7 @@
     // edit.environment / edit.render / edit.event.* = エディタカメラの
     // ページ専用の操作（サーバーが他のページからのぶんを弾く）。押しても
     // 効かない欄は出さない - Inspector にあった頃と同じ見え方。
+    document.getElementById('secView').hidden = !editorHere;
     document.getElementById('secWorld').hidden = !editorHere;
     document.getElementById('secRender').hidden = !editorHere;
 
@@ -3307,7 +3334,11 @@
       setField('gzScaleStep', gz.scaleStep);
       setField('gzGrid', gz.grid);
       setField('gzGridStep', gz.gridStep);
+      setField('gzIcons', gz.icons !== false);
       setField('gzJointLines', gz.jointLines !== false);
+      setField('gzCenters', gz.centers);
+      setField('gzContacts', gz.contacts);
+      setField('gzColliders', gz.colliders);
     }
     // 地面（secGround 節）と環境光（World 節）。入力欄は「フォーカス中は
     // 触らない」の既定どおり setField 経由で。
@@ -3690,6 +3721,7 @@
       return;
     }
     if (terrainRenameActive()) return;  // テレインの名前を打っている間は組み直さない
+    const created = revealNewAsset();
 
     const files = sceneData.files || [];
     const meshes = sceneData.meshes || [];
@@ -3706,13 +3738,16 @@
     // タイルを選んで強調するだけ（パネルの上で何気なく押して物が増えないように）。
     // 呼び手は従来どおり onclick= で書き、ここで ondblclick= に直す（説明の
     // 「クリック」も「ダブルクリック」に。右クリックはそのまま）。
-    const tile = (attrs, title, ico, name, kind, cls) =>
+    const tile = (attrs, title, ico, name, kind, cls, scope) =>
       '<div class="asItem' + (cls ? ' ' + cls : '') + '" ' +
+      (scope ? 'data-scope="' + scope + '" ' : '') +
       attrs.replace(/\bonclick=/g, 'ondblclick=') + ' title="' +
       ndEsc(title.replace(/(.?)クリック/g, (m, pre) =>
         (pre === '右' || pre === 'ル') ? m : pre + 'ダブルクリック')) +
       '"><span class="ico">' + ico + '</span><span class="name">' +
-      name + '</span><span class="kind">' + kind + '</span></div>';
+      name + '</span><span class="kind">' + kind + '</span>' +
+      (scope ? '<span class="asScope">' + (scope === 'local' ? 'ローカル' : 'グローバル') + '</span>' : '') +
+      '</div>';
     const uiTiles = uiAssetTiles(tile, BADGE);  // 宣言した UI と共用 UI（ui.js）
     const nbTiles = nodeBeamTiles(tile, BADGE);  // ノード＆ビーム構造（nodebeam.js）
     const key = files.join('|') + '@' + (sceneData.sceneFile || '') + '#' +
@@ -3776,7 +3811,7 @@
       local += tile('onclick="addMeshAsset(' + i + ')"',
                     'クリックでカメラ正面に配置（' + m.file + '）' +
                     (splat ? '\nガウシアンスプラッティング: 固定・当たり判定なしで置きます' : ''),
-                    splat ? '💠' : '🧊', ndEsc(m.name), 'mesh');
+                    splat ? '💠' : '🧊', ndEsc(m.name), 'mesh', '', 'local');
     });
     // イベントアセット（ノードで組むスクリプト）。クリックでノードエディタ、
     // 右クリックで付ける・グローバルにする・削除。
@@ -3789,7 +3824,7 @@
                   (e.dirty ? '・未保存（シーンの保存で書きます）' : '') : '') +
         ' ／ 右クリック: メニュー',
         '⚡&#xFE0E;' + (global ? BADGE : ''), ndEsc(e.name) + (e.dirty ? ' *' : ''),
-        'event', cur ? 'sel' : '');
+        'event', cur ? 'sel' : '', global ? 'global' : 'local');
     };
     const formulaTile = (f) => {
       const cur = ndKind === 'formula' && f.name === ndFormula;
@@ -3800,43 +3835,46 @@
         ' ／ 右クリック: メニュー',
         '🧮' + (global ? BADGE : ''), ndEsc(f.name),
         typeof isControllerFormula === 'function' && isControllerFormula(f.name)
-          ? 'control' : 'formula', cur ? 'sel' : '');
+          ? 'control' : 'formula', cur ? 'sel' : '', global ? 'global' : 'local');
     };
     const prefabTile = (p) => {
       const global = !!p.file;
       return tile('data-prefab="' + p.name + '" onclick="attachPrefabTile(this.dataset.prefab)"',
         p.parts + ' 部品' + (global ? '\nグローバル（' + p.file + '）' : '') +
         '\nクリック: 選択オブジェクトに付ける（未選択ならカメラ正面に置く） ／ 右クリック: メニュー',
-        '🧩' + (global ? BADGE : ''), ndEsc(p.name), 'prefab');
+        '🧩' + (global ? BADGE : ''), ndEsc(p.name), 'prefab', '', global ? 'global' : 'local');
     };
-    for (const e of events) if (!e.file) local += eventTile(e);
-    for (const f of formulas) if (!f.file) local += formulaTile(f);
-    for (const p of prefabs) if (!p.file) local += prefabTile(p);
-    local += nbTiles.local;
-    local += uiTiles.local;
+    // 同じタイルを「このシーン」と種類別の一覧で使う。ファイルと同名でも別々に表示する。
+    const localByKind = {
+      events: events.filter((a) => !a.file).map(eventTile).join(''),
+      formulas: formulas.filter((a) => !a.file).map(formulaTile).join(''),
+      prefabs: prefabs.filter((a) => !a.file).map(prefabTile).join(''),
+      nodebeams: nbTiles.local,
+      ui: uiTiles.local,
+    };
+    local += Object.values(localByKind).join('');
 
     // ---- 🌐 グローバル（全シーン共通 = assets/ のファイル）--------------------------
     // 種類ごとに組み、フォルダの見え方（assetfolders.js）がそのフォルダのぶんを並べる
     // （assets/events を開けばイベント、assets/models/v6 を開けばそこのモデル）。
     // このシーンで使っているもの（参照）は濃く、使っていないものは薄く。
-    const libTile = (attr, name, ico, kind, what) =>
-      tile(attr + '="' + ndEsc(name) + '" onclick="importLibraryAsset(\'' + what +
-           '\', this.getAttribute(\'' + attr + '\'))"',
-           'グローバル（assets/' + what + 's/' + name + '.xml）。このシーンではまだ使っていません\n' +
-           'クリック: このシーンで使う ／ 右クリック: メニュー',
-           ico + BADGE, ndEsc(name), kind, 'lib');
+    const libTile = (attr, name, ico, kind) =>
+      tile(attr + '="' + ndEsc(name) + '" onclick="previewAsset(this)"',
+           'グローバル（このシーンではまだ使っていません）\n' +
+           'クリック: 中身を見る ／ 右クリック: このシーンで使うなど',
+           ico + BADGE, ndEsc(name), kind, 'lib', 'global');
     // kinds = 名前で引く種類（フォルダの名前）ごとの「名前 → タイル」の表。フォルダの見え方は、
     // そのフォルダ（サブフォルダも）にあるファイルの名前でここから引いて並べる。
-    const pieces = { create: create, local: local, tile: tile, kinds: {} };
+    const pieces = { create, local, localByKind, tile, kinds: {} };
     let m = new Map();
     const usedEvents = new Set(events.map((e) => e.name));
     for (const e of events) if (e.file) m.set(e.name, eventTile(e));
-    for (const n of eventLibrary()) if (!usedEvents.has(n)) m.set(n, libTile('data-evlib', n, '⚡&#xFE0E;', 'event', 'event'));
+    for (const n of eventLibrary()) if (!usedEvents.has(n)) m.set(n, libTile('data-evlib', n, '⚡&#xFE0E;', 'event'));
     pieces.kinds.events = m;
     m = new Map();
     const usedFormulas = new Set(formulas.map((f) => f.name));
     for (const f of formulas) if (f.file) m.set(f.name, formulaTile(f));
-    for (const n of libFormulas) if (!usedFormulas.has(n)) m.set(n, libTile('data-flib', n, '🧮', 'formula', 'formula'));
+    for (const n of libFormulas) if (!usedFormulas.has(n)) m.set(n, libTile('data-flib', n, '🧮', 'formula'));
     pieces.kinds.formulas = m;
     m = new Map();
     const usedPrefabs = new Set(prefabs.map((p) => p.name));
@@ -3848,7 +3886,7 @@
       m.set(n, tile('data-plib="' + ndEsc(n) + '" onclick="useLibraryPrefab(this.dataset.plib)"',
         'グローバル（assets/prefabs/ の ' + n + '.xml）。このシーンではまだ使っていません\n' +
         'クリック: このシーンで使い、選択オブジェクトに付ける（未選択ならカメラ正面に置く） ／ 右クリック: メニュー',
-        '🧩' + BADGE, ndEsc(n), 'prefab', 'lib'));
+        '🧩' + BADGE, ndEsc(n), 'prefab', 'lib', 'global'));
     }
     pieces.kinds.prefabs = m;
     pieces.kinds.nodebeams = nbTiles.byName;
@@ -3877,12 +3915,13 @@
                   '\nクリック: ' + (used ? 'カメラ正面に配置' : 'このシーンに宣言してカメラ正面に配置') +
                   (splat ? '\nガウシアンスプラッティング: 固定・当たり判定なしで置きます' : '') +
                   '\nドラッグ: 別のフォルダへ移す',
-                  (splat ? '💠' : '🧊') + BADGE, ndEsc(base), 'model', used ? '' : 'lib');
+                  (splat ? '💠' : '🧊') + BADGE, ndEsc(base), 'model', used ? '' : 'lib', 'global');
     };
 
     // 左のフォルダの木と、右の中身（今のフォルダのぶん）は assetfolders.js が組む。
     const html = assetFolderHtml(pieces);
     document.getElementById('assetList').innerHTML = html;
+    if (created) highlightNewAsset(created);
   }
   // プレハブのタイルのダブルクリック: 選択中のオブジェクトがあればそれに付ける（右クリックの
   // 「＋ 選択オブジェクトに付ける」と同じ edit.prefab.attach）、無ければプレハブだけの物
@@ -4253,10 +4292,12 @@
     // シーンの切り替え（Unity の SceneManager.LoadScene）。シミュレート中に発火したら
     // assets/scenes/<名前>.xml でシミュレートを始め直す。止めると切り替える前のシーンへ戻る。
     loadScene:      { icon: '🎬', label: 'シーンを切り替える', trigger: false, target: 'none' },
+    runCommand:     { icon: '▶', label: '登録コマンドを実行', trigger: false, target: 'none' },
     // OpenXR の HMD の視点を合わせる（今の頭の位置と向き → HMD の XR カメラの足元と正面）。
     xrRecenter:     { icon: '🥽', label: 'XR の視点を合わせる', trigger: false, target: 'none' },
   };
   let nodeEdOpen = false;
+  let ndPreview = null;  // 未使用のファイルを表示中だけ。シーンの選択名は変えない。
   let ndGraphKey = '';   // 前回組み立てたグラフ+選択肢のキー（変化検知）
   let ndDrag = null;     // ノード移動中 {id, el, offX, offY, x, y}
   let ndWireDrag = null; // 結線中 {from, x1, y1, x2, y2}
@@ -4286,6 +4327,7 @@
   let ndKind = 'event';   // 'event' | 'formula'
   let ndFormula = '';     // いま編集している計算式の名前
   function currentFormula() {
+    if (ndPreview && ndKind === 'formula') return ndPreview.graph;
     const list = formulaAssets();
     let a = list.find((x) => x.name === ndFormula);
     if (!a && list.length) {
@@ -4314,13 +4356,12 @@
     const W = host && host.document ? host : window;
     const name = await uiPrompt('新しい計算式の名前（英数字と _ -）', 'formula',
                                 { title: '新しい計算式', win: W });
-    if (name === null) return;
-    const clean = cleanAssetName(name);
-    if (!clean) return;
+    if (!validNewAssetName(name, W)) return;
+    if (W === window) watchNewAsset('formula', name);
     ndKind = 'formula';
-    ndFormula = clean;
+    ndFormula = name;
     ndGraphKey = '';
-    send('edit.formula.add', { name: clean, template: 'empty' });
+    send('edit.formula.add', { name, template: 'empty' });
   }
   async function removeFormulaAsset(name) {
     const target = name || ndFormula;
@@ -4337,10 +4378,9 @@
   async function newPrefabAsset() {
     const name = await uiPrompt('新しいプレハブの名前（英数字と _ -）', 'prefab',
                                 { title: '新しいプレハブ' });
-    if (name === null) return;
-    const clean = cleanAssetName(name);
-    if (!clean) return;
-    send('edit.prefab.add', { name: clean });
+    if (!validNewAssetName(name)) return;
+    watchNewAsset('prefab', name);
+    send('edit.prefab.add', { name });
   }
   // ---- ソフトボディ（Inspector の節）----------------------------------------
   // 設定は edit.set の "soft" キー 1 個にまとめて送る（部分更新なので、触った
@@ -4518,6 +4558,7 @@
     ]);
   }
   function currentAsset() {
+    if (ndPreview && ndKind === 'event') return ndPreview.graph;
     const list = eventAssets();
     let a = list.find((x) => x.name === ndAsset);
     if (!a && list.length) {
@@ -4546,6 +4587,10 @@
   }
   function ndFillAssetSelect() {
     const sel = document.getElementById('ndAssetSel');
+    if (ndPreview) {
+      document.getElementById('ndTitle').textContent = ndPreview.path + '（読み取り専用）';
+      return;
+    }
     const ev = eventAssets(), fm = formulaAssets();
     let h = '';
     if (ev.length) {
@@ -4584,17 +4629,16 @@
     const isShared = shared !== false;
     const name = await uiPrompt((isShared ? '新しい共通イベント' : '新しいイベント（このシーン専用）') +
                                 'の名前（英数字と _ -）', 'event', { title: '新しいイベント' });
-    if (name === null) return;
-    const clean = cleanAssetName(name);
-    if (!clean) return;
-    if (isShared && eventLibrary().includes(clean)) {
-      await uiAlert('ライブラリに「' + clean + '」があります。読み込むならアセットパネルの' +
-                    'そのタイルをダブルクリックしてください。');
+    if (!validNewAssetName(name)) return;
+    if (isShared && eventLibrary().includes(name)) {
+      await uiAlert('ライブラリに「' + name + '」があります。読み込むならアセットパネルの' +
+                    'そのタイルを右クリックして「このシーンで使う」を選んでください。');
       return;
     }
-    ndAsset = clean;   // 作られたら次のポーリングでこれが選ばれる
+    watchNewAsset('event', name);
+    ndAsset = name;   // 作られたら次のポーリングでこれが選ばれる
     ndGraphKey = '';
-    send('edit.event.add', { name: clean, shared: isShared });
+    send('edit.event.add', { name, shared: isShared });
   }
   // イベントライブラリ（共通化したイベント）の一覧。
   function eventLibrary() {
@@ -4814,7 +4858,7 @@
                              'setMotor', 'lightColor', 'lightIntensity', 'cameraLookAt',
                              'cameraBehind', 'cameraOrbit', 'cameraRotate', 'cameraPan',
                              'cameraZoom', 'setUiProp', 'playAudio', 'stopAudio', 'loadScene',
-                             'xrRecenter'];
+                             'runCommand', 'xrRecenter'];
   function nodeMenuItems(x, y) {
     const item = (kind) => {
       const def = NODE_DEF[kind];
@@ -4826,7 +4870,7 @@
                                          NODE_MENU_ACTIONS.map(item));
   }
 
-  function openNodeEditor() { nodeEdOpen = true; renderNodeEditor(true); }
+  function openNodeEditor() { nodeEdOpen = true; renderNodeEditor(true); ndFitView(); }
 
   // ---- 計算式のノードの値（シミュレート中、ノードエディタで開いている式だけ）--------
   // サーバーの /control/values が返す {ノード id: 値} を各ノードの見出しの札に出す。頼んでいる
@@ -4844,7 +4888,7 @@
   }
   async function fUpdateValues() {
     if (fValuesBusy) return;
-    const live = nodeEdOpen && ndKind === 'formula' && ndFormula && sceneData &&
+    const live = nodeEdOpen && !ndPreview && ndKind === 'formula' && ndFormula && sceneData &&
                  sceneData.mode === 'simulate';
     if (!live) { fClearValues(); return; }
     const running = ((sceneData.control || {}).controllers || []).some((c) => c.formula === ndFormula);
@@ -4854,7 +4898,7 @@
       const r = await fetch('control/values?formula=' + encodeURIComponent(ndFormula));
       if (!r.ok) return;
       const j = await r.json();
-      if (j.formula !== ndFormula) return;
+      if (ndPreview || j.formula !== ndFormula) return;
       const vals = j.values || {};
       document.querySelectorAll('#ndNodes .ndNode.fml[data-id]').forEach((el) => {
         const num = +el.dataset.id;
@@ -4879,8 +4923,17 @@
     }
   }
   setInterval(fUpdateValues, 250);
-  function closeNodeEditor() { nodeEdOpen = false; renderNodeEditor(); renderEditor(); }
+  function closeNodeEditor() {
+    if (ndPreview) {
+      ndKind = ndPreview.previousKind;
+      ndPreview = null;
+    }
+    nodeEdOpen = false;
+    renderNodeEditor();
+    renderEditor();
+  }
   function toggleNodeEditor() {
+    if (nodeEdOpen) { closeNodeEditor(); return; }
     nodeEdOpen = !nodeEdOpen;
     renderNodeEditor(true);
     renderEditor();
@@ -5167,7 +5220,7 @@
             '" style="left:' + n.x + 'px;top:' + n.y + 'px">';
     h += '<div class="ndTitleRow" data-drag="' + n.id + '" title="' +
          ndEsc(title) + (sub ? '（' + ndEsc(sub) + '）' : '') + (note ? '&#10;' + ndEsc(note) : '') +
-         '&#10;ドラッグで移動（' + n.type + ' #' + n.id + (n.line ? '、数式の ' + n.line + ' 行目' : '') + '）">' +
+         '&#10;ダブルクリックで中身を見る ／ ドラッグで移動（' + n.type + ' #' + n.id + (n.line ? '、数式の ' + n.line + ' 行目' : '') + '）">' +
          '<span class="ndName">' + ndEsc(title) +
          (sub ? ' <small>' + ndEsc(sub) + '</small>' : '') + '</span>' +
          '<span class="ndDel" title="ノードを削除" onclick="ndRemoveNode(' + n.id +
@@ -5221,6 +5274,11 @@
   // 線が描かれなかった（数式から起こした大きな計算式で起きた）。
   const ND_MIN_W = 2000, ND_MIN_H = 1400;
   function ndFitCanvas(nodes) {
+    if (ndPreview) {
+      for (const el of document.querySelectorAll('#ndNodes .ndBody:not(.fvOpen), #ndNodes .ndDel')) {
+        el.inert = true;
+      }
+    }
     let w = ND_MIN_W, h = ND_MIN_H;
     for (const n of nodes || []) {
       w = Math.max(w, (n.x || 0) + NODE_W + 400);
@@ -5448,7 +5506,7 @@
       ? '<span class="ndFire" title="発火回数">⚡' + n.fired + '</span>' : '';
     let h = '<div class="ndNode ' + (def.trigger ? 'trig' : 'act') +
             '" data-id="' + n.id + '" style="left:' + n.x + 'px;top:' + n.y + 'px">';
-    h += '<div class="ndTitleRow" data-drag="' + n.id + '" title="ドラッグで移動">' +
+    h += '<div class="ndTitleRow" data-drag="' + n.id + '" title="ダブルクリックで中身を見る ／ ドラッグで移動">' +
          '<span>' + def.icon + '</span><span class="ndName">' + def.label + '</span>' +
          fired +
          '<span class="ndDel" title="ノードを削除" onclick="ndRemoveNode(' +
@@ -5578,6 +5636,20 @@
         o += '<option value="' + ndEsc(n.element) + '" selected>? ' + ndEsc(n.element) + '</option>';
       }
       h += ndRow('音源', '<select class="strSel" title="鳴らす / 止める音源（Inspector の「オーディオソース」）" ' +
+                 'onchange="ndPatch(' + n.id + ',{element:this.value})">' + o + '</select>');
+    }
+    if (n.kind === 'runCommand') {
+      // パスと引数はホストだけが持つ。別の PC で開いたときも未登録の名前は残す。
+      const names = sceneData.eventCommands || [];
+      let o = '<option value="">' + (names.length ? '(選択)' : '(登録なし)') + '</option>';
+      for (const name of names) {
+        o += '<option value="' + ndEsc(name) + '"' + (name === n.element ? ' selected' : '') +
+             '>' + ndEsc(name) + '</option>';
+      }
+      if (n.element && !names.includes(n.element)) {
+        o += '<option selected value="' + ndEsc(n.element) + '">未登録: ' + ndEsc(n.element) + '</option>';
+      }
+      h += ndRow('コマンド', '<select class="strSel" title="config.json の eventCommands にこのシーン用のコマンドを登録してください" ' +
                  'onchange="ndPatch(' + n.id + ',{element:this.value})">' + o + '</select>');
     }
     if (n.kind === 'loadScene') {
@@ -5730,9 +5802,11 @@
     // サーバー側でもエディタカメラ限定で弾かれる。
     const show = nodeEdOpen && !!sceneData && isEditorCam() && owner;
     panel.hidden = !show;
+    panel.classList.toggle('preview', !!ndPreview);
     if (!show) { ndGraphKey = ''; return; }
     if (ndKind === 'formula') { renderFormulaEditor(force); return; }
 
+    fvRenderCrumbs();
     const g = currentGraph();
     // グラフか選択肢（名前・数）が変わったときだけ組み直す。操作中
     // （ドラッグ / ノード内の入力にフォーカス）は据え置き - キーを更新しない
@@ -5828,14 +5902,19 @@
     // 中ボタンの既定の動き（Windows の自動スクロール・Linux の貼り付け）を止める。
     canvas.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
     canvas.addEventListener('auxclick', (e) => { if (e.button === 1) e.preventDefault(); });
-    // 何もない所のダブルクリック = 全体を表示。
+    // 関数の箱は formulaview.js で開く。入力欄のダブルクリックは文字選択に残す。
     canvas.addEventListener('dblclick', (e) => {
-      if (e.target.closest && e.target.closest('.ndNode, path.wireHit')) return;
+      if (e.target.closest('input, textarea, select, button, .ndDel, .ndPort, path.wireHit, [data-fvgroup], .fvPin')) return;
+      const node = e.target.closest('.ndNode');
+      if (node) {
+        previewGraphNode(node);
+        return;
+      }
       ndFitView();
     });
 
     nodesEl.addEventListener('pointerdown', (e) => {
-      if (!owner) return;
+      if (!owner || ndPreview) return;
       if (e.button !== 0) return;   // ノードの移動・線を引くのは左ボタンだけ（中ボタンは移動）
       const fout = e.target.closest('[data-fout]');
       // 階層で見せている計算式（テキストが正）は線を引いて直さない（📝 数式で直す）。
@@ -5874,14 +5953,18 @@
         const el = head.closest('.ndNode');
         const p = canvasPos(e);
         ndDrag = { id: parseInt(head.dataset.drag, 10), el: el,
+                   startX: e.clientX, startY: e.clientY,
                    offX: p.x - parseFloat(el.style.left),
                    offY: p.y - parseFloat(el.style.top) };
-        nodesEl.setPointerCapture(e.pointerId);
+        // 見出しをダブルクリックしたときの送信先をノード内に保つ。
+        head.setPointerCapture(e.pointerId);
         e.preventDefault();
       }
     });
     nodesEl.addEventListener('pointermove', (e) => {
       if (ndDrag) {
+        // ダブルクリック中のわずかな揺れで位置編集を送らない。
+        if (ndDrag.x === undefined && Math.hypot(e.clientX - ndDrag.startX, e.clientY - ndDrag.startY) < 3) return;
         const p = canvasPos(e);
         ndDrag.x = Math.max(0, Math.round(p.x - ndDrag.offX));
         ndDrag.y = Math.max(0, Math.round(p.y - ndDrag.offY));
@@ -5910,9 +5993,9 @@
             send('edit.node.set',
                  ndArgs({ id: ndDrag.id, x: ndDrag.x, y: ndDrag.y }));
           }
+          ndGraphKey = '';  // 移動したときだけ次のポーリングで描き直す
         }
         ndDrag = null;
-        ndGraphKey = '';  // 次のポーリングでサーバーの答え合わせ
         return;
       }
       if (ndWireDrag && ndWireDrag.kind === 'formula') {
@@ -5982,6 +6065,7 @@
     // 作成 / 削除、ノードの上ならそのノードの削除。ブラウザ既定のメニューは
     // 出さない（キャンバスは作業面なので、こちらのメニューが要る）。
     canvas.addEventListener('contextmenu', (e) => {
+      if (ndPreview) { e.preventDefault(); return; }
       if (!owner) return;
       const nodeEl = e.target.closest ? e.target.closest('.ndNode') : null;
       if (nodeEl) {
@@ -6171,9 +6255,14 @@
     return true;
   }
 
+  // 大きな計算式の転送・解析中に次の取得を積むと、通電などのキー入力まで遅れる。
+  let scenePolling = false;
   async function pollScene() {
+    if (scenePolling) return;
+    scenePolling = true;
     try {
       const r = await fetch('scene');
+      if (!r.ok) return;
       sceneData = await r.json();
       const prevMode = lastSeenMode;
       lastSeenMode = sceneData.mode;
@@ -6193,7 +6282,8 @@
       renderEditor();
       renderAssets();
       renderNodeEditor();
-    } catch (e) { /* server busy or gone; try again next tick */ }
+    } catch (e) { /* 次の回で再試行 */ }
+    finally { scenePolling = false; }
   }
   // 後ろに読む terrain*.js（renderEditor / renderAssets が使う）の実行を
   // 待ってから回し始める。
