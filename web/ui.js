@@ -211,7 +211,8 @@
       (a.file ? '\nグローバル（' + a.file + '。編集はシーンの保存でファイルに書きます）' : '') +
       (a.unreadable ? '\nファイルが読めません（中身は空・編集できません）' : '') +
       ' ／ 右クリック: メニュー',
-      '🖼&#xFE0E;' + (a.file ? badge : ''), ndEsc(a.name), 'ui', a.unreadable ? 'lib' : '');
+      '🖼&#xFE0E;' + (a.file ? badge : ''), ndEsc(a.name), 'ui', a.unreadable ? 'lib' : '',
+      a.file ? 'global' : 'local');
     const used = new Set(assets.map((a) => a.name));
     for (const a of assets) {
       if (a.file) { const t = one(a); out.global += t; out.byName.set(a.name, t); }
@@ -222,7 +223,7 @@
       const t = tile('data-ulib="' + ndEsc(n) + '" onclick="importLibraryAsset(\'ui\', this.dataset.ulib)"',
         'グローバル（assets/' + LIB_DIR.ui + '/ の ' + n + '.xml）。このシーンではまだ使っていません\n' +
         'クリック: このシーンで使う ／ 右クリック: メニュー',
-        '🖼&#xFE0E;' + badge, ndEsc(n), 'ui', 'lib');
+        '🖼&#xFE0E;' + badge, ndEsc(n), 'ui', 'lib', 'global');
       out.global += t;
       out.byName.set(n, t);
     }

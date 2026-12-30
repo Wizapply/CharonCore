@@ -1,0 +1,266 @@
+# MagpylibLab の電磁純鉄モデル。世界座標の Y が上、d は吸着面から下向き。
+mu = 4e-7*pi
+sat = 2.05
+rho = 7870
+
+# ---- 極をまたぐ鉄片の磁気回路
+def bridge(r, width, span, height, gap) -> force
+  g = max(gap, 0.0005)
+  inner = max(0, min(0.20, r + width/2) - max(0, r - width/2))
+  outer = max(0, min(0.46, r + width/2) - max(0.32, r - width/2))
+  ac = (sqrt(inner*span) + g)^2
+  ar = (sqrt(outer*span) + g)^2
+  inv = 1/ac + 1/ar
+  flux = min(35000*mu/(g*inv), sat*min(ac, min(ar, height*span)))
+  force = (inner > 0 and outer > 0 and g <= 0.15) * flux^2*inv/(2*mu*(1 + g/0.013))
+end
+
+# ---- 位置と姿勢から鉄片一個の磁化・力・トルクを求める
+def extent(a,b,c,sx,sy,sz,roundpart) = abs(a)*sx + select(roundpart,sy*sqrt(b^2+c^2),abs(b)*sy+abs(c)*sz)
+def steel_volume(sx,sy,sz,roundpart) = sx*sy*sz*select(roundpart,pi/4,1)
+def sample(j,x,d,z,a,b,c,e,f,g,u,v,w,sx,sy,sz) -> (px,py,pz,radius,nx,nz,br,bx,by,bz,rr,ry,yr,yy)
+  lx = (2*mod(j-1,2)-1)*sx/4
+  ly = (2*mod(floor((j-1)/2),2)-1)*sy/4
+  lz = (2*floor((j-1)/4)-1)*sz/4
+  px = a*lx+b*ly+c*lz
+  py = e*lx+f*ly+g*lz
+  pz = u*lx+v*ly+w*lz
+  dx = x+px; dz = z+pz
+  radius = max(1e-8, sqrt(dx^2+dz^2))
+  nx = dx/radius; nz = dz/radius
+  br,by,rr,ry,yr,yy = field(radius,d-py)
+  bx = br*nx; bz = br*nz
+end
+
+def gradient(mx,my,mz,px,py,pz,radius,nx,nz,br,rr,ry,yr,yy) -> (gx,gy,gz,rx,ryaw,rz)
+  mr = mx*nx+mz*nz
+  fr = mr*rr+my*ry
+  ft = (mz*nx-mx*nz)*br/radius
+  gx = (fr*nx-ft*nz)/8
+  gy = (mr*yr+my*yy)/8
+  gz = (fr*nz+ft*nx)/8
+  rx = py*gz-pz*gy
+  ryaw = pz*gx-px*gz
+  rz = px*gy-py*gx
+end
+
+# ---- 主軸の反磁場、吸着面の鏡像、飽和を含む磁気モーメント（A m²）
+def moment(ax,ay,az,a,b,c,e,f,g,u,v,w,cx,cy,cz,k,scale) -> (mx,my,mz)
+  ja = cx*(a*ax+e*ay+u*az)
+  jb = cy*(b*ax+f*ay+v*az)
+  jc = cz*(c*ax+g*ay+w*az)
+  jx = (a*ja+b*jb+c*jc)/max(0.05,1-k*(cx*a^2+cy*b^2+cz*c^2))
+  jy = (e*ja+f*jb+g*jc)/max(0.05,1-2*k*(cx*e^2+cy*f^2+cz*g^2))
+  jz = (u*ja+v*jb+w*jc)/max(0.05,1-k*(cx*u^2+cy*v^2+cz*w^2))
+  factor = scale*sat/max(sat,sqrt(jx^2+jy^2+jz^2))
+  mx = jx*factor; my = jy*factor; mz = jz*factor
+end
+
+# ---- 鉄片間の磁場と力。n は j から i への単位ベクトル、s は有効距離の逆数。
+def pair_axis(x,y,z,dmin) -> (nx,ny,nz,s,r)
+  r = max(1e-9,sqrt(x*x+y*y+z*z))
+  nx = x/r; ny = y/r; nz = z/r
+  s = 1/max(dmin,r)
+end
+def dipole(ax,ay,az,nx,ny,nz,k) -> (bx,by,bz)
+  along = 3*(ax*nx+ay*ny+az*nz)
+  bx = k*(along*nx-ax); by = k*(along*ny-ay); bz = k*(along*nz-az)
+end
+def interaction(ax,ay,az,bx,by,bz,nx,ny,nz,s,r,coeff) -> (fx,fy,fz,tx,ty,tz,ux,uy,uz)
+  an = ax*nx+ay*ny+az*nz
+  bn = bx*nx+by*ny+bz*nz
+  radial = ax*bx+ay*by+az*bz-5*an*bn
+  gx = an*bx+bn*ax+radial*nx
+  gy = an*by+bn*ay+radial*ny
+  gz = an*bz+bn*az+radial*nz
+  fx = 3*coeff*s*gx; fy = 3*coeff*s*gy; fz = 3*coeff*s*gz
+  # m × B。近接で磁場の距離に下限を設けても、腕の長さは実際の中心間距離を使う。
+  dx,dy,dz = dipole(bx,by,bz,nx,ny,nz,coeff)
+  tx = ay*dz-az*dy; ty = az*dx-ax*dz; tz = ax*dy-ay*dx
+  ux = -tx-r*(ny*fz-nz*fy)
+  uy = -ty-r*(nz*fx-nx*fz)
+  uz = -tz-r*(nx*fy-ny*fx)
+end
+
+def iron(x,d,z,qw,qx,qy,qz,sx,sy,sz,cx,cy,cz,roundpart,power,ex,ey,ez) -> (fx,fy,fz,tx,ty,tz,h,raw,m0x,m0y,m0z,mx,my,mz)
+  a = 1-2*(qy^2+qz^2); b = 2*(qx*qy-qw*qz); c = 2*(qx*qz+qw*qy)
+  e = 2*(qx*qy+qw*qz); f = 1-2*(qx^2+qz^2); g = 2*(qy*qz-qw*qx)
+  u = 2*(qx*qz-qw*qy); v = 2*(qy*qz+qw*qx); w = 1-2*(qx^2+qy^2)
+  h = extent(e,f,g,sx,sy,sz,roundpart)
+  wx = extent(a,b,c,sx,sy,sz,roundpart); wz = extent(u,v,w,sx,sy,sz,roundpart)
+  volume = steel_volume(sx,sy,sz,roundpart)
+  mass = rho*volume
+  # 2×2×2 の小領域の中心で磁束密度と勾配を読む
+  for j = 1, 8
+    px[j],py[j],pz[j],radius[j],nx[j],nz[j],br[j],bx[j],by[j],bz[j],rr[j],ry[j],yr[j],yy[j] = sample(j,x,d,z,a,b,c,e,f,g,u,v,w,sx,sy,sz)
+  end
+  ax = mean([bx[1],bx[2],bx[3],bx[4],bx[5],bx[6],bx[7],bx[8]])
+  ay = mean([by[1],by[2],by[3],by[4],by[5],by[6],by[7],by[8]])
+  az = mean([bz[1],bz[2],bz[3],bz[4],bz[5],bz[6],bz[7],bz[8]])
+  L = max(0.001,sqrt(4*d^2 + max(0,sqrt(wx*wz)-h)^2))
+  # 鏡像は有限の円盤との重なりに応じて弱める。外側で面を通過した鉄片には効かない。
+  r = sqrt(x^2+z^2)
+  nr = select(r > 1e-8,x/max(r,1e-8),1); ns = z/max(r,1e-8)
+  width = extent(nr*a+ns*u,nr*b+ns*v,nr*c+ns*w,sx,sy,sz,roundpart)
+  span = extent(nr*u-ns*a,nr*v-ns*b,nr*w-ns*c,sx,sy,sz,roundpart)
+  overlap = clamp(0.5+(0.46-r)/width,0,1)
+  k = overlap*volume/(4*pi*L^3)
+  enabled = power*(d > 0)
+  # 全片の一次磁化 m0 が作る磁場だけを加え、同時に一度更新する。
+  m0x,m0y,m0z = moment(ax,ay,az,a,b,c,e,f,g,u,v,w,cx,cy,cz,k,enabled*volume/mu)
+  mx,my,mz = moment(ax+ex,ay+ey,az+ez,a,b,c,e,f,g,u,v,w,cx,cy,cz,k,enabled*volume/mu)
+  # 各点で (m・∇)B を円柱座標で計算。周方向は Br/r。
+  for j = 1, 8
+    gx[j],gy[j],gz[j],rx[j],ryaw[j],rz[j] = gradient(mx,my,mz,px[j],py[j],pz[j],radius[j],nx[j],nz[j],br[j],rr[j],ry[j],yr[j],yy[j])
+  end
+  image = overlap*3e-7*(mx^2+2*my^2+mz^2)/L^4
+  raw = sum([gy[1],gy[2],gy[3],gy[4],gy[5],gy[6],gy[7],gy[8]]) + image + enabled*bridge(r,width,span,h,d-h/2)
+  hx = sum([gx[1],gx[2],gx[3],gx[4],gx[5],gx[6],gx[7],gx[8]])
+  hz = sum([gz[1],gz[2],gz[3],gz[4],gz[5],gz[6],gz[7],gz[8]])
+  # 保持時の力とトルクを同じ比率で制限。反作用にも同じ値を使う。
+  cap = 30*9.81*mass
+  ratio = cap/max(cap,sqrt(hx^2+raw^2+hz^2))
+  fx = ratio*hx; fy = ratio*raw; fz = ratio*hz
+  tx = ratio*(my*az-mz*ay+sum([rx[1],rx[2],rx[3],rx[4],rx[5],rx[6],rx[7],rx[8]]))
+  ty = ratio*(mz*ax-mx*az+sum([ryaw[1],ryaw[2],ryaw[3],ryaw[4],ryaw[5],ryaw[6],ryaw[7],ryaw[8]]))
+  tz = ratio*(mx*ay-my*ax+sum([rz[1],rz[2],rz[3],rz[4],rz[5],rz[6],rz[7],rz[8]]))
+end
+
+# ---- ローダーの姿勢に合わせた座標変換
+def qmul(aw,ax,ay,az,bw,bx,by,bz) -> (w,x,y,z)
+  w = aw*bw - ax*bx - ay*by - az*bz
+  x = aw*bx + ax*bw + ay*bz - az*by
+  y = aw*by - ax*bz + ay*bw + az*bx
+  z = aw*bz + ax*by - ay*bx + az*bw
+end
+def qrot(qw,qx,qy,qz,ax,ay,az) -> (x,y,z)
+  tx = 2*(qy*az - qz*ay)
+  ty = 2*(qz*ax - qx*az)
+  tz = 2*(qx*ay - qy*ax)
+  x = ax + qw*tx + qy*tz - qz*ty
+  y = ay + qw*ty + qz*tx - qx*tz
+  z = az + qw*tz + qx*ty - qy*tx
+end
+
+# ---- 鉄片の寸法と実効磁化率
+@scraps
+face_local = -0.077
+lqw = body:loader.qw; lqx = body:loader.qx; lqy = body:loader.qy; lqz = body:loader.qz
+lx = body:loader.x; ly = body:loader.y; lz = body:loader.z
+sxF[0] = 0; syF[0] = 0; szF[0] = 0
+rxT[0] = 0; ryT[0] = 0; rzT[0] = 0
+total[0] = 0; lifted[0] = 0; kg[0] = 0; pull[0] = 0
+for i = 1, N
+  # 鉄片の位置と姿勢をローダーのローカル座標へ直す。磁場表はローカル Y 軸まわり。
+  rwx[i] = body:iron{i}.x - lx
+  rwy[i] = body:iron{i}.y - ly
+  rwz[i] = body:iron{i}.z - lz
+  rlx[i], rly[i], rlz[i] = qrot(lqw, -lqx, -lqy, -lqz, rwx[i], rwy[i], rwz[i])
+  rqw[i], rqx[i], rqy[i], rqz[i] = qmul(lqw, -lqx, -lqy, -lqz, body:iron{i}.qw, body:iron{i}.qx, body:iron{i}.qy, body:iron{i}.qz)
+  mass[i] = rho*steel_volume(sx[i],sy[i],sz[i],cyl[i])
+  radius[i] = min(sx[i],min(sy[i],sz[i]))/2
+  # 細い棒や薄板でも、点双極子の近接場が最短辺だけで決まらないようにする。
+  field_radius[i] = sqrt((sx[i]^2+sy[i]^2+sz[i]^2)/12)
+  rfx[i],rfy[i],rfz[i],rtx[i],rty[i],rtz[i],h[i],raw[i],m0x[i],m0y[i],m0z[i],mx[i],my[i],mz[i] = iron(rlx[i],face_local-rly[i],rlz[i],rqw[i],rqx[i],rqy[i],rqz[i],sx[i],sy[i],sz[i],cx[i],cy[i],cz[i],cyl[i],var:energized,ex[i],ey[i],ez[i])
+  moment_size[i] = sqrt(mx[i]^2+my[i]^2+mz[i]^2)
+end
+
+# ---- 全組を一度ずつ評価。添字 i*(N+1)+j は鉄片 i に対する 1〜j 番の寄与の累計。
+for i = 1, N
+  for name in Bx,By,Bz,Fx,Fy,Fz,Tx,Ty,Tz,budget
+    {name}[i*(N+1)] = 0
+    {name}[i*(N+1)+i] = {name}[i*(N+1)+i-1]
+  end
+  for j = i+1, N
+    nx[i*N+j],ny[i*N+j],nz[i*N+j],s[i*N+j],dist[i*N+j] = pair_axis(rlx[i]-rlx[j],rly[i]-rly[j],rlz[i]-rlz[j],field_radius[i]+field_radius[j])
+    k[i*N+j] = param:coupling*1e-7*s[i*N+j]^3
+    bix[i*N+j],biy[i*N+j],biz[i*N+j] = dipole(m0x[j],m0y[j],m0z[j],nx[i*N+j],ny[i*N+j],nz[i*N+j],k[i*N+j])
+    bjx[i*N+j],bjy[i*N+j],bjz[i*N+j] = dipole(m0x[i],m0y[i],m0z[i],nx[i*N+j],ny[i*N+j],nz[i*N+j],k[i*N+j])
+    # 双極子の力は 6k|mi||mj|/r 以下、トルクは 2k|mi||mj| 以下。
+    # 力が相殺されていても回転だけが増幅しないよう、両方の上界を組ごとに足す。
+    bound[i*N+j] = k[i*N+j]*moment_size[i]*moment_size[j]*max(6*s[i*N+j],2/min(radius[i],radius[j]))
+    budget[i*(N+1)+j] = budget[i*(N+1)+j-1] + bound[i*N+j]
+    budget[j*(N+1)+i] = budget[j*(N+1)+i-1] + bound[i*N+j]
+    pair_k[i*N+j] = k[i*N+j]*min(fraction[i],fraction[j])
+    px[i*N+j],py[i*N+j],pz[i*N+j],tix[i*N+j],tiy[i*N+j],tiz[i*N+j],tjx[i*N+j],tjy[i*N+j],tjz[i*N+j] = interaction(mx[i],my[i],mz[i],mx[j],my[j],mz[j],nx[i*N+j],ny[i*N+j],nz[i*N+j],s[i*N+j],dist[i*N+j],pair_k[i*N+j])
+    for a in x,y,z
+      B{a}[i*(N+1)+j] = B{a}[i*(N+1)+j-1] + bi{a}[i*N+j]
+      B{a}[j*(N+1)+i] = B{a}[j*(N+1)+i-1] + bj{a}[i*N+j]
+      F{a}[i*(N+1)+j] = F{a}[i*(N+1)+j-1] + p{a}[i*N+j]
+      F{a}[j*(N+1)+i] = F{a}[j*(N+1)+i-1] - p{a}[i*N+j]
+      T{a}[i*(N+1)+j] = T{a}[i*(N+1)+j-1] + ti{a}[i*N+j]
+      T{a}[j*(N+1)+i] = T{a}[j*(N+1)+i-1] + tj{a}[i*N+j]
+    end
+  end
+  # 1 個に対する全組の合計を自重の半分までとし、両者に同じ倍率を使う。
+  cap[i] = 0.5*9.81*mass[i]
+  fraction[i] = cap[i]/max(cap[i],budget[i*(N+1)+N])
+  for a in x,y,z
+    e{a}[i] = B{a}[i*(N+1)+N]
+    pf{a}[i] = F{a}[i*(N+1)+N]
+    pt{a}[i] = T{a}[i*(N+1)+N]
+  end
+end
+
+peakB[0] = 0; peakF[0] = 0
+for i = 1, N
+  peakB[i] = max(peakB[i-1],sqrt(ex[i]^2+ey[i]^2+ez[i]^2))
+  peakF[i] = max(peakF[i-1],sqrt(pfx[i]^2+pfy[i]^2+pfz[i]^2))
+  # 吸着面付近は自重の 3 倍まで。巻き上げや傾斜中にも摩擦に必要な押し付け力を残す。
+  gap[i] = face_local - rly[i] - h[i]/2
+  taper[i] = clamp((gap[i] - 0.01)/0.02, 0, 1)
+  # 角棒の端が高速で吸着面に当たるため、離れた位置でも 6 g までとする。
+  allowed[i] = 9.81*mass[i]*(3 + 3*taper[i])
+  mag[i] = sqrt(rfx[i]^2 + rfy[i]^2 + rfz[i]^2)
+  limit[i] = min(1, allowed[i]/max(allowed[i], mag[i]))
+  fx[i] = rfx[i]*limit[i]; fy[i] = rfy[i]*limit[i]; fz[i] = rfz[i]*limit[i]
+  # 近接場で力が相殺される場合にも、細い鉄片を過度に回転させない。
+  tmax[i] = 1.5*9.81*mass[i]*radius[i]
+  tscale[i] = min(limit[i],tmax[i]/max(tmax[i],sqrt(rtx[i]^2+rty[i]^2+rtz[i]^2)))
+  tx[i] = rtx[i]*tscale[i]; ty[i] = rty[i]*tscale[i]; tz[i] = rtz[i]*tscale[i]
+  # 力をワールドへ戻して鉄片へ掛ける。
+  wfx[i], wfy[i], wfz[i] = qrot(lqw,lqx,lqy,lqz,fx[i],fy[i],fz[i])
+  wtx[i], wty[i], wtz[i] = qrot(lqw,lqx,lqy,lqz,tx[i],ty[i],tz[i])
+  # 鉄片同士の内力・トルクはローダーへ返さない。
+  dfx[i],dfy[i],dfz[i] = qrot(lqw,lqx,lqy,lqz,pfx[i],pfy[i],pfz[i])
+  dtx[i],dty[i],dtz[i] = qrot(lqw,lqx,lqy,lqz,ptx[i],pty[i],ptz[i])
+  for a in x,y,z
+    body:iron{i}.f{a} = wf{a}[i]+df{a}[i]
+    body:iron{i}.t{a} = wt{a}[i]+dt{a}[i]
+  end
+  # ローダーへの反作用（力と、ローダー中心まわりのモーメント）。
+  sxF[i] = sxF[i-1]+wfx[i]; syF[i] = syF[i-1]+wfy[i]; szF[i] = szF[i-1]+wfz[i]
+  rxT[i] = rxT[i-1] - (rwy[i]*wfz[i] - rwz[i]*wfy[i]) - wtx[i]
+  ryT[i] = ryT[i-1] - (rwz[i]*wfx[i] - rwx[i]*wfz[i]) - wty[i]
+  rzT[i] = rzT[i-1] - (rwx[i]*wfy[i] - rwy[i]*wfx[i]) - wtz[i]
+  # 浮上判定はワールドの上下方向の寸法で行う。
+  eyw[i] = 2*(body:iron{i}.qx*body:iron{i}.qy + body:iron{i}.qw*body:iron{i}.qz)
+  fyw[i] = 1 - 2*(body:iron{i}.qx^2 + body:iron{i}.qz^2)
+  gyw[i] = 2*(body:iron{i}.qy*body:iron{i}.qz - body:iron{i}.qw*body:iron{i}.qx)
+  hw[i] = extent(eyw[i],fyw[i],gyw[i],sx[i],sy[i],sz[i],cyl[i])
+  # 床から離れ、吸着面付近にある鉄片。落下後に他の鉄片に乗ったものを除く。
+  up[i] = body:iron{i}.y - hw[i]/2 > 0.02 and abs(gap[i]) < 0.2 and rlx[i]^2+rlz[i]^2 < 0.6^2
+  lifted[i] = lifted[i-1]+up[i]
+  kg[i] = kg[i-1]+up[i]*mass[i]
+  total[i] = total[i-1]+raw[i]
+  pull[i] = pull[i-1]+up[i]*raw[i]
+end
+body:loader.fx = -sxF[N]; body:loader.fy = -syF[N]; body:loader.fz = -szF[N]
+body:loader.tx = rxT[N]; body:loader.ty = ryT[N]; body:loader.tz = rzT[N]
+scope:lifted = lifted[N]
+scope:mass_kg = kg[N]
+scope:weight_N = 9.81*kg[N]
+scope:lifted_N = pull[N]
+scope:total_N = total[N]
+scope:applied_N = syF[N]
+scope:mutual_mT = 1000*peakB[N]
+scope:dipole_N = peakF[N]
+for i = 0, N
+  ui:meter:count{i}.visible = lifted[N] == i
+end
+
+# ---- ローダー単体の磁場と勾配（T、T/m）。表の外は 0。
+def field(r,d) -> (br,by,rr,ry,yr,yy)
+  valid = (d >= 0 and d <= 2 and r < 1.2)
+@field
+end
