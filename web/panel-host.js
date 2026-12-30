@@ -13,12 +13,14 @@
 
   let sceneData = null;
 
-  function send(cmd, args) {
+  function send(cmd, args, keepalive, timeoutMs) {
     const msg = Object.assign({ cmd: cmd }, args || {});
     return fetch('input', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(msg),
+      keepalive: !!keepalive,
+      signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined,
     }).catch(() => {});
   }
   function setMode(mode) { send('mode', { mode: mode }); }
@@ -79,15 +81,6 @@
     e.preventDefault();  // Space でボタンを押したりページを流したりしない
     driveKeys[k] = true;
     sendDrive(false);
-  });
-  // キー（制御器のセンサ key:<名前>）。押した瞬間に 1 回（app.js と同じ）。
-  window.addEventListener('keydown', (e) => {
-    if (e.repeat || typingIn(e) || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (!sceneData || sceneData.mode !== 'simulate') return;
-    const k = e.code === 'Space' ? 'space' : String(e.key || '');
-    if (!k || ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Tab'].includes(k)) return;
-    if (k === 'space') e.preventDefault();
-    send('key', { key: k });
   });
   window.addEventListener('keyup', (e) => {
     const k = driveKeyName(e);

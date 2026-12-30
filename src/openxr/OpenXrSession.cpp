@@ -29,7 +29,7 @@ struct Session::Impl {};
 void Session::setAndroidContext(void*, void*) {}
 Session::Session() : impl_(std::make_unique<Impl>()) {}
 Session::~Session() = default;
-bool Session::createInstance(std::string& error) {
+bool Session::createInstance(std::string& error, bool) {
     error = "this build has no OpenXR (configure with the OpenXR SDK: third_parties/openxr)";
     return false;
 }
@@ -112,8 +112,36 @@ void* g_androidVm = nullptr;
 void* g_androidActivity = nullptr;
 
 // ランタイムが持っていれば有効にする拡張（無くても動く）。
-// XR_BD_controller_interaction = Pico 4 のコントローラのバインディング。
-constexpr const char* kOptionalExtensions[] = {"XR_BD_controller_interaction"};
+// Pico 4 / Steam Frame のコントローラ。古いランタイムにも Touch の割り当てを提案する。
+constexpr const char* kFrameController = "XR_VALVE_frame_controller_interaction";
+constexpr const char* kOptionalExtensions[] = {"XR_BD_controller_interaction", kFrameController};
+
+#ifdef CHARON_STEAM_FRAME
+// 片手だけに結び付ける表示用の操作。トリガーと握りは左右の subaction で別に読む。
+struct FrameClick {
+    bool FrameButtons::*pressed;
+    const char* name;
+    const char* label;
+    const char* path;
+    const char* touchPath = nullptr;  // SteamVR が Touch 互換で動く場合
+};
+constexpr FrameClick kFrameClicks[] = {
+    {&FrameButtons::a, "face_a", "Button A", "right/input/a", "right/input/a"},
+    {&FrameButtons::b, "face_b", "Button B", "right/input/b", "right/input/b"},
+    {&FrameButtons::x, "face_x", "Button X", "right/input/x"},
+    {&FrameButtons::y, "face_y", "Button Y", "right/input/y"},
+    {&FrameButtons::up, "pad_up", "D-pad up", "left/input/dpad_up", "left/input/y"},
+    {&FrameButtons::down, "pad_down", "D-pad down", "left/input/dpad_down", "left/input/x"},
+    {&FrameButtons::left, "pad_left", "D-pad left", "left/input/dpad_left"},
+    {&FrameButtons::right, "pad_right", "D-pad right", "left/input/dpad_right"},
+    {&FrameButtons::view, "view_click", "View button", "left/input/view", "left/input/menu"},
+    {&FrameButtons::menu, "menu_click", "Menu button", "right/input/menu"},
+    {&FrameButtons::leftBumper, "bumper_left", "Left bumper", "left/input/bumper"},
+    {&FrameButtons::rightBumper, "bumper_right", "Right bumper", "right/input/bumper"},
+    {&FrameButtons::rightStick, "stick_right", "Right stick click", "right/input/thumbstick",
+     "right/input/thumbstick"},
+};
+#endif
 
 std::string xrResultText(XrInstance instance, XrResult r) {
     char buf[XR_MAX_RESULT_STRING_SIZE] = {0};
@@ -186,6 +214,11 @@ struct Session::Impl {
     XrAction moveAction = XR_NULL_HANDLE;   // 左スティック = 歩く
     XrAction turnAction = XR_NULL_HANDLE;   // 右スティック X = 回る、Y = 上下（fly）
     XrAction runAction = XR_NULL_HANDLE;    // 左スティックの押し込み = 走る
+#ifdef CHARON_STEAM_FRAME
+    std::array<XrAction, std::size(kFrameClicks)> frameClicks{};
+    XrAction triggerTravel = XR_NULL_HANDLE, squeezeTravel = XR_NULL_HANDLE;
+    bool reportedTrigger[2]{}, reportedSqueeze[2]{};
+#endif
     // 手（左右の subaction で 1 つずつ）。
     XrAction grabAction = XR_NULL_HANDLE;      // 握りボタン = 掴む
     XrAction teleportAction = XR_NULL_HANDLE;  // トリガー = テレポート
@@ -475,7 +508,7 @@ void Session::setAndroidContext(void* javaVm, void* activityObject) {
     g_androidActivity = activityObject;
 }
 
-bool Session::createInstance(std::string& error) {
+bool Session::createInstance(std::string& error, bool useRuntimeModels) {
     Impl& s = *impl_;
     XrResult r = XR_SUCCESS;
 #if defined(__ANDROID__)
@@ -543,7 +576,7 @@ bool Session::createInstance(std::string& error) {
         if (offered(name)) enabled.push_back(name);
     }
     // コントローラのモデル（EXT > FB > MSFT のうちランタイムが持つ最初の 1 つ）。
-    RenderModels::chooseExtensions(offered, enabled);
+    if (useRuntimeModels) RenderModels::chooseExtensions(offered, enabled);
     XrInstanceCreateInfo ci{XR_TYPE_INSTANCE_CREATE_INFO};
 #if defined(__ANDROID__)
     XrInstanceCreateInfoAndroidKHR androidInfo{XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR};
@@ -840,6 +873,16 @@ bool Session::Impl::createActions() {
     makeHand(teleportAction, "teleport", "Teleport", XR_ACTION_TYPE_BOOLEAN_INPUT);
     makeHand(gripPoseAction, "grip_pose", "Hand pose", XR_ACTION_TYPE_POSE_INPUT);
     makeHand(aimPoseAction, "aim_pose", "Pointer pose", XR_ACTION_TYPE_POSE_INPUT);
+#ifdef CHARON_STEAM_FRAME
+    makeHand(triggerTravel, "trigger_travel", "Trigger travel", XR_ACTION_TYPE_FLOAT_INPUT);
+    makeHand(squeezeTravel, "squeeze_travel", "Grip travel", XR_ACTION_TYPE_FLOAT_INPUT);
+    for (std::size_t i = 0; i < frameClicks.size(); ++i) {
+        const auto& c = kFrameClicks[i];
+        if (!make(frameClicks[i], c.name, c.label, XR_ACTION_TYPE_BOOLEAN_INPUT)) {
+            frameClicks[i] = XR_NULL_HANDLE;
+        }
+    }
+#endif
 
     // 対応するコントローラごとの割り当ての提案（その機種に無い道は断られるだけ）。
     // 掴む = 握りボタン（squeeze。値の入力は真偽の操作に繋ぐとランタイムがしきい値で
@@ -857,6 +900,8 @@ bool Session::Impl::createActions() {
          "squeeze/value", "trigger/value"},
         {"/interaction_profiles/valve/index_controller", "thumbstick", "thumbstick/click",
          "squeeze/value", "trigger/value"},
+        {"/interaction_profiles/valve/frame_controller_valve", "thumbstick", "thumbstick/click",
+         "squeeze/click", "trigger/click", kFrameController},
         {"/interaction_profiles/microsoft/motion_controller", "thumbstick", "thumbstick/click",
          "squeeze/click", "trigger/value"},
         {"/interaction_profiles/htc/vive_controller", "trackpad", "trackpad/click",
@@ -890,11 +935,51 @@ bool Session::Impl::createActions() {
             }
             if (aimPoseAction != XR_NULL_HANDLE) b.push_back({aimPoseAction, path(side + "aim/pose")});
         }
+        const auto baseCount = uint32_t(b.size());
         XrInteractionProfileSuggestedBinding sb{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
         sb.interactionProfile = path(p.profile);
-        sb.suggestedBindings = b.data();
-        sb.countSuggestedBindings = uint32_t(b.size());
-        const XrResult r = xrSuggestInteractionProfileBindings(instance, &sb);
+        auto suggest = [&](uint32_t count) {
+            sb.suggestedBindings = b.data();
+            sb.countSuggestedBindings = count;
+            return xrSuggestInteractionProfileBindings(instance, &sb);
+        };
+#ifdef CHARON_STEAM_FRAME
+        const bool frame = p.extension == kFrameController;
+        const bool touch = std::strcmp(p.profile, "/interaction_profiles/oculus/touch_controller") == 0;
+        if (frame || touch) {
+            for (std::size_t i = 0; i < frameClicks.size(); ++i) {
+                const auto& c = kFrameClicks[i];
+                const char* part = frame ? c.path : c.touchPath;
+                if (!part || !frameClicks[i]) continue;
+                const auto click = path(std::string("/user/hand/") + part + "/click");
+                if (click != XR_NULL_PATH) b.push_back({frameClicks[i], click});
+            }
+        }
+        const auto clickCount = uint32_t(b.size());
+        if (frame || touch) {
+            for (const auto& side : {L, R}) {
+                if (triggerTravel) b.push_back({triggerTravel, path(side + "trigger/value")});
+                if (squeezeTravel) b.push_back({squeezeTravel, path(side + "squeeze/value")});
+            }
+        }
+#endif
+        XrResult r = suggest(uint32_t(b.size()));
+#ifdef CHARON_STEAM_FRAME
+        if (sb.countSuggestedBindings > clickCount && XR_FAILED(r)) {
+            LOGW("xr", "controller travel refused for %s: %s", p.profile, xrResultText(instance, r).c_str());
+            r = suggest(clickCount);
+        }
+#endif
+        if (sb.countSuggestedBindings > baseCount) {
+            if (XR_FAILED(r)) {
+                // 表示用の道が断られても移動や手の追跡の提案を残す。
+                LOGW("xr", "controller clicks refused for %s: %s", p.profile, xrResultText(instance, r).c_str());
+                r = suggest(baseCount);
+            } else {
+                LOGI("xr", "controller visual inputs: %u suggested for %s", sb.countSuggestedBindings - baseCount,
+                     p.profile);
+            }
+        }
         if (XR_SUCCEEDED(r)) {
             ++accepted;
         } else {
@@ -929,6 +1014,7 @@ void Session::Impl::syncActions() {
     for (auto& hp : handPoses) {
         hp.grab = false;
         hp.teleport = false;
+        hp.triggerValue = hp.squeezeValue = 0;
     }
     if (actionSet == XR_NULL_HANDLE || !running) return;
     XrActiveActionSet active{actionSet, XR_NULL_PATH};
@@ -983,6 +1069,31 @@ void Session::Impl::syncActions() {
         hp.grab = button(grabAction, hands[h]);
         hp.teleport = button(teleportAction, hands[h]);
     }
+#ifdef CHARON_STEAM_FRAME
+    auto travel = [&](XrAction action, int h, const char* part, bool& reported) {
+        if (!action) return 0.0f;
+        XrActionStateGetInfo info{XR_TYPE_ACTION_STATE_GET_INFO};
+        info.action = action;
+        info.subactionPath = hands[h];
+        XrActionStateFloat state{XR_TYPE_ACTION_STATE_FLOAT};
+        if (XR_FAILED(xrGetActionStateFloat(session, &info, &state)) || !state.isActive ||
+            !std::isfinite(state.currentState)) return 0.0f;
+        const float value = std::clamp(state.currentState, 0.0f, 1.0f);
+        if (!reported && value > 0.05f && value < 0.95f) {
+            LOGI("xr", "controller analog (%s): %s %.3f", h ? "right" : "left", part, value);
+            reported = true;
+        }
+        return value;
+    };
+    for (int h = 0; h < 2; ++h) {
+        auto& hp = handPoses[std::size_t(h)];
+        hp.triggerValue = travel(triggerTravel, h, "trigger", reportedTrigger[h]);
+        hp.squeezeValue = travel(squeezeTravel, h, "squeeze", reportedSqueeze[h]);
+    }
+    for (std::size_t i = 0; i < frameClicks.size(); ++i) {
+        input.buttons.*kFrameClicks[i].pressed = button(frameClicks[i], XR_NULL_PATH);
+    }
+#endif
 }
 
 void Session::Impl::locateHands(XrTime time) {

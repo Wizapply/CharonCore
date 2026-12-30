@@ -21,6 +21,12 @@ import re
 import sys
 import time
 
+
+def pair(b, scale):
+    """左右 2 個のセンサを持つ項目の値（1 バイト目のビット 0 / 1 = 付いているセンサ、続く 2 バイトずつが値）。"""
+    return [(b[1 + 2 * i] * 256 + b[2 + 2 * i]) * scale for i in range(2) if b[0] >> i & 1] or [0.0]
+
+
 # PID: (列の名前, バイト数, 値への変換, 表示用の説明)。式は SAE J1979 のもの。
 PIDS = {
     0x0C: ("rpm", 2, lambda b: (b[0] * 256 + b[1]) / 4, "エンジン回転数 rpm"),
@@ -39,10 +45,16 @@ PIDS = {
     0x33: ("baro_kpa", 1, lambda b: b[0], "大気圧 kPa"),
     0x46: ("ambient_c", 1, lambda b: b[0] - 40, "外気温 ℃"),
     0x63: ("torque_ref_nm", 2, lambda b: b[0] * 256 + b[1], "基準トルク N·m"),
+    # RZ34 はこちらの番号で答える（10・0F・62・63 には答えない）。
+    0x66: ("maf_gs", 5, lambda b: sum(pair(b, 1 / 32)), "吸入空気量 g/s（左右の合計）"),
+    0x68: ("intake_c", 7, lambda b: b[1] - 40, "吸気温度 ℃（センサ 1）"),
+    0x74: ("turbo_rpm", 5, lambda b: sum(pair(b, 10)) / len(pair(b, 10)), "ターボ回転数 rpm（左右の平均）"),
+    0x9D: ("fuel_gs", 4, lambda b: (b[0] * 256 + b[1]) / 50, "燃料流量 g/s"),
 }
-FAST = [0x0C, 0x0D, 0x11, 0x0B, 0x10, 0x49]         # 毎回読む
-MID = [0x0E, 0x62, 0x44, 0x04]                      # 2 回に 1 回
-SLOW = [0x0F, 0x05, 0x5C, 0x33, 0x46, 0x63]         # 20 回に 1 回
+SAME = {0x66: 0x10, 0x68: 0x0F}                     # 同じ量の別の番号。右に答える車では左を読まない
+FAST = [0x0C, 0x0D, 0x11, 0x0B, 0x10, 0x66, 0x49]   # 毎回読む
+MID = [0x0E, 0x74, 0x9D, 0x62, 0x44, 0x04]          # 2 回に 1 回
+SLOW = [0x0F, 0x68, 0x05, 0x5C, 0x33, 0x46, 0x63]         # 20 回に 1 回
 
 
 class ObdError(RuntimeError):
@@ -124,9 +136,11 @@ class Adapter:
         """車が対応している PID の集合。"""
         found, base = set(), 0x00
         while base <= 0xE0:
-            r = self.request([base])
+            r = None
+            for _ in range(3):                  # 読み落としで以降の項目を失わないように聞き直す
+                r = r or self.request([base])
             if not r:
-                break
+                raise ObdError(f"対応している項目の一覧を読めません（PID {base:02X}）。もう一度試してください。")
             bits = int.from_bytes(r[base], "big")
             found |= {base + 1 + i for i in range(32) if bits >> (31 - i) & 1}
             if base + 32 not in found:
@@ -139,7 +153,11 @@ class Adapter:
         out = {}
         groups = [pids[i:i + 6] for i in range(0, len(pids), 6)] if self.multi else [[p] for p in pids]
         for g in groups:
-            for pid, raw in (self.request(g) or {}).items():
+            got = self.request(g) or {}
+            for pid in g:                       # まとめ読みで抜けた項目は 1 個ずつ聞き直す
+                if pid not in got and len(g) > 1:
+                    got.update(self.request([pid]) or {})
+            for pid, raw in got.items():
                 out[pid] = PIDS[pid][2](raw)
         return out
 
@@ -274,12 +292,13 @@ def main():
         name, proto = adapter.start()
         print(f"{port_name}: {name} / {proto}")
         have = adapter.supported()
-        pids = [p for p in FAST + MID + SLOW if p in have]
+        pids = [p for p in FAST + MID + SLOW if p in have and SAME.get(p) not in have]
         # まとめて読めるかを、対応している項目で 1 回試す。
         test = pids[:6]
         adapter.multi = len(test) > 1 and set(adapter.request(test) or {}) == set(test)
-        print(f"対応している項目 {len(pids)} / {len(PIDS)}、まとめ読み: {'できる' if adapter.multi else 'できない'}")
-        lacking = [PIDS[p][3] for p in PIDS if p not in have]
+        print(f"対応している項目 {len(pids)}、まとめ読み: {'できる' if adapter.multi else 'できない'}")
+        names = {PIDS[p][0] for p in pids}
+        lacking = [PIDS[p][3] for p in PIDS if PIDS[p][0] not in names and p not in SAME]
         if lacking:
             print("この車に無い項目: " + "、".join(lacking))
         if a.probe:
