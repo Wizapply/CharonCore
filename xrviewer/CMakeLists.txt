@@ -1,10 +1,11 @@
-# Charon XR ビューア。Quest / Pico のスタンドアロン（Android）と、同じ物を PC で確かめる版。
+# Charon XR ビューア。Steam Frame（Linux ARM64）・Quest / Pico（Android）・PC 版。
 #
 # 既定はエンジン版（本体と同じ Scene + Chrono。src/xrviewer/EngineApp.cpp）で、Chrono が無ければ
 # 物理なしの版（シーン文書を設計の姿勢のまま描く。ViewerScene / XrViewerApp）。配信・ブラウザ・AI・
 # LuaJIT・OpenSSL を使わないので、本体の CMakeLists.txt とは別のプロジェクトにしてある（ソースの
-# 一覧は cmake/CharonSources.cmake を共用）。同じファイルを 2 通りに使う:
+# 一覧は cmake/CharonSources.cmake を共用）。同じファイルを 3 通りに使う:
 #
+#   * Steam Frame: CHARON_STEAM_FRAME=ON。依存のビルドと転送は docs/dev/xr-viewer.md。
 #   * PC（Windows / Linux）: CharonXrViewer.exe。PC の OpenXR ランタイム（SteamVR・
 #     Quest Link / Air Link）で、スタンドアロン版と同じ描画を先に確かめる。
 #       cmake -S xrviewer -B build-xrviewer -G "Visual Studio 18 2026"
@@ -29,10 +30,28 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 get_filename_component(CHARON_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
 set(THIRD_PARTIES_DIR "${CHARON_ROOT}/third_parties")
 set(FILAMENT_VERSION "1.81.2" CACHE STRING "Filament release (must match the prebuilt)")
+option(CHARON_STEAM_FRAME "Build the native Steam Frame viewer (Linux ARM64)" OFF)
+if(CHARON_STEAM_FRAME)
+    string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" _wiz_cpu)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT _wiz_cpu MATCHES "^(aarch64|arm64)$")
+        message(FATAL_ERROR "Steam Frame requires Linux ARM64; target is ${CMAKE_SYSTEM_NAME}/${CMAKE_SYSTEM_PROCESSOR}")
+    endif()
+    include(CheckCXXSourceCompiles)
+    check_cxx_source_compiles("
+        #if !defined(__aarch64__) || !defined(__linux__) || defined(__ANDROID__)
+        #error Expected Linux ARM64
+        #endif
+        int main() { return 0; }" CHARON_COMPILER_LINUX_ARM64)
+    if(NOT CHARON_COMPILER_LINUX_ARM64)
+        message(FATAL_ERROR "Steam Frame requires a Linux ARM64 compiler and sysroot")
+    endif()
+endif()
 
 # ---- Filament ---------------------------------------------------------------
 if(ANDROID)
     set(_wiz_filament_default "${THIRD_PARTIES_DIR}/filament-v${FILAMENT_VERSION}-android-native")
+elseif(CHARON_STEAM_FRAME)
+    set(_wiz_filament_default "${THIRD_PARTIES_DIR}/filament-v${FILAMENT_VERSION}-arm-linux")
 elseif(WIN32)
     set(_wiz_filament_default "${THIRD_PARTIES_DIR}/filament-v${FILAMENT_VERSION}-windows")
 else()
@@ -45,7 +64,7 @@ if(NOT EXISTS "${FILAMENT_ROOT}/include/filament/Engine.h" AND EXISTS "${FILAMEN
 endif()
 if(NOT EXISTS "${FILAMENT_ROOT}/include/filament/Engine.h")
     message(FATAL_ERROR "XR viewer: FILAMENT_ROOT=${FILAMENT_ROOT} is not a Filament release "
-                        "(no include/filament/Engine.h). See android/README.md.")
+                        "(no include/filament/Engine.h). See docs/dev/xr-viewer.md.")
 endif()
 message(STATUS "XR viewer: Filament -> ${FILAMENT_ROOT}")
 
@@ -53,6 +72,9 @@ message(STATUS "XR viewer: Filament -> ${FILAMENT_ROOT}")
 # 出力先 = 実行時の assets/ の直下（Renderer は assetPath("<名前>.filamat") で読む）。
 # Android 版はこの assets/ を adb push で使う（上の注記）ので、モバイル向けも作る。
 if(NOT ANDROID)
+    if(CHARON_STEAM_FRAME AND CMAKE_CROSSCOMPILING AND NOT MATC)
+        message(FATAL_ERROR "Set MATC to the host matc executable from Filament ${FILAMENT_VERSION}")
+    endif()
     if(WIN32)
         set(MATC "${FILAMENT_ROOT}/bin/matc.exe" CACHE FILEPATH "Filament material compiler")
     else()
@@ -157,12 +179,17 @@ set(XRVIEWER_SOURCES
 #   PC      … 本体と同じインストール（third_parties/chrono-install。chrono-config.cmake で読む）
 if(ANDROID)
     set(_wiz_chrono_default "${THIRD_PARTIES_DIR}/chrono-android-install")
+elseif(CHARON_STEAM_FRAME)
+    set(_wiz_chrono_default "${CHARON_ROOT}/build-steam-frame/chrono-install")
 else()
     set(_wiz_chrono_default "${THIRD_PARTIES_DIR}/chrono-install")
 endif()
 set(CHARON_CHRONO_ROOT "${_wiz_chrono_default}" CACHE PATH
     "Chrono install for the engine build of the viewer")
-if(ANDROID AND EXISTS "${CHARON_CHRONO_ROOT}/include/chrono/ChConfig.h")
+if(CHARON_STEAM_FRAME)
+    # 物理なしの版への意図しない切り替えを防ぐ。
+    set(_wiz_engine_default ON)
+elseif(ANDROID AND EXISTS "${CHARON_CHRONO_ROOT}/include/chrono/ChConfig.h")
     set(_wiz_engine_default ON)
 elseif(NOT ANDROID AND (EXISTS "${CHARON_CHRONO_ROOT}/cmake/chrono-config.cmake" OR
                         EXISTS "${CHARON_CHRONO_ROOT}/lib/cmake/Chrono/chrono-config.cmake"))
@@ -172,6 +199,11 @@ else()
 endif()
 option(CHARON_XRVIEWER_ENGINE "Run the full engine (Scene + Chrono) instead of the viewer"
        ${_wiz_engine_default})
+if(CHARON_STEAM_FRAME AND (NOT CHARON_XRVIEWER_ENGINE OR
+        NOT EXISTS "${CHARON_CHRONO_ROOT}/include/chrono/ChConfig.h" OR
+        NOT EXISTS "${CHARON_CHRONO_ROOT}/lib/libChronoEngine.a"))
+    message(FATAL_ERROR "Steam Frame requires the engine and static Linux ARM64 Chrono. Set CHARON_CHRONO_ROOT.")
+endif()
 if(CHARON_XRVIEWER_ENGINE)
     include(${CHARON_ROOT}/cmake/CharonSources.cmake)
     # 本体のソースから、配信（GStreamer）・ブラウザ（HTTP）・AI（autogen）・起動設定（config.json
@@ -203,12 +235,15 @@ if(CHARON_XRVIEWER_ENGINE)
     if(ANDROID)
         list(APPEND XRVIEWER_SOURCES ${CHARON_ROOT}/src/xrviewer/AudioDeviceAAudio.cpp)
     else()
-        find_package(PkgConfig QUIET)
+        # クロスビルド時にホストの GStreamer を混ぜない。
+        if(NOT CHARON_STEAM_FRAME OR NOT CMAKE_CROSSCOMPILING OR DEFINED ENV{PKG_CONFIG_LIBDIR})
+            find_package(PkgConfig QUIET)
+        endif()
         if(PkgConfig_FOUND)
             pkg_check_modules(XRVIEWER_GSTREAMER QUIET IMPORTED_TARGET
                 gstreamer-1.0 gstreamer-app-1.0)
         endif()
-        if(XRVIEWER_GSTREAMER_FOUND)
+        if(TARGET PkgConfig::XRVIEWER_GSTREAMER)
             set(XRVIEWER_GST ON)
             list(APPEND XRVIEWER_SOURCES
                 ${CHARON_ROOT}/src/xrviewer/AudioDeviceGst.cpp
@@ -246,6 +281,17 @@ else()
 endif()
 if(NOT ANDROID)
     add_dependencies(${XRVIEWER_TARGET} xrviewer_materials)
+endif()
+if(CHARON_STEAM_FRAME)
+    target_compile_definitions(${XRVIEWER_TARGET} PRIVATE CHARON_STEAM_FRAME CH_NO_PROFILE=1)
+    # Devkit Client は指定フォルダを丸ごと送る。ビルド途中のファイルや非公開の素材を除く。
+    install(TARGETS CharonXrViewer RUNTIME DESTINATION .)
+    install(DIRECTORY "${CHARON_ROOT}/assets" DESTINATION . COMPONENT SteamFrameAssets
+        PATTERN "confidential" EXCLUDE PATTERN "generated" EXCLUDE
+        PATTERN "earthquake.xml" EXCLUDE PATTERN "materials" EXCLUDE)
+    install(FILES ${_wiz_mat_outputs} DESTINATION assets COMPONENT SteamFrameAssets)
+    install(FILES "${CHARON_ROOT}/LICENSE" "${CHARON_ROOT}/THIRD_PARTY_NOTICES.md" DESTINATION .)
+    set(BUILD_WITH_SYSTEM_JSONCPP OFF CACHE BOOL "" FORCE)
 endif()
 # 共有メモリの shm_open（src/shm/。ビューアは作らないがリンクには入る）。glibc 2.34 より前は librt。
 if(UNIX AND NOT APPLE AND NOT ANDROID)
@@ -293,9 +339,9 @@ UTILS_PUBLIC int api_level();
     message(STATUS "XR viewer: Filament lacks utils/api_level.h - using ${_wiz_compat}")
 endif()
 
-if(ANDROID)
-    # Filament の Android 版は RTTI 無し（-fno-rtti）で作られている。OpenXrSession.cpp は
-    # VulkanPlatformAndroid を継いだ platform を定義するので、RTTI 付きでコンパイルすると
+if(ANDROID OR CHARON_STEAM_FRAME)
+    # Filament の Android / Steam Frame 版は RTTI 無し（-fno-rtti）。OpenXrSession.cpp は
+    # VulkanPlatform の派生を定義するので、RTTI 付きでコンパイルすると
     # 派生クラスの typeinfo が基底の typeinfo（ライブラリに無い）を参照してリンクで止まる。
     # この .cpp は dynamic_cast / typeid を使わない。
     set_source_files_properties(${CHARON_ROOT}/src/openxr/OpenXrSession.cpp
@@ -332,10 +378,17 @@ if(ANDROID)
     set(_wiz_libdir "${FILAMENT_ROOT}/lib/${ANDROID_ABI}")
 elseif(WIN32)
     set(_wiz_libdir "${FILAMENT_ROOT}/lib/x86_64/$<IF:$<CONFIG:Debug>,mdd,md>")
+elseif(CHARON_STEAM_FRAME)
+    set(_wiz_libdir "${FILAMENT_ROOT}/lib/aarch64")
+    if(NOT EXISTS "${_wiz_libdir}/libfilament.a" AND EXISTS "${FILAMENT_ROOT}/lib/arm64/libfilament.a")
+        set(_wiz_libdir "${FILAMENT_ROOT}/lib/arm64")
+    endif()
 else()
     set(_wiz_libdir "${FILAMENT_ROOT}/lib/x86_64")
 endif()
-target_link_directories(${XRVIEWER_TARGET} PRIVATE "${_wiz_libdir}")
+if(NOT CHARON_STEAM_FRAME)
+    target_link_directories(${XRVIEWER_TARGET} PRIVATE "${_wiz_libdir}")
+endif()
 # 本体の FILAMENT_LIBS と gltfio の一覧と同じ（bluegl は PC だけ = Android は EGL / GLES）。
 set(_wiz_filament_libs
     gltfio_core uberarchive uberzlib dracodec ktxreader image stb meshoptimizer mikktspace
@@ -345,23 +398,53 @@ set(_wiz_filament_libs
 if(NOT ANDROID)
     list(APPEND _wiz_filament_libs bluegl)
 endif()
+if(CHARON_STEAM_FRAME AND EXISTS "${_wiz_libdir}/libwebgpu_dawn.a")
+    # 公式の arm-linux 版は Vulkan を選んでも backend から WebGPU の実装を参照する。
+    list(APPEND _wiz_filament_libs webgpu_dawn abseil)
+    find_package(X11 REQUIRED)
+    check_cxx_source_compiles("
+        #include <features.h>
+        #if !defined(__GLIBC__) || __GLIBC_PREREQ(2, 38)
+        #error No legacy glibc compatibility needed
+        #endif
+        int main() { return 0; }" CHARON_GLIBC_BEFORE_238)
+    if(CHARON_GLIBC_BEFORE_238)
+        message(STATUS "Steam Frame: using pre-C23 number parsing for the Filament prebuilt")
+        target_sources(${XRVIEWER_TARGET} PRIVATE ${WIZ_STEAM_FRAME_COMPAT_SOURCES})
+        foreach(_func strtol strtoul strtoll strtoull sscanf)
+            target_link_options(${XRVIEWER_TARGET} PRIVATE "LINKER:--wrap=__isoc23_${_func}")
+        endforeach()
+    endif()
+endif()
 # 配布物に無いライブラリ（版で増減する物）はリンクしない（configure で名前を出す）。
 set(_wiz_present "")
 foreach(_lib IN LISTS _wiz_filament_libs)
-    if(ANDROID)
-        set(_probe "${FILAMENT_ROOT}/lib/${ANDROID_ABI}/lib${_lib}.a")
-    elseif(WIN32)
+    if(WIN32)
         set(_probe "${FILAMENT_ROOT}/lib/x86_64/md/${_lib}.lib")
     else()
-        set(_probe "${FILAMENT_ROOT}/lib/x86_64/lib${_lib}.a")
+        set(_probe "${_wiz_libdir}/lib${_lib}.a")
     endif()
     if(EXISTS "${_probe}")
-        list(APPEND _wiz_present ${_lib})
+        if(CHARON_STEAM_FRAME)
+            list(APPEND _wiz_present "${_probe}")
+        else()
+            list(APPEND _wiz_present ${_lib})
+        endif()
+    elseif(CHARON_STEAM_FRAME AND _lib MATCHES "^(filament|backend|bluevk|gltfio_core|utils)$")
+        message(FATAL_ERROR "Steam Frame: missing Linux ARM64 Filament archive ${_probe}")
     else()
         message(STATUS "XR viewer: Filament library '${_lib}' not in this release - skipped")
     endif()
 endforeach()
-target_link_libraries(${XRVIEWER_TARGET} PRIVATE ${_wiz_present})
+if(CHARON_STEAM_FRAME)
+    # Filament の静的ライブラリ同士の循環参照を GNU ld でも解決する。
+    target_link_libraries(${XRVIEWER_TARGET} PRIVATE -Wl,--start-group ${_wiz_present} -Wl,--end-group)
+    if(TARGET X11::X11)
+        target_link_libraries(${XRVIEWER_TARGET} PRIVATE X11::X11)
+    endif()
+else()
+    target_link_libraries(${XRVIEWER_TARGET} PRIVATE ${_wiz_present})
+endif()
 
 find_package(Threads REQUIRED)
 target_link_libraries(${XRVIEWER_TARGET} PRIVATE Threads::Threads)
@@ -374,7 +457,7 @@ else()
     target_link_libraries(${XRVIEWER_TARGET} PRIVATE dl)
 endif()
 
-if(CHARON_XRVIEWER_ENGINE AND ANDROID)
+if(CHARON_XRVIEWER_ENGINE AND (ANDROID OR CHARON_STEAM_FRAME))
     # Chrono の chrono-config.cmake はクロスビルドのライブラリの場所を返さない（ホストの
     # find_library で探すため）ので、インストール先から直接つなぐ。
     target_include_directories(${XRVIEWER_TARGET} PRIVATE
@@ -389,7 +472,10 @@ if(CHARON_XRVIEWER_ENGINE AND ANDROID)
     if(NOT EXISTS "${_wiz_chrono_lib}")
         message(FATAL_ERROR "XR viewer: Chrono library not found: ${_wiz_chrono_lib}")
     endif()
-    target_link_libraries(${XRVIEWER_TARGET} PRIVATE "${_wiz_chrono_lib}" aaudio)
+    target_link_libraries(${XRVIEWER_TARGET} PRIVATE "${_wiz_chrono_lib}")
+    if(ANDROID)
+        target_link_libraries(${XRVIEWER_TARGET} PRIVATE aaudio)
+    endif()
 elseif(CHARON_XRVIEWER_ENGINE)
     # PC: 本体と同じく chrono-config.cmake の変数（include・ライブラリ・Chrono が求める
     # コンパイラ / リンカのフラグ）を使う。CRT のフラグ（/MT /MD）は外す = 上で /MD に揃えてある。
@@ -423,7 +509,7 @@ elseif(CHARON_XRVIEWER_ENGINE)
                 COMMENT "Copying the Chrono DLLs next to the XR viewer")
         endif()
     endif()
-    if(XRVIEWER_GST)
-        target_link_libraries(${XRVIEWER_TARGET} PRIVATE PkgConfig::XRVIEWER_GSTREAMER)
-    endif()
+endif()
+if(XRVIEWER_GST)
+    target_link_libraries(${XRVIEWER_TARGET} PRIVATE PkgConfig::XRVIEWER_GSTREAMER)
 endif()

@@ -9,7 +9,8 @@ RACK_GAIN = {RACK_GAIN}           # ラックの変位 = 舵角 × これ (m/rad
 program = param:program
 manual = program < 0.5
 launch = abs(program - 1) < 0.5   # 全開加速
-auto = program > 1.5              # 一定速 / 定常円旋回
+auto = inrange(program, 1.5, 3.5) # 一定速 / 定常円旋回
+replay = program > 3.5            # 実車の記録（OBD の CSV）の車速に合わせて走る = デジタルツインの試験
 v = body:chassis.vfwd             # 車体の前向きの速さ（車輪の回転からの値は空転で狂う）
 kmh = v * 3.6
 w = joint:crank.rate              # エンジンの角速度 (rad/s)
@@ -27,10 +28,27 @@ launch_throttle = clamp(pid((param:launch_rpm - w * 30 / pi) * waiting, 0.002, 0
 # ---- 一定速 / 定常円旋回: 車速の PI
 auto_throttle, auto_brake = cruise(auto, param:cruise_kmh, kmh, 0.06, 0.03, 0, 5)
 
+# ---- 実車の記録の再生（デジタルツインの試験。samples/rz34/twin.py が頭の無い実行で使う）: 表 obd（obd_log.py の CSV）の
+# 車速に、アクセルとブレーキ（PI + 記録の加速度の先回し）で合わせて走る。同じ速さで走らせたとき、エンジンの回転・吸気圧・空気量・燃料が
+# 実車と同じになるかを比べる（実車のペダル・坂・風は使わない）。先に助走: 記録の最初の車速に 1.5 秒そろったら
+# （25 秒でそろわなければそこで）表を流し始める。obd_time = 記録の時刻、obd_run = 1 が流している間
+t_replay = timer(replay)
+v_obd = table:obd.speed_kmh
+matched = timer(replay * (abs(v_obd - kmh) < 1)) > 1.5
+obd_run = latch(replay * max((t_replay > 3) * matched, t_replay > 25), 1 - replay)
+obd_time = timer(obd_run)
+table:obd.time = min(obd_time, table:obd.duration)
+a_obd = derivative(smooth(v_obd, 0.15)) / 3.6 * obd_run   # 記録の加速度 (m/s^2)
+u_replay = clamp(pid((v_obd - kmh) * replay, 0.15, 0.05, 0, -1, 1) + 0.2 * a_obd, -1, 1)
+standing = replay * (v_obd < 0.5) * (kmh < 3)            # 止まっている間はブレーキを踏んでおく（AT のクリープを止める）
+replay_throttle = max(u_replay, 0) * (1 - standing)
+replay_brake = max(-u_replay * 0.5, standing * 0.3)
+scene:stop = param:obd_stop * obd_run * (obd_time > table:obd.duration)
+
 # ---- ペダルとハンドルを選ぶ
-throttle_cmd = select(manual, drive:throttle, select(launch, 1 - stopping, auto_throttle))
-brake_cmd = select(manual, drive:brake, select(launch, launch_brake, auto_brake))
-steer_cmd = select(manual, drive:steer, select(program > 2.5, param:steer_cmd, 0))   # -1..1、+ = 左
+throttle_cmd = select(manual, drive:throttle, select(launch, 1 - stopping, select(replay, replay_throttle, auto_throttle)))
+brake_cmd = select(manual, drive:brake, select(launch, launch_brake, select(replay, replay_brake, auto_brake)))
+steer_cmd = select(manual, drive:steer, select(inrange(program, 2.5, 3.5), param:steer_cmd, 0))   # -1..1、+ = 左
 accel = pedal(throttle_cmd, 6, 8)
 brake = pedal(brake_cmd, 8, 8)
 
@@ -71,6 +89,10 @@ scope:throttle = throttle
 # 実車の OBD の「絶対スロットル位置」と同じ目盛り（%）: 閉じた位置 = 11.4%・全開 = 約 50%（RZ34 の実測）
 scope:throttle_obd_pct = 11.4 + (50 - 11.4) * throttle
 scope:pedal = accel
+scope:obd_time = obd_time
+scope:obd_run = obd_run
+scope:obd_speed_kmh = v_obd
+scope:obd_rpm = table:obd.rpm
 scope:tcs = tcs
 scope:brake = brake
 scope:steer_deg = deg(steer)

@@ -8,6 +8,7 @@
 #include "physics/BodyMotion.h"
 #include "physics/BodyRegistry.h"
 #include "physics/Cables.h"
+#include "physics/ColliderLines.h"
 #include "physics/ContactMaterials.h"
 #include "physics/Diagnostics.h"
 #include "physics/FluidParticles.h"
@@ -40,6 +41,7 @@ struct PhysicsWorld::Parts {
         bodies.events().add(&staticPairs);
         bodies.events().add(&terrain);
         bodies.events().add(&soft);
+        bodies.events().add(&colliderLines);
     }
 
     // Chrono の系を（作り直しも含めて）組む。PhysicsWorld のコンストラクタと recreate が呼ぶ。
@@ -62,6 +64,8 @@ struct PhysicsWorld::Parts {
     wizengine::physics::GravityOverride gravity{system, bodies};
     wizengine::physics::VelocityDamping damping{bodies};
     wizengine::physics::Diagnostics diag{system, bodies};
+    // 当たり判定の形の輪郭（画面の目印）。形への参照を覚えるだけ。
+    wizengine::physics::ColliderLines colliderLines{bodies};
     // system より先に壊れる。系が持ち続けるコールバックはデストラクタが切り離す。
     wizengine::physics::TerrainContact terrain{system, bodies, materials};
     // joints と cables は系と名簿への参照（system_ / bodies_）を持つので、それより後に
