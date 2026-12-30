@@ -22,6 +22,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include <math/vec3.h>
 
@@ -32,6 +33,7 @@
 #include "audio/AudioClip.h"
 #include "audio/AudioOutput.h"
 #include "core/AssetError.h"
+#include "core/FileBytes.h"
 #include "core/Log.h"
 #include "core/Stats.h"
 #include "core/Versions.h"
@@ -552,9 +554,201 @@ int runScreen(const Options& options) {
     return 0;
 }
 
+// HMD が無くても、左右のモデルが実際に画面に出るかを背景との差で確かめる。
+int checkControllers(Renderer& renderer) {
+    constexpr int size = 256;
+    // 押し込みは数ピクセル。FXAA がディザの揺れで輪郭を動かすのを避ける。
+    auto settings = renderer.renderSettings();
+    settings.fxaa = false;
+    renderer.setRenderSettings(settings);
+    renderer.addLight(LightDesc{});
+    auto snapshot = [&](std::vector<uint8_t>& image) {
+        return renderer.captureSnapshot({0, 0.39, 0.12}, {0, 0, 0}, size, size, image);
+    };
+    std::vector<uint8_t> background, pixels;
+    if (!snapshot(background)) return 1;
+
+    XrControllerModels models;
+    openxr::HandPose hands[2];
+    openxr::ControllerModel runtime[2];
+    openxr::ControllerInput input;
+    hands[0].gripPos[0] = -0.09;
+    hands[1].gripPos[0] = 0.09;
+    // ボタン面（-Z 側）が筐体の陰にならないよう、両手をカメラ側へ傾ける。
+    for (auto& hand : hands) {
+        hand.gripRot[0] = std::sin(kPi / 8);
+        hand.gripRot[3] = std::cos(kPi / 8);
+    }
+    hands[0].tracked = hands[1].tracked = true;
+    auto check = [&](const char* step, bool left, bool right) {
+        models.update(renderer, runtime, hands, input, {}, {});
+        if (!snapshot(pixels)) return false;
+        int changed[2]{};
+        for (std::size_t i = 0; i < pixels.size(); i += 4) {
+            // ディザによる小さな揺れは無視する。
+            for (int c = 0; c < 3; ++c) {
+                if (std::abs(int(pixels[i + c]) - int(background[i + c])) > 12) {
+                    ++changed[(i / 4 % size) / (size / 2)];
+                    break;
+                }
+            }
+        }
+        LOGI("viewer", "controller check (%s): left %d px, right %d px", step, changed[0], changed[1]);
+        return models.shown(0) == left && models.shown(1) == right &&
+               (changed[0] > 100) == left && (changed[1] > 100) == right;
+    };
+    if (!check("generic", true, true)) return 1;
+    // 同梱 GLB を左だけランタイムから受け取ったとし、モデルの姿勢だけを見失わせる。
+    auto bytes = std::make_shared<std::vector<uint8_t>>();
+    std::string reason;
+    if (!readFileBytes(utf8Path(assetPath("models/xr/generic_controller.glb")), kNoByteLimit, *bytes, reason)) {
+        LOGE("viewer", "%s", reason.c_str());
+        return 1;
+    }
+    runtime[0].glb = bytes;
+    runtime[0].key = "test-left";
+    runtime[0].source = "test";
+    runtime[0].pos[0] = hands[0].gripPos[0];
+    runtime[0].rot[0] = hands[0].gripRot[0];
+    runtime[0].rot[3] = hands[0].gripRot[3];
+    runtime[0].visible = true;
+    hands[0].tracked = false;
+    if (!check("runtime", true, true)) return 1;
+    hands[0].tracked = true;
+    runtime[0].visible = false;
+    if (!check("grip only", true, true)) return 1;
+    runtime[0].visible = true;
+    if (!check("recovered", true, true)) return 1;
+    const auto original = pixels;
+    // Steam Frame 用の経路。可動部の非表示指定が親にあっても元の GLB 全体を描く。
+    // 握りを一旦無効にして、汎用モデルに切り替わった場合も検出する。
+    auto& model = runtime[0];
+    model.key = "test-frame-left";
+    model.steamFrame = true;
+    model.nodeNames = {"generic_controller", "thumbstick", "button_1"};
+    model.nodes.resize(3);
+    model.nodes[0].visible = false;
+    // 同梱 GLB のスティックとボタンの初期位置。姿勢は親ノード基準。
+    auto& stick = model.nodes[1];
+    auto& button = model.nodes[2];
+    stick.pos[1] = -0.005192;
+    stick.pos[2] = -0.064268;
+    button.pos[0] = -0.0095;
+    button.pos[1] = 0.011723;
+    button.pos[2] = -0.058112;
+    stick.rot[0] = button.rot[0] = std::sin(kPi / 18);
+    stick.rot[3] = button.rot[3] = std::cos(kPi / 18);
+    hands[0].tracked = false;
+    if (!check("frame neutral", true, true)) return 1;
+    auto neutral = pixels;
+    auto checkMotion = [&](const char* step, bool moved, int hand = 0) {
+        if (!check(step, true, true)) return false;
+        int changed[2]{};
+        for (std::size_t i = 0; i < pixels.size(); i += 4) {
+            if (std::abs(int(pixels[i + 1]) - int(neutral[i + 1])) > 12) {
+                ++changed[(i / 4 % size) / (size / 2)];
+            }
+        }
+        LOGI("viewer", "controller motion (%s): left %d px, right %d px", step, changed[0], changed[1]);
+        return (changed[hand] >= 4) == moved && changed[1 - hand] < 4;
+    };
+    const auto rest = stick;
+    stick.rot[0] = std::sin(kPi / 9);
+    stick.rot[3] = std::cos(kPi / 9);
+    if (!checkMotion("stick", true)) return 1;
+    stick.visible = false;
+    if (!checkMotion("stick unavailable", false)) return 1;
+    stick = rest;
+    if (!checkMotion("centered", false)) return 1;
+    const auto released = button;
+    button.pos[1] -= 0.002 * std::sin(kPi / 9);
+    button.pos[2] += 0.002 * std::cos(kPi / 9);
+    if (!checkMotion("button", true)) return 1;
+    button.pos[2] = 2.0;
+    if (!checkMotion("invalid button pose", false)) return 1;
+    button = released;
+    if (!checkMotion("released", false)) return 1;
+    int gain[2]{};
+    for (std::size_t i = 1; i < pixels.size(); i += 4) {
+        gain[(i / 4 % size) / (size / 2)] += int(neutral[i]) - int(original[i]);
+    }
+    LOGI("viewer", "controller brightness change: left %d, right %d", gain[0], gain[1]);
+    if (gain[0] <= 1000 || std::abs(gain[1]) > 1000) return 1;
+    // 実機で観測した「全部品の有効姿勢が 0 件」。入力だけで動き、離せば元に戻るか。
+    for (auto& node : model.nodes) node.visible = false;
+    if (!checkMotion("no part poses", false)) return 1;
+    input.moveX = 1;
+    if (!checkMotion("left stick input", true)) return 1;
+    input = {};
+    if (!checkMotion("left stick reset", false)) return 1;
+    // 右手の同梱 GLB のテスト用コピーだけ、同じ長さの SteamVR の部品名に替える。
+    auto rightBytes = std::make_shared<std::vector<uint8_t>>(*bytes);
+    const std::string oldName = "\"button_1\"";
+    auto it = std::search(rightBytes->begin(), rightBytes->end(), oldName.begin(), oldName.end());
+    if (it == rightBytes->end()) return 1;
+    it[8] = 'a';
+    runtime[1] = model;
+    runtime[1].key = "test-frame-right";
+    runtime[1].glb = rightBytes;
+    runtime[1].nodeNames[2] = "button_a";
+    runtime[1].pos[0] = hands[1].gripPos[0];
+    if (!check("right no part poses", true, true)) return 1;
+    neutral = pixels;
+    input.turn = -1;
+    if (!checkMotion("right stick input", true, 1)) return 1;
+    input = {};
+    if (!checkMotion("right stick reset", false)) return 1;
+    input.buttons.a = true;
+    if (!checkMotion("A pressed", true, 1)) return 1;
+    input = {};
+    if (!checkMotion("A released", false)) return 1;
+    // 裏側をカメラに向け、クリックが入る前の異なる 2 段階と、離した位置を比較する。
+    for (auto& hand : runtime) {
+        hand.rot[0] = hand.rot[3] = 0;
+        hand.rot[2] = 1;
+        hand.nodeNames = {"trigger", "squeeze"};
+        hand.nodes.resize(2);
+    }
+    if (!check("analog neutral", true, true)) return 1;
+    const auto unpressed = pixels;
+    auto checkTravel = [&](int h, float& value, bool& click, const char* part) {
+        neutral = unpressed;
+        value = 0.4f;
+        if (!checkMotion(part, true, h)) return false;
+        neutral = pixels;
+        value = 0.8f;
+        if (!checkMotion(part, true, h)) return false;
+        neutral = pixels;
+        click = true;
+        if (!checkMotion("full click", true, h)) return false;
+        click = false;
+        neutral = unpressed;
+        value = 0;
+        return checkMotion("analog reset", false);
+    };
+    for (int h = 0; h < 2; ++h) {
+        if (!checkTravel(h, hands[h].triggerValue, hands[h].teleport, "trigger travel") ||
+            !checkTravel(h, hands[h].squeezeValue, hands[h].grab, "grip travel")) return 1;
+    }
+    runtime[1] = {};
+    hands[0].tracked = true;
+    runtime[0].pos[0] = 2.0;
+    if (!check("model outside grip", true, true)) return 1;
+    runtime[0].visible = false;
+    hands[0].tracked = hands[1].tracked = false;
+    hands[1].aimTracked = true;
+    hands[1].aimPos[0] = hands[1].gripPos[0];
+    if (!check("aim only", false, true)) return 1;
+    hands[1].aimTracked = false;
+    if (!check("lost", false, false)) return 1;
+    LOGI("viewer", "controller check passed");
+    return 0;
+}
+
 int checkScene(const Options& options) {
     try {
         Renderer renderer(kHeadlessSize, kHeadlessSize, "shaded.filamat");
+        if (options.checkControllers) return checkControllers(renderer);
         Engine engine(renderer, options.scene);
         LOGI("viewer", "check passed: the scene, its assets and the materials load");
         return 0;
@@ -583,7 +777,9 @@ int screenOrFail(const Options& options) {
 int run(const Options& options) {
     logging::setThreadName("viewer");
     LOGI("viewer", "%s %s (engine: Chrono physics)", productName(), engineVersion());
-    if (options.check) return checkScene(options);
+    LOGI("viewer", "controller model preference: %s",
+         options.genericControllers ? "bundled" : "OpenXR with bundled fallback");
+    if (options.check || options.checkControllers) return checkScene(options);
     const bool canScreen = bool(options.screen.window);
     if (options.forceScreen && canScreen) {
         LOGI("viewer", "screen mode (OpenXR skipped)");
@@ -593,7 +789,7 @@ int run(const Options& options) {
     // OpenXR の物を先に片付ける（画面モードの Renderer は OpenXR を使わない）。
     auto session = std::make_unique<openxr::Session>();
     std::string why;
-    if (!session->createInstance(why)) {
+    if (!session->createInstance(why, !options.genericControllers)) {
         session.reset();
         if (canScreen) {
             LOGW("viewer", "OpenXR is not available (%s) - drawing to the screen instead",

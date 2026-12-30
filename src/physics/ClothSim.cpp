@@ -168,8 +168,10 @@ struct ClothSim::Impl {
         const double a = std::max(disturbance, kMinDisturbance);
         const double span = std::max(spec.width, 0.5 * spec.height);
         const double dtCompression = kCompression * h / std::sqrt(a * span);
-        const int n = int(std::ceil(dt / std::min(dtWave, dtCompression) - 1.0e-9));
-        return std::clamp(n, 1, kMaxSubsteps);
+        const double want = std::ceil(dt / std::min(dtWave, dtCompression) - 1.0e-9);
+        // 有限でない・大きすぎる値を int にしない（未定義動作）。上限で頭打ちは同じ。
+        if (!(want < double(kMaxSubsteps))) return std::isnan(want) ? 1 : kMaxSubsteps;
+        return std::clamp(int(want), 1, kMaxSubsteps);
     }
 
     // 速すぎる節点を頭打ちにする（不安定の芽を摘む。普通の揺れでは数 m/s まで）。

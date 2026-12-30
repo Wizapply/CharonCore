@@ -24,6 +24,7 @@
 
 #include <functional>
 #include <memory>
+#include <mutex>
 
 #include <nlohmann/json.hpp>
 
@@ -45,6 +46,7 @@
 #include "streaming/AudioPlayer.h"
 #include "document/AudioTypes.h"
 #include "document/EditorTypes.h"
+#include "document/SceneDocument.h"
 #include "core/PortScan.h"
 #include "components/PhysicsControlComponent.h"
 #include "components/StreamControlComponent.h"
@@ -65,6 +67,7 @@
 #include "app/AppConfig.h"
 #include "app/BatchRun.h"
 #include "app/EngineComponents.h"
+#include "app/EventCommands.h"
 #include "app/FileDialog.h"
 #include "app/PhysicsLoop.h"
 #include "app/XrControllerModels.h"
@@ -93,7 +96,9 @@
 #endif
 
 namespace {
-volatile std::sig_atomic_t g_run = 1;
+// シグナル / コンソールのハンドラ（別スレッド）と 3 本のスレッドが読み書きする。
+// ロックフリーの atomic はシグナルハンドラからも触れる。
+std::atomic<int> g_run{1};
 void onSignal(int) { g_run = 0; }
 
 #ifdef _WIN32
@@ -256,7 +261,7 @@ static void printUsage() {
     std::printf(
         "usage: CharonCore [web [httpPort] | window [scene] | stream [host] [port] | "
         "rtsp [url]]\n"
-        "                 [--config FILE] [--scene NAME] [--physics-cores SPEC] "
+        "                 [--config FILE] [--scene NAME] [--port N] [--physics-cores SPEC] "
         "[--render-cores SPEC]\n"
         "                 [--physics-threads N] [--max-cameras N]\n"
         "                 [--codec CODEC] [--encoder ELEMENT]\n\n"
@@ -354,6 +359,14 @@ int run(int argc, char** argv) {
         } else if (arg == "--scene") {
             sceneArg = next("--scene");
             sceneArgGiven = true;
+        } else if (arg == "--port") {
+            const std::string v = next("--port");
+            const int p = std::atoi(v.c_str());
+            if (p >= 1 && p <= 65535) {
+                cfg.server.httpPort = p;
+            } else if (!v.empty()) {
+                LOGW("http", "--port %s is out of range - using %d", v.c_str(), cfg.server.httpPort);
+            }
         } else if (arg == "--fullscreen") {
             cfg.window.fullscreen = true;
         } else if (arg == "--windowed") {
@@ -592,6 +605,9 @@ int run(int argc, char** argv) {
     }
 
     scene.build();
+    // ジョイントの線はシーンごとの設定（<visual> の <marks jointLines>）。Window / OpenXR モードでは
+    // config.json で全シーンまとめて消せる。
+    if (outputMode == OutputMode::Window) scene.setJointLinesAllowed(cfg.window.jointLines);
     // build() の中でシーン設定がエディタ文書の初期値になるので、レートや
     // モードを読むのはここから。
     LOGI("physics", "rate: %d Hz (scene default), substeps %d",
@@ -695,9 +711,10 @@ int run(int argc, char** argv) {
         bool q = false, e = false, c = false;  // XR カメラの回転（Q / E）と下降（C）
         bool ctrlKey = false, altKey = false, shiftKey = false;  // 押し離しで覚えた修飾キー
         bool grabbing = false;                 // 左ドラッグで物を掴んでいる
-        // 押している最中のキー（key コマンドを押した瞬間に 1 回だけ送る = シンクが送る
-        // 押しっぱなしの繰り返しを除く）。窓のスレッドだけが触る。
+        // キーの押し離しは窓のスレッド、押下の有効期限の更新は描画ループ。
+        std::mutex keyMutex;
         std::set<std::string> heldKeys;
+        std::chrono::steady_clock::time_point nextKeyRefresh{};
         int dragButton = 0;                    // Ctrl + ドラッグのボタン（0 = なし）
         double lastX = 0.0, lastY = 0.0;
         double sent[4] = {0, 0, 0, 0};
@@ -743,6 +760,8 @@ int run(int argc, char** argv) {
     // プレハブ・テレイン）。順番と理由は app/EngineComponents.cpp（XR ビューアも同じ）。
     const EngineComponents engine = addEngineComponents(
         scene, tuning, cfg.sharedMemory.enabled ? &cfg.sharedMemory.options : nullptr);
+    wizengine::installEventCommands(scene, cfg.eventCommands,
+        engine.shm && engine.shm->table() ? engine.shm->table()->name() : "");
     VehicleComponent* vehicleComp = engine.vehicle;
     ControlComponent* controlComp = engine.control;
     ClothComponent* clothComp = engine.cloth;
@@ -787,7 +806,8 @@ int run(int argc, char** argv) {
         // unrelated program) is skipped instead of failing to bind.
         listener = std::make_unique<HttpListener>(
             wizengine::findFreePortRun(httpPort, 1),
-            std::size_t(wizengine::assetupload::kMaxUploadBytes + (1u << 20)));
+            std::size_t(wizengine::assetupload::kMaxUploadBytes + (1u << 20)),
+            cfg.server.httpLocalOnly);
         audioClips = std::make_unique<wizengine::audio::AudioClipCache>(wizengine::kAssetRoot);
         audioClips->setFallbackDecoder(wizengine::streaming::decodeAudioFileGst);
         audioOut = std::make_unique<wizengine::audio::AudioOutput>(scene.cameraCount(),
@@ -904,21 +924,22 @@ int run(int argc, char** argv) {
             ep->http->setSceneProvider([&, camIndex] {
                 // The page is told each camera's path on the shared port,
                 // so switching cameras is a plain navigation.
-                nlohmann::json j = nlohmann::json::parse(
-                    scene.hierarchyJson(camIndex), nullptr, false);
-                if (j.is_discarded()) return scene.hierarchyJson(camIndex);
-                for (auto& e : endpoints) {
-                    j["paths"].push_back(e->path);
-                    // Whether someone is watching that camera right now, so the
-                    // sidebar can show which ones are taken - only one browser
-                    // at a time can view a given camera.
-                    j["busy"].push_back(e->http->hasViewer());
-                }
-                // AI のシーン自動構築の状態（🤖 AI モーダルが描く）。
-                j["ai"] = aiComp->statusJson(scene.editor().sceneFile());
-                // 制御器の実行状態（コンパイルの成否・警告・評価回数）。
-                j["control"] = controlComp->statusJson();
-                return wizengine::jsonDumpLenient(j);
+                // 項目は書き出す前に足す（hierarchyJson の extend。書き出した文字列を
+                // 解析し直さない）。
+                return scene.hierarchyJson(camIndex, [&](nlohmann::json& j) {
+                    for (auto& e : endpoints) {
+                        j["paths"].push_back(e->path);
+                        // Whether someone is watching that camera right now, so the
+                        // sidebar can show which ones are taken - only one browser
+                        // at a time can view a given camera.
+                        j["busy"].push_back(e->http->hasViewer());
+                    }
+                    // AI のシーン自動構築の状態（🤖 AI モーダルが描く）。
+                    j["ai"] = aiComp->statusJson(scene.editor().sceneFile());
+                    j["eventCommands"] = wizengine::eventCommandNames(cfg.eventCommands, scene.editor().sceneFile());
+                    // 制御器の実行状態（コンパイルの成否・警告・評価回数）。
+                    j["control"] = controlComp->statusJson();
+                });
             });
             // 制御器の記録（スコープの時系列と CSV）。
             ep->http->setControlProviders(
@@ -1001,6 +1022,30 @@ int run(int argc, char** argv) {
             // シーン文書そのもの（保存されるのと同じ XML）。ブラウザの
             // アセットパネルの「📄 XML」から開く。
             ep->http->setSceneXmlProvider([&scene] { return scene.documentXml(); });
+            ep->http->setAssetPreviewProvider([&scene, camIndex](const std::string& path, std::string& reply) {
+                namespace ed = wizengine::editor;
+                std::string text, error, kind;
+                if (!scene.editorEnabled() || camIndex != scene.editorCamera() ||
+                    !wizengine::assetfolders::readPreview(path, kind, text)) return false;
+                // シーンに登録せず、通常の読み込みと同じノード・配線・関数の階層を返す。
+                nlohmann::json j;
+                j["kind"] = kind;
+                if (kind == "event") {
+                    ed::EventAssetDesc event;
+                    if (ed::parseEventAssetXml(text, event, error)) {
+                        j["graph"] = ed::toJson(event);
+                    }
+                } else if (kind == "formula") {
+                    wizengine::formula::FormulaGraphDesc formula;
+                    if (ed::parseFormulaLibraryXml(text, formula, error)) {
+                        j["graph"] = ed::toJson(formula);
+                        j["graph"]["fromText"] = !formula.source.empty();
+                    }
+                }
+                j["text"] = std::move(text);
+                reply = wizengine::jsonDumpLenient(j);
+                return true;
+            });
             // アセットパネルのフォルダの木（assets/ の本物のフォルダ。HTTP のスレッドで読む）。
             ep->http->setAssetTreeProvider([&scene] {
                 bool truncated = false;
@@ -1076,6 +1121,8 @@ int run(int argc, char** argv) {
             winOpts.fullscreen = cfg.window.fullscreen;
             winOpts.hideCursor = cfg.window.hideCursor;
             if (cam < cfg.window.monitors.size()) winOpts.monitor = cfg.window.monitors[cam];
+            winOpts.width = cfg.window.width;
+            winOpts.height = cfg.window.height;
             w.streamer = std::make_unique<VideoStreamer>(outputMode, kWidth, kHeight, kFps,
                                                          std::string(), 0, winOpts);
             w.input = std::make_shared<WindowInput>();
@@ -1123,7 +1170,8 @@ int run(int argc, char** argv) {
     if (outputMode == OutputMode::Window) {
         // 受ける本文でいちばん大きいのは制御盤が送る CSV（POST /table）。
         listener = std::make_unique<HttpListener>(wizengine::findFreePortRun(httpPort, 1),
-                                                  wizengine::control::TableData::kMaxBytes + 4096);
+                                                  wizengine::control::TableData::kMaxBytes + 4096,
+                                                  cfg.server.httpLocalOnly);
         controlHttp = std::make_unique<HttpServer>("assets/web");
         controlHttp->setIndexPage("panel.html");
         controlHttp->setStatsProvider([&] {
@@ -1158,12 +1206,12 @@ int run(int argc, char** argv) {
             return wizengine::jsonDumpLenient(j);
         });
         controlHttp->setSceneProvider([&] {
-            nlohmann::json j = nlohmann::json::parse(scene.hierarchyJson(0), nullptr, false);
-            if (j.is_discarded()) return scene.hierarchyJson(0);
-            j["ai"] = aiComp->statusJson(scene.editor().sceneFile());
-            j["control"] = controlComp->statusJson();
-            j["window"] = true;
-            return wizengine::jsonDumpLenient(j);
+            return scene.hierarchyJson(0, [&](nlohmann::json& j) {
+                j["ai"] = aiComp->statusJson(scene.editor().sceneFile());
+                j["eventCommands"] = wizengine::eventCommandNames(cfg.eventCommands, scene.editor().sceneFile());
+                j["control"] = controlComp->statusJson();
+                j["window"] = true;
+            });
         });
         controlHttp->setControlProviders(
             [controlComp](std::uint64_t since) { return controlComp->samplesJson(since); },
@@ -1204,7 +1252,7 @@ int run(int argc, char** argv) {
         for (auto& cw : windows) {
         const auto win = cw.input;
         wizengine::streaming::AudioPlayer* const player = audioPlayer.get();
-        cw.streamer->setNavigationHandler([&scene, &tuning, &audioEar, &tableDialog, player, win,
+        cw.streamer->setNavigationHandler([&scene, &tuning, &audioEar, &tableDialog, controlComp, player, win,
                                            videoW, videoH](const NavEvent& e) {
             // この窓のカメラ（XR モードのミラーはシーンの切り替えで変わることがある）。
             const std::size_t cam = win->camera.load();
@@ -1296,22 +1344,30 @@ int run(int argc, char** argv) {
                     if (xrWalking()) sendXr();  // XR カメラは Shift = 走る
                     return;
                 }
-                // キー（制御器のセンサ key:<名前>）: 押した瞬間に 1 回（ブラウザと同じ）。
-                // 運転・歩行のキーでも送る = 何に使うかはシーンの制御器が決める。
+                // OS のリピートは押した回数に足さない。解放は修飾キーに関係なく知らせる。
                 {
                     const std::string kname = wizengine::normalizeKeyName(e.key);
                     if (!kname.empty()) {
+                        std::lock_guard<std::mutex> lk(win->keyMutex);
                         if (!down) {
-                            win->heldKeys.erase(kname);
-                        } else if (win->heldKeys.insert(kname).second && !ctrl && !alt) {
-                            post({{"cmd", "key"}, {"key", kname}});
+                            if (win->heldKeys.erase(kname))
+                                post({{"cmd", "key"}, {"key", kname}, {"down", false}});
+                        } else if (!ctrl && !alt) {
+                            if (win->heldKeys.insert(kname).second)
+                                post({{"cmd", "key"}, {"key", kname}, {"down", true}});
+                            else if (is({"m", "r"})) return;
                         }
                     }
                 }
                 if (down && !alt && is({"o"})) {
                     // ダイアログへフォーカスが移ると、押しているキーを離した知らせは窓に
                     // 届かない。押しっぱなしに見えないように、ここで全部離したことにする。
-                    win->heldKeys.clear();
+                    {
+                        std::lock_guard<std::mutex> lk(win->keyMutex);
+                        for (const auto& k : win->heldKeys)
+                            post({{"cmd", "key"}, {"key", k}, {"down", false}});
+                        win->heldKeys.clear();
+                    }
                     win->ctrlKey = win->shiftKey = false;
                     win->w = win->s = win->a = win->d = win->space = false;
                     win->q = win->e = win->c = false;
@@ -1370,6 +1426,9 @@ int run(int argc, char** argv) {
                 if (is({"d"})) { win->d = down; sendDrive(); return; }
                 if (is({"space", " ", "spacebar"})) { win->space = down; sendDrive(); return; }
                 if (!down) return;
+                // 傾斜などに長押しを割り当てた軸では、同時にカメラを回さない。
+                if (is({"left", "arrowleft", "right", "arrowright", "up", "arrowup", "down", "arrowdown"}) &&
+                    controlComp->readsHeldKey(wizengine::normalizeKeyName(e.key))) return;
                 if (is({"f11"})) {
                     // シンクのプロパティは描画スレッドで触る（ここは窓のスレッド）。
                     win->fullscreenToggle.store(true);
@@ -1514,9 +1573,19 @@ int run(int argc, char** argv) {
     std::atomic<bool> gActive{true};
     std::thread physicsThread([&] {
         // 壁時計駆動の固定タイムステップ（中身は app/PhysicsLoop.cpp。XR ビューアも同じ）。
-        runPhysicsLoop(PhysicsLoopContext{scene, physics, tuning, stats,
-                                          [] { return g_run != 0; }, &gActive, physicsCores,
-                                          physicsThreads});
+        // ループの中の受け皿（guarded）の外で投げられた例外がスレッドの外へ抜けると
+        // std::terminate で理由も残らない。ここで受けて全体を止める。
+        try {
+            runPhysicsLoop(PhysicsLoopContext{scene, physics, tuning, stats,
+                                              [] { return g_run != 0; }, &gActive, physicsCores,
+                                              physicsThreads});
+        } catch (const std::exception& e) {
+            LOGE("physics", "physics thread stopped by an exception: %s", e.what());
+            g_run = 0;
+        } catch (...) {
+            LOGE("physics", "physics thread stopped by an unknown exception");
+            g_run = 0;
+        }
     });
 
     // ---- Input thread ----------------------------------------------------
@@ -1536,6 +1605,9 @@ int run(int argc, char** argv) {
             } catch (const std::exception& e) {
                 LOGW("input", "command '%s' dropped (camera %zu): %s",
                      wizengine::jsonString(msg, "cmd", "").c_str(), camIndex, e.what());
+            } catch (...) {
+                LOGW("input", "command '%s' dropped (camera %zu): unknown exception",
+                     wizengine::jsonString(msg, "cmd", "").c_str(), camIndex);
             }
         };
         while (g_run) {
@@ -1644,6 +1716,21 @@ int run(int argc, char** argv) {
                     LOGW("video", "this video sink has no fullscreen mode");
                 }
                 w.streamer->maintainWindow();
+                // 同時押しでも OS のリピート対象に依存せず、押している全キーを更新する。
+                const auto keyNow = std::chrono::steady_clock::now();
+                if (keyNow >= w.input->nextKeyRefresh) {
+                    w.input->nextKeyRefresh = keyNow + std::chrono::milliseconds(150);
+                    std::lock_guard<std::mutex> lk(w.input->keyMutex);
+                    if (!w.input->heldKeys.empty()) {
+                        const bool focus = w.streamer->windowFocused();
+                        for (const auto& k : w.input->heldKeys) {
+                            nlohmann::json msg = {{"cmd", "key"}, {"key", k}, {"down", focus}};
+                            if (focus) msg["refresh"] = true;
+                            scene.postCommand(w.input->camera.load(), std::move(msg));
+                        }
+                        if (!focus) w.input->heldKeys.clear();
+                    }
+                }
                 w.streamer->updateCursor();
                 std::string why;
                 if (w.streamer->pollError(why)) {
@@ -1963,10 +2050,18 @@ int run(int argc, char** argv) {
                 // Per-camera rate: skip the whole render+readback for this
                 // view until its next frame is due (a 30 fps camera costs
                 // half of a 60 fps one, not just half the encode).
+                // 描けるのはループの周（frameStep ごと）だけなので、予定に一番近い周で
+                // 描く（半周ぶん早くてもよい）。次の予定は「描いた時刻」ではなく「前の予定」
+                // から数える: 描いた時刻から数えると、起きる時刻の揺れで 1 周見送るたびに
+                // 遅れが積もる（30 fps の指定が約 23 fps になっていた）。
                 if (ep->fps > 0 && ep->fps < kFps) {
-                    if (nowTp < ep->nextFrameDue) continue;
-                    ep->nextFrameDue =
-                        nowTp + std::chrono::microseconds(1000000 / ep->fps);
+                    if (nowTp + frameStep / 2 < ep->nextFrameDue) continue;
+                    const auto interval =
+                        std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                            std::chrono::duration<double>(1.0 / ep->fps));
+                    ep->nextFrameDue += interval;
+                    // 止まっていた後（視聴者がいなかった・重い読み込み）は追いつこうとせず数え直す。
+                    if (ep->nextFrameDue < nowTp) ep->nextFrameDue = nowTp + interval;
                 }
                 // このフレームに描く状態の音（耳 = このカメラ）。映像の絵と同じ瞬間。
                 const std::size_t camIdx = std::size_t(&ep - endpoints.data());

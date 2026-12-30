@@ -39,11 +39,19 @@ struct EyeView {
     double angleLeft = -0.8, angleRight = 0.8, angleUp = 0.8, angleDown = -0.8;
 };
 
+// Steam Frame のモデルを動かすためだけのボタン。リグの操作や物理判定には渡さない。
+struct FrameButtons {
+    bool a = false, b = false, x = false, y = false;
+    bool up = false, down = false, left = false, right = false;
+    bool view = false, menu = false, leftBumper = false, rightBumper = false, rightStick = false;
+};
+
 // コントローラの移動の入力（リグの RigInput と同じ向き: 右 + / 前 + / 上 + / 右回り +）。
 struct ControllerInput {
     bool active = false;  // 触っている（スティックを遊びより倒している・走るを押している）
     double moveX = 0.0, moveZ = 0.0, moveY = 0.0, turn = 0.0;
     bool run = false;
+    FrameButtons buttons;
 };
 
 // 手（コントローラ）1 本の姿勢とボタン（Phase 3 の掴みとテレポート）。姿勢は目と同じ
@@ -61,12 +69,14 @@ struct HandPose {
     double angVel[3] = {0, 0, 0};
     bool grab = false;      // 握りボタン（squeeze）= 掴む
     bool teleport = false;  // トリガー = テレポートの狙い（離したら跳ぶ）
+    // Steam Frame の描画専用の押し込み量（0..1）。上の操作判定はクリックのまま。
+    float triggerValue = 0, squeezeValue = 0;
 };
 
 // コントローラの見た目（デバイス本物の 3D モデル）。ランタイムが拡張で渡す glTF（GLB）を
 // そのまま使う。拡張は XR_EXT_interaction_render_model（Khronos 共通）> XR_FB_render_model
 // （Meta）> XR_MSFT_controller_model（WMR）の順で、ランタイムが持つ最初の 1 つ
-// （OpenXrRenderModels.cpp）。どれも無ければ key が空のまま（呼び手は線の印で描く）。
+// （OpenXrRenderModels.cpp）。どれも無ければ key が空のまま（呼び手が汎用モデルを描く）。
 struct ControllerModelNode {
     bool visible = true;
     double pos[3] = {0, 0, 0};
@@ -77,6 +87,8 @@ struct ControllerModel {
     std::string key;
     std::shared_ptr<const std::vector<std::uint8_t>> glb;
     const char* source = "";  // "EXT" / "FB" / "MSFT"（ログ用）
+    // Steam Frame 版の EXT モデルでは、部品の追跡が途切れても本体を隠さない。
+    bool steamFrame = false;
     // 動くノード（ボタン・トリガー・スティック）の glTF のノード名（MSFT は親の名前も
     // 合わせて引く。空 = 名前だけ）と、その今の姿勢（nodeNames と同じ並び）。
     std::vector<std::string> nodeNames;
@@ -101,7 +113,7 @@ public:
     static void setAndroidContext(void* javaVm, void* activityObject);
 
     // インスタンスと HMD。失敗したら false と英語の理由（ログに出す）。
-    bool createInstance(std::string& error);
+    bool createInstance(std::string& error, bool useRuntimeModels = true);
     // Filament の Engine に渡す Vulkan の platform（createInstance の後）。Session が持つ
     // = Engine より長く生きる（main は Session を Renderer より先に作る）。
     filament::backend::Platform* platform();

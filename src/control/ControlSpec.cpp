@@ -53,6 +53,7 @@ std::string controlSignalSpecText() {
          "| `var:<名前>` | 制御器の間で共有する変数（読む / 書く。最初は 0、開始・Reset で 0） |\n"
          "| `table:<名前>.<列名>` | CSV の時系列の今の値（読む）。`table:<名前>.time` は再生時刻（読む / 書く）、`.duration` は長さ、`.changes` は走行中に CSV が替わった回数 |\n"
          "| `key:<名前>` | キーを押した回数（読む。押した瞬間は `increased(key:space)`） |\n"
+         "| `key:<名前>.down` | キーを押している間は 1、離すと 0（読む） |\n"
          "| `ui:<Canvas>:<ボタン>.clicks` | UI のボタンを押した回数（読む。押した瞬間は `increased(ui:menu:start.clicks)`） |\n"
          "| `table:<名前>.open` `app:quit` | 立ち上がりで CSV を選ぶダイアログを開く / アプリを終える（書く。Window / OpenXR モードだけ） |\n"
          "| `drive:throttle` `drive:brake` `drive:steer` `drive:handbrake` | 運転の入力（W / S / A / D・Space・ゲームパッド。読む。steer は + が左） |\n"
