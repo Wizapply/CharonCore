@@ -112,6 +112,22 @@ private:
     // いたら車両モデルを作り直す = 編集がシミュレート中にもすぐ効く（走行
     // 状態は一度リセットされる）。
     std::uint64_t vehicleVersion_ = ~std::uint64_t(0);
+    // 車輪のレイを当てる相手（剛体と、そのプレハブの collide 部品）。車両 1 台の
+    // VehicleModel::step の直前に 1 回集め、その step の中のレイ全部が使い回す
+    // （レイ 1 本ごとに全オブジェクトの姿勢を引き直さない）。desc / prefab は
+    // オブジェクト一覧と prefabs_ の中を指すので、**集めたその step の間だけ有効**
+    // （ステップをまたいで使わない。毎回 clear して集め直す）。PHYSICS 専用。
+    struct RayTarget {
+        const wizengine::editor::BodyDesc* desc = nullptr;
+        const wizengine::editor::PrefabDesc* prefab = nullptr;  // 無ければ null
+        wizengine::vehicle::Vec3 center;
+        wizengine::vehicle::Quat rot;
+    };
+    std::vector<RayTarget> rayTargets_;
+    // 描画へ渡す車輪の写しの下書き（PHYSICS 専用）。毎ステップ visuals_ と swap して
+    // 入れ物を使い回す。visKeys_ はそのステップで書いた番号（昇順）。
+    std::map<std::size_t, std::vector<wizengine::vehicle::WheelLocalPose>> visBuild_;
+    std::vector<std::size_t> visKeys_;
 
     // 車輪の見た目（PHYSICS → RENDER）。キーはオブジェクト番号。
     std::mutex visMutex_;

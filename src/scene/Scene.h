@@ -2,6 +2,7 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -484,12 +485,10 @@ public:
     // シミュレート中だけ受け付ける（エディタでは false）。PHYSICS の runEventGraph が次の
     // ステップで取り出す。モードをまたいだ・Reset をまたいだメッセージは捨てる。
     bool postMessage(const std::string& name);
-    // キーを押した（`key` コマンド = ブラウザ・Window の窓が押した瞬間に 1 回送る）。どの
-    // スレッドからでも。シミュレート中だけ受け付ける（エディタでは false）。PHYSICS の
-    // 制御器（ControlComponent）が takeKeyPresses で毎ステップ取り出し、センサ key:<名前> の
-    // 押した回数に足す。名前は normalizeKeyName で揃えた綴り。モードをまたいだ物は捨てる。
-    bool postKey(const std::string& name);
-    std::vector<std::string> takeKeyPresses();
+    // 押した回数と押下状態を同時に PHYSICS へ渡す。従来の Tap は回数だけを増やす。
+    enum class KeyAction { Tap, Down, Up, Refresh };
+    bool postKey(const std::string& name, std::size_t camera, KeyAction action);
+    std::vector<std::string> takeKeyPresses(std::set<std::string>& held);
     // シミュレートを最初から（Reset）にする頼み。制御器のアクチュエータ scene:reset が立てる。
     // 物理のループ（app/PhysicsLoop）が次のパスの始めに reset コマンドと同じ道で Reset する
     // （ステップの途中で置き直さない）。
@@ -527,6 +526,8 @@ public:
     bool runInputEvents(std::size_t camIndex, const InputEvent& ev);
 
     PhysicsWorld& physics() { return physics_; }
+    // 直前のステップの接触（物理スレッド専用。updateContactStats が取った一覧）。
+    const std::vector<ContactInfo>& stepContacts() const { return stepContacts_; }
     wizengine::Renderer& renderer() { return renderer_; }
 
     // オブジェクト一覧へのアクセス。ロックは取らない: 物理スレッド（唯一の
@@ -677,7 +678,11 @@ public:
     // cameras (with colours and who selected what), the lights, the objects,
     // and - new with the editor - the mode, the joints and the sim settings.
     // Called from the HTTP thread.
-    std::string hierarchyJson(std::size_t cameraIndex);
+    // extend（あれば）: 文字列へ書き出す直前に、一覧のロックの外で呼ぶ。呼び手が自分の項目
+    // （paths / busy / ai / control など）を足す口 = 書き出した文字列を解析し直さずに済む。
+    // "ui" は足さない（最後に書き出し済みの文字列を差し込む）。
+    std::string hierarchyJson(std::size_t cameraIndex,
+                              const std::function<void(nlohmann::json&)>& extend = {});
 
     void build();
 
@@ -772,6 +777,8 @@ public:
     // 回し終えたら呼ぶ。最新の姿勢を描画補間用のフレームとして公開する
     // （前回のフレームと合わせて、描画はその間を補間する）。
     void endPhysicsPass();
+    // PHYSICS thread: 一時停止中で 1 ステップも進めなかったパス（部品の onPhysicsPaused）。
+    void pausedPhysicsPass();
     // Re-drop the boxes (browser Reset / R key).
     // Integration substeps per physics update (perf/stability trade-off).
     int substeps() const;
@@ -784,6 +791,9 @@ public:
     bool idleWhenUnwatched() const;
     // エディタ機能を使えるか（SceneSystemConfig::editorEnabled。Window モードは false）。
     bool editorEnabled() const;
+    // ジョイントの線を描いてよいか（config.json の window.jointLines。Window / OpenXR モード）。
+    // false ならシーンの設定に関わらず描かない。スレッドを起こす前に 1 回だけ呼ぶ。
+    void setJointLinesAllowed(bool on) { jointLinesAllowed_ = on; }
     void reset();
     void applyToRenderer();
 
@@ -1513,6 +1523,7 @@ private:
     std::uint64_t objectsEpoch_ = 0;
     // 実行環境の設定（コンストラクタで受けて以後は読むだけ）。
     SceneSystemConfig sys_;
+    bool jointLinesAllowed_ = true;  // setJointLinesAllowed
     std::vector<std::unique_ptr<SceneComponent>> components_;
     EditorState editor_;
     wizengine::UiState ui_;
@@ -1527,6 +1538,10 @@ private:
     std::vector<std::size_t> jointPhysIds_;
     std::vector<JointStat> jointStats_;  // poseMutex_ の下
     std::vector<ContactStat> contactStats_;  // poseMutex_ の下
+    // このステップの接触（PHYSICS 専用）。updateContactStats(true) が 1 回だけ物理から取り、
+    // 直後の runEventGraph の衝突トリガーも同じ一覧を読む（1 ステップに 2 回走査しない）。
+    std::vector<ContactInfo> stepContacts_;
+    std::vector<ContactStat> contactScratch_;  // updateContactStats の下書き（容量を使い回す）
     // 文書のケーブル番号 → PhysicsWorld のケーブル番号（buildCables が作る）。
     std::vector<std::size_t> cablePhysIds_;
     // ケーブルの節点位置（3 個で 1 節点、ケーブル番号ごと）。snapshot() が
@@ -1781,6 +1796,12 @@ private:
     // 実行中にキネマティックにした物（制御器の body:<名前>.kinematic など、約束 v56）。
     // latestPoses_ と同じ並び（1 = 今キネマティック）。/scene の objects の kinematicNow に出す。
     std::vector<std::uint8_t> latestKinematic_;
+    // 階層一覧に出す今の重さ (kg) と速さ (m/s)。latestPoses_ と同じ並び。
+    struct BodyStat {
+        double mass = 0.0;
+        double speed = 0.0;
+    };
+    std::vector<BodyStat> latestStats_;
     // latestPoses_ がどの時刻のものか（シミュレーション時刻 s）。snapshot() が
     // 姿勢と一緒に書く。外から測るとき、姿勢と時刻を別々に読むと 1 往復ぶん
     // ずれる（落下中は数 cm になる）ので、/scene の JSON に添えて返す。
@@ -1792,8 +1813,22 @@ private:
     // 空）。latestPoses_ と同じく snapshot() が書き、RENDER スレッドが
     // 表面メッシュを組むのに読む。poseMutex_ の下。
     std::vector<std::vector<float>> latestSoft_;
+    // snapshot() の下書き（物理スレッド専用。ロックの外で組み、poseMutex_ の下で
+    // latest* と swap する = 手元に残るのは 1 つ前の公開ぶんで、次の回に全部書き直す）。
+    std::vector<BodyTransform> snapPoses_;
+    std::vector<std::uint8_t> snapHidden_;
+    std::vector<BodyStat> snapStats_;
+    std::vector<std::vector<float>> snapSoft_;
+    std::vector<std::vector<float>> snapCables_;
+    std::vector<double> snapTension_;
     // RENDER スレッド専用の作業領域（毎フレームの再確保を避ける）。
     std::vector<float> softVerts_, softNormals_;
+    // 描画が読むジョイント / ケーブルの設計値の写し（applyToRenderer の線・syncCables）。
+    // 一覧の版が変わったフレームだけ写し直す（EditorState::jointsIfChanged）。RENDER 専用。
+    std::vector<wizengine::editor::JointDesc> renderJoints_;
+    std::vector<wizengine::editor::CableDesc> renderCableDescs_;
+    std::uint64_t renderJointsVersion_ = 0;
+    std::uint64_t renderCablesVersion_ = 0;
     // 画面のフェード（シーンの切り替えの暗転）。色はリニア、level = 濃さ 0..1。物理が
     // snapshot のたびにそのステップの暗さを latestFade_ へ書き（poseMutex_ の下）、姿勢と
     // 同じフレームに載せて描画が同じ α で補間する = 暗さが描いた姿勢と揃い、切り替えの
@@ -1878,6 +1913,12 @@ private:
     std::uint64_t audioRtGeneration_ = ~std::uint64_t(0);
     // 呼び手が先に取った世代で audioRt_ を合わせる（audioMutex_ を持って呼ぶ）。
     void audioSyncLocked(std::uint64_t generation, std::size_t count);
+    // buildAudioFrame の下書き（RENDER 専用）。音源の設計値は audioVersion が変わったとき
+    // だけ写し直し、他は入れ物の容量を使い回す（カメラごと・フレームごとに確保しない）。
+    std::vector<wizengine::editor::AudioSourceDesc> audioFrameSources_;
+    std::uint64_t audioFrameSourcesVersion_ = ~std::uint64_t(0);
+    std::vector<char> audioFrameAlive_;
+    std::vector<AudioRuntime> audioFrameRt_;
     // assets/ の音のファイルの一覧（数秒ごとに取り直す。/scene のポーリングのたびに
     // ディスクを歩かない）。audioClipsMutex_ の下。
     std::mutex audioClipsMutex_;
@@ -1896,6 +1937,8 @@ private:
     };
     std::vector<PostedMessage> postedMessages_;
     std::vector<PostedMessage> postedKeys_;    // postKey（同じ形: 名前 + モードの世代）
+    std::map<std::pair<std::size_t, std::string>, std::chrono::steady_clock::time_point> heldKeys_;
+    std::uint64_t heldKeysEpoch_ = 0;
     std::atomic<bool> resetRequested_{false};  // requestReset
     std::atomic<bool> quitRequested_{false};   // requestQuit
     std::string tableDialogRequest_;           // requestTableDialog（空 = 無し。postMutex_ の下）
@@ -1917,11 +1960,20 @@ private:
         std::vector<wizengine::editor::EventAssetDesc> assets;
         // 実行の単位 =「付いているアセット 1 個」。同じアセットを複数の
         // オブジェクトに付ければ、その数だけ実体ができる。
+        struct InstanceState;
         struct Instance {
             std::size_t asset = 0;  // assets の位置
             int owner = -1;         // オブジェクト番号（-1 = ワールド）
+            // 実行状態（下の state の要素）を引いた先。最初に走らせたときに覚える
+            // （毎ステップ文字列のキーで引き直さない）。instances を作り直すと消える。
+            // state を空にするときは instances も必ず空にする（resetGraphRuntime）。
+            InstanceState* state = nullptr;
         };
         std::vector<Instance> instances;
+        // 付いているアセットが OnCollision / OnGrab を使っているか（rebuildGraphInstances が
+        // 一覧を作り直したときに数える。接触の走査と掴みの計算はこれが立つときだけ）。
+        bool wantContacts = false;
+        bool wantGrabs = false;
         // 実体ごとの実行状態。キーは（アセット名, owner）で、一覧を作り
         // 直しても残る - 編集のたびにタイマーが振り出しに戻らないように、
         // 位置ではなく名前で引く（ノードを id で引くのと同じ理由）。
