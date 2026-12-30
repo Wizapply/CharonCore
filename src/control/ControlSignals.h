@@ -50,6 +50,7 @@
 //                                = core/KeyName.h）。押した瞬間は「増えたか」で見る:
 //                                go = key:space > delay(key:space)
 //                                （delay の最初の値は 0。開始・Reset で回数も 0 に戻るので揃う）
+//   key:<名前>.down            … 押している間は 1、離すと 0。回数とは独立。
 //   ui:<Canvas>:<ボタン>.clicks … UI のボタンを押した回数（開始・Reset から。key: と同じく
 //                                押した瞬間は increased(ui:menu:start.clicks)）
 //   drive:<量>                 … 運転の入力（ブラウザの W / S / A / D・Space・ゲームパッド、Window の

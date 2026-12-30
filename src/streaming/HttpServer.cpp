@@ -1,6 +1,7 @@
 #include "streaming/HttpServer.h"
 
 #include "core/Ascii.h"
+#include "core/Log.h"
 
 #include <httplib.h>
 
@@ -64,8 +65,8 @@ std::string trimmed(const std::string& s) {
 
 constexpr std::chrono::seconds HttpServer::kViewerTimeout;
 
-HttpListener::HttpListener(int port, std::size_t maxPayload)
-    : port_(port), server_(std::make_unique<httplib::Server>()) {
+HttpListener::HttpListener(int port, std::size_t maxPayload, bool localOnly)
+    : port_(port), localOnly_(localOnly), server_(std::make_unique<httplib::Server>()) {
     if (maxPayload > 0) server_->set_payload_max_length(maxPayload);
     // 大きなファイルのアップロードが途中で切れないように、読みの待ちを延ばす
     // （既定 5 秒は 1 回の読みの待ちなので、普通の回線なら十分だが余裕を持たせる）。
@@ -90,7 +91,14 @@ void HttpListener::start() {
             res.set_header("Location", target);
         });
     }
-    thread_ = std::thread([this] { server_->listen("0.0.0.0", port_); });
+    thread_ = std::thread([this] {
+        if (!server_->listen(localOnly_ ? "127.0.0.1" : "0.0.0.0", port_)) {
+            LOGE("http", "listen on port %d ended with an error (is the port in use?)", port_);
+        }
+    });
+    // listen が走り出す（か、bind に失敗して終わる）まで待つ。待たないと、直後の stop() が
+    // 「まだ走っていない」で空振りし、その後に始まった listen を join が永久に待つ。
+    server_->wait_until_ready();
 }
 
 void HttpListener::stop() {
@@ -174,8 +182,18 @@ void HttpServer::registerRoutes(httplib::Server& srv,
         const std::string answer = handler(req.body);
         if (answer.empty()) {
             // Negotiation failed - free the slot so the next attempt can retry.
-            std::lock_guard<std::mutex> lock(viewerMutex_);
-            if (viewerToken_ == token) viewerToken_.clear();
+            {
+                std::lock_guard<std::mutex> lock(viewerMutex_);
+                if (viewerToken_ == token) viewerToken_.clear();
+            }
+            // 作りかけの回線（エンコーダ・webrtcbin）も畳む。トークンを消した後は
+            // 視聴者の離脱として知らされないので、次の offer まで残り続けていた。
+            std::function<void()> gone;
+            {
+                std::lock_guard<std::mutex> lock(offerMutex_);
+                gone = viewerGoneHandler_;
+            }
+            if (gone) gone();
             res.status = 500;
             return;
         }
@@ -245,6 +263,22 @@ void HttpServer::registerRoutes(httplib::Server& srv,
         }
         res.set_header("Cache-Control", "no-store");
         res.set_content(provider(), "application/json");
+    });
+
+    srv.Get(prefix + "/assets/preview", [this](const httplib::Request& req, httplib::Response& res) {
+        AssetPreviewProvider provider;
+        {
+            std::lock_guard<std::mutex> lock(offerMutex_);
+            provider = assetPreviewProvider_;
+        }
+        std::string text;
+        if (!provider || !provider(req.get_param_value("path"), text)) {
+            res.status = 404;
+            return;
+        }
+        res.set_header("Cache-Control", "no-store");
+        res.set_header("X-Content-Type-Options", "nosniff");
+        res.set_content(text, "application/json");
     });
 
     // シーン文書（XML）。保存ファイルと同じ中身を、保存せずに読む口。
@@ -527,6 +561,11 @@ void HttpServer::setSceneProvider(std::function<std::string()> provider) {
 void HttpServer::setAssetTreeProvider(std::function<std::string()> provider) {
     std::lock_guard<std::mutex> lock(offerMutex_);
     assetTreeProvider_ = std::move(provider);
+}
+
+void HttpServer::setAssetPreviewProvider(AssetPreviewProvider provider) {
+    std::lock_guard<std::mutex> lock(offerMutex_);
+    assetPreviewProvider_ = std::move(provider);
 }
 
 void HttpServer::setSceneXmlProvider(std::function<std::string()> provider) {

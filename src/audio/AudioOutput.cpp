@@ -81,7 +81,9 @@ void AudioOutput::loop() {
                     std::lock_guard<std::mutex> lk(s.mutex);
                     live = s.hasFrame && (now - s.lastSubmit) < std::chrono::seconds(1);
                     if (live && s.seq != s.usedSeq) {
-                        frame = s.frame;  // 新しく描いたフレームの状態
+                        // 新しく描いたフレームの状態。写さず入れ替える（s.frame は次の
+                        // submit が丸ごと上書きするまで読まれない）。
+                        std::swap(frame, s.frame);
                         s.usedSeq = s.seq;
                         fresh = true;
                     }
