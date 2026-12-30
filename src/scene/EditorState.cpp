@@ -50,11 +50,13 @@ std::vector<wizengine::editor::JointDesc> EditorState::joints() const {
 void EditorState::setJoints(std::vector<wizengine::editor::JointDesc> joints) {
     std::lock_guard<std::mutex> lk(mutex_);
     joints_ = std::move(joints);
+    ++jointsVersion_;
 }
 
 int EditorState::addJoint(const wizengine::editor::JointDesc& joint) {
     std::lock_guard<std::mutex> lk(mutex_);
     joints_.push_back(joint);
+    ++jointsVersion_;
     return int(joints_.size()) - 1;
 }
 
@@ -62,7 +64,16 @@ bool EditorState::removeJoint(int index) {
     std::lock_guard<std::mutex> lk(mutex_);
     if (index < 0 || std::size_t(index) >= joints_.size()) return false;
     joints_.erase(joints_.begin() + index);
+    ++jointsVersion_;
     return true;
+}
+
+void EditorState::jointsIfChanged(std::uint64_t& seen,
+                                  std::vector<wizengine::editor::JointDesc>& out) const {
+    std::lock_guard<std::mutex> lk(mutex_);
+    if (seen == jointsVersion_) return;
+    out = joints_;
+    seen = jointsVersion_;
 }
 
 std::size_t EditorState::jointCount() const {
@@ -78,11 +89,13 @@ std::vector<wizengine::editor::CableDesc> EditorState::cables() const {
 void EditorState::setCables(std::vector<wizengine::editor::CableDesc> cables) {
     std::lock_guard<std::mutex> lk(mutex_);
     cables_ = std::move(cables);
+    ++cablesVersion_;
 }
 
 int EditorState::addCable(const wizengine::editor::CableDesc& cable) {
     std::lock_guard<std::mutex> lk(mutex_);
     cables_.push_back(cable);
+    ++cablesVersion_;
     return int(cables_.size()) - 1;
 }
 
@@ -90,7 +103,16 @@ bool EditorState::removeCable(int index) {
     std::lock_guard<std::mutex> lk(mutex_);
     if (index < 0 || std::size_t(index) >= cables_.size()) return false;
     cables_.erase(cables_.begin() + index);
+    ++cablesVersion_;
     return true;
+}
+
+void EditorState::cablesIfChanged(std::uint64_t& seen,
+                                  std::vector<wizengine::editor::CableDesc>& out) const {
+    std::lock_guard<std::mutex> lk(mutex_);
+    if (seen == cablesVersion_) return;
+    out = cables_;
+    seen = cablesVersion_;
 }
 
 std::size_t EditorState::cableCount() const {
@@ -129,6 +151,11 @@ void EditorState::setCloths(std::vector<wizengine::editor::ClothDesc> cloths) {
 std::vector<wizengine::editor::AudioSourceDesc> EditorState::audioSources() const {
     std::lock_guard<std::mutex> lk(mutex_);
     return audioSources_;
+}
+
+std::size_t EditorState::audioSourceCount() const {
+    std::lock_guard<std::mutex> lk(mutex_);
+    return audioSources_.size();
 }
 
 void EditorState::setAudioSources(std::vector<wizengine::editor::AudioSourceDesc> sources) {
@@ -1143,6 +1170,11 @@ wizengine::editor::GizmoSettings EditorState::gizmo() const {
 void EditorState::setGizmo(const wizengine::editor::GizmoSettings& g) {
     std::lock_guard<std::mutex> lk(mutex_);
     gizmo_ = g;
+}
+
+void EditorState::setViewMarks(const wizengine::editor::ViewMarks& marks) {
+    std::lock_guard<std::mutex> lk(mutex_);
+    gizmo_.marks = marks;
 }
 
 void EditorState::setStatus(std::string text) {

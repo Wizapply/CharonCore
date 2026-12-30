@@ -277,7 +277,9 @@ void AtDriveline::apply(PhysicsWorld& physics, double dt) {
     ps.inputTorque = out_.inputTorque;
     control_.step(dt, in_, ps);
 
-    std::vector<double> loads(shaftCount_, 0.0);
+    // 入れ物はメンバを使い回す（毎ステップの確保を避ける。中身は毎回 0 から組む）。
+    std::vector<double>& loads = loads_;
+    loads.assign(shaftCount_, 0.0);
     // エンジン（input = torque のときだけ、ここがトルクを与える）
     const double engRpm = W(engine_) * kRpm;
     engApplied_ = 0.0;
@@ -341,7 +343,8 @@ void AtDriveline::apply(PhysicsWorld& physics, double dt) {
 
     // クラッチの容量: 締結要素（滑っている間は動摩擦 = すべり速度で 1 へ戻る比）・
     // ロックアップ・ブレーキ・パーキング
-    std::vector<double> limits(clutchCount_, 0.0);
+    std::vector<double>& limits = limits_;
+    limits.assign(clutchCount_, 0.0);
     for (std::size_t e = 0; e < els.size(); ++e) {
         const int a = train0_ + els[e].a;
         const int b = els[e].b >= 0 ? train0_ + els[e].b : -1;
@@ -368,7 +371,8 @@ void AtDriveline::apply(PhysicsWorld& physics, double dt) {
 
     // 速度モータ（エンジン回転を与える / 台上の出力回転）
     if (engineMotor_ >= 0 || dynoMotor_ >= 0) {
-        std::vector<double> speeds(std::size_t(std::max(engineMotor_, dynoMotor_) + 1), 0.0);
+        std::vector<double>& speeds = speeds_;
+        speeds.assign(std::size_t(std::max(engineMotor_, dynoMotor_) + 1), 0.0);
         if (engineMotor_ >= 0) speeds[std::size_t(engineMotor_)] = in_.engineRpm / kRpm;
         if (dynoMotor_ >= 0) {
             const double rpm = in_.outputRpmSet ? in_.outputRpm : o.dynoRpm;

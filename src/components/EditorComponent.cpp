@@ -102,14 +102,22 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
     }
 
     // ---- キーを押した（制御器のセンサ key:<名前> が数える）---------------------
-    // key {key}。ブラウザと Window の窓が押した瞬間に 1 回送る（押しっぱなしの繰り返しは
-    // 送らない）。シミュレート中だけ・どのカメラのページからでも（運転と同じ扱い）。
+    // key {key} は従来どおり単発。down 付きは押下・解放、refresh は押下の有効期限だけを延ばす。
     // エディタでは黙って捨てる（ブラウザはモードを見ずに送ってくることがある）。
     if (cmd == "key") {
         const std::string raw = (msg.contains("key") && msg["key"].is_string())
                                     ? msg["key"].get<std::string>()
                                     : std::string();
-        scene.postKey(wizengine::normalizeKeyName(raw));
+        Scene::KeyAction action = Scene::KeyAction::Tap;
+        if (msg.contains("down")) {
+            if (!msg["down"].is_boolean()) return true;
+            action = msg["down"].get<bool>() ? Scene::KeyAction::Down : Scene::KeyAction::Up;
+        }
+        if (msg.contains("refresh")) {
+            if (!msg["refresh"].is_boolean() || action != Scene::KeyAction::Down) return true;
+            if (msg["refresh"].get<bool>()) action = Scene::KeyAction::Refresh;
+        }
+        scene.postKey(wizengine::normalizeKeyName(raw), camIndex, action);
         return true;
     }
 

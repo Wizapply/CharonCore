@@ -1,0 +1,96 @@
+# 自動は一往復。K でその位置から手動、R でリセット。制御盤は絶対位置。
+use "lib/kinematics"
+TILT_K = 80000
+TILT_D = 12000
+TILT_MAX = 30000
+PIVOT = @pivot
+MOVING_MASS = 940 + @ram_mass
+manual = param:mode == 0 and (delay(manual) or key:k > delay(key:k))
+auto = param:mode == 0 and not manual
+keys = not auto and param:mode != 1
+# 短押しは 1 刻み。最初の 1 刻みを動く時間を過ぎたら、押している間だけ毎ステップ進める。
+def jog(plus, minus, direction, step, speed, pos, lo, hi, active) -> target
+  count = plus - minus
+  base = select(delay(active),delay(target),pos)
+  change = count - delay(count)
+  age = select(active and direction != 0 and change == 0, delay(age) + dt, 0)
+  advance = select(age >= step/speed, direction * speed * dt, 0)
+  target = clamp(base + change * step + advance, lo, hi)
+end
+# ロールは右側 (+X) が下がる向き、ピッチは前側 (+Z) が下がる向きを正とする。
+def tilt_angles(qw, qx, qy, qz) -> (roll, pitch)
+  roll = -atan2(2*(qw*qz + qx*qy), 1 - 2*(qy*qy + qz*qz))
+  pitch = asin(clamp(2*(qw*qx + qy*qz), -1, 1))
+end
+roll, pitch = tilt_angles(body:loader.qw, body:loader.qx, body:loader.qy, body:loader.qz)
+roll_deg = deg(roll)
+pitch_deg = deg(pitch)
+kx = jog(key:d, key:a, key:d.down-key:a.down, 0.1, 0.5, delay(hx), -2, 2, keys)
+kz = jog(key:e, key:q, key:e.down-key:q.down, 0.1, 0.5, delay(hz), -2, 2, keys)
+ky = jog(key:w, key:s, key:w.down-key:s.down, 0.05, 0.4, delay(hy,0.92), 0.02, 1.62, keys)
+kroll = jog(key:right, key:left, key:right.down-key:left.down, 5, 25, delay(roll_deg), -25, 25, keys)
+kpitch = jog(key:down, key:up, key:down.down-key:up.down, 5, 25, delay(pitch_deg), -25, 25, keys)
+scene:reset = key:r > delay(key:r)
+
+# 下降 → 巻き上げ → 右へ搬送 → 解放 → 戻り
+tx = select(auto, 1.4 * (time >= 4.6 and time < 8.8), select(keys, kx, param:x))
+ty = select(auto, select(time >= 0.3 and time < 2.8, 0.02, 0.92), select(keys, ky, param:height))
+tz = select(auto, 0, select(keys, kz, param:z))
+troll_deg = select(auto, 0, select(keys, kroll, param:roll))
+tpitch_deg = select(auto, 0, select(keys, kpitch, param:pitch))
+troll = troll_deg * pi / 180
+tpitch = tpitch_deg * pi / 180
+switch = select(keys, mod(delay(switch,1)+key:m-delay(key:m),2), not auto or time < 7.8)
+power = param:power * switch
+var:energized = power
+ui:meter:running.visible = 1
+ui:meter:coilOn.visible = power
+ui:meter:coilOff.visible = not power
+ui:meter:autoHint.visible = auto
+ui:meter:keyHint.visible = keys
+ui:meter:panelHint.visible = param:mode == 1
+
+# 吊り点の先行は最大 5 cm。垂直方向は押し下げず、自重で降ろす。
+def spring(goal, pos, vel, start, speed) -> (force, hook)
+  prev = delay(hook, start)
+  hook = clamp(clamp(goal, pos - 0.05, pos + 0.05), prev - speed*dt, prev + speed*dt)
+  stiffness = MOVING_MASS * 9.81 / 0.01
+  force = stiffness*(hook - pos) + 2*sqrt(stiffness*MOVING_MASS)*((hook - prev)/dt - vel)
+end
+# 水平位置はロッドの軸、高さは吸着面中心で制御する。
+nx, ny, nz = rotate_quat(body:loader.qw, body:loader.qx, body:loader.qy, body:loader.qz, 0, 1, 0)
+face = body:loader.y - 0.077 * ny
+fx, hx = spring(tx, body:rod.x, body:rod.vx, 0, 0.5)
+fy, hy = spring(ty, face, body:loader.vy, 0.92, 0.4)
+fz, hz = spring(tz, body:rod.z, body:rod.vz, 0, 0.5)
+scale = 25000 / max(25000, sqrt(fx^2 + fz^2))
+lift = clamp(fy, 0, 25000)
+body:rod.fx = fx * scale
+body:rod.fy = lift
+body:rod.fz = fz * scale
+
+# 自在継手のロッド側 Z 軸と電磁石側 X 軸。支点下の電磁石の自重による復元トルクを補償。
+wlx, _, _ = rotate_quat(body:loader.qw, -body:loader.qx, -body:loader.qy, -body:loader.qz, body:loader.wx, body:loader.wy, body:loader.wz)
+weight_arm = 940 * 9.81 * PIVOT
+roll_torque = clamp(-TILT_K * (troll - roll) - TILT_D * body:loader.wz - weight_arm * nx, -TILT_MAX, TILT_MAX)
+pitch_torque = clamp(TILT_K * (tpitch - pitch) - TILT_D * wlx + weight_arm * cos(roll)*sin(pitch), -TILT_MAX, TILT_MAX)
+body:loader.tz = roll_torque
+body:loader.ltx = pitch_torque
+scope:on = power
+scope:face_m = face
+scope:hook_m = hy
+scope:travel_m = body:rod.x
+scope:depth_m = body:rod.z
+scope:lift_kN = lift / 1000
+scope:side_kN = scale * sqrt(fx^2 + fz^2) / 1000
+scope:roll_deg = roll_deg
+scope:pitch_deg = pitch_deg
+# ロッド端と電磁石の取付点のずれ。バッチで昇降・傾斜の全区間を検査する。
+pivot_error = sqrt((body:loader.x + PIVOT*nx - body:rod.x)^2 + (body:loader.y + PIVOT*ny - body:rod.y)^2 + (body:loader.z + PIVOT*nz - body:rod.z)^2)
+scope:pivot_mm = 1000 * pivot_error
+# ロッド上端を台車座標に変換し、筒からの抜け・突き抜け・軸ずれを検出する。
+rx, ry, rz = rotate_quat(body:rod.qw, body:rod.qx, body:rod.qy, body:rod.qz, 0, @length, 0)
+gx, gy, gz = rotate_quat(body:trolley.qw, -body:trolley.qx, -body:trolley.qy, -body:trolley.qz, body:rod.x+rx-body:trolley.x, body:rod.y+ry-body:trolley.y, body:rod.z+rz-body:trolley.z)
+scope:guide_mm = 1000 * sqrt(gx^2 + gz^2)
+scope:clearance_m = min(gy - @bottom, @top - gy)
+check:linkage = pivot_error < 0.005 and gx^2 + gz^2 < 0.035^2 and gy > @bottom and gy < @top

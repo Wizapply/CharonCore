@@ -234,8 +234,12 @@ MeshVolume meshSubmergedVolume(const WaterParams& w, const BodyState& b, double 
     const std::vector<Vec3>& lv = *b.meshVertices;
     const std::size_t nv = lv.size();
     // 重心を原点にしたワールドの向きの頂点と、その水深。
-    std::vector<Vec3> p(nv);
-    std::vector<double> d(nv);
+    // 入れ物はスレッドごとに使い回す（毎ステップ・物ごとの確保を避ける）。p は下の
+    // ループが全部書く。d は水の外では書かないので、毎回 0 に戻す（作り立てと同じ値）。
+    thread_local std::vector<Vec3> p;
+    thread_local std::vector<double> d;
+    p.resize(nv);
+    d.assign(nv, 0.0);
     const bool inside = insideWater(w, b.position.x, b.position.z);
     for (std::size_t i = 0; i < nv; ++i) {
         p[i] = b.rotation.rotate(lv[i]);
