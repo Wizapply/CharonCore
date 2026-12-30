@@ -797,6 +797,7 @@ void Scene::stepPhysics(double dt) {
         }
     }
     updateJointStats();
+    if (solid_.index >= 0) updateSolid();
     updateContactStats(true);
     // イベントグラフは step の後: 衝突トリガーはこのステップが作った接触を
     // 見る（前に置くと 1 ステップ古い接触に反応する）。
@@ -852,7 +853,7 @@ void Scene::updateJointStats() {
         stats[i].broken = physics_.jointBroken(phys);
         stats[i].enabled = physics_.jointEnabled(phys);
         if (!stats[i].broken) {
-            physics_.jointReaction(phys, stats[i].force, stats[i].torque);
+            stats[i].measured = physics_.jointReaction(phys, stats[i].force, stats[i].torque);
         }
     }
     std::lock_guard<std::mutex> lk(poseMutex_);
@@ -939,6 +940,7 @@ void Scene::stepEditor(double dt) {
 // Put everything back where it was placed. Called from the browser (Reset) and
 // whenever the simulation is stopped.
 void Scene::reset() {
+    resetSolid();
     {
         std::lock_guard<std::mutex> lk(postMutex_);
         postedKeys_.clear();
@@ -1236,6 +1238,7 @@ void Scene::endSimulationRun() {
 
 void Scene::enterMode(ed::AppMode target) {
     if (target == editor_.mode()) return;
+    resetSolid();
     // 筆のストロークはエディタだけのもの。途中で切り替えたら、そこまでを
     // 1 段として積み、当たり判定を張り直してから移る。
     endTerrainStroke();
@@ -1842,6 +1845,7 @@ void Scene::compactObjects() {
             }
         }
         boxes_.clear();
+        solid_ = {};
         ++objectsEpoch_;
     }
     for (auto& c : components_) c->onObjectsCleared(*this);
@@ -2306,6 +2310,7 @@ void Scene::applyToRenderer() {
         }
     }
 
+    syncSolid();
     // ---- ジョイントの線 --------------------------------------------------
     // エディタでは A→アンカー→B の 2 本（どこを軸にしたかが見える）、
     // シミュレート中は A→B の 1 本（拘束が今どこを結んでいるかが見える）。

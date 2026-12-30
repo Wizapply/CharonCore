@@ -365,6 +365,14 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
     }
 
     // ---- プロパティ変更 ---------------------------------------------------
+    if (what == "solid" && editingEnabled) {
+        EditorState::Op op;
+        op.kind = "solid";
+        op.camera = camIndex;
+        op.args = msg;
+        state.push(std::move(op));
+        return true;
+    }
     if (what == "set") {
         const int index = msg.value("index", selectionOf(scene, camIndex));
         if (index < 0) return true;
@@ -374,7 +382,7 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
         args["index"] = index;
         for (const char* key : {"name", "shape", "collision", "mass", "fixed", "kinematic", "grabbable",
                                 "color", "size", "position", "rotation",
-                                "soft", "surface", "layer", "nocollide",
+                                "soft", "surface", "strength", "layer", "nocollide",
                                 "gravity", "velocity", "angularVelocity",
                                 "force", "torque"}) {
             if (msg.contains(key)) args[key] = msg[key];
@@ -1188,7 +1196,7 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
         what == "terrain" || what == "water" || what == "fluid" ||
         what == "audio.add" || what == "audio.set" || what == "audio.remove" ||
         what == "audiolistener" || what == "asset.mkdir" || what == "asset.move" ||
-        what == "asset.rename") {
+        what == "asset.rename" || what == "asset.refresh") {
         EditorState::Op op;
         op.kind = what;
         op.args = msg;

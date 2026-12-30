@@ -409,6 +409,7 @@ public:
     // 直前の step() の拘束反力（力 N と トルク N·m の大きさ。ボディ B 側）。
     // モータの出力トルクもここに出る。無い・破断済みなら false。
     bool jointReaction(std::size_t joint, double& force, double& torque) const;
+    bool jointWrench(std::size_t joint, bool first, JointWrench& out) const;
     // breakForce を超えて外れたか。
     bool jointBroken(std::size_t joint) const;
     // 直前の step() で外れたジョイント番号（取り出すと空になる）。

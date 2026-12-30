@@ -37,6 +37,7 @@
 #include "fluid/Atmosphere.h"     // 空気の状態（AirState / AirOverride）
 #include "physics/MeshCollision.h"  // CollisionTriangles
 #include "physics/PhysicsWorld.h"  // for BodyTransform
+#include "physics/SolidStress.h"
 #include "terrain/TerrainFile.h"     // TerrainLayers（層の定義を値で持つ）
 #include "terrain/TerrainUndo.h"     // TerrainEdit / GridRect（ストロークの状態が値で持つ）
 
@@ -218,6 +219,7 @@ public:
         double torque = 0.0;  // 反トルク (N·m)。モータの出力もここ
         bool broken = false;  // breakForce を超えて外れた
         bool enabled = true;  // 外していない（制御器の joint:<名前>.enabled・文書の enabled）
+        bool measured = false;  // 未計測と無荷重を区別
     };
     std::vector<JointStat> jointStats();
 
@@ -1521,6 +1523,26 @@ private:
     std::vector<std::pair<std::size_t, bool>> retiredShapes_;
     std::vector<std::size_t> retiredLights_;
     std::uint64_t objectsEpoch_ = 0;
+    // 物理スレッドが計算し、objectsMutex_ 下で結果だけを描画と HTTP に公開。
+    struct SolidMonitor {
+        int index = -1, joint = -1;
+        bool first = true;
+        wizengine::physics::SolidCase model{};
+        std::array<double,3> force{};
+        double limit = 0, period = .1, next = 0;
+        int support = 0;
+        std::unique_ptr<wizengine::physics::SolidSolver> solver;
+        wizengine::physics::SolidResult values;
+        nlohmann::json info;
+        double scale = 0;
+    } solid_;
+    void configureSolid(const nlohmann::json& args);
+    void updateSolid();
+    void resetSolid();
+    void syncSolid();
+    std::uint64_t solidRevision_ = 0, drawnSolidRevision_ = 0;
+    std::size_t solidOverlay_ = GameObject::kInvalidId;
+    bool solidVisible_ = false;
     // 実行環境の設定（コンストラクタで受けて以後は読むだけ）。
     SceneSystemConfig sys_;
     bool jointLinesAllowed_ = true;  // setJointLinesAllowed

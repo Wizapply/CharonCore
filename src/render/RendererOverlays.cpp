@@ -37,6 +37,14 @@ std::size_t Renderer::addOverlayMesh() {
     return overlayMeshes_.size() - 1;
 }
 
+void Renderer::placeSolidOverlay(std::size_t id, const mat4f& transform) {
+    if (id >= overlayMeshes_.size() || !overlayMeshes_[id].inScene) return;
+    auto entity = overlayMeshes_[id].entity;
+    auto& rm = engine_->getRenderableManager();
+    rm.setLayerMask(rm.getInstance(entity), 0xFF, 0x01);
+    setEntityTransform(*engine_, entity, transform);
+}
+
 void Renderer::setOverlayMesh(std::size_t id,
                               const std::vector<filament::math::float3>& positions,
                               const std::vector<filament::math::float4>& colors,
