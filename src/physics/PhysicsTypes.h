@@ -105,6 +105,10 @@ enum class JointType {
 // リミットとは併用できない。
 enum class MotorType { None, Speed, Position, Force };
 
+struct JointWrench {
+    chrono::ChVector3d point, force, torque;  // ワールド座標、指定した端に働く荷重
+};
+
 // addJoint への指定をひとまとめにしたもの。角度は**ラジアン**、長さは m、
 // 力は N（文書の度からの変換は Scene 側）。
 struct JointSpec {

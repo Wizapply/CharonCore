@@ -715,6 +715,14 @@ xml::Element bodyElement(const BodyDesc& b) {
     if (b.kinematic) body.setBool("kinematic", true);
     if (!b.enabled) body.setBool("enabled", false);
     if (!b.grabbable) body.setBool("grabbable", false);
+    const auto& st = b.strength;
+    if (st.valid()) {
+        body.set("grade", st.grade);
+        body.set("stressLoad", st.load);
+        body.setNumber("yieldMPa", st.yieldMPa, 15);
+        body.setNumber("areaMM2", st.areaMM2, 15);
+        body.setNumber("modulusMM3", st.modulusMM3, 15);
+    }
 
     // geom の無いボディ（プレハブの部品だけ）: MJCF と同じく <geom> を書かず、
     // 質量だけ body に付ける。
@@ -762,6 +770,13 @@ BodyDesc bodyFromXml(const xml::Element& e,
     b.kinematic = e.boolean("kinematic", b.kinematic);
     b.enabled = e.boolean("enabled", b.enabled);
     b.grabbable = e.boolean("grabbable", b.grabbable);
+    if (e.has("grade") || e.has("stressLoad") || e.has("yieldMPa") ||
+        e.has("areaMM2") || e.has("modulusMM3")) {
+        StrengthDesc st{e.attr("grade"), e.attr("stressLoad"), e.number("yieldMPa", 0),
+                        e.number("areaMM2", 0), e.number("modulusMM3", 0)};
+        if (st.valid()) b.strength = st;
+        else warn("Invalid strength settings on body " + b.name + "; evaluation disabled");
+    }
 
     // 構造の検査。MJCF の入れ子 <body> は親からの相対姿勢なので、姿勢を
     // 合成せずに取り込むと物が別の場所に出る - 黙って捨てず、必ず伝える。

@@ -64,6 +64,7 @@ set(WIZ_PHYSICS_SOURCES
     ${CHARON_ROOT}/src/physics/PluginWorld.cpp
     ${CHARON_ROOT}/src/physics/ShaftNetworks.cpp
     ${CHARON_ROOT}/src/physics/ClothSim.cpp
+    ${CHARON_ROOT}/src/physics/SolidStress.cpp
     ${CHARON_ROOT}/src/physics/Sleeping.cpp
     ${CHARON_ROOT}/src/physics/SoftBodies.cpp
     ${CHARON_ROOT}/src/physics/StaticPairs.cpp
@@ -117,6 +118,7 @@ set(WIZ_SCENE_SOURCES
     ${CHARON_ROOT}/src/scene/PrefabDefaults.cpp
     ${CHARON_ROOT}/src/scene/Scene.cpp
     ${CHARON_ROOT}/src/scene/SceneEdit.cpp
+    ${CHARON_ROOT}/src/scene/SceneSolid.cpp
     ${CHARON_ROOT}/src/scene/SceneEvents.cpp
     ${CHARON_ROOT}/src/scene/SceneFluid.cpp
     ${CHARON_ROOT}/src/scene/SceneAudio.cpp

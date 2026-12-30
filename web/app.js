@@ -1163,6 +1163,22 @@
   }
 
   // ---- Collapsible sections ---------------------------------------------
+  // Inspector と World の設定を開閉する。既存の hidden は選択とモードの切替専用。
+  function expandSettings(section, expanded) {
+    section.classList.toggle('settingsClosed', !expanded);
+    section.querySelector(':scope > .sbSecHead').setAttribute('aria-expanded', String(expanded));
+  }
+  for (const head of document.querySelectorAll('#paneEditor .sbSecHead, #panePhysics .sbSecHead')) {
+    const section = head.parentElement;
+    if (section.id === 'secObj') continue;
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'sbSecHead';
+    toggle.append(...head.childNodes);
+    head.replaceWith(toggle);
+    toggle.onclick = () => expandSettings(section, section.classList.contains('settingsClosed'));
+    expandSettings(section, true);
+  }
   // Each section remembers whether it was open, so the panel comes back the
   // way it was left.
   function toggleSection(name, force) {
@@ -1304,9 +1320,11 @@
     document.getElementById('sidebar').classList.toggle('hidden', !sidebarOpen);
   }
 
+  const hierarchyKey = text => text.normalize('NFKC').toLowerCase();
   document.getElementById('objFilter').addEventListener('input', (e) => {
-    objFilter = e.target.value.trim();
+    objFilter = hierarchyKey(e.target.value.trim());
     renderHierarchy();
+    document.getElementById('objList').scrollTop = 0;
   });
 
   function selectObject(index) {
@@ -1624,11 +1642,22 @@
   function renderHierarchy() {
     if (!sceneData || !sceneData.objects) return;
     const all = sceneData.objects;
+    // HTML に変換する前の表示名を検索する。未命名なら一覧と同じ「形 + 番号」。
+    const KIND = { box: 'Box', sphere: 'Sphere', model: 'Model', none: 'Prefab' };
+    const labelOf = o => o.name || ((KIND[o.shape] || 'Object') + ' ' + o.index);
+    const matches = label => hierarchyKey(label).includes(objFilter);
     const rows = objFilter
-      ? all.filter(o => String(o.index).includes(objFilter))
+      ? all.filter(o => String(o.index).includes(objFilter) || matches(labelOf(o)))
       : all;
-    document.getElementById('objCount').textContent =
-      rows.length + (rows.length !== all.length ? ' / ' + all.length : '');
+    // 番号検索の対象は従来どおり物体。文字列なら同じ一覧のライトや UI も含める。
+    const textSearch = objFilter !== '' && !/^\d+$/.test(objFilter);
+    let hits = rows.length;
+    const includeExtra = label => {
+      if (!objFilter) return true;
+      if (!matches(label)) return false;
+      hits++;
+      return true;
+    };
 
     const mine = myCameraSelection();
     const colorOf = (i) => {
@@ -1638,18 +1667,12 @@
     // Cap the DOM: 512+ rows rebuilt twice a second is wasteful, and a list
     // that long is unreadable anyway - filter to narrow it down.
     const shown = rows.slice(0, 200);
-    // 形はオブジェクトごとに違う（エディタで箱も球も置けるので）。名前を
-    // 付けた物はその名前、付けていない物は「形 + 番号」で表示する。
-    // 名前はシーンの XML から来る自由な文字列なので、HTML に混ぜる前に ndEsc を通す。
-    const KIND = { box: 'Box', sphere: 'Sphere', model: 'Model', none: 'Prefab' };
-    const labelOf = (o) =>
-      ndEsc(o.name ? o.name : ((KIND[o.shape] || 'Object') + ' ' + o.index));
     let html = '';
     // Lights first: part of the scene like everything else. エディタモード中の
     // Editor Camera ページではクリックでエディタ選択（Inspector とギズモの
     // 対象）になる。The dot shows the light's colour; the sub line its
     // kind and intensity (lux for sun, lumens otherwise).
-    if (sceneData.lights && !objFilter) {
+    if (sceneData.lights && (!objFilter || textSearch)) {
       const kindName = { sun: 'Sun', point: 'Point', spot: 'Spot' };
       const kindIcon = { sun: '☀', point: '💡', spot: '🔦' };
       const fmtI = (v) => v >= 1000 ? Math.round(v / 1000) + 'k' : Math.round(v);
@@ -1657,7 +1680,9 @@
       const eSel = myEditorSel();
       for (const l of sceneData.lights) {
         const edSel = eSel.kind === 'light' && eSel.index === l.index;
-        const label = ndEsc(l.name ? l.name : ('Light ' + l.index));
+        const name = l.name || ('Light ' + l.index);
+        if (!includeExtra(name)) continue;
+        const label = ndEsc(name);
         const unit = l.kind === 'sun' ? 'lx' : 'lm';
         html += '<div class="item' + (edSel ? ' edsel' : '') + '"' +
                 (canPick
@@ -1675,7 +1700,7 @@
     // <terrain>）。ライトと同じくエディタモード中の Editor Camera ページでは
     // クリックでエディタ選択（Inspector にその欄が出る）、右クリックで削除。
     // 削除した地面・外したテレインは行ごと出さない（足すのはアセットパネル）。
-    if (!objFilter) {
+    if (!objFilter || textSearch) {
       const canPick = owner && sceneData.mode === 'editor' && isEditorCam();
       const eSel = myEditorSel();
       // 選んでいる間は丸をこのページのカメラの色にする（オブジェクトの行が
@@ -1685,22 +1710,22 @@
         kind: kind, icon: icon, label: label, sub: sub, title: title,
         selected: eSel.kind === kind, canPick: canPick, color: myColor });
       const g = sceneData.ground;
-      if (g && g.enabled !== false) {
+      if (g && g.enabled !== false && includeExtra('Ground')) {
         html += row('ground', '▭', 'Ground', '±' + round2(g.size) + ' m',
                     'クリックで選択（床の広さ・テクスチャ・材質を編集）');
       }
       if (sceneData.hasTerrain && sceneData.terrain) {
         const cur = currentTerrain();
-        html += row('terrain', '⛰&#xFE0E;',
-                    'Terrain' + (cur.name ? ' ' + ndEsc(cur.name) : '') +
-                      (cur.dirty ? ' *' : ''),
+        const name = 'Terrain' + (cur.name ? ' ' + cur.name : '');
+        if (includeExtra(name)) html += row('terrain', '⛰&#xFE0E;',
+                    ndEsc(name) + (cur.dirty ? ' *' : ''),
                     cur.missing ? 'ファイルなし' : round2(sceneData.terrain.size) + ' m',
                     'クリックで選択（大きさ・起伏・表面を編集）');
       }
       // 水面と流体粒子（XML の <water> / <fluid>。シーンに 1 つずつ）。流体粒子は下に
       // 水の箱（<block>）の行を字下げで並べ、箱ごとに選んでギズモで動かせる。
       const w = sceneData.water;
-      if (w) {
+      if (w && includeExtra('Water')) {
         html += row('water', '🌊', 'Water',
                     round2(w.sizeX * 2) + '×' + round2(w.sizeZ * 2) + ' m',
                     'クリックで選択（位置・広さ・波・見た目を編集）');
@@ -1708,14 +1733,16 @@
       const f = sceneData.fluid;
       if (f) {
         const blocks = f.blocks || [];
-        html += sceneItemRow({
+        if (includeExtra('Fluid')) html += sceneItemRow({
           kind: 'fluid', icon: '💧', label: 'Fluid', sub: blocks.length + ' 箱',
           title: 'クリックで選択（粒子の設定。ギズモで全部の箱を動かす）',
           selected: eSel.kind === 'fluid' && !(eSel.sub >= 0), canPick: canPick,
           color: myColor });
         blocks.forEach((b, i) => {
+          const label = 'Block ' + (i + 1);
+          if (!includeExtra(label)) return;
           html += sceneItemRow({
-            kind: 'fluidblock', icon: '▫', label: 'Block ' + (i + 1),
+            kind: 'fluidblock', icon: '▫', label,
             sub: round2(b.size.x * 2) + '×' + round2(b.size.y * 2) + '×' +
                  round2(b.size.z * 2) + ' m',
             title: 'クリックで選択（ギズモで移動 / 拡縮）', depth: 1,
@@ -1726,8 +1753,11 @@
       }
       // UI の Canvas と要素（XML の <canvas>。行は ui.js）。プレハブ編集中は選べない
       // （選べるのは部品だけ。サーバーの select.ui も捨てる）。
-      html += uiHierarchyRows(canPick && !prefabEdit(), myColor);
+      html += uiHierarchyRows(canPick && !prefabEdit(), myColor, includeExtra);
     }
+    document.getElementById('objCount').textContent = textSearch ? hits + ' 件' :
+      rows.length + (rows.length !== all.length ? ' / ' + all.length : '');
+    if (objFilter && !hits) html = '<div class="edHint">一致する項目がありません。</div>';
     for (const o of shown) {
       const isMine = o.index === mine;
       const dot = (o.heldBy >= 0)
@@ -1745,7 +1775,7 @@
         (o.prefab ? '<span class="tag" title="プレハブ: ' + ndEsc(o.prefab) + '">🧩</span>' : '');
       html += '<div class="item' + (isMine ? ' sel' : '') + '" data-index="' + o.index +
               '" data-pick="object">' + dot +
-              '<span>' + labelOf(o) + (o.fixed ? ' ⚓' : '') + tag + '</span>' + ev +
+              '<span>' + ndEsc(labelOf(o)) + (o.fixed ? ' ⚓' : '') + tag + '</span>' + ev +
               '<span class="sub" title="重さ · 今の速さ（速さはシミュレート中だけ）">' + bodyStatText(o) + '</span></div>';
     }
     if (rows.length > shown.length) {
@@ -2028,6 +2058,7 @@
   function toggleGizmoSettings() {
     gizmoSettingsOpen = !gizmoSettingsOpen;
     if (gizmoSettingsOpen) showTab('editor');  // 隠れたタブの中で開いても気づけない
+    if (gizmoSettingsOpen) expandSettings(document.getElementById('secGizmo'), true);
     renderEditor();
   }
 
@@ -2137,6 +2168,113 @@
       : { x: sx, y: sx, z: sx } });
   }
   function applyMass() { applyEdit({ mass: num('edMass', 1) }); }
+
+  const stField = id => document.getElementById('st' + id);
+  function strengthControls(st) {
+    const grade = stField('Grade').value;
+    const changed = grade ? !st ||
+      (grade === 'custom' ? stField('Name').value.trim() : grade) !== st.grade ||
+      stField('Load').value !== st.load || +stField('Yield').value !== st.yieldMPa ||
+      (!stField('AreaRow').hidden && +stField('Area').value !== st.areaMM2) ||
+      (!stField('ModRow').hidden && +stField('Mod').value !== st.modulusMM3) : !!st;
+    const badge = stField('Badge');
+    badge.textContent = changed ? '未適用' : st?.grade || '未設定';
+    badge.classList.toggle('on', !!st && !changed);
+    badge.classList.toggle('warn', changed);
+    stField('Apply').disabled = !st && !grade;
+    stField('Apply').textContent = st && !grade ? '材質・断面を解除' : '材質・断面を適用';
+  }
+  document.getElementById('strengthFields').addEventListener('input', () => {
+    strengthControls(mySelectedDesc()?.strength);
+  });
+  function chooseGrade() {
+    const preset = stField('Grade').selectedOptions[0].dataset.y;
+    stField('Yield').value = preset || '';
+    showSection(false);
+  }
+  function showSection(changed) {
+    const grade = stField('Grade').value;
+    const load = stField('Load').value;
+    const torsion = load === 'torsion' || load === 'axialTorsion';
+    stField('Params').hidden = !grade;
+    stField('NameRow').hidden = grade !== 'custom';
+    stField('AreaRow').hidden = !load.startsWith('axial');
+    stField('ModRow').hidden = load === 'axial';
+    const label = torsion ? '極断面係数 Zp' : '断面係数 Z';
+    if (changed && stField('ModLabel').textContent !== label) stField('Mod').value = '';
+    stField('ModLabel').textContent = label;
+  }
+  function applyStrength() {
+    let grade = stField('Grade').value;
+    if (!grade) return applyEdit({ strength: null });
+    if (grade === 'custom') grade = stField('Name').value.trim();
+    if (!grade || /[<>&"']/.test(grade) || new TextEncoder().encode(grade).length > 64) {
+      stField('Name').setCustomValidity('材質名を64バイト以内で入力してください（記号 < > & " \' は使用不可）');
+      stField('Name').reportValidity();
+      stField('Name').setCustomValidity('');
+      return;
+    }
+    for (const id of ['Yield', 'Area', 'Mod']) {
+      const field = stField(id);
+      if (!field.parentElement.hidden && !field.reportValidity()) return;
+    }
+    applyEdit({strength: {grade, load: stField('Load').value,
+      yieldMPa: stField('Yield').valueAsNumber,
+      areaMM2: stField('AreaRow').hidden ? 0 : stField('Area').valueAsNumber,
+      modulusMM3: stField('ModRow').hidden ? 0 : stField('Mod').valueAsNumber}});
+  }
+  function renderStrength(sel, joints, editing) {
+    const panel = document.getElementById('strengthPanel');
+    const st = sel && sel.strength;
+    const key = JSON.stringify([sel && sel.index, st, editing, sceneData.sceneFile]);
+    // 適用前の入力をポーリングで消さない。
+    if (panel.dataset.source !== key) {
+      panel.dataset.source = key;
+      const grade = st ? st.grade : '';
+      const select = stField('Grade');
+      select.value = Array.from(select.options).some(o => o.value === grade) ? grade : 'custom';
+      stField('Name').value = select.value === 'custom' ? grade : '';
+      stField('Yield').value = st ? st.yieldMPa : '';
+      stField('Load').value = st ? st.load : 'axial';
+      stField('Area').value = st && st.areaMM2 || '';
+      stField('Mod').value = st && st.modulusMM3 || '';
+      showSection(false);
+    }
+    document.getElementById('strengthFields').hidden = !editing || !owner;
+    strengthControls(st);
+    const lines = [];
+    const readings = [];
+    if (st) {
+      const label = Array.from(stField('Load').options).find(o => o.value === st.load)?.textContent;
+      lines.push(`適用中：${st.grade} · ${st.yieldMPa} MPa · ${label}`);
+      if (!joints.length) lines.push('接続ジョイントなし');
+      else if (editing) lines.push('シミュレート中に相当応力と安全率を表示');
+      else for (const j of joints) {
+        const r = j.a === sel.index ? j.strengthA : j.strengthB;
+        const name = `#${j.index} ${j.name || ''}`;
+        const card = document.createElement('div');
+        card.className = 'stressResults';
+        card.textContent = name;
+        readings.push(card);
+        if (!r) { card.append(j.broken ? ' · 切断' : ' · 計測不可'); continue; }
+        const limit = r.equivalentMPa >= st.yieldMPa;
+        const factor = r.equivalentMPa === 0 ? '—（荷重ゼロ）' : r.safetyFactor?.toPrecision(4) ?? '範囲外';
+        for (const [title, value] of [['相当応力', `${r.equivalentMPa.toPrecision(4)} MPa`], ['安全率', factor]]) {
+          const row = document.createElement('div'), number = document.createElement('b');
+          number.textContent = value;
+          row.append(title, number);
+          card.append(row);
+        }
+        if (limit) {
+          const warning = document.createElement('strong');
+          warning.className = 'warn';
+          warning.textContent = '降伏強さ以上です';
+          card.append(warning);
+        }
+      }
+    } else if (!editing) lines.push('編集モードで材質と断面を設定してください。');
+    stField('Result').replaceChildren(lines.join('\n'), ...readings);
+  }
   // メッシュ（glTF / スプラット）の当たり判定の形。none = 見た目だけ。
   function applyCollision() {
     applyEdit({ collision: document.getElementById('edCollision').value });
@@ -2544,12 +2682,14 @@
     cableFormFor = index;
     renderEditor();
     const sec = document.getElementById('secCable');
+    expandSettings(sec, true);
     if (sec) sec.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
   function openJointComponent(index) {
     jointFormFor = index;
     renderEditor();
     const sec = document.getElementById('secJoint');
+    expandSettings(sec, true);
     if (sec) sec.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
 
@@ -3289,10 +3429,7 @@
 
     // エディタ中は時間が進まないので、Play / Reset ボタンとタイムスタンプは
     // 使わない。無効化ではなく行ごと非表示にする。
-    document.querySelector('.playRow').style.display = editing ? 'none' : '';
-    document.getElementById('simTime').style.display = editing ? 'none' : '';
-    document.getElementById('speedRow').hidden = editing;
-    document.getElementById('stepRow').hidden = editing;
+    document.getElementById('playback').hidden = editing;
     document.getElementById('btnPlay').disabled = editing || !owner;
 
     // ギズモ。モード切替は映像左上のツールバー（Unity のシーンビューと同じ
@@ -3467,6 +3604,8 @@
 
     document.getElementById('edNoSel').hidden = !!sel;
     document.getElementById('edProps').hidden = !sel;
+    document.getElementById('objectId').textContent = sel ? '#' + sel.index : '';
+    document.getElementById('objectEventCount').textContent = (sel?.events || []).length;
     if (sel) {
       const sphere = sel.shape !== 'box' && sel.shape !== 'none';
       setField('edName', sel.name || '');
@@ -3557,6 +3696,8 @@
     // 地面でない体が必ずあるので、どれかを選べば必ず一覧に届く）。
     const joints = (sceneData.joints || []).filter(
       (j) => sel && (j.a === sel.index || j.b === sel.index));
+    renderStrength(sel, joints, editing);
+    solidView.update(sel, editing);
     document.getElementById('secJoint').hidden =
       !sel || (joints.length === 0 && jointFormFor !== sel.index);
     // コンポーネントの追加（オブジェクトを選んでいる間だけ。プレハブ / 構造の編集中は出さない）。
@@ -3714,6 +3855,7 @@
     const panel = document.getElementById('assets');
     const show = !!sceneData && sceneData.mode === 'editor' && isEditorCam();
     panel.hidden = !show;
+    document.getElementById('sceneActions').hidden = !show;
     if (!show) {
       assetListKey = '';
       panel.classList.remove('active');  // 隠れたパネルにホイールを渡さない
@@ -3808,7 +3950,7 @@
     // シーンが宣言しているメッシュ（<asset><mesh/>）。クリックで配置。
     meshes.forEach((m, i) => {
       const splat = isSplatFile(m.file);
-      local += tile('onclick="addMeshAsset(' + i + ')"',
+      local += tile('data-mesh="' + ndEsc(m.name) + '" onclick="addMeshAsset(' + i + ')"',
                     'クリックでカメラ正面に配置（' + m.file + '）' +
                     (splat ? '\nガウシアンスプラッティング: 固定・当たり判定なしで置きます' : ''),
                     splat ? '💠' : '🧊', ndEsc(m.name), 'mesh', '', 'local');
@@ -3922,6 +4064,7 @@
     const html = assetFolderHtml(pieces);
     document.getElementById('assetList').innerHTML = html;
     if (created) highlightNewAsset(created);
+    assetTools.sync();
   }
   // プレハブのタイルのダブルクリック: 選択中のオブジェクトがあればそれに付ける（右クリックの
   // 「＋ 選択オブジェクトに付ける」と同じ edit.prefab.attach）、無ければプレハブだけの物
@@ -3947,6 +4090,7 @@
       if (o !== t) o.classList.remove('pick');
     }
     t.classList.add('pick');
+    assetTools.sync();
   });
   async function assetLoad(name) {
     if (!(await uiConfirm('シーン「' + name + '」を読み込みます。現在の配置は置き換わります。',
@@ -6212,7 +6356,7 @@
     send('edit.node.remove', { asset: asset, id: id });
   }
 
-  // アセットパネルの操作列（#asStatus）の文。サーバーのステータス（名前の
+  // アセットパネルの見出し（#asStatus）の文。サーバーのステータス（名前の
   // 変更・テレインの保存などの結果）と、ブラウザ側の知らせ（名前に使えない
   // 文字など）の両方を出し、出してから AS_STATUS_MS たったら消す。
   const AS_STATUS_MS = 8000;

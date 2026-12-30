@@ -325,6 +325,7 @@ void Scene::destroyObject(std::size_t index) {
 
     std::lock_guard<std::mutex> lk(objectsMutex_);
     boxes_[index].alive = false;
+    if (solid_.index == int(index) || (!removedJoints.empty() && solid_.joint >= 0)) solid_ = {};
     // renderId はそのまま。片付けは RENDER スレッド（syncRenderables）。
 }
 
@@ -670,6 +671,10 @@ bool isAiOp(const nlohmann::json& a) {
 
 void Scene::applyEditorOp(const EditorState::Op& op) {
     const nlohmann::json& a = op.args;
+    if (op.kind == "solid") {
+        if (op.camera == editorCamera()) configureSolid(a);
+        return;
+    }
 
     // UI の設計値（ui.*。読み方は UiOps）。受け付ける規則は INPUT と同じ editsUiFrom:
     // 積んだ後にシミュレートへ切り替わった・プレハブ編集に入った操作は捨てる（モードの
@@ -837,6 +842,8 @@ void Scene::applyEditorOp(const EditorState::Op& op) {
         {
             std::lock_guard<std::mutex> lk(objectsMutex_);
             obj.desc = next;
+            if (solid_.index == index && (next.shape != ed::ShapeKind::Box || next.hasSoft))
+                solid_ = {};
             if (colorChanged) obj.colorDirty = true;
             if (shapeChanged || sizeChanged || massChanged || softChanged ||
                 layerChanged || surfaceNeedsRebuild || loadsChanged) {
@@ -926,6 +933,10 @@ void Scene::applyEditorOp(const EditorState::Op& op) {
     if (op.kind == "joint.remove") {
         const int index = a.value("index", -1);
         if (!editor_.removeJoint(index)) return;
+        if (solid_.joint >= index) {
+            std::lock_guard<std::mutex> lk(objectsMutex_);
+            solid_ = {};
+        }
         pruneJointNodes(index);
         if (editor_.mode() == ed::AppMode::Simulate) buildJoints();
         editor_.setStatus("ジョイントを削除: #" + std::to_string(index));
@@ -942,6 +953,18 @@ void Scene::applyEditorOp(const EditorState::Op& op) {
         if (j.bodyA == j.bodyB) {
             editor_.setStatus("ジョイント: 同じオブジェクト同士は繋げません");
             return;
+        }
+        if (solid_.joint == index) {
+            std::lock_guard<std::mutex> lk(objectsMutex_);
+            if (j.bodyA != solid_.index && j.bodyB != solid_.index) solid_ = {};
+            else {
+                solid_.first = j.bodyA == solid_.index;
+                solid_.support = 0;
+                solid_.solver.reset();
+                solid_.values = {};
+                solid_.next = 0;
+                solid_.info.erase("sample");
+            }
         }
         joints[std::size_t(index)] = j;
         editor_.setJoints(std::move(joints));
