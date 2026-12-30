@@ -308,6 +308,11 @@ void PhysicsWorld::setDamping(double linearPerSecond, double angularPerSecond) {
     p_->damping.set(linearPerSecond, angularPerSecond);
 }
 
+void PhysicsWorld::colliderBodies(std::vector<ColliderBody>& out) {
+    if (plugin_) { out.clear(); return; }
+    p_->colliderLines.collect(out);
+}
+
 std::vector<ContactInfo> PhysicsWorld::activeContacts() const {
     if (plugin_) return plugin_->activeContacts();
     return wizengine::physics::activeContacts(p_->system, p_->bodies);

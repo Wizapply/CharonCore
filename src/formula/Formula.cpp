@@ -1304,7 +1304,7 @@ std::string FormulaProgram::luaSource() const {
     // 失敗してインタプリタへ落ちていた。そこで:
     //   * 定数と入力は変数にせず、使う所へ直接書く（数・I[k]）
     //   * 残りのスロットは生存区間（定義 → 最後に読む命令）で変数を使い回す
-    //   * それでも同時に生きる値が kMaxRegs を超えたぶんはチャンクの FFI 配列 X[k]
+    //   * それでも同時に生きる値が kMaxRegs を超えたぶんはチャンクの作業配列 X[k]
     // 値は同じ（同じ式を同じ順で計算し、入れる場所が違うだけ）。
     constexpr int kMaxRegs = 180;  // 引数 4 個と do ブロック内の局所変数の余裕を残す
     const int nInstr = int(instrs_.size());
@@ -1362,7 +1362,11 @@ std::string FormulaProgram::luaSource() const {
             }
         }
     }
-    if (spillCount > 0) {
+    if (spillCount > 1024) {
+        // 全組み合わせを展開した大きな式は JIT のトレースに収まらず、FFI の添字操作が
+        // 1 回ずつ呼び出しになる。数値の表を最初に確保し、評価中は使い回す。
+        o << "local X = {}\nfor i = 0, " << spillCount - 1 << " do X[i] = 0.0 end\n";
+    } else if (spillCount > 0) {
         o << "local X = ffi.new(\"double[?]\", " << spillCount << ")\n";
     }
     o << "return function(I, O, S, dt)\n";

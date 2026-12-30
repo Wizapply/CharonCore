@@ -72,6 +72,7 @@ private:
         std::shared_ptr<const std::vector<std::uint8_t>> glb;
         std::vector<std::string> nodeNames;
         bool failed = false;           // 読めない（もう試さない）
+        bool stateErrorReported = false;  // 部品の姿勢の取得失敗はモデルごとに一度だけ記録
         std::uint64_t retryFrame = 0;  // 資産がまだ無い: この番号のフレームで試し直す
         std::vector<XrRenderModelNodeStateEXT> states;
     };
