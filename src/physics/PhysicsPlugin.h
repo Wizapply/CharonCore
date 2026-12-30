@@ -62,7 +62,8 @@
 //           34 = 掘れる地面（Feature::DeformableTerrain。World::setDeformableTerrain / terrainHeights /
 //                setDiggingTool / diggingToolState）、
 //           35 = 1 次元のシャフト網（Feature::ShaftNetwork。World::setShaftNetwork / shaftNetworkState。
-//                軸・歯車・ヒンジの相対回転への接続・直流の電気モータ）。
+//                軸・歯車・ヒンジの相対回転への接続・直流の電気モータ）、
+//           36 = シャフト網の軸の速度減衰（ShaftDesc の damping）とトルク表のエンジン（ShaftEngineDesc）。
 
 #include <cstddef>
 
@@ -76,7 +77,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 35;
+constexpr int kApiVersion = 36;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -208,6 +209,7 @@ struct DiggingToolState {
 struct ShaftDesc {
     double inertia = 0.0;  // kg m²。0 以下 = エンジンの既定
     double w0 = 0.0;       // 初めの角速度 (rad/s)
+    double damping = 0.0;  // 角速度の減衰 (1/s): dω/dt = −damping ω（v36。剛体の速度減衰と同じ意味）
 };
 // 歯車: ω_b = ratio ω_a（負 = 逆回転）。角速度の拘束（角度の比をどこまで保つかはエンジンに任せる）。
 struct ShaftGearDesc {
@@ -228,6 +230,17 @@ struct ElectricMotorDesc {
     double voltage = 0.0, resistance = 1.0, inductance = 0.0;
     double torqueConstant = 1.0, emfConstant = 1.0;
 };
+// トルク表のエンジン（v36。軸 shaft を回す）: 軸へのトルク = throttle × T(rpm)、rpm = ω 60 / 2π。
+// T は (rpm[i], torque[i]) の折れ線（rpm は増える順、端の外は端の値）。tableCount = 0 なら
+// T = defaultTorque の一定。反トルクは固定のケース = 世界へ。
+struct ShaftEngineDesc {
+    int shaft = -1;
+    const double* rpm = nullptr;
+    const double* torque = nullptr;
+    std::size_t tableCount = 0;
+    double defaultTorque = 0.0;
+    double throttle = 1.0;
+};
 // 配列は呼び出しの間だけ有効。
 struct ShaftNetworkDesc {
     const ShaftDesc* shafts = nullptr;
@@ -238,6 +251,8 @@ struct ShaftNetworkDesc {
     std::size_t jointLinkCount = 0;
     const ElectricMotorDesc* motors = nullptr;
     std::size_t motorCount = 0;
+    const ShaftEngineDesc* engines = nullptr;  // v36
+    std::size_t engineCount = 0;
 };
 struct ShaftState {
     double angle = 0.0;  // 初めからの回転角 (rad)

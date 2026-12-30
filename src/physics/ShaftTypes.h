@@ -16,6 +16,7 @@ struct ShaftNetworkSpec {
     struct Shaft {
         double inertia = 0.01;  // kg m²
         double w0 = 0.0;        // 初めの角速度 (rad/s)
+        double damping = 0.0;   // 角速度の減衰 (1/s)（約束 v36。物理プラグインだけ）
     };
     // 単純遊星: ωs + k ωr − (1 + k) ωc = 0（ChShaftsPlanetary、shaft1 = キャリヤ）。
     struct Planetary {
@@ -75,10 +76,17 @@ struct ShaftNetworkSpec {
         double voltage = 0.0, resistance = 1.0, inductance = 0.0;
         double torqueConstant = 1.0, emfConstant = 1.0;
     };
+    // トルク表のエンジン（約束 v36。物理プラグインだけ）: トルク = throttle × T(rpm)。
+    struct Engine {
+        int shaft = -1;
+        std::vector<double> rpm, torque;
+        double defaultTorque = 0.0, throttle = 1.0;
+    };
 
     std::vector<Shaft> shafts;
     std::vector<JointLink> jointLinks;
     std::vector<ElectricMotor> electricMotors;
+    std::vector<Engine> engines;
     std::vector<Planetary> planetaries;
     std::vector<Clutch> clutches;
     std::vector<Spring> springs;
