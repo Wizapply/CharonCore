@@ -89,9 +89,11 @@ void Renderer::setWaterMeshVertices(std::size_t id, const float* positions, cons
     if (!positions || !normals) return;
     const std::size_t n = std::min(vertexCount, mesh.vertexCount);
     if (n == 0) return;
-    std::vector<float3> pos(n);
-    std::vector<quatf> tan(n);
-    std::vector<float4> attr(n);
+    // 転送に渡す領域へ直接組む（作業用に組んでから写すと毎フレーム 2 回ずつになる）。
+    // 下のループが n 個ぶん全部に値を入れる。
+    std::unique_ptr<float3[]> pos(new float3[n]);
+    std::unique_ptr<quatf[]> tan(new quatf[n]);
+    std::unique_ptr<float4[]> attr(new float4[n]);
     float3 lo{1e30f}, hi{-1e30f};
     for (std::size_t i = 0; i < n; ++i) {
         pos[i] = float3{positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]};
@@ -100,9 +102,9 @@ void Renderer::setWaterMeshVertices(std::size_t id, const float* positions, cons
         lo = min(lo, pos[i]);
         hi = max(hi, pos[i]);
     }
-    mesh.vb->setBufferAt(*engine_, 0, copyToDescriptor(pos.data(), n));
-    mesh.vb->setBufferAt(*engine_, 1, copyToDescriptor(tan.data(), n));
-    mesh.vb->setBufferAt(*engine_, 2, copyToDescriptor(attr.data(), n));
+    mesh.vb->setBufferAt(*engine_, 0, adoptToDescriptor(std::move(pos), n));
+    mesh.vb->setBufferAt(*engine_, 1, adoptToDescriptor(std::move(tan), n));
+    mesh.vb->setBufferAt(*engine_, 2, adoptToDescriptor(std::move(attr), n));
     auto& rm = engine_->getRenderableManager();
     const float3 center = (lo + hi) * 0.5f;
     const float3 half = max((hi - lo) * 0.5f, float3{0.01f});

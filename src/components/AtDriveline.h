@@ -94,4 +94,7 @@ private:
     double pumpLoss_ = 0.0;    // 油圧ポンプの損失
     double speedPrev_ = 0.0;
     double effFilt_ = 0.0;
+
+    // apply の下書き（毎ステップ作り直す。入れ物だけ使い回す）。
+    std::vector<double> loads_, limits_, speeds_;
 };
