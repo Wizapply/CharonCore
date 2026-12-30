@@ -266,6 +266,12 @@ const std::vector<ForceAtPoint>& VehicleModel::step(const ChassisState& chassis,
 
 std::vector<WheelLocalPose> VehicleModel::wheelLocalPoses() const {
     std::vector<WheelLocalPose> out;
+    wheelLocalPoses(out);
+    return out;
+}
+
+void VehicleModel::wheelLocalPoses(std::vector<WheelLocalPose>& out) const {
+    out.clear();
     out.reserve(wheels_.size());
     for (std::size_t i = 0; i < wheels_.size(); ++i) {
         const Wheel& w = wheels_[i];
@@ -286,7 +292,6 @@ std::vector<WheelLocalPose> VehicleModel::wheelLocalPoses() const {
         }
         out.push_back(p);
     }
-    return out;
 }
 
 Quat VehicleModel::wheelRotation(const Quat& chassis, const WheelController& w) {

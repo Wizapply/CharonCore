@@ -8,6 +8,7 @@
 #include "physics/BodyMotion.h"
 #include "physics/BodyRegistry.h"
 #include "physics/Cables.h"
+#include "physics/ColliderLines.h"
 #include "physics/ContactMaterials.h"
 #include "physics/Diagnostics.h"
 #include "physics/FluidParticles.h"
@@ -22,10 +23,21 @@
 #include "physics/TerrainContact.h"
 #include "physics/VelocityDamping.h"
 
+#include <chrono/physics/ChContactContainer.h>
+
 #include <memory>
 #include <set>
 #include <unordered_map>
 #include <utility>
+#include <vector>
+
+// 触れたら外す（約束 v42）の 1 つの決まり: 組 a と組 b の接触が初めて見つかったら joints を外す。
+struct ContactReleaseRule {
+    std::set<std::size_t> a, b;  // 持ち主の番号
+    std::vector<std::size_t> joints;
+    std::vector<std::size_t> wake;  // 動く物へ戻すキネマティックのボディ（v43）
+    bool fired = false;
+};
 
 struct PhysicsWorld::Parts {
     // system だけはコンストラクタ引数（系の種類）が要るので初期化子リストに残す。
@@ -40,6 +52,7 @@ struct PhysicsWorld::Parts {
         bodies.events().add(&staticPairs);
         bodies.events().add(&terrain);
         bodies.events().add(&soft);
+        bodies.events().add(&colliderLines);
     }
 
     // Chrono の系を（作り直しも含めて）組む。PhysicsWorld のコンストラクタと recreate が呼ぶ。
@@ -62,6 +75,8 @@ struct PhysicsWorld::Parts {
     wizengine::physics::GravityOverride gravity{system, bodies};
     wizengine::physics::VelocityDamping damping{bodies};
     wizengine::physics::Diagnostics diag{system, bodies};
+    // 当たり判定の形の輪郭（画面の目印）。形への参照を覚えるだけ。
+    wizengine::physics::ColliderLines colliderLines{bodies};
     // system より先に壊れる。系が持ち続けるコールバックはデストラクタが切り離す。
     wizengine::physics::TerrainContact terrain{system, bodies, materials};
     // joints と cables は系と名簿への参照（system_ / bodies_）を持つので、それより後に
@@ -90,4 +105,8 @@ struct PhysicsWorld::Parts {
     std::shared_ptr<std::set<std::pair<std::size_t, std::size_t>>> noContact =
         std::make_shared<std::set<std::pair<std::size_t, std::size_t>>>();
     std::shared_ptr<chrono::ChCollisionSystem::NarrowphaseCallback> noContactCallback;
+    // 触れたら外す（約束 v42 の組み込み版）。組は持ち主の番号（接触の報告と同じ寄せ方）。
+    std::shared_ptr<std::vector<ContactReleaseRule>> releases =
+        std::make_shared<std::vector<ContactReleaseRule>>();
+    std::shared_ptr<chrono::ChContactContainer::AddContactCallback> releaseCallback;
 };

@@ -33,13 +33,14 @@ std::string controlSignalSpecText() {
         {"body:<名前>.<量>", Source::Body, "物の状態（ワールド。rx ry rz は R = Rz Ry Rx のオイラー角 = Y 軸まわり ±90° で特異点、qw qx qy qz は四元数）/ 力・トルク（l… はローカル）"},
         {"joint:<名前>.<量>", Source::Joint, "body1 を body2 から見た軸まわり / 軸方向（開始時 0）。target はモータの目標値"},
         {"vehicle:<名前>.<量>", Source::Vehicle, "車両（<vehicle> を持つ物）"},
+        {"shaft:<名前>.<量>", Source::Shaft, "物理プラグインのシャフト網（約束 v52）。読む: 軸の w angle、書く: <gear name> の ratio・<clutch name> の torque・<combustionengine name> の throttle"},
         {"trans:<名前>.<量>", Source::Transmission, "遊星歯車式 AT（要素・軸ごとの torque_<要素> rpm_<軸> なども読める）"},
         {"air:<量>", Source::Air, "空気（書いている間だけ文書の値より勝つ）"},
         {"gravity:<量>", Source::Gravity, "重力場の中心・強さ"},
         {"ray:<名前>.<量>", Source::Ray, "線分の当たり（始点・向き・長さを書いて、当たりを読む）"},
         {"emitter:<名前>.<量>", Source::Emitter, "パーティクルの量（粒子 / 秒）"},
         {"audio:<名前>.<量>", Source::Audio, "音源（play は 0.5 をまたいで再生 / 停止、trigger は立ち上がりで一発）"},
-        {"contact:<名前>:<名前>.<量>", Source::Contact, "2 体の接触を切る / 戻す（world = 地面）"},
+        {"contact:<名前>:<名前>.<量>", Source::Contact, "2 体の接触を切る / 戻す・触れているか（world = 地面、touching は名前の頭が同じ物の組も）"},
     };
     for (const Row& r : rows) {
         o << "| `" << r.pattern << "` | " << joinNames(sensorQuantities(r.source)) << " | "
@@ -52,6 +53,7 @@ std::string controlSignalSpecText() {
          "| `var:<名前>` | 制御器の間で共有する変数（読む / 書く。最初は 0、開始・Reset で 0） |\n"
          "| `table:<名前>.<列名>` | CSV の時系列の今の値（読む）。`table:<名前>.time` は再生時刻（読む / 書く）、`.duration` は長さ、`.changes` は走行中に CSV が替わった回数 |\n"
          "| `key:<名前>` | キーを押した回数（読む。押した瞬間は `increased(key:space)`） |\n"
+         "| `key:<名前>.down` | キーを押している間は 1、離すと 0（読む） |\n"
          "| `ui:<Canvas>:<ボタン>.clicks` | UI のボタンを押した回数（読む。押した瞬間は `increased(ui:menu:start.clicks)`） |\n"
          "| `table:<名前>.open` `app:quit` | 立ち上がりで CSV を選ぶダイアログを開く / アプリを終える（書く。Window / OpenXR モードだけ） |\n"
          "| `drive:throttle` `drive:brake` `drive:steer` `drive:handbrake` | 運転の入力（W / S / A / D・Space・ゲームパッド。読む。steer は + が左） |\n"

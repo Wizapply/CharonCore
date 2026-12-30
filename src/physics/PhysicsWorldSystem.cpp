@@ -31,6 +31,11 @@ void PhysicsWorld::recreate(PhysicsBackend backend, ContactMethod contact) {
     // onBodiesCleared で捨てられる（系を壊す前 = 途中で例外が出ても古い番号が残らない）。
     p_->bodies.clear();
     p_->kinematic.clear();  // 番号は作り直しで全部無効になる
+    // 休ませたボディと接触を切った組の記録も古い番号のもの。残すと、作り直した後の
+    // 同じ番号の物が「もう休んでいる / もう切ってある」と見なされて何も起きない
+    // （新しい衝突系にはコールバックも付いていない）。
+    p_->suspended.clear();
+    p_->noContact->clear();
     // clear がコールバックの持ち主を切り離し、ゴーストの番号は状態ごと捨てる
     // （フレームは残す）。Scene が作り直したあとに setTerrain を呼び直す。
     p_->terrain.clear();

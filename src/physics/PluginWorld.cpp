@@ -128,6 +128,15 @@ void warnUnsupportedAnisotropic(pl::World& w, const BodyOptions& o) {
     LOGW("physics", "friction2 / slipvisc / slipvisc2 are not supported by this physics plugin - ignored");
 }
 
+// 円錐 + friction2（v53）を箱へ倒すプラグインに、そのことを 1 度だけ知らせる。
+void warnConeAsBox(pl::World& w, const BodyOptions& o) {
+    static bool warned = false;
+    if (warned || o.frictionModel != int(pl::FrictionModelKind::Cone) || o.friction2 < 0.0f) return;
+    if (!w.supports(pl::Feature::AnisotropicFriction) || w.supports(pl::Feature::AnisotropicCone)) return;
+    warned = true;
+    LOGW("physics", "frictionmodel cone with friction2 is solved as a box by this physics plugin");
+}
+
 }  // namespace
 
 void setPhysicsPluginPath(const std::string& path) {
@@ -149,7 +158,8 @@ std::unique_ptr<PluginWorld> PluginWorld::create(std::string& why) {
     }
     if (!create) return nullptr;
     char error[512] = {};
-    pl::World* w = create(pl::kApiVersion, error, sizeof(error));
+    // 終端の 1 バイトは渡さない（プラグインが埋め切っても文字列として読める）。
+    pl::World* w = create(pl::kApiVersion, error, sizeof(error) - 1);
     if (!w) {
         why = std::string("physics plugin refused to start: ") + error;
         return nullptr;
@@ -163,7 +173,10 @@ PluginWorld::~PluginWorld() {
     if (w_) w_->destroy();
 }
 
-const char* PluginWorld::name() const { return w_->name(); }
+const char* PluginWorld::name() const {
+    const char* n = w_->name();
+    return n ? n : "plugin";  // %s や std::string へそのまま渡されるので null を返さない
+}
 
 void PluginWorld::step(double dt) {
     if (dt > 0.0) w_->step(dt);
@@ -220,6 +233,7 @@ void PluginWorld::setBodySurface(std::size_t id, const BodyOptions& options) {
     setSurfaceSpin(id, options);  // v31。零 = 外す
     w_->setBodyContactStiffness(id, options.young);  // v11。負 = 既定に戻す
     warnUnsupportedAnisotropic(*w_, options);
+    warnConeAsBox(*w_, options);
     w_->setBodyFrictionModel(id, frictionModelOf(options));  // v23。既定 = 元に戻す
     w_->setBodyContactReduction(id, std::max(0, options.contactReduce));  // v24。0 = 元に戻す
 }
@@ -336,6 +350,51 @@ void PluginWorld::setBodyEnabled(std::size_t id, bool enabled) {
 void PluginWorld::setBodyKinematic(std::size_t id, bool kinematic) {
     if (id != kInvalidId) w_->setBodyKinematic(id, kinematic);
 }
+bool PluginWorld::scaleTriangleMesh(std::size_t id, double scale, bool scaleMass) {
+    if (id == kInvalidId || !(scale > 0.0)) return false;
+    return w_->scaleTriangleMesh(id, scale, scaleMass);
+}
+std::size_t PluginWorld::addSoftTetra(const SoftBodySpec& spec, const chrono::ChVector3d& pos,
+                                      const chrono::ChQuaternion<>& rot) {
+    if (spec.tetrahedra.empty() || spec.rest.size() < 4) return kInvalidId;
+    std::vector<pl::Vec3> pts;
+    pts.reserve(spec.rest.size());
+    for (const auto& p : spec.rest) pts.push_back(toPl(p));
+    std::vector<int> idx;
+    idx.reserve(spec.tetrahedra.size() * 4);
+    for (const auto& t : spec.tetrahedra) idx.insert(idx.end(), t.begin(), t.end());
+    pl::SoftTetraDesc d;
+    d.vertices = pts.data();
+    d.vertexCount = pts.size();
+    d.tetrahedra = idx.data();
+    d.tetraCount = spec.tetrahedra.size();
+    d.youngsModulus = spec.young;
+    d.poissonsRatio = spec.poisson;
+    d.density = spec.density;
+    d.dampingTime = spec.dampingTime;
+    const std::size_t id = w_->addSoftTetra(d, toPl(pos, rot), spec.fixed);
+    if (id == pl::kInvalidBody) return kInvalidId;
+    softNodes_[id] = pts.size();
+    return withOptions(id, spec.options);
+}
+bool PluginWorld::isSoftBody(std::size_t id) const { return softNodes_.count(id) != 0; }
+std::size_t PluginWorld::softNodeCount(std::size_t id) const {
+    const auto it = softNodes_.find(id);
+    return it == softNodes_.end() ? 0 : it->second;
+}
+void PluginWorld::softNodePositions(std::size_t id, std::vector<float>& out) const {
+    out.clear();
+    const std::size_t n = softNodeCount(id);
+    if (n == 0) return;
+    std::vector<pl::Vec3> p(n);
+    const std::size_t got = std::min(n, w_->softNodePositions(id, p.data(), n));
+    out.resize(got * 3);
+    for (std::size_t i = 0; i < got; ++i) {
+        out[i * 3] = float(p[i].x);
+        out[i * 3 + 1] = float(p[i].y);
+        out[i * 3 + 2] = float(p[i].z);
+    }
+}
 double PluginWorld::bodyMass(std::size_t id) const { return w_->bodyMass(id); }
 
 chrono::ChVector3d PluginWorld::bodyVelocity(std::size_t id) const {
@@ -440,6 +499,7 @@ std::size_t PluginWorld::withOptions(std::size_t id, const BodyOptions& options)
     // 摩擦モデル（v23）は既定でないときだけ呼ぶ。
     if (id != kInvalidId && options.hasFrictionModel()) {
         warnUnsupportedAnisotropic(*w_, options);
+        warnConeAsBox(*w_, options);
         w_->setBodyFrictionModel(id, frictionModelOf(options));
     }
     // 接触点の間引き（v24）は 0 でないときだけ呼ぶ。
@@ -470,6 +530,8 @@ std::size_t PluginWorld::addJoint(const JointSpec& spec) {
     d.motorTarget2 = spec.motorTarget2;
     d.motorMaxForce = spec.motorMaxForce;
     d.motorCompliance = spec.motorCompliance;
+    d.solve = static_cast<pl::FrictionSolve>(spec.solve >= 0 && spec.solve <= 3 ? spec.solve : 0);
+    d.captureOnEnable = spec.capture;
     d.stiffness = spec.stiffness;
     d.damping = spec.damping;
     d.breakForce = spec.breakForce;
@@ -535,6 +597,15 @@ void PluginWorld::setPairContactEnabled(std::size_t a, std::size_t b, bool enabl
     if (a == kInvalidId || b == kInvalidId || a == b) return;
     w_->setPairContactEnabled(a, b, enabled);
 }
+void PluginWorld::addContactRelease(const std::vector<std::size_t>& a,
+                                    const std::vector<std::size_t>& b,
+                                    const std::vector<std::size_t>& joints,
+                                    const std::vector<std::size_t>& wake) {
+    if (a.empty() || b.empty() || (joints.empty() && wake.empty())) return;
+    w_->addContactRelease(a.data(), a.size(), b.data(), b.size(), joints.data(), joints.size(),
+                          wake.data(), wake.size());
+}
+void PluginWorld::clearContactReleases() { w_->clearContactReleases(); }
 
 bool PluginWorld::rayCast(const chrono::ChVector3d& origin, const chrono::ChVector3d& dir,
                           double maxDist, RayResult& out) {
@@ -547,10 +618,284 @@ bool PluginWorld::rayCast(const chrono::ChVector3d& origin, const chrono::ChVect
     return true;
 }
 
+bool PluginWorld::supportsDeformableTerrain() const {
+    return w_->supports(pl::Feature::DeformableTerrain);
+}
+
+bool PluginWorld::setDeformableTerrain(const DeformableTerrainSpec& spec) {
+    if (!supportsDeformableTerrain()) return false;
+    if (spec.countX < 2 || spec.countZ < 2 ||
+        spec.heights.size() != std::size_t(spec.countX) * std::size_t(spec.countZ)) {
+        return false;
+    }
+    pl::DeformableTerrainDesc d;
+    d.pose = toPl(spec.position, spec.rotation);
+    d.minX = spec.minX;
+    d.minZ = spec.minZ;
+    d.cell = spec.cell;
+    d.countX = spec.countX;
+    d.countZ = spec.countZ;
+    d.heights = spec.heights.data();
+    d.maxDepth = spec.maxDepth;
+    d.soil = spec.soil.c_str();
+    return w_->setDeformableTerrain(d);
+}
+
+std::size_t PluginWorld::terrainHeights(std::vector<double>& out, bool includeLoose) {
+    if (out.empty()) return 0;
+    return w_->terrainHeights(out.data(), out.size(), includeLoose);
+}
+
+bool PluginWorld::setDiggingTool(std::size_t body, const DiggingToolSpec& tool) {
+    if (body == kInvalidId) return false;
+    pl::DiggingToolDesc d;
+    d.cutA = toPl(tool.cutA);
+    d.cutB = toPl(tool.cutB);
+    d.topA = toPl(tool.topA);
+    d.topB = toPl(tool.topB);
+    d.direction = toPl(tool.direction);
+    d.options = tool.options.c_str();
+    return w_->setDiggingTool(body, d);
+}
+
+bool PluginWorld::diggingToolState(std::size_t body, DiggingToolStats& out) {
+    pl::DiggingToolState st;
+    if (body == kInvalidId || !w_->diggingToolState(body, st)) return false;
+    const auto v = [](const pl::Vec3& a) { return chrono::ChVector3d(a.x, a.y, a.z); };
+    out.separationForce = v(st.separationForce);
+    out.deformationForce = v(st.deformationForce);
+    out.contactForce = v(st.contactForce);
+    out.soilMass = st.soilMass;
+    out.looseMass = st.looseMass;
+    out.looseCount = st.looseCount;
+    return true;
+}
+
+bool PluginWorld::supportsShaftNetwork() const {
+    return w_->supports(pl::Feature::ShaftNetwork);
+}
+
+bool PluginWorld::setShaftNetwork(const wizengine::physics::ShaftNetworkSpec& spec) {
+    netShafts_ = netMotors_ = 0;
+    netNodes_ = netPipes_ = netPumps_ = netCylinders_ = netReliefs_ = 0;
+    if (!supportsShaftNetwork()) return false;
+    if (!spec.springs.empty() ||
+        !spec.converters.empty() || !spec.motors.empty() || !spec.bodyLinks.empty() ||
+        !spec.angledGears.empty() || spec.housingBody != static_cast<std::size_t>(-1)) {
+        LOGW("physics", "plugin shaft network: only shafts, gears, planetaries, clutches, torque "
+                        "converters, joint links, electric motors and engines are passed to the plugin - not set");
+        return false;
+    }
+    std::vector<pl::ShaftDesc> shafts;
+    for (const auto& s : spec.shafts) shafts.push_back(pl::ShaftDesc{s.inertia, s.w0, s.damping});
+    std::vector<pl::ShaftGearDesc> gears;
+    for (const auto& g : spec.gears) {
+        pl::ShaftGearDesc gd{g.a, g.b, g.ratio};
+        gd.ratioTime = g.ratioTime.data();  // v40（表は spec が持ち、呼び出しの間だけ指す）
+        gd.ratioValue = g.ratioValue.data();
+        gd.ratioCount = std::min(g.ratioTime.size(), g.ratioValue.size());
+        gears.push_back(gd);
+    }
+    std::vector<pl::ShaftPlanetaryDesc> planetaries;  // v38
+    for (const auto& p : spec.planetaries) {
+        planetaries.push_back(pl::ShaftPlanetaryDesc{p.carrier, p.sun, p.ring, p.k});
+    }
+    std::vector<pl::ShaftClutchDesc> clutches;  // v39（表は spec が持ち、呼び出しの間だけ指す）
+    for (const auto& c : spec.clutches) {
+        pl::ShaftClutchDesc k;
+        k.a = c.a;
+        k.b = c.b;
+        k.torqueTime = c.torqueTime.data();
+        k.torque = c.torque.data();
+        k.torqueCount = std::min(c.torqueTime.size(), c.torque.size());
+        k.viscosityTime = c.viscosityTime.data();
+        k.viscosity = c.viscosity.data();
+        k.viscosityCount = std::min(c.viscosityTime.size(), c.viscosity.size());
+        clutches.push_back(k);
+    }
+    std::vector<pl::ShaftTorqueConverterDesc> converters;  // v47（表は spec が持ち、呼び出しの間だけ指す）
+    for (const auto& c : spec.torqueConverters) {
+        pl::ShaftTorqueConverterDesc k;
+        k.pump = c.pump;
+        k.turbine = c.turbine;
+        k.geometryRatio = c.geometryRatio.data();
+        k.geometry = c.geometry.data();
+        k.geometryCount = std::min(c.geometryRatio.size(), c.geometry.size());
+        k.efficiencyRatio = c.efficiencyRatio.data();
+        k.efficiency = c.efficiency.data();
+        k.efficiencyCount = std::min(c.efficiencyRatio.size(), c.efficiency.size());
+        k.density = c.density;
+        k.diameter = c.diameter;
+        converters.push_back(k);
+    }
+    std::vector<pl::ShaftJointLinkDesc> links;
+    for (const auto& l : spec.jointLinks) links.push_back(pl::ShaftJointLinkDesc{l.shaft, l.joint});
+    std::vector<pl::ElectricMotorDesc> motors;
+    for (const auto& m : spec.electricMotors) {
+        motors.push_back(pl::ElectricMotorDesc{m.shaft, m.voltage, m.resistance, m.inductance,
+                                               m.torqueConstant, m.emfConstant});
+    }
+    std::vector<pl::ShaftEngineDesc> engines;
+    for (const auto& g : spec.engines) {
+        pl::ShaftEngineDesc e;
+        e.shaft = g.shaft;
+        e.rpm = g.rpm.data();
+        e.torque = g.torque.data();
+        e.tableCount = std::min(g.rpm.size(), g.torque.size());
+        e.defaultTorque = g.defaultTorque;
+        e.throttle = g.throttle;
+        e.targetRpm = g.targetRpm;
+        e.pGain = g.pGain;
+        e.dGain = g.dGain;
+        e.iGain = g.iGain;
+        e.iRange = g.iRange;
+        engines.push_back(e);
+    }
+    std::vector<pl::ShaftCombustionEngineDesc> combustion;  // v51（時刻表は spec が持ち、呼び出しの間だけ指す）
+    for (const auto& g : spec.combustionEngines) {
+        pl::ShaftCombustionEngineDesc e;
+        e.shaft = g.shaft;
+        e.displacement = g.displacement;
+        e.maxTorque = g.maxTorque;
+        e.maxTorqueRpm = g.maxTorqueRpm;
+        e.idleRpm = g.idleRpm;
+        e.maxRpm = g.maxRpm;
+        e.cfr0 = g.cfr0;
+        e.cfr1 = g.cfr1;
+        e.cfr2 = g.cfr2;
+        e.airFuel = g.airFuel;
+        e.heatValue = g.heatValue;
+        e.volumetric = g.volumetric;
+        e.volumetricCurve = g.volumetricCurve;
+        e.idleAngle = g.idleAngle;
+        e.maxAngle = g.maxAngle;
+        e.revolutions = g.revolutions;
+        e.throttleTime = g.throttleTime.data();
+        e.throttle = g.throttle.data();
+        e.throttleCount = std::min(g.throttleTime.size(), g.throttle.size());
+        combustion.push_back(e);
+    }
+    std::vector<pl::HydraulicNodeDesc> nodes;  // v48
+    for (const auto& n : spec.hydraulicNodes) nodes.push_back(pl::HydraulicNodeDesc{n.compliance, n.pressure});
+    std::vector<pl::HydraulicPipeDesc> pipes;
+    for (const auto& p : spec.pipes) {
+        pipes.push_back(pl::HydraulicPipeDesc{p.from, p.to, p.length, p.diameter, p.density, p.viscosity, p.flow,
+                                              p.maxFlow, p.pumping});
+    }
+    std::vector<pl::HydraulicPumpDesc> pumps;
+    for (const auto& p : spec.pumps) pumps.push_back(pl::HydraulicPumpDesc{p.shaft, p.from, p.to, p.displacement});
+    pl::ShaftNetworkDesc d;
+    d.hydraulicNodes = nodes.data();
+    d.hydraulicNodeCount = nodes.size();
+    d.pipes = pipes.data();
+    d.pipeCount = pipes.size();
+    d.pumps = pumps.data();
+    d.pumpCount = pumps.size();
+    std::vector<pl::HydraulicCylinderDesc> cyls;  // v49
+    for (const auto& y : spec.cylinders) {
+        // ジョイントの番号は PluginWorld の番号 = プラグインの番号（addJoint の戻りをそのまま渡している）
+        cyls.push_back(pl::HydraulicCylinderDesc{y.joint, y.in, y.out, y.areaIn, y.areaOut});
+    }
+    std::vector<pl::HydraulicReliefValveDesc> rvs;
+    for (const auto& v : spec.reliefValves) {
+        rvs.push_back(pl::HydraulicReliefValveDesc{v.node, v.to, v.cracking, v.fullOpen, v.area, v.drains, v.length,
+                                                   v.density, v.viscosity});
+    }
+    d.cylinders = cyls.data();
+    d.cylinderCount = cyls.size();
+    d.reliefValves = rvs.data();
+    d.reliefValveCount = rvs.size();
+    std::vector<pl::HydraulicSpoolValveDesc> svs;  // v50（配列は spec のものを指す）
+    for (const auto& v : spec.spoolValves) {
+        svs.push_back(pl::HydraulicSpoolValveDesc{v.ports.data(), v.ports.size(), v.times.data(), v.times.size(),
+                                                  v.groups.data()});
+    }
+    d.spoolValves = svs.data();
+    d.spoolValveCount = svs.size();
+    d.tankPressure = spec.tankPressure;
+    d.engines = engines.data();
+    d.engineCount = engines.size();
+    d.combustionEngines = combustion.data();
+    d.combustionEngineCount = combustion.size();
+    d.shafts = shafts.data();
+    d.shaftCount = shafts.size();
+    d.gears = gears.data();
+    d.gearCount = gears.size();
+    d.planetaries = planetaries.data();
+    d.planetaryCount = planetaries.size();
+    d.clutches = clutches.data();
+    d.clutchCount = clutches.size();
+    d.torqueConverters = converters.data();
+    d.torqueConverterCount = converters.size();
+    d.jointLinks = links.data();
+    d.jointLinkCount = links.size();
+    d.motors = motors.data();
+    d.motorCount = motors.size();
+    if (!w_->setShaftNetwork(d)) return false;
+    netShafts_ = shafts.size();
+    netMotors_ = motors.size();
+    netNodes_ = nodes.size();
+    netPipes_ = pipes.size();
+    netPumps_ = pumps.size();
+    netCylinders_ = cyls.size();
+    netReliefs_ = rvs.size();
+    return true;
+}
+
+void PluginWorld::setShaftInput(int input, std::size_t index, double value) {
+    if (netShafts_ == 0 && netNodes_ == 0 && netPipes_ == 0) return;
+    w_->setShaftInput(static_cast<pl::ShaftInput>(input), index, value);
+}
+
+bool PluginWorld::readShaftNetwork(wizengine::physics::ShaftNetworkState& out) const {
+    if (netShafts_ == 0 && netNodes_ == 0 && netPipes_ == 0) return false;
+    std::vector<pl::ShaftState> s(netShafts_);
+    std::vector<pl::ElectricMotorState> m(netMotors_);
+    if (!w_->shaftNetworkState(s.data(), s.size(), m.data(), m.size())) return false;
+    out = wizengine::physics::ShaftNetworkState{};
+    for (const auto& x : s) {
+        out.w.push_back(x.w);
+        out.angle.push_back(x.angle);
+    }
+    for (const auto& x : m) {
+        out.motorCurrent.push_back(x.current);
+        out.electricTorque.push_back(x.torque);
+    }
+    if (netNodes_ + netPipes_ + netPumps_ > 0) {  // 油圧（v48）
+        std::vector<double> p(netNodes_);
+        std::vector<pl::HydraulicPipeState> q(netPipes_);
+        std::vector<pl::HydraulicPumpState> u(netPumps_);
+        if (w_->hydraulicState(p.data(), p.size(), q.data(), q.size(), u.data(), u.size())) {
+            out.nodePressure = p;
+            for (const auto& x : q) out.pipeFlow.push_back(x.flow);
+            for (const auto& x : u) {
+                out.pumpFlow.push_back(x.flow);
+                out.pumpTorque.push_back(x.torque);
+            }
+        }
+    }
+    if (netCylinders_ + netReliefs_ > 0) {  // 油圧（v49）
+        std::vector<pl::HydraulicCylinderState> c(netCylinders_);
+        std::vector<pl::HydraulicReliefValveState> r(netReliefs_);
+        if (w_->hydraulicDeviceState(c.data(), c.size(), r.data(), r.size())) {
+            for (const auto& x : c) {
+                out.cylinderForce.push_back(x.force);
+                out.cylinderVelocity.push_back(x.velocity);
+            }
+            for (const auto& x : r) {
+                out.reliefFlow.push_back(x.flow);
+                out.reliefOpen.push_back(x.open);
+            }
+        }
+    }
+    return true;
+}
+
 std::vector<std::size_t> PluginWorld::takeBrokenJoints() {
     std::vector<std::size_t> out;
     std::size_t buf[64];
-    for (;;) {
+    // 回数に上限（毎回 64 以上を返し続けるプラグインでも抜ける。65536 本ぶん）。
+    for (int round = 0; round < 1024; ++round) {
         const std::size_t n = std::min<std::size_t>(w_->takeBrokenJoints(buf, 64), 64);
         out.insert(out.end(), buf, buf + n);
         if (n < 64) break;

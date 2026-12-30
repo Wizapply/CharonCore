@@ -36,6 +36,11 @@ std::size_t ShaftNetworks::add(const ShaftNetworkSpec& spec) {
                         "1D shafts) - skipped");
         return kInvalidId;
     }
+    if (!spec.jointLinks.empty() || !spec.electricMotors.empty()) {
+        LOGW("physics", "shaft network: joint links and electric motors need a physics plugin "
+                        "(PhysicsWorld::setPluginShaftNetwork) - skipped");
+        return kInvalidId;
+    }
     const int n = int(spec.shafts.size());
     auto okShaft = [&](int i, bool housingOk) { return (housingOk && i == -1) || (i >= 0 && i < n); };
     for (const auto& p : spec.planetaries) {

@@ -319,6 +319,11 @@ public:
     void setBodyEnabled(std::size_t id, bool enabled);
     bool bodyEnabled(std::size_t id) const;
 
+    // 三角メッシュ（addTriangleMesh）の当たりの形を作ったときの頂点の scale 倍にする（物理
+    // プラグインの約束 v45。制御器の body:<名前>.meshscale）。scaleMass なら密度を保つ（質量 scale^3 倍）。
+    // プラグインはそのまま中継する。組み込みの Chrono は形を作り直さない（false と 1 度の警告）。
+    bool scaleTriangleMesh(std::size_t id, double scale, bool scaleMass);
+
     // 削除相当。固定して地面のはるか下へ退避させ、Core では当たり判定も切って
     // 系から外す（RemoveBody）。Multicore は退避だけ（当たり判定のフラグも
     // 触らない）。どちらも番号は詰めず、ChBody のオブジェクトは名簿に残す。
@@ -338,6 +343,9 @@ public:
     // 同じ接触を力・法線・めり込み付きで（接触点ごと。同じペアが複数回
     // 出る）。イベントの「強くぶつかったとき」「上から乗ったとき」の判定用。
     std::vector<ContactInfo> activeContacts() const;
+    // 当たり判定の形の輪郭（画面の目印）。当たり判定が有効な全部のボディ。物理プラグインの
+    // ときは空（形を持っているのはプラグイン側）。テレインの接触は形を持たないので出ない。
+    void colliderBodies(std::vector<ColliderBody>& out);
 
     // ---- 線分の当たり（制御器の ray:<名前>）--------------------------------
     // origin から dir（正規化して使う）の向きへ maxDist (m) までの線分を、全部のボディの
@@ -355,6 +363,29 @@ public:
     // プラグインはそのまま中継する。開始・Reset では enableAllPairContacts で全部戻す。
     void setPairContactEnabled(std::size_t a, std::size_t b, bool enabled);
     void enableAllPairContacts();
+
+    // ---- 触れたら外す（文書の <joint release="<a>:<b>">、約束 v42）---------------------
+    // 組 a と組 b（ボディの番号）のどれか 1 組の接触が初めて見つかった刻みに、その刻みの解く前に
+    // joints を外す（setJointEnabled(false) と同じ。1 回だけ）。Core は接触を足すときのコールバック
+    // （ChContactContainer::AddContactCallback）で外す。Multicore はコールバックが無いので step の後に
+    // 接触の組を見て外す（1 刻み遅れる。1 度警告）。プラグインはそのまま中継する。ジョイントを張り直す
+    // たびに clearContactReleases の後に足し直す。
+    // wake（v43）: 同じ刻みの解く前にキネマティックから動く物へ戻すボディ（setBodyKinematic(false)）。
+    void addContactRelease(const std::vector<std::size_t>& a, const std::vector<std::size_t>& b,
+                           const std::vector<std::size_t>& joints,
+                           const std::vector<std::size_t>& wake = {});
+    void clearContactReleases();
+
+    // ---- 掘れる地面（約束 v34。プラグインだけ）----
+    // 持つ物理（Feature::DeformableTerrain を宣言したプラグイン）なら true。Core（Chrono）は false
+    // = <terrain deform> は今までどおり自前の接触の動かない地面になる。
+    bool supportsDeformableTerrain() const;
+    // 高さ格子を物理が持つ掘れる地面として張る。張れたら true（以後、地面の当たりは物理が持つ）。
+    bool setDeformableTerrain(const DeformableTerrainSpec& spec);
+    // 今の高さ（setDeformableTerrain と同じ並び）。out の大きさまで書き、書いた数を返す。
+    std::size_t terrainHeights(std::vector<double>& out, bool includeLoose);
+    bool setDiggingTool(std::size_t body, const DiggingToolSpec& tool);
+    bool diggingToolState(std::size_t body, DiggingToolStats& out);
 
     // ---- ジョイント -------------------------------------------------------
     // anchor / axis はワールド座標。axis は Revolute の回転軸、Prismatic の
@@ -375,6 +406,7 @@ public:
     // 直前の step() の拘束反力（力 N と トルク N·m の大きさ。ボディ B 側）。
     // モータの出力トルクもここに出る。無い・破断済みなら false。
     bool jointReaction(std::size_t joint, double& force, double& torque) const;
+    bool jointWrench(std::size_t joint, bool first, JointWrench& out) const;
     // breakForce を超えて外れたか。
     bool jointBroken(std::size_t joint) const;
     // 直前の step() で外れたジョイント番号（取り出すと空になる）。
@@ -427,6 +459,15 @@ public:
     void setShaftClutchLimits(std::size_t net, const std::vector<double>& limit);
     void setShaftMotorSpeeds(std::size_t net, const std::vector<double>& w);
     void readShaftNetwork(std::size_t net, wizengine::physics::ShaftNetworkState& out) const;
+    // 物理プラグインのシャフト網（約束 v35。Feature::ShaftNetwork を宣言したプラグインだけ）。
+    // 上の Core の網とは別で、1 つだけ（set は置き換え、shafts が空 = 外す）。ジョイントへの
+    // 接続・電気モータはこちらだけが持つ。Core は false。
+    bool supportsPluginShaftNetwork() const;
+    bool setPluginShaftNetwork(const wizengine::physics::ShaftNetworkSpec& spec);
+    bool readPluginShaftNetwork(wizengine::physics::ShaftNetworkState& out) const;
+    // プラグインの網の部品へ実行中に値を書く（約束 v52。input: 0 歯車の比・1 クラッチのトルクの上限・
+    // 2 燃焼エンジンのスロットル。index は張った網の並び）。Core では何もしない。
+    void setPluginShaftInput(int input, std::size_t index, double value);
     // 系を作り直すたびに 1 進む（作り直しで消えた物を使い手が知るため）。
     std::uint64_t systemSerial() const { return systemSerial_; }
 
@@ -490,6 +531,8 @@ public:
     TerrainContactShape terrainContactShape(std::size_t id) const;
 
 private:
+    void armContactReleases();  // 触れたら外す（v42）のコールバックを付ける（Core の step の前）
+    void releaseAfterStep();     // Multicore の代わり（step の後に接触の組を見る）
     // 担当の入れ物（Chrono の系と名簿。中身は PhysicsParts.h）。
     struct Parts;
     std::uint64_t systemSerial_ = 0;

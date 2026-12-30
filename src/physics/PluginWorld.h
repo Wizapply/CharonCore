@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "physics/PhysicsTypes.h"
+#include "physics/ShaftTypes.h"
 
 namespace wizengine {
 namespace physics {
@@ -98,6 +99,13 @@ public:
     bool bodyFixed(std::size_t id) const;
     void setBodyKinematic(std::size_t id, bool kinematic);  // v14
     void setBodyEnabled(std::size_t id, bool enabled);      // v22
+    bool scaleTriangleMesh(std::size_t id, double scale, bool scaleMass);  // v45
+    // 四面体のソフトボディ（v46）。spec.tetrahedra が空なら作らない（格子のソフトボディは断る = 約束 v1）。
+    std::size_t addSoftTetra(const SoftBodySpec& spec, const chrono::ChVector3d& pos,
+                             const chrono::ChQuaternion<>& rot);
+    bool isSoftBody(std::size_t id) const;
+    std::size_t softNodeCount(std::size_t id) const;
+    void softNodePositions(std::size_t id, std::vector<float>& out) const;  // 3 個で 1 頂点（ワールド）
     double bodyMass(std::size_t id) const;
     chrono::ChVector3d bodyVelocity(std::size_t id) const;
     chrono::ChVector3d bodyAngularVelocity(std::size_t id) const;
@@ -127,12 +135,35 @@ public:
     std::vector<std::size_t> takeBrokenJoints();
     void setJointEnabled(std::size_t joint, bool enabled);  // v25
     void setPairContactEnabled(std::size_t a, std::size_t b, bool enabled);  // v30
+    void addContactRelease(const std::vector<std::size_t>& a, const std::vector<std::size_t>& b,
+                           const std::vector<std::size_t>& joints,
+                           const std::vector<std::size_t>& wake);  // v42・v43
+    void clearContactReleases();                                       // v42
 
     // 線分の当たり（約束 v26）。dir は単位ベクトル。当たったボディは持ち主へ寄せる。
     bool rayCast(const chrono::ChVector3d& origin, const chrono::ChVector3d& dir, double maxDist,
                  RayResult& out);
 
+    // 掘れる地面（約束 v34）。持たないプラグインは false / 0。
+    bool supportsDeformableTerrain() const;
+    bool setDeformableTerrain(const DeformableTerrainSpec& spec);
+    std::size_t terrainHeights(std::vector<double>& out, bool includeLoose);
+    bool setDiggingTool(std::size_t body, const DiggingToolSpec& tool);
+    bool diggingToolState(std::size_t body, DiggingToolStats& out);
+
+    // 1 次元のシャフト網（約束 v35）。軸・歯車・ジョイントへの接続・電気モータだけを渡す
+    // （遊星・クラッチなど Core の部品が入っていれば張らずに false）。
+    bool supportsShaftNetwork() const;
+    bool setShaftNetwork(const wizengine::physics::ShaftNetworkSpec& spec);
+    bool readShaftNetwork(wizengine::physics::ShaftNetworkState& out) const;
+    // 部品の値を実行中に書く（約束 v52。input は plugin::ShaftInput の値、index は張った網の並び）。
+    void setShaftInput(int input, std::size_t index, double value);
+
 private:
+    // 張ったシャフト網の軸と電気モータの数（readShaftNetwork が読む数。0 = 網が無い）。
+    std::size_t netShafts_ = 0, netMotors_ = 0;
+    std::size_t netNodes_ = 0, netPipes_ = 0, netPumps_ = 0;  // 油圧（v48）
+    std::size_t netCylinders_ = 0, netReliefs_ = 0;           // 油圧（v49）
     // 折れ線に沿う面の速度（v28）をプラグインへ渡す（2 点未満 = 外す）。
     void setSurfacePath(std::size_t id, const BodyOptions& options);
     // 回転の面の速度（v31）をプラグインへ渡す（角速度が零 = 外す）。
@@ -140,6 +171,7 @@ private:
     explicit PluginWorld(plugin::World* world);
     std::size_t owner(std::size_t id) const;
     plugin::World* w_;
+    std::unordered_map<std::size_t, std::size_t> softNodes_;  // v46: ソフトボディの番号 → 頂点の数
     std::unordered_map<std::size_t, std::size_t> alias_;  // 子 → 持ち主
 };
 

@@ -50,6 +50,7 @@
 //                                = core/KeyName.h）。押した瞬間は「増えたか」で見る:
 //                                go = key:space > delay(key:space)
 //                                （delay の最初の値は 0。開始・Reset で回数も 0 に戻るので揃う）
+//   key:<名前>.down            … 押している間は 1、離すと 0。回数とは独立。
 //   ui:<Canvas>:<ボタン>.clicks … UI のボタンを押した回数（開始・Reset から。key: と同じく
 //                                押した瞬間は increased(ui:menu:start.clicks)）
 //   drive:<量>                 … 運転の入力（ブラウザの W / S / A / D・Space・ゲームパッド、Window の
@@ -84,6 +85,11 @@
 //       dist                   … 始点から当たった点までの距離 (m)
 //       px py pz               … 当たった点 (m、ワールド)
 //       nx ny nz               … 当たった面の外向きの単位法線（始点の側を向く、ワールド）
+//   contact:<名前>:<名前>.touching … 2 体（または組）が直前の物理ステップで触れていたら 1、無ければ 0
+//                                （物理の接触の報告 = PhysicsWorld::activeContactPairs をそのまま見る。
+//                                ステップごとに 1 度だけ読む）。名前はオブジェクトの name、world は地面。
+//                                その名前のオブジェクトが無いときは、名前がその文字で始まる物を全部
+//                                1 つの組にする（例: contact:ball:t.touching = ball と t で始まる物のどれか）
 //
 // ---- アクチュエータ（out ノードの name）-------------------------------------
 //   joint:<名前>.target        … モータの目標値（speed = rad/s or m/s、
@@ -93,6 +99,10 @@
 //                                約束 v25）。0.5 をまたいだときだけ切り替える。最初の状態は文書の
 //                                <joint enabled>、開始・Reset でそれに戻る。破断したものは戻らない。
 //                                つないだ物の組から 1 つだけ切り離す、など（モータが無くてよい）
+//   shaft:<部品>.ratio / torque / throttle … プラグインのシャフト網の部品（<gear name> の比 ω_b = ratio ω_a、
+//                                <clutch name> の伝えるトルクの上限 N m = b の無いクラッチならブレーキ、
+//                                <combustionengine name> のスロットル 0〜1）を書く（約束 v52）。書いた値は
+//                                次の刻みから、文書の時刻表（ratios / torque / throttle）に代わって効く
 //   contact:<名前>:<名前>.enabled … 2 体の間の接触を切る / 戻す（0.5 以下 = 切る: 次の物理ステップから
 //                                その 2 体は当たらず、その刻みに見つかった接触点も捨てる。0.5 を超える
 //                                = 元どおり当てる。物理プラグインの約束 v30）。0.5 をまたいだときだけ
@@ -221,7 +231,8 @@ namespace control {
 
 enum class Source {
     Time, Body, Joint, Vehicle, Scope, Param, Emitter, Var, Transmission, Air, Audio, Table,
-    Gravity, Ray, Contact, Shm, Key, Scene, Ui, Drive
+    Gravity, Ray, Contact, Shm, Key, Scene, Ui, Drive,
+    Shaft,  // shaft:<軸>.w angle（センサ）、shaft:<部品>.ratio torque throttle（アクチュエータ、約束 v52）
 };
 
 enum class Quantity {
@@ -235,6 +246,7 @@ enum class Quantity {
     // アクチュエータ
     Target, Enabled,
     Fx, Fy, Fz, Tx, Ty, Tz, LFx, LFy, LFz, LTx, LTy, LTz,
+    MeshScale,  // body:<名前>.meshscale（三角メッシュの当たりの形の倍率、約束 v45）
     Throttle, Brake, Steer, Handbrake,
     EmitRate,
     AudioPlay, AudioTrigger, AudioVolume, AudioPitch,
@@ -248,6 +260,9 @@ enum class Quantity {
     Table,
     // ray（センサ: SignalRef::sub = hit dist px.. nx..。アクチュエータ: ox.. dx.. len）
     Ray,
+    // shaft（約束 v52。センサ: 軸の角速度 rad/s・回転角 rad。アクチュエータ: 歯車の比・クラッチのトルクの上限・
+    // 燃焼エンジンのスロットル）
+    ShaftW, ShaftAngle, ShaftRatio, ShaftTorque, ShaftThrottle,
 };
 
 struct SignalRef {

@@ -104,6 +104,7 @@ bool NodeBeamComponent::onCommand(Scene& scene, std::size_t camIndex,
 void NodeBeamComponent::onObjectsCleared(Scene& scene) {
     (void)scene;
     runs_.clear();
+    visBuild_.clear();
     std::lock_guard<std::mutex> lk(visMutex_);
     visuals_.clear();
     visPrev_.clear();
@@ -205,7 +206,12 @@ void NodeBeamComponent::onPhysicsStep(Scene& scene, double dt) {
 
     int count = 0;
     bool first = true;
-    std::map<std::size_t, VisFrame> vis;
+    // 描画へ渡す写しの下書き。入れ物（map の節とノード / ビームの vector）は使い回す:
+    // 下で visuals_ と swap するので、手元に残るのは 1 つ前に渡した中身。このステップで
+    // 書いた番号を visKeys_ に覚え、書かなかった番号は swap の前に消す = 渡す中身は
+    // 毎ステップ作り直していたときと同じ。
+    std::map<std::size_t, VisFrame>& vis = visBuild_;
+    visKeys_.clear();
     // 物理スレッドはオブジェクト一覧の唯一の書き手なのでロックは要らない。
     for (std::size_t i = 0; i < scene.objectCount(); ++i) {
         GameObject& obj = scene.object(i);
@@ -251,8 +257,11 @@ void NodeBeamComponent::onPhysicsStep(Scene& scene, double dt) {
         solver.frame(carPos, carRot);
         const nb::Vec3 carCenter = carPos + carRot.rotate(run.center);
         const double carReach = run.reach + solver.velocity().length() * dt + 1.0;
-        std::vector<nb::Collider> colliders = shared;
-        std::vector<std::size_t> tagObject;  // Collider::tag → オブジェクト番号
+        // 入れ物はメンバを使い回す（中身は物ごとに作り直す）。
+        std::vector<nb::Collider>& colliders = colliders_;
+        colliders = shared;
+        std::vector<std::size_t>& tagObject = tagObject_;  // Collider::tag → オブジェクト番号
+        tagObject.clear();
         for (std::size_t j = 0; j < scene.objectCount(); ++j) {
             if (j == i) continue;
             const GameObject& o = scene.object(j);
@@ -356,8 +365,9 @@ void NodeBeamComponent::onPhysicsStep(Scene& scene, double dt) {
         physics.placeBody(obj.physId, toChrono(fp),
                           chrono::ChQuaternion<>(fq.w, fq.x, fq.y, fq.z));
 
-        // 描画へ渡す写し。
-        VisFrame f;
+        // 描画へ渡す写し（全部の欄を書き直す。nodes は positions が大きさごと詰め直し、
+        // beams は下のループが全要素を書く）。
+        VisFrame& f = vis[i];
         f.generation = run.generation;
         f.serial = run.serial;
         solver.positions(f.nodes);
@@ -365,7 +375,7 @@ void NodeBeamComponent::onPhysicsStep(Scene& scene, double dt) {
         for (std::size_t b = 0; b < f.beams.size(); ++b) {
             f.beams[b] = solver.beamBroken(b) ? 2 : (solver.beamPlastic(b) > 0.02 ? 1 : 0);
         }
-        vis[i] = std::move(f);
+        visKeys_.push_back(i);
 
         ++count;
         if (first) {
@@ -398,6 +408,19 @@ void NodeBeamComponent::onPhysicsStep(Scene& scene, double dt) {
     count_.store(count);
     ms_.store(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0)
                   .count());
+    // このステップで書かなかった番号（使い回しの残り）を消す。visKeys_ は番号の昇順
+    // （上のループの順）で、map も昇順なので並べて歩く。
+    {
+        std::size_t k = 0;
+        for (auto it = vis.begin(); it != vis.end();) {
+            while (k < visKeys_.size() && visKeys_[k] < it->first) ++k;
+            if (k < visKeys_.size() && visKeys_[k] == it->first) {
+                ++it;
+            } else {
+                it = vis.erase(it);
+            }
+        }
+    }
     std::lock_guard<std::mutex> lk(visMutex_);
     visuals_.swap(vis);
 }

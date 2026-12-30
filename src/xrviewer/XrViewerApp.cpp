@@ -297,6 +297,10 @@ int screenOrFail(const Options& options) {
 
 int run(const Options& options) {
     logging::setThreadName("viewer");
+    if (options.checkControllers || options.genericControllers) {
+        LOGE("viewer", "controller models require the engine build");
+        return 1;
+    }
     if (options.check) return checkScene(options);
     const bool canScreen = bool(options.screen.window);
     if (options.forceScreen && canScreen) {

@@ -23,6 +23,7 @@
 #include "formula/LuaFormula.h"
 #include "components/AtDriveline.h"
 #include "fluid/Atmosphere.h"
+#include "vehicle/VehicleTypes.h"
 
 class VehicleComponent;
 class EffectsComponent;
@@ -90,6 +91,9 @@ public:
 
     void onPhysicsStep(Scene& scene, double dt) override;
     void onEditorStep(Scene& scene, double dt) override;
+    // PHYSICS: ノードの値のライブ表示は物理の 1 パスに 1 回だけ公開する（評価のたびに
+    // JSON を組むと、3840 Hz の式では 1 秒に数千回になる。読むのは 0.25 秒に 1 回）。
+    void onPhysicsPassEnd(Scene& scene) override;
     // PHYSICS スレッド専用: 変数（var:<名前>）の今の値（名前は var: を付けない）。まだ誰も
     // 書いていなければ false（車輪のソフトタイヤが路面の力を読む）。
     bool varValue(const std::string& name, double& out) const {
@@ -102,6 +106,8 @@ public:
     // ---- HTTP スレッド --------------------------------------------------------
     // 制御器ごとの状態（コンパイルの成否・警告・入出力の名前・評価回数）。
     nlohmann::json statusJson() const;
+    // Window の矢印キーをカメラより制御器に優先するため、公開済みの入力一覧から調べる。
+    bool readsHeldKey(const std::string& name) const;
     // since より後の記録（seq はサーバー全体の通し番号）。run が変わったら
     // ブラウザは描き直す（シミュレートのやり直し）。
     std::string samplesJson(std::uint64_t since, std::size_t maxRows = 4000) const;
@@ -129,6 +135,8 @@ private:
         bool ok = false;
         int object = -1;  // オブジェクト番号（body / vehicle / contact の 1 つ目。contact は -1 = 地面）
         int object2 = -1; // contact の 2 つ目のオブジェクト番号（-1 = 地面）
+        // contact:<a>:<b>.touching の両側の組（オブジェクト番号、-1 = 地面。名前の頭が同じ物を全部）
+        std::vector<int> contactSide[2];
         int joint = -1;   // 文書のジョイント番号
         int emitter = -1; // エミッタの番号（emitter:<名前>）
         int audio = -1;   // オーディオソースの番号（audio:<名前>）
@@ -145,8 +153,16 @@ private:
         std::string uiElement;  // ui: の要素の名前
         double lastApplied = 0.0;  // joint target: 前回渡した値（同じなら渡さない）
         bool applied = false;
+        // param: / var: の値の置き場（params_ / vars_ の要素）を引いた先と、引いたときの
+        // 表の世代（paramsEpoch_ / varsEpoch_）。世代が食い違う覚えは使わずに名前で引き直す
+        // （表を空にすると要素が消えるため。要素を足すだけなら置き場は動かない）。
+        mutable double* slot = nullptr;
+        mutable std::uint64_t slotEpoch = 0;
     };
     struct Runtime {
+        // ノードの値の公開待ち（最後の評価の時刻。パスの終わりに publishProbe が出す）。
+        bool probeDirty = false;
+        double probeTime = 0.0;
         wizengine::editor::ControllerDesc desc;
         std::string signature;
         std::shared_ptr<wizengine::formula::FormulaProgram> program;
@@ -154,6 +170,7 @@ private:
         std::vector<std::string> inNames, outNames;
         std::vector<Binding> ins, outs;
         std::vector<double> inVals, outVals;
+        std::vector<double> outScratch;  // 評価の出力の下書き（評価ごとに確保しない）
         std::vector<std::string> errors, warnings;
         double sinceRun = 0.0;  // 前回の評価からの経過 (s)
         bool ran = false;
@@ -173,6 +190,24 @@ private:
     double readSensor(Scene& scene, const Binding& b);
     void applyOutputs(Scene& scene, Runtime& rt, double dt);
     wizengine::control::BodyState bodyState(Scene& scene, int object);
+    // センサ用: 同じ物の bodyState を、1 つの制御器のセンサを読む間は 1 回だけ取る。
+    wizengine::control::BodyState sensorBodyState(Scene& scene, int object);
+    std::vector<std::pair<int, wizengine::control::BodyState>> sensorBodies_;
+    // applyOutputs の下書き（番号の昇順の表。入れ物だけ使い回し、中身は呼ぶたびに空から）。
+    struct OutLoad {
+        wizengine::control::Vec3 force, torque;
+    };
+    struct OutVelWrite {
+        bool has[6] = {false, false, false, false, false, false};
+        double v[6] = {0, 0, 0, 0, 0, 0};
+    };
+    struct OutDrive {
+        int mask = 0;
+        wizengine::vehicle::VehicleInput in;
+    };
+    std::vector<std::pair<int, OutLoad>> outLoads_;
+    std::vector<std::pair<int, OutVelWrite>> outVelWrites_;
+    std::vector<std::pair<int, OutDrive>> outDrives_;
     void publishStatus();
     void rebuildTransmissions(Scene& scene);
     bool transmissionsStale(Scene& scene) const;
@@ -245,6 +280,10 @@ private:
     std::map<std::string, double> params_;
     std::map<std::string, double> paramWrites_;  // このステップに式が書いた param:
     std::map<std::string, double> vars_;         // 変数（var:<名前>）の表
+    // params_ / vars_ を空にするたびに進める（Binding::slot の覚えを無効にする）。
+    // **どちらかを clear / 代入する所を足したら、必ず対の世代も進める**。
+    std::uint64_t paramsEpoch_ = 1;
+    std::uint64_t varsEpoch_ = 1;
     // 検証（assert:<ラベル> / check:<ラベル>）の記録。開始・Reset で空。
     struct AssertRecord {
         bool stops = false;       // assert（一時停止する）
@@ -259,6 +298,7 @@ private:
     bool assertFailed_ = false;  // このステップで検証が偽になった（状態をすぐ公開する）
     // キーを押した回数（key:<名前>）。開始・Reset で空 = 0 から数え直す。
     std::map<std::string, double> keys_;
+    std::set<std::string> heldKeys_;  // key:<名前>.down（このステップで押しているキー）
     // UI のボタンを押した回数（ui:<Canvas>:<ボタン>.clicks。Canvas の番号と要素の名前で引く）。
     std::map<std::pair<int, std::string>, double> uiClicks_;
     // 線分（ray:<名前>）: 書いた始点・向き・長さと、このステップに当てた結果の写し
@@ -295,6 +335,9 @@ private:
     // 終わりに Scene::setAirOverride へまとめて渡す（毎ステップ作り直す = 書く制御器が
     // 無くなれば文書の値へ戻る）。
     bool airFetched_ = false;
+    // contact:<a>:<b>.touching が読む直前の物理ステップの接触の組（physId、ステップごとに 1 度だけ取る）
+    bool contactPairsFetched_ = false;
+    std::vector<std::pair<std::size_t, std::size_t>> contactPairs_;
     wizengine::fluid::AirState airState_;
     wizengine::fluid::AirOverride airWrites_;
     // このステップに書いた重力場（cx cy cz strength、NaN = 書いていない）。

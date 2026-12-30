@@ -270,10 +270,35 @@ xml::Element visualElement(const RenderDesc& r) {
     return v;
 }
 
+// 画面に重ねる目印（<marks>）。既定値と違う項目だけを書く。
+xml::Element marksElement(const ViewMarks& m) {
+    const ViewMarks d;
+    xml::Element e("marks");
+    if (m.grid != d.grid) e.setBool("grid", m.grid);
+    if (m.gridStep != d.gridStep) e.setNumber("gridStep", m.gridStep, 4);
+    if (m.icons != d.icons) e.setBool("icons", m.icons);
+    if (m.jointLines != d.jointLines) e.setBool("jointLines", m.jointLines);
+    if (m.centers != d.centers) e.setBool("centers", m.centers);
+    if (m.contacts != d.contacts) e.setBool("contacts", m.contacts);
+    if (m.colliders != d.colliders) e.setBool("colliders", m.colliders);
+    return e;
+}
+
+ViewMarks marksFromXml(const xml::Element& e, ViewMarks m) {
+    m.grid = e.boolean("grid", m.grid);
+    m.gridStep = e.number("gridStep", m.gridStep);
+    m.icons = e.boolean("icons", m.icons);
+    m.jointLines = e.boolean("jointLines", m.jointLines);
+    m.centers = e.boolean("centers", m.centers);
+    m.contacts = e.boolean("contacts", m.contacts);
+    m.colliders = e.boolean("colliders", m.colliders);
+    return clampMarks(m);
+}
+
 RenderDesc visualFromXml(const xml::Element& e, const RenderDesc& base,
                          Warn& warn) {
     RenderDesc r = base;
-    warnUnknownChildren(e, {"quality", "postprocess", "exposure", "grading"},
+    warnUnknownChildren(e, {"quality", "postprocess", "exposure", "grading", "marks"},
                         "<visual>", warn);
     if (const xml::Element* q = e.first("quality")) {
         r.shadowMap = q->integer("shadowMap", r.shadowMap);
@@ -677,6 +702,20 @@ void appendBodyChildren(xml::Element& body, const BodyDesc& b) {
         soft.setNumber("shear", b.soft.shear);
         soft.setNumber("bend", b.soft.bend);
         soft.setInt("iterations", b.soft.iterations);
+        if (b.soft.isTetra()) {
+            soft.set("type", "tetra");
+            soft.setNumbers("vertices", b.soft.tetVertices.data(), b.soft.tetVertices.size());
+            std::string ts;
+            for (std::size_t i = 0; i < b.soft.tets.size(); ++i) {
+                if (i) ts += ' ';
+                ts += std::to_string(b.soft.tets[i]);
+            }
+            soft.set("tets", std::move(ts));
+            soft.setNumber("young", b.soft.young);
+            soft.setNumber("poisson", b.soft.poisson);
+            soft.setNumber("density", b.soft.density);
+            if (b.soft.dampingTime >= 0.0) soft.setNumber("dampingtime", b.soft.dampingTime);
+        }
         body.append(std::move(soft));
     }
 }
@@ -688,8 +727,17 @@ xml::Element bodyElement(const BodyDesc& b) {
     setVec3(body, "euler", b.rotation);
     body.setBool("fixed", b.fixed);
     if (b.kinematic) body.setBool("kinematic", true);
+    if (!b.release.empty()) body.set("release", b.release);
     if (!b.enabled) body.setBool("enabled", false);
     if (!b.grabbable) body.setBool("grabbable", false);
+    const auto& st = b.strength;
+    if (st.valid()) {
+        body.set("grade", st.grade);
+        body.set("stressLoad", st.load);
+        body.setNumber("yieldMPa", st.yieldMPa, 15);
+        body.setNumber("areaMM2", st.areaMM2, 15);
+        body.setNumber("modulusMM3", st.modulusMM3, 15);
+    }
 
     // geom の無いボディ（プレハブの部品だけ）: MJCF と同じく <geom> を書かず、
     // 質量だけ body に付ける。
@@ -735,8 +783,24 @@ BodyDesc bodyFromXml(const xml::Element& e,
     b.rotation = getVec3(e, "euler", b.rotation);
     b.fixed = e.boolean("fixed", b.fixed);
     b.kinematic = e.boolean("kinematic", b.kinematic);
+    // 触れたら動かす（約束 v43）: release="<名前>:<名前>"（ジョイントの release と同じ書式）
+    if (e.has("release")) {
+        const std::string r = e.attr("release");
+        const auto c = r.find(':');
+        if (c == std::string::npos || c == 0 || c + 1 >= r.size() || r.find(':', c + 1) != std::string::npos)
+            warn("body " + b.name + " release=\"" + r + "\" needs <name>:<name> - ignored");
+        else
+            b.release = r;
+    }
     b.enabled = e.boolean("enabled", b.enabled);
     b.grabbable = e.boolean("grabbable", b.grabbable);
+    if (e.has("grade") || e.has("stressLoad") || e.has("yieldMPa") ||
+        e.has("areaMM2") || e.has("modulusMM3")) {
+        StrengthDesc st{e.attr("grade"), e.attr("stressLoad"), e.number("yieldMPa", 0),
+                        e.number("areaMM2", 0), e.number("modulusMM3", 0)};
+        if (st.valid()) b.strength = st;
+        else warn("Invalid strength settings on body " + b.name + "; evaluation disabled");
+    }
 
     // 構造の検査。MJCF の入れ子 <body> は親からの相対姿勢なので、姿勢を
     // 合成せずに取り込むと物が別の場所に出る - 黙って捨てず、必ず伝える。
@@ -868,6 +932,27 @@ BodyDesc bodyFromXml(const xml::Element& e,
                 b.soft.shear = c.number("shear", b.soft.shear);
                 b.soft.bend = c.number("bend", b.soft.bend);
                 b.soft.iterations = c.integer("iterations", b.soft.iterations);
+                // 四面体（v46）: vertices = 3 個で 1 点（ボディのローカル）、tets = 4 個で 1 つの頂点番号。
+                if (c.attr("type") == "tetra") {
+                    std::istringstream vs(c.attr("vertices"));
+                    for (double x; vs >> x;) b.soft.tetVertices.push_back(x);
+                    std::istringstream ts(c.attr("tets"));
+                    for (int k; ts >> k;) b.soft.tets.push_back(k);
+                    b.soft.young = c.number("young", b.soft.young);
+                    b.soft.poisson = c.number("poisson", b.soft.poisson);
+                    b.soft.density = c.number("density", b.soft.density);
+                    b.soft.dampingTime = c.number("dampingtime", b.soft.dampingTime);
+                    const std::size_t want = b.soft.tets.size() / 4;
+                    if (b.soft.tets.empty() || b.soft.tetVertices.size() < 12) {
+                        warn("<body name=\"" + label +
+                             "\">: <soft type=\"tetra\"> needs vertices and tets - lattice is used");
+                        b.soft.tets.clear();
+                        b.soft.tetVertices.clear();
+                    } else if (clampSoft(b.soft).tets.size() / 4 != want) {
+                        warn("<body name=\"" + label +
+                             "\">: <soft type=\"tetra\"> has tets with bad vertex numbers - dropped");
+                    }
+                }
                 const SoftDesc clamped = clampSoft(b.soft);
                 if (clamped.resolution != b.soft.resolution) {
                     warn("<body name=\"" + label + "\">: <soft res=\"" +
@@ -1173,6 +1258,10 @@ xml::Element jointElement(const JointDesc& j,
         if (j.motorMaxForce >= 0.0) e.setNumber("maxforce", j.motorMaxForce);
         if (j.motorCompliance >= 0.0) e.setNumber("motorcompliance", j.motorCompliance);
     }
+    if (j.solve >= 1 && j.solve <= 3) {
+        static const char* const kSolveNames[] = {"", "direct", "iterative", "both"};
+        e.set("solve", kSolveNames[j.solve]);
+    }
     if (j.stiffness != 0.0) e.setNumber("stiffness", j.stiffness);
     if (j.damping != 0.0) e.setNumber("damping", j.damping);
     if (j.kind == JointKind::Bushing) {
@@ -1182,6 +1271,8 @@ xml::Element jointElement(const JointDesc& j,
     if (j.breakForce != 0.0) e.setNumber("breakforce", j.breakForce);
     if (j.breakLateral) e.set("breakmode", "lateral");
     if (!j.enabled) e.setBool("enabled", false);
+    if (j.capture) e.setBool("capture", true);
+    if (!j.release.empty()) e.set("release", j.release);
     if (j.linCompliance >= 0.0 || j.rotCompliance >= 0.0) {
         const double c[2] = {j.linCompliance, j.rotCompliance};
         e.setNumbers("compliance", c, 2);  // 片方だけ負（= 既定）もそのまま書く
@@ -1345,6 +1436,15 @@ JointDesc jointFromXml(const xml::Element& e,
         warn(label + " motorcompliance= only applies to motor=\"speed\" / \"position\" - ignored");
         j.motorCompliance = -1.0;
     }
+    // ジョイントの解き方の希望（外部の物理プラグインへ渡す。組み込みの物理は使わない）
+    if (e.has("solve")) {
+        const std::string s = e.attr("solve");
+        if (s == "direct") j.solve = 1;
+        else if (s == "iterative") j.solve = 2;
+        else if (s == "both") j.solve = 3;
+        else if (s == "default" || s.empty()) j.solve = 0;
+        else warn(label + " solve=\"" + s + "\" is not direct / iterative / both - ignored");
+    }
     j.stiffness = e.number("stiffness", j.stiffness);
     j.damping = e.number("damping", j.damping);
     j.rotStiffness = e.number("rotstiffness", j.rotStiffness);
@@ -1355,6 +1455,17 @@ JointDesc jointFromXml(const xml::Element& e,
     }
     j.breakForce = e.number("breakforce", j.breakForce);
     j.enabled = e.boolean("enabled", j.enabled);
+    // 戻したときに今の姿勢でつなぎ直す（約束 v44）: capture="true"
+    j.capture = e.boolean("capture", j.capture);
+    // 触れたら外す（約束 v42）: release="<名前>:<名前>"
+    if (e.has("release")) {
+        const std::string r = e.attr("release");
+        const auto c = r.find(':');
+        if (c == std::string::npos || c == 0 || c + 1 >= r.size() || r.find(':', c + 1) != std::string::npos)
+            warn(label + " release=\"" + r + "\" needs <name>:<name> - ignored");
+        else
+            j.release = r;
+    }
     // 曲線に沿うジョイント: points="x y z x y z ..."（ワールド座標、2 点以上）・tension・twist。
     // 縄（rope）も points を使い、via="world body1 body2 .." で点ごとの持ち主を書く。
     if (j.kind == JointKind::Rope) {
@@ -1967,6 +2078,7 @@ xml::Element nodeElement(const NodeDesc& n) {
     if (nodeIsAudio(n.kind) && !n.element.empty()) e.set("source", n.element);
     // メッセージのトリガー: 受ける名前（空 = どの名前でも）。
     if (nodeIsMessage(n.kind) && !n.element.empty()) e.set("message", n.element);
+    if (n.kind == NodeKind::RunCommand && !n.element.empty()) e.set("command", n.element);
     // シーンの切り替え: 切り替え先の名前（空 = 今のシーンを読み直す）とフェード。フェードの
     // 欄は既定値（使わない・kSceneFadeSeconds・黒）なら書かない = フェードの無い切り替えは
     // 従来の文書のまま。秒数と色は使わないときも既定値でなければ書く（チェックを外して
@@ -2029,6 +2141,12 @@ NodeDesc nodeFromXml(const xml::Element& e, Warn& warn) {
         n.element = e.attr("source");
     } else if (nodeIsMessage(n.kind)) {
         n.element = e.attr("message");
+    } else if (n.kind == NodeKind::RunCommand) {
+        n.element = e.attr("command");
+        if (!n.element.empty() && !wizengine::isSafeName(n.element)) {
+            warn("<node type=\"runCommand\"> invalid command name - ignored");
+            n.element.clear();
+        }
     } else if (nodeIsScene(n.kind)) {
         n.element = e.attr("scene");
         // 名前はファイル名の決まり（英数字と _ -）。拡張子やフォルダを書いたら黙って別の
@@ -2313,6 +2431,550 @@ xml::Element eventAssetElement(const EventAssetDesc& a, bool withContents = fals
 // .terrain ファイルが持つので書かない（2 か所に書くと食い違う）。表面は
 // <ground> と同じく全属性を書く（手で値を変えるときに属性名を探さずに済む）。
 // guid は空なら書かない。
+// 1 次元のシャフト網（約束 v35）。<shafts> の子に <shaft name inertia w0>・<gear a b ratio>・
+// <planetary carrier sun ring k>（v38）・<clutch a b torque viscosity>（v39）・<jointlink shaft joint>・<electricmotor shaft voltage resistance inductance torqueconstant
+// emfconstant>・<engine shaft table torque throttle>（v36。<shaft> の damping も v36）。部品どうしは名前で引き、名前の確かめは開始時（Scene::buildShafts）にする。
+xml::Element shaftsElement(const ShaftsDesc& s) {
+    xml::Element e("shafts");
+    for (const auto& sh : s.shafts) {
+        xml::Element c("shaft");
+        c.set("name", sh.name);
+        if (sh.inertia > 0.0) c.setNumber("inertia", sh.inertia, 9);
+        if (sh.w0 != 0.0) c.setNumber("w0", sh.w0, 9);
+        if (sh.damping > 0.0) c.setNumber("damping", sh.damping, 9);
+        e.append(c);
+    }
+    for (const auto& g : s.gears) {
+        xml::Element c("gear");
+        if (!g.name.empty()) c.set("name", g.name);
+        c.set("a", g.a);
+        c.set("b", g.b);
+        c.setNumber("ratio", g.ratio, 9);
+        std::vector<double> rs;  // v40: ratios="時刻 比 ..."
+        for (std::size_t i = 0; i < g.ratioTime.size() && i < g.ratioValue.size(); ++i) {
+            rs.push_back(g.ratioTime[i]);
+            rs.push_back(g.ratioValue[i]);
+        }
+        if (!rs.empty()) c.setNumbers("ratios", rs.data(), rs.size());
+        e.append(c);
+    }
+    for (const auto& p : s.planetaries) {
+        xml::Element c("planetary");
+        c.set("carrier", p.carrier);
+        c.set("sun", p.sun);
+        c.set("ring", p.ring);
+        c.setNumber("k", p.k, 9);
+        e.append(c);
+    }
+    // クラッチ（v39）: torque= / viscosity= は「時刻 値 ...」の組。空なら書かない。
+    auto pairs = [](const std::vector<double>& t, const std::vector<double>& v) {
+        std::vector<double> out;
+        for (std::size_t i = 0; i < t.size() && i < v.size(); ++i) {
+            out.push_back(t[i]);
+            out.push_back(v[i]);
+        }
+        return out;
+    };
+    for (const auto& k : s.clutches) {
+        xml::Element c("clutch");
+        if (!k.name.empty()) c.set("name", k.name);
+        c.set("a", k.a);
+        if (!k.b.empty()) c.set("b", k.b);
+        const auto tq = pairs(k.torqueTime, k.torque);
+        if (!tq.empty()) c.setNumbers("torque", tq.data(), tq.size());
+        const auto vs = pairs(k.viscosityTime, k.viscosity);
+        if (!vs.empty()) c.setNumbers("viscosity", vs.data(), vs.size());
+        e.append(c);
+    }
+    for (const auto& k : s.torqueConverters) {
+        xml::Element c("torqueconverter");
+        c.set("pump", k.pump);
+        c.set("turbine", k.turbine);
+        const auto gf = pairs(k.geometryRatio, k.geometry);
+        if (!gf.empty()) c.setNumbers("geometry", gf.data(), gf.size());
+        const auto ef = pairs(k.efficiencyRatio, k.efficiency);
+        if (!ef.empty()) c.setNumbers("efficiency", ef.data(), ef.size());
+        c.setNumber("density", k.density);
+        c.setNumber("diameter", k.diameter);
+        e.append(c);
+    }
+    // 油圧の網（v48）。
+    if (s.tankPressure != 0.0) e.setNumber("tankpressure", s.tankPressure, 9);
+    for (const auto& n : s.hydraulicNodes) {
+        xml::Element c("hydraulicnode");
+        c.set("name", n.name);
+        c.setNumber("compliance", n.compliance, 9);
+        if (n.pressure != 0.0) c.setNumber("pressure", n.pressure, 9);
+        e.append(c);
+    }
+    for (const auto& p : s.pipes) {
+        xml::Element c("pipe");
+        c.set("name", p.name);
+        c.set("from", p.from);
+        c.set("to", p.to);
+        c.setNumber("length", p.length, 9);
+        c.setNumber("diameter", p.diameter, 9);
+        c.setNumber("density", p.density, 9);
+        c.setNumber("viscosity", p.viscosity, 9);
+        if (p.flow != 0.0) c.setNumber("flow", p.flow, 9);
+        if (p.maxFlow > 0.0) c.setNumber("maxflow", p.maxFlow, 9);  // v49
+        if (p.pumping) c.setBool("pumping", true);
+        e.append(c);
+    }
+    for (const auto& p : s.pumps) {
+        xml::Element c("pump");
+        if (!p.name.empty()) c.set("name", p.name);
+        c.set("shaft", p.shaft);
+        c.set("from", p.from);
+        c.set("to", p.to);
+        c.setNumber("displacement", p.displacement, 9);
+        e.append(c);
+    }
+    for (const auto& y : s.cylinders) {  // v49
+        xml::Element c("cylinder");
+        if (!y.name.empty()) c.set("name", y.name);
+        c.set("joint", y.joint);
+        c.set("in", y.in);
+        c.set("out", y.out);
+        c.setNumber("areain", y.areaIn, 9);
+        c.setNumber("areaout", y.areaOut, 9);
+        e.append(c);
+    }
+    for (const auto& v : s.reliefValves) {  // v49
+        xml::Element c("reliefvalve");
+        if (!v.name.empty()) c.set("name", v.name);
+        c.set("node", v.node);
+        if (v.to != "tank") c.set("to", v.to);
+        c.setNumber("cracking", v.cracking, 9);
+        c.setNumber("fullopen", v.fullOpen, 9);
+        c.setNumber("area", v.area, 9);
+        c.setNumber("drains", v.drains, 9);
+        c.setNumber("length", v.length, 9);
+        c.setNumber("density", v.density, 9);
+        c.setNumber("viscosity", v.viscosity, 9);
+        e.append(c);
+    }
+    for (const auto& v : s.spoolValves) {  // v50
+        xml::Element c("spoolvalve");
+        if (!v.name.empty()) c.set("name", v.name);
+        std::string ports;
+        for (const auto& p : v.ports) ports += (ports.empty() ? "" : " ") + p;
+        c.set("ports", ports);
+        for (const auto& st : v.stages) {
+            xml::Element g("stage");
+            g.setNumber("time", st.time, 9);
+            std::string links;
+            for (const auto& grp : st.links) {
+                if (!links.empty()) links += ", ";
+                for (std::size_t k = 0; k < grp.size(); ++k) links += (k ? " " : "") + grp[k];
+            }
+            g.set("links", links);
+            c.append(g);
+        }
+        e.append(c);
+    }
+    for (const auto& l : s.jointLinks) {
+        xml::Element c("jointlink");
+        c.set("shaft", l.shaft);
+        c.set("joint", l.joint);
+        e.append(c);
+    }
+    for (const auto& m : s.motors) {
+        xml::Element c("electricmotor");
+        c.set("shaft", m.shaft);
+        c.setNumber("voltage", m.voltage, 9);
+        c.setNumber("resistance", m.resistance, 9);
+        c.setNumber("inductance", m.inductance, 9);
+        c.setNumber("torqueconstant", m.torqueConstant, 9);
+        c.setNumber("emfconstant", m.emfConstant, 9);
+        e.append(c);
+    }
+    for (const auto& g : s.engines) {
+        xml::Element c("engine");
+        c.set("shaft", g.shaft);
+        if (!g.rpm.empty()) {
+            std::vector<double> v;
+            for (std::size_t i = 0; i < g.rpm.size() && i < g.torque.size(); ++i) {
+                v.push_back(g.rpm[i]);
+                v.push_back(g.torque[i]);
+            }
+            c.setNumbers("table", v.data(), v.size());
+        }
+        c.setNumber("torque", g.defaultTorque, 9);
+        c.setNumber("throttle", g.throttle, 9);
+        if (g.targetRpm > 0.0) {
+            c.setNumber("targetrpm", g.targetRpm, 9);
+            c.setNumber("pgain", g.pGain, 9);
+            c.setNumber("dgain", g.dGain, 9);
+            c.setNumber("igain", g.iGain, 9);
+            c.setNumber("irange", g.iRange, 9);
+        }
+        e.append(c);
+    }
+    for (const auto& g : s.combustionEngines) {  // v51
+        xml::Element c("combustionengine");
+        if (!g.name.empty()) c.set("name", g.name);
+        c.set("shaft", g.shaft);
+        c.setNumber("displacement", g.displacement, 9);
+        c.setNumber("maxtorque", g.maxTorque, 9);
+        c.setNumber("maxtorquerpm", g.maxTorqueRpm, 9);
+        c.setNumber("idlerpm", g.idleRpm, 9);
+        c.setNumber("maxrpm", g.maxRpm, 9);
+        const double cfr[3] = {g.cfr0, g.cfr1, g.cfr2};
+        c.setNumbers("friction", cfr, 3);
+        c.setNumber("airfuel", g.airFuel, 9);
+        c.setNumber("heatvalue", g.heatValue, 9);
+        c.setNumber("volumetric", g.volumetric, 9);
+        c.setNumber("volumetriccurve", g.volumetricCurve, 9);
+        c.setNumber("idleangle", g.idleAngle, 9);
+        c.setNumber("maxangle", g.maxAngle, 9);
+        c.setNumber("revolutions", g.revolutions, 9);
+        const auto th = pairs(g.throttleTime, g.throttle);
+        if (!th.empty()) c.setNumbers("throttle", th.data(), th.size());
+        e.append(c);
+    }
+    return e;
+}
+
+ShaftsDesc shaftsFromXml(const xml::Element& e, Warn& warn) {
+    ShaftsDesc s;
+    warnUnknownChildren(e, {"shaft", "gear", "planetary", "clutch", "torqueconverter", "jointlink", "electricmotor", "combustionengine",
+                         "engine", "hydraulicnode", "pipe", "pump", "cylinder", "reliefvalve", "spoolvalve"},
+                        "<shafts>",
+                        warn);
+    s.tankPressure = e.number("tankpressure", 0.0);  // v48
+    for (const auto& c : e.children()) {
+        if (c.name() == "hydraulicnode") {
+            ShaftsDesc::HydraulicNode n;
+            n.name = c.attr("name");
+            n.compliance = c.number("compliance", 1.0e-10);
+            n.pressure = c.number("pressure", 0.0);
+            if (n.name.empty() || n.name == "tank" || !(n.compliance > 0.0)) {
+                warn("<shafts><hydraulicnode> needs name= (not \"tank\") and compliance > 0 - ignored");
+                continue;
+            }
+            s.hydraulicNodes.push_back(n);
+            continue;
+        }
+        if (c.name() == "pipe") {
+            ShaftsDesc::Pipe p;
+            p.name = c.attr("name");
+            p.from = c.attr("from");
+            p.to = c.attr("to");
+            p.length = c.number("length", 1.0);
+            p.diameter = c.number("diameter", 0.01);
+            p.density = c.number("density", 800.0);
+            p.viscosity = c.number("viscosity", 1.0e-5);
+            p.flow = c.number("flow", 0.0);
+            p.maxFlow = c.number("maxflow", 0.0);  // v49
+            p.pumping = c.boolean("pumping", false);
+            if (p.pumping && !(p.maxFlow > 0.0)) {
+                warn("<shafts><pipe pumping> needs maxflow > 0 - pumping ignored");
+                p.pumping = false;
+            }
+            if (p.name.empty() || p.from.empty() || p.to.empty() || p.from == p.to || !(p.length > 0.0) ||
+                !(p.diameter > 0.0) || !(p.density > 0.0) || p.viscosity < 0.0) {
+                warn("<shafts><pipe> needs name=, from= / to= (different nodes or \"tank\"), length > 0, "
+                     "diameter > 0, density > 0 and viscosity >= 0 - ignored");
+                continue;
+            }
+            s.pipes.push_back(p);
+            continue;
+        }
+        if (c.name() == "pump") {
+            ShaftsDesc::Pump p;
+            p.name = c.attr("name");
+            p.shaft = c.attr("shaft");
+            p.from = c.attr("from");
+            p.to = c.attr("to");
+            if (p.from.empty()) p.from = "tank";
+            p.displacement = c.number("displacement", 0.0);
+            if (p.shaft.empty() || p.to.empty() || p.from == p.to || !(p.displacement > 0.0)) {
+                warn("<shafts><pump> needs shaft=, to= (from= defaults to \"tank\", different from to=) and "
+                     "displacement > 0 - ignored");
+                continue;
+            }
+            s.pumps.push_back(p);
+            continue;
+        }
+        if (c.name() == "cylinder") {  // v49
+            ShaftsDesc::Cylinder y;
+            y.name = c.attr("name");
+            y.joint = c.attr("joint");
+            y.in = c.attr("in");
+            y.out = c.attr("out");
+            y.areaIn = c.number("areain", 0.0);
+            y.areaOut = c.number("areaout", 0.0);
+            if (y.joint.empty() || y.in.empty() || y.out.empty() || y.in == y.out || !(y.areaIn > 0.0) ||
+                !(y.areaOut > 0.0)) {
+                warn("<shafts><cylinder> needs joint=, in= / out= (different nodes or \"tank\"), areain > 0 and "
+                     "areaout > 0 - ignored");
+                continue;
+            }
+            s.cylinders.push_back(y);
+            continue;
+        }
+        if (c.name() == "reliefvalve") {  // v49
+            ShaftsDesc::ReliefValve v;
+            v.name = c.attr("name");
+            v.node = c.attr("node");
+            v.to = c.attr("to");
+            if (v.to.empty()) v.to = "tank";
+            v.cracking = c.number("cracking", 0.0);
+            v.fullOpen = c.number("fullopen", v.cracking);
+            v.area = c.number("area", 0.0);
+            v.drains = int(c.number("drains", 6.0));
+            v.length = c.number("length", 0.1);
+            v.density = c.number("density", 800.0);
+            v.viscosity = c.number("viscosity", 1.0e-5);
+            if (v.node.empty() || v.node == v.to || v.drains < 1 || !(v.area > 0.0) || !(v.length > 0.0) ||
+                !(v.density > 0.0) || v.viscosity < 0.0 || (v.drains > 1 && !(v.fullOpen > v.cracking))) {
+                warn("<shafts><reliefvalve> needs node= (different from to=), area > 0, drains >= 1, "
+                     "fullopen > cracking (when drains > 1), length > 0, density > 0 and viscosity >= 0 - ignored");
+                continue;
+            }
+            s.reliefValves.push_back(v);
+            continue;
+        }
+        if (c.name() == "spoolvalve") {  // v50
+            ShaftsDesc::SpoolValve v;
+            v.name = c.attr("name");
+            {
+                std::istringstream in(c.attr("ports"));
+                std::string w;
+                while (in >> w) v.ports.push_back(w);
+            }
+            std::set<std::string> portSet(v.ports.begin(), v.ports.end());
+            bool bad = v.ports.empty() || portSet.size() != v.ports.size() || portSet.count("tank") > 0;
+            warnUnknownChildren(c, {"stage"}, "<spoolvalve>", warn);
+            for (const auto& g : c.children()) {
+                if (g.name() != "stage") continue;
+                ShaftsDesc::SpoolValve::Stage st;
+                st.time = g.number("time", 0.0);
+                if (!v.stages.empty() && !(st.time > v.stages.back().time)) bad = true;
+                std::set<std::string> used;
+                std::stringstream all(g.attr("links"));
+                std::string part;
+                while (std::getline(all, part, ',')) {
+                    std::istringstream in(part);
+                    std::vector<std::string> grp;
+                    std::string w;
+                    while (in >> w) {
+                        if (!portSet.count(w) || !used.insert(w).second) bad = true;
+                        grp.push_back(w);
+                    }
+                    if (!grp.empty()) st.links.push_back(grp);
+                }
+                v.stages.push_back(st);
+            }
+            if (bad || v.stages.empty()) {
+                warn("<shafts><spoolvalve> needs distinct ports= (nodes, not tank) and <stage time links> with "
+                     "increasing time and links of listed ports, each port at most once per stage - ignored");
+                continue;
+            }
+            s.spoolValves.push_back(v);
+            continue;
+        }
+        if (c.name() == "shaft") {
+            ShaftsDesc::Shaft sh;
+            sh.name = c.attr("name");
+            if (sh.name.empty()) {
+                warn("<shafts><shaft> needs name= - ignored");
+                continue;
+            }
+            sh.inertia = c.number("inertia", 0.0);
+            if (!(sh.inertia > 0.0)) sh.inertia = 0.0;
+            sh.w0 = c.number("w0", 0.0);
+            sh.damping = c.number("damping", 0.0);
+            if (!(sh.damping > 0.0)) sh.damping = 0.0;
+            s.shafts.push_back(sh);
+        } else if (c.name() == "gear") {
+            ShaftsDesc::Gear g;
+            g.name = c.attr("name");
+            g.a = c.attr("a");
+            g.b = c.attr("b");
+            g.ratio = c.number("ratio", 1.0);
+            // v40: ratios="時刻 比 時刻 比 ..."（時刻は増える順、比は 0 以外）。
+            bool goodRatios = true;
+            {
+                std::vector<double> buf(2 * 1024, 0.0);
+                const std::size_t got = c.numbers("ratios", buf.data(), buf.size());
+                if (got % 2 != 0) goodRatios = false;
+                for (std::size_t i = 0; i + 1 < got; i += 2) {
+                    if ((!g.ratioTime.empty() && !(buf[i] > g.ratioTime.back())) || buf[i + 1] == 0.0)
+                        goodRatios = false;
+                    g.ratioTime.push_back(buf[i]);
+                    g.ratioValue.push_back(buf[i + 1]);
+                }
+            }
+            if (g.a.empty() || g.b.empty() || g.ratio == 0.0 || !goodRatios) {
+                warn("<shafts><gear> needs a=, b=, a nonzero ratio= and ratios= as increasing time / "
+                     "nonzero ratio pairs - ignored");
+                continue;
+            }
+            s.gears.push_back(g);
+        } else if (c.name() == "planetary") {
+            ShaftsDesc::Planetary p;
+            p.carrier = c.attr("carrier");
+            p.sun = c.attr("sun");
+            p.ring = c.attr("ring");
+            p.k = c.number("k", 1.0);
+            if (p.carrier.empty() || p.sun.empty() || p.ring.empty() || !(p.k > 0.0)) {
+                warn("<shafts><planetary> needs carrier=, sun=, ring= and k > 0 - ignored");
+                continue;
+            }
+            s.planetaries.push_back(p);
+        } else if (c.name() == "clutch") {
+            // v39: torque= / viscosity= は「時刻 値 時刻 値 ...」（時刻は増える順、値は 0 以上）。
+            ShaftsDesc::Clutch k;
+            k.name = c.attr("name");
+            k.a = c.attr("a");
+            k.b = c.attr("b");
+            bool good = !k.a.empty() && k.a != k.b;
+            auto readPairs = [&](const char* name, std::vector<double>& t, std::vector<double>& v) {
+                std::vector<double> buf(2 * 1024, 0.0);
+                const std::size_t got = c.numbers(name, buf.data(), buf.size());
+                if (got % 2 != 0) good = false;
+                for (std::size_t i = 0; i + 1 < got; i += 2) {
+                    if ((!t.empty() && !(buf[i] > t.back())) || buf[i + 1] < 0.0) good = false;
+                    t.push_back(buf[i]);
+                    v.push_back(buf[i + 1]);
+                }
+            };
+            readPairs("torque", k.torqueTime, k.torque);
+            readPairs("viscosity", k.viscosityTime, k.viscosity);
+            if (!good) {
+                warn("<shafts><clutch> needs a= (and b= other than a, empty = brake) and torque= / "
+                     "viscosity= as increasing time / non-negative value pairs - ignored");
+                continue;
+            }
+            s.clutches.push_back(k);
+        } else if (c.name() == "torqueconverter") {
+            // v47: geometry= / efficiency= は「速度比 値 速度比 値 ...」（速度比は増える順、2 組以上）。
+            ShaftsDesc::TorqueConverter k;
+            k.pump = c.attr("pump");
+            k.turbine = c.attr("turbine");
+            k.density = c.number("density", 890.0);
+            k.diameter = c.number("diameter", 0.0);
+            bool good = !k.pump.empty() && !k.turbine.empty() && k.pump != k.turbine && k.density > 0.0 &&
+                        k.diameter > 0.0;
+            auto readTable = [&](const char* name, std::vector<double>& x, std::vector<double>& v) {
+                std::vector<double> buf(2 * 1024, 0.0);
+                const std::size_t got = c.numbers(name, buf.data(), buf.size());
+                if (got % 2 != 0 || got < 4) good = false;
+                for (std::size_t i = 0; i + 1 < got; i += 2) {
+                    if (!x.empty() && !(buf[i] > x.back())) good = false;
+                    x.push_back(buf[i]);
+                    v.push_back(buf[i + 1]);
+                }
+            };
+            readTable("geometry", k.geometryRatio, k.geometry);
+            readTable("efficiency", k.efficiencyRatio, k.efficiency);
+            if (!good) {
+                warn("<shafts><torqueconverter> needs pump=, turbine= (different shafts), diameter > 0, density > 0 "
+                     "and geometry= / efficiency= as 2 or more increasing speed ratio / value pairs - ignored");
+                continue;
+            }
+            s.torqueConverters.push_back(k);
+        } else if (c.name() == "jointlink") {
+            ShaftsDesc::JointLink l;
+            l.shaft = c.attr("shaft");
+            l.joint = c.attr("joint");
+            if (l.shaft.empty() || l.joint.empty()) {
+                warn("<shafts><jointlink> needs shaft= and joint= - ignored");
+                continue;
+            }
+            s.jointLinks.push_back(l);
+        } else if (c.name() == "electricmotor") {
+            ShaftsDesc::ElectricMotor m;
+            m.shaft = c.attr("shaft");
+            m.voltage = c.number("voltage", 0.0);
+            m.resistance = c.number("resistance", 1.0);
+            m.inductance = c.number("inductance", 0.0);
+            m.torqueConstant = c.number("torqueconstant", 1.0);
+            m.emfConstant = c.number("emfconstant", 1.0);
+            if (m.shaft.empty() || !(m.resistance > 0.0) || m.inductance < 0.0) {
+                warn("<shafts><electricmotor> needs shaft=, resistance > 0 and inductance >= 0 - "
+                     "ignored");
+                continue;
+            }
+            s.motors.push_back(m);
+        } else if (c.name() == "engine") {
+            // table="rpm トルク rpm トルク ..."（rpm は増える順）。表が無ければ torque= の一定。
+            ShaftsDesc::Engine g;
+            g.shaft = c.attr("shaft");
+            std::vector<double> v(2 * 256, 0.0);
+            const std::size_t got = c.numbers("table", v.data(), v.size());
+            bool sorted = true;
+            for (std::size_t i = 0; i + 1 < got; i += 2) {
+                if (!g.rpm.empty() && !(v[i] > g.rpm.back())) sorted = false;
+                g.rpm.push_back(v[i]);
+                g.torque.push_back(v[i + 1]);
+            }
+            g.defaultTorque = c.number("torque", 0.0);
+            g.throttle = c.number("throttle", 1.0);
+            g.targetRpm = c.number("targetrpm", 0.0);  // v37: > 0 で回転数の制御器
+            g.pGain = c.number("pgain", 0.0);
+            g.dGain = c.number("dgain", 0.0);
+            g.iGain = c.number("igain", 0.0);
+            g.iRange = c.number("irange", 0.0);
+            if (g.shaft.empty() || got % 2 != 0 || !sorted) {
+                warn("<shafts><engine> needs shaft= and table= as increasing rpm / torque pairs - "
+                     "ignored");
+                continue;
+            }
+            s.engines.push_back(g);
+        } else if (c.name() == "combustionengine") {
+            // v51: friction="cfr0 cfr1 cfr2"（bar）、throttle="時刻 値 時刻 値 ..."（時刻は増える順、値は 0〜1）。
+            ShaftsDesc::CombustionEngine g;
+            g.name = c.attr("name");
+            g.shaft = c.attr("shaft");
+            g.displacement = c.number("displacement", 0.0);
+            g.maxTorque = c.number("maxtorque", 0.0);
+            g.maxTorqueRpm = c.number("maxtorquerpm", 0.0);
+            g.idleRpm = c.number("idlerpm", 0.0);
+            g.maxRpm = c.number("maxrpm", 0.0);
+            double cfr[3] = {g.cfr0, g.cfr1, g.cfr2};
+            const std::size_t nf = c.numbers("friction", cfr, 3);
+            if (nf == 3) {
+                g.cfr0 = cfr[0];
+                g.cfr1 = cfr[1];
+                g.cfr2 = cfr[2];
+            }
+            g.airFuel = c.number("airfuel", g.airFuel);
+            g.heatValue = c.number("heatvalue", g.heatValue);
+            g.volumetric = c.number("volumetric", g.volumetric);
+            g.volumetricCurve = c.number("volumetriccurve", g.volumetricCurve);
+            g.idleAngle = c.number("idleangle", g.idleAngle);
+            g.maxAngle = c.number("maxangle", g.maxAngle);
+            g.revolutions = c.number("revolutions", g.revolutions);
+            bool good = !g.shaft.empty() && g.displacement > 0.0 && g.maxTorque > 0.0 && g.maxTorqueRpm > 0.0 &&
+                        g.idleRpm > 0.0 && g.idleRpm < g.maxTorqueRpm && g.maxRpm >= 0.0 &&
+                        (nf == 0 || nf == 3) && g.airFuel > 0.0 && g.heatValue > 0.0 && g.volumetric > 0.0 &&
+                        g.volumetricCurve >= 0.0 && g.idleAngle >= 0.0 && g.maxAngle > g.idleAngle &&
+                        g.maxAngle <= 90.0 && g.revolutions > 0.0;
+            std::vector<double> buf(2 * 1024, 0.0);
+            const std::size_t got = c.numbers("throttle", buf.data(), buf.size());
+            if (got % 2 != 0) good = false;
+            for (std::size_t i = 0; i + 1 < got; i += 2) {
+                if ((!g.throttleTime.empty() && !(buf[i] > g.throttleTime.back())) || buf[i + 1] < 0.0 ||
+                    buf[i + 1] > 1.0)
+                    good = false;
+                g.throttleTime.push_back(buf[i]);
+                g.throttle.push_back(buf[i + 1]);
+            }
+            if (!good) {
+                warn("<shafts><combustionengine> needs shaft=, displacement > 0, maxtorque > 0, "
+                     "0 < idlerpm < maxtorquerpm, idleangle < maxangle <= 90, friction= as 3 numbers and "
+                     "throttle= as increasing time / 0..1 pairs - ignored");
+                continue;
+            }
+            s.combustionEngines.push_back(g);
+        }
+    }
+    return s;
+}
+
 xml::Element terrainElement(const TerrainDesc& t) {
     xml::Element e("terrain");
     e.set("data", t.data);
@@ -2322,6 +2984,22 @@ xml::Element terrainElement(const TerrainDesc& t) {
     setColor(e, "rgba", t.color);
     e.setNumber("roughness", t.roughness, 4);
     e.setNumber("metallic", t.metallic, 4);
+    if (t.deform) {
+        e.setBool("deform", true);
+        if (t.depth > 0.0) e.setNumber("depth", t.depth, 6);
+        if (!t.soil.empty()) e.set("soil", t.soil);
+        for (const auto& d : t.diggers) {
+            xml::Element c("digger");
+            c.set("body", d.body);
+            const double cut[6] = {d.cutA.x, d.cutA.y, d.cutA.z, d.cutB.x, d.cutB.y, d.cutB.z};
+            const double top[6] = {d.topA.x, d.topA.y, d.topA.z, d.topB.x, d.topB.y, d.topB.z};
+            c.setNumbers("cut", cut, 6);
+            c.setNumbers("top", top, 6);
+            if (!isZero(d.direction)) setVec3(c, "dir", d.direction);
+            if (!d.options.empty()) c.set("options", d.options);
+            e.append(c);
+        }
+    }
     return e;
 }
 
@@ -2412,6 +3090,32 @@ TerrainDesc terrainFromXml(const xml::Element& e, TerrainLegacyDesc& legacy,
     t.color = getColor(e, "rgba", t.color);
     t.roughness = e.number("roughness", t.roughness);
     t.metallic = e.number("metallic", t.metallic);
+    // 掘れる地面（約束 v34）: deform="true" depth="m" soil="名前" と子の
+    // <digger body="名前" cut="x y z x y z" top="x y z x y z" dir="x y z"/>（ボディの座標）。
+    t.deform = e.boolean("deform", false);
+    t.depth = e.number("depth", 0.0);
+    if (!(t.depth > 0.0)) t.depth = 0.0;
+    t.soil = e.attr("soil");
+    for (const auto& c : e.children()) {
+        if (c.name() != "digger") continue;
+        TerrainDesc::Digger d;
+        d.body = c.attr("body");
+        double cut[6] = {0}, top[6] = {0};
+        if (d.body.empty() || c.numbers("cut", cut, 6) != 6 || c.numbers("top", top, 6) != 6) {
+            warn("<terrain><digger> needs body=, cut=\"6 numbers\" and top=\"6 numbers\" - ignored");
+            continue;
+        }
+        d.cutA = Vec3d{cut[0], cut[1], cut[2]};
+        d.cutB = Vec3d{cut[3], cut[4], cut[5]};
+        d.topA = Vec3d{top[0], top[1], top[2]};
+        d.topB = Vec3d{top[3], top[4], top[5]};
+        d.direction = getVec3(c, "dir", Vec3d{0.0, 0.0, 0.0});
+        d.options = c.attr("options");
+        t.diggers.push_back(d);
+    }
+    if (!t.deform && !t.diggers.empty()) {
+        warn("<terrain> has <digger> but not deform=\"true\" - the diggers are ignored");
+    }
     return clampTerrain(t);
 }
 
@@ -2425,7 +3129,12 @@ xml::Element toXml(const SceneDocument& doc) {
     // 描画品質。MJCF と同じく <option> の次（「どう解くか」の次に
     // 「どう見せるか」）。節を持たない文書は既定値で開くので、書くのは
     // hasVisual のときだけ。
-    if (doc.hasVisual) root.append(visualElement(doc.render));
+    if (doc.hasVisual) {
+        xml::Element v = visualElement(doc.render);
+        xml::Element marks = marksElement(doc.marks);
+        if (!marks.attributes().empty()) v.append(std::move(marks));
+        root.append(std::move(v));
+    }
 
     // <asset>: メッシュ（glTF）とイベントアセット（ノードの中身）。どちらも
     // 「名前で参照される素材」なので MJCF と同じくこの節にまとめる。
@@ -2507,6 +3216,7 @@ xml::Element toXml(const SceneDocument& doc) {
         for (const auto& j : doc.joints) eq.append(jointElement(j, doc.bodies));
         root.append(std::move(eq));
     }
+    if (!doc.shafts.empty()) root.append(shaftsElement(doc.shafts));  // シャフト網（v35）
 
     // ルートの <events> は「ワールドに付いているイベントアセット」。中身
     // （ノード）は <asset> にあるので、ここには参照だけが並ぶ。節そのものを
@@ -2605,7 +3315,7 @@ SceneDocument fromXml(const xml::Element& root,
     }
 
     warnUnknownChildren(
-        root, {"option", "visual", "asset", "worldbody", "equality", "events", "control"},
+        root, {"option", "visual", "asset", "worldbody", "equality", "events", "control", "shafts"},
         "<wizengine>", warn);
 
     if (const xml::Element* o = root.first("option")) {
@@ -2615,6 +3325,7 @@ SceneDocument fromXml(const xml::Element& root,
 
     if (const xml::Element* v = root.first("visual")) {
         doc.render = visualFromXml(*v, doc.render, warn);
+        if (const xml::Element* m = v->first("marks")) doc.marks = marksFromXml(*m, doc.marks);
         doc.hasVisual = true;
     }
 
@@ -2921,6 +3632,7 @@ SceneDocument fromXml(const xml::Element& root,
             doc.joints.push_back(jointFromXml(*j, doc.bodies, warn));
         }
     }
+    if (const xml::Element* sh = root.first("shafts")) doc.shafts = shaftsFromXml(*sh, warn);
 
     // ---- プレハブの参照 ----------------------------------------------------
     for (auto& b : doc.bodies) {

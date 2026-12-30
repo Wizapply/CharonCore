@@ -58,7 +58,35 @@
 //           30 = 2 体の接触を実行中に切る / 戻す（World::setPairContactEnabled。その組だけ当たらない）、
 //           31 = 回転の面の速度（World::setBodySurfaceSpin。接触点ごとに 角速度 x 中心からの位置、半径の外は 0）、
 //           32 = モータの柔らかさ（JointDesc の motorCompliance。速度 / 位置モータが目標を守る固さ）、
-//           33 = 点列を通る縄（JointKind::Rope。JointDesc の points / pointCount と pointOwners）。
+//           33 = 点列を通る縄（JointKind::Rope。JointDesc の points / pointCount と pointOwners）、
+//           34 = 掘れる地面（Feature::DeformableTerrain。World::setDeformableTerrain / terrainHeights /
+//                setDiggingTool / diggingToolState）、
+//           35 = 1 次元のシャフト網（Feature::ShaftNetwork。World::setShaftNetwork / shaftNetworkState。
+//                軸・歯車・ヒンジの相対回転への接続・直流の電気モータ）、
+//           36 = シャフト網の軸の速度減衰（ShaftDesc の damping）とトルク表のエンジン（ShaftEngineDesc）、
+//           37 = エンジンの回転数の制御器（ShaftEngineDesc の targetRpm / pGain / dGain / iGain / iRange）、
+//           41 = ジョイントの解き方の希望（JointDesc の solve。直接法 / 反復法 / 両方）、
+//           42 = 触れたら外す（World::addContactRelease / clearContactReleases。2 つの組の接触が
+//                その刻みの衝突判定で見つかったら、同じ刻みの解く前にジョイントを外す）、
+//           43 = 触れたら動かす（addContactRelease の wake。同じ刻みの解く前にキネマティックの
+//                ボディを動く物へ戻す。文書の <body kinematic="true" release="<名前>:<名前>">）、
+//           44 = 戻したときに今の姿勢でつなぎ直す（JointDesc の captureOnEnable。文書の <joint capture="true">）、
+//           45 = 三角メッシュの大きさを実行中に変える（World::scaleTriangleMesh。制御器の
+//                body:<名前>.meshscale）、
+//           46 = 四面体のソフトボディ（World::addSoftTetra・softNodePositions。文書の
+//                <soft type="tetra">）、
+//           47 = シャフト網のトルクコンバータ（ShaftTorqueConverterDesc）、
+//           48 = シャフト網の油圧（HydraulicNodeDesc / HydraulicPipeDesc / HydraulicPumpDesc と
+//                World::hydraulicState。文書の <shafts><hydraulicnode> / <pipe> / <pump>）、
+//           49 = 油圧のシリンダ・流量を抑えるパイプ・リリーフ弁（HydraulicCylinderDesc /
+//                HydraulicReliefValveDesc、HydraulicPipeDesc::maxFlow / pumping と World::hydraulicDeviceState。
+//                文書の <shafts><cylinder> / <reliefvalve>、<pipe maxflow pumping>）、
+//           50 = 油圧のスプール弁（HydraulicSpoolValveDesc。文書の <shafts><spoolvalve><stage>）、
+//           51 = 燃焼エンジン（平均値エンジンモデル、ShaftCombustionEngineDesc。文書の <shafts><combustionengine>）、
+//           52 = シャフト網の部品へ実行中に値を書く（ShaftInput と World::setShaftInput。制御器の
+//                shaft:<部品>.ratio / torque / throttle と、軸のセンサ shaft:<軸>.w / angle）、
+//           53 = 向きで違う円錐の摩擦（kind が Cone で secondaryFriction があるとき、1 本目 μ・2 本目
+//                secondaryFriction の楕円の円錐。任意の機能 Feature::AnisotropicCone。持たないエンジンは箱へ倒す）。
 
 #include <cstddef>
 
@@ -72,7 +100,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 33;
+constexpr int kApiVersion = 53;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -95,8 +123,11 @@ struct Vec3 {
 // primaryDir: Box / ScaledBox の 1 本目の軸（このボディの座標。ボディと一緒に回る）。接平面に投影して使い、
 //        2 本目は法線 x 1 本目。零（または法線に平行）= エンジンが決める（世界の軸にそろえるのを勧める）。
 // secondaryFriction >= 0（v29）: 2 本目の軸の摩擦係数。合わせ方の後の μ の代わりにこの値を 2 本目の軸だけに
-//        使う（1 本目は μ のまま）。履帯・スキー・タイヤのように前後と横で滑りやすさが違う物。kind が
-//        Default / Cone でも Box として扱う。< 0 = 2 本目も μ。
+//        使う（1 本目は μ のまま）。履帯・スキー・タイヤのように前後と横で滑りやすさが違う物。
+//        kind が Default なら Box として扱う（v29 からの意味のまま）。kind が Cone なら（v53）1 本目 μ・
+//        2 本目 secondaryFriction の、向きで違う円錐（楕円: (f1/μ)^2 + (f2/secondaryFriction)^2 <= N^2）と
+//        して扱う。円錐で 2 本の係数を持たないエンジンは Box へ倒してよく、そのことを
+//        World::supports(Feature::AnisotropicCone) に false を返して宣言する。< 0 = 2 本目も μ。
 // slipViscosity / slipViscosity2 >= 0（v29）: 1 本目 / 2 本目の軸の摩擦の柔らかさ。摩擦の上限に届く前でも、
 //        接触点 1 つが受ける摩擦力 1 N あたりこの速さ（m/s）だけ滑る（m/(N s)、刻みの長さによらない）。
 //        0 = 固い。< 0 = エンジンの既定。上限（μN）は変えない。
@@ -116,7 +147,9 @@ struct FrictionModel {
 
 // 任意の機能（v29。World::supports で聞く）。持たない機能を使う文書には Charon が 1 度警告する。
 // - AnisotropicFriction: FrictionModel の secondaryFriction / slipViscosity / slipViscosity2。
-enum class Feature : int { AnisotropicFriction = 1 };
+// - DeformableTerrain（v34）: 掘れる地面（World::setDeformableTerrain ほか）。
+// - AnisotropicCone（v53）: kind Cone + secondaryFriction を向きで違う円錐として解ける（false = Box へ倒す）。
+enum class Feature : int { AnisotropicFriction = 1, DeformableTerrain = 2, ShaftNetwork = 3, AnisotropicCone = 4 };
 
 // 重力場（v6）。Uniform は setGravity の一様な重力（場が無い = 既定）。
 // Point: 重心から center へ向かう大きさ strength（m/s^2）の加速度。距離によらず一定。
@@ -162,6 +195,294 @@ constexpr std::size_t kInvalidBody = static_cast<std::size_t>(-1);
 constexpr std::size_t kInvalidJoint = static_cast<std::size_t>(-1);
 
 // 線分の当たり（v26、World::rayCast の結果）。
+// 掘れる地面（v34。World::setDeformableTerrain）。高さ格子は地面のフレーム（pose。Y が上）で、
+// 格子点 (i, j) の位置 = (minX + i * cell, heights[j * countX + i], minZ + j * cell)（i は +X、j は +Z の向き。
+// 行優先）。countX / countZ は格子点の数（セルの数 + 1）。heights は呼ぶ間だけ有効（エンジンが写す）。
+// maxDepth (m): 各格子点の高さから下へ掘れる深さ（0 以下 = エンジンの既定）。soil: 土の種類の名前
+// （エンジンが知っている名前。空・知らない名前 = エンジンの既定の土。知らなければ log で知らせる）。
+// 摩擦・反発などの物性はエンジンの土の値を使う（Charon の材質は渡さない）。
+struct DeformableTerrainDesc {
+    Pose pose;
+    double minX = 0.0, minZ = 0.0, cell = 1.0;
+    int countX = 0, countZ = 0;
+    const double* heights = nullptr;
+    double maxDepth = 0.0;
+    const char* soil = "";
+};
+
+// 掘る道具（v34。World::setDiggingTool）。点も向きもボディの座標（ボディの原点・向きから見た値）。
+// cutA-cutB: 刃先（土を切る一番下の線）、topA-topB: 掘る面の上の縁、direction: 刃が土に入る向き
+// （刃の底の板に沿う。零 = エンジンが決める）。刃先と上の縁の間が土を受ける面になる。
+// options: エンジン固有の設定（"名前=値" を空白区切り。空 = 既定。知らない名前は log で知らせて無視）。
+struct DiggingToolDesc {
+    Vec3 cutA, cutB, topA, topB, direction;
+    const char* options = "";
+};
+
+// 道具の状態（v34。World::diggingToolState）。力はワールドの向き (N)、道具が土から受ける力。
+// separationForce: 刃の前で切り離した土の塊から受ける力、deformationForce: 刃の前で押し固め・押しのける
+// 土から受ける力、contactForce: それ以外の地面との接触の力。持たない量は 0 のまま。
+// soilMass (kg): 道具が今かかえている・押している土の量（受ける面の中と前の土）。
+// looseMass (kg) / looseCount: 地面全体で、固い地面から外れて動いている土（粒など）の量と数。
+struct DiggingToolState {
+    Vec3 separationForce, deformationForce, contactForce;
+    double soilMass = 0.0;
+    double looseMass = 0.0;
+    std::size_t looseCount = 0;
+};
+
+// 1 次元のシャフト網（v35）。軸は回転の 1 自由度（慣性と角速度）を持つ部品で、剛体ではない。
+// 番号は shafts の並び（0 から）。
+struct ShaftDesc {
+    double inertia = 0.0;  // kg m²。0 以下 = エンジンの既定
+    double w0 = 0.0;       // 初めの角速度 (rad/s)
+    double damping = 0.0;  // 角速度の減衰 (1/s): dω/dt = −damping ω（v36。剛体の速度減衰と同じ意味）
+};
+// 歯車: ω_b = ratio ω_a（負 = 逆回転）。角速度の拘束（角度の比をどこまで保つかはエンジンに任せる）。
+// 段の切り替え（v40、変速機）: ratioCount > 0 なら比は時刻の階段 ratioValue[i]（時刻 ratioTime[i] 以後、
+// 時刻は増える順で網を張ってからの秒。最初の時刻より前は ratio）。刻みの初めの時刻で引く。比が変わる刻みで
+// 角速度は拘束の撃力で新しい比へ飛ぶ（慣性の分け方はエンジンに任せる）。
+struct ShaftGearDesc {
+    int a = -1, b = -1;
+    double ratio = 1.0;
+    const double* ratioTime = nullptr;   // v40
+    const double* ratioValue = nullptr;  // v40（0 は使えない）
+    std::size_t ratioCount = 0;
+};
+// 単純遊星（v38）: ω_sun + k ω_ring − (1 + k) ω_carrier = 0（k = 内歯車の歯数 / 太陽の歯数）。
+// k = 1 は差動（carrier = 入力、sun・ring = 左右の出力: 入力の速度 = 出力の平均、出力のトルクは等しい）。
+// 角速度の 1 行の拘束（3 本の軸）。
+struct ShaftPlanetaryDesc {
+    int carrier = -1, sun = -1, ring = -1;
+    double k = 1.0;
+};
+// クラッチ（v39）: ω_a − ω_b = 0 の角速度の 1 行（b = -1 は動かない世界 = ブレーキ）。伝えるトルクは
+// |τ| ≤ torque(t)（表が空なら上限なし）。viscosity の表があれば τ = viscosity(t) (ω_a − ω_b) の柔らかい行
+// （値 0 = 伝えない、表が空なら固い）。表は時刻（増える順、網を張ってからの秒）と値の組の折れ線で、端の外は端の値。
+struct ShaftClutchDesc {
+    int a = -1, b = -1;
+    const double* torqueTime = nullptr;
+    const double* torque = nullptr;
+    std::size_t torqueCount = 0;
+    const double* viscosityTime = nullptr;
+    const double* viscosity = nullptr;
+    std::size_t viscosityCount = 0;
+};
+// 軸を Revolute のジョイント joint の相対回転（a が b に対して軸まわりに回る角速度、角度の向きは
+// jointAngle と同じ）に結ぶ: 軸の角速度 = ジョイントの相対角速度。軸に掛かるトルクはジョイントの
+// 2 体へ反対向きに返る。
+struct ShaftJointLinkDesc {
+    int shaft = -1;
+    std::size_t joint = static_cast<std::size_t>(-1);
+};
+// 直流の電気モータ（軸 shaft を回す）: L di/dt = V - R i - Ke ω、軸へのトルク Kt i（反トルクは固定の
+// ケース = 世界へ）。i は初め 0。
+struct ElectricMotorDesc {
+    int shaft = -1;
+    double voltage = 0.0, resistance = 1.0, inductance = 0.0;
+    double torqueConstant = 1.0, emfConstant = 1.0;
+};
+// トルク表のエンジン（v36。軸 shaft を回す）: 軸へのトルク = throttle × T(rpm)、rpm = ω 60 / 2π。
+// T は (rpm[i], torque[i]) の折れ線（rpm は増える順、端の外は端の値）。tableCount = 0 なら
+// T = defaultTorque の一定。反トルクは固定のケース = 世界へ。
+struct ShaftEngineDesc {
+    int shaft = -1;
+    const double* rpm = nullptr;
+    const double* torque = nullptr;
+    std::size_t tableCount = 0;
+    double defaultTorque = 0.0;
+    double throttle = 1.0;
+    // 回転数の制御器（v37）: targetRpm > 0 なら刻みの前に throttle を計算し直す（throttle は初めの値）。
+    // e = targetRpm - 今の rpm、要るトルク (N m) = pGain e + dGain (e - 前の刻みの e)
+    //   + iGain clamp(Σ e dt, -iRange, iRange)、throttle = clamp(要るトルク / T(rpm), 0, 1)
+    // （T(rpm) が 0 以下なら 1）。単位は rpm と N m。
+    double targetRpm = 0.0;
+    double pGain = 0.0, dGain = 0.0, iGain = 0.0, iRange = 0.0;
+};
+// トルクコンバータ（v47）: 流体でつなぐ 2 本の軸（pump が入力、turbine が出力）。速度比 ν = ω_turbine / ω_pump
+// で、ポンプへの反トルク M_p = geometry(ν) density diameter^5 ω_pump |ω_pump|（pump に −M_p）、タービンへの
+// トルク M_t = efficiency(ν) M_p（turbine に +M_t）。ω は rad/s。表は (ν, 値) の折れ線（ν は増える順）で、
+// 端の外は端の 2 点の直線で延ばす。|ω_pump| が十分小さい刻みはどちらも 0。刻みの前の角速度で計算して掛ける。
+struct ShaftTorqueConverterDesc {
+    int pump = -1, turbine = -1;
+    const double* geometryRatio = nullptr;
+    const double* geometry = nullptr;
+    std::size_t geometryCount = 0;
+    const double* efficiencyRatio = nullptr;
+    const double* efficiency = nullptr;
+    std::size_t efficiencyCount = 0;
+    double density = 890.0;  // 油の密度 (kg/m^3)
+    double diameter = 0.0;   // ポンプの径 (m)
+};
+// 油圧の網（v48）: 圧力を持つ節点と、流量を持つパイプ・ポンプでできた 1 次元の流れの網。端の番号は
+// hydraulicNodes の並び、-1 はタンク（圧力 ShaftNetworkDesc::tankPressure で一定）。式（エンジンは同じ意味を
+// 自分の解き方で満たす。刻みごとに陰に解くのが望ましい）:
+//   節点: compliance dP/dt = 入る流量の和 − 出る流量の和（compliance = 溜まる体積 / 圧力）
+//   パイプ: (ρ L / A) dQ/dt = P_from − P_to − R Q、R = 128 ρ ν L / (π d^4)（層流）、A = π d^2 / 4
+//   ポンプ: 流量 Q = displacement ω（from → to）、軸へのトルク −displacement (P_to − P_from)
+// キャビテーション（負圧の禁止）は扱わない。
+struct HydraulicNodeDesc {
+    double compliance = 1.0e-10;  // m^3/Pa（> 0）
+    double pressure = 0.0;        // 初めの圧力 (Pa)
+};
+struct HydraulicPipeDesc {
+    int from = -1, to = -1;
+    double length = 1.0, diameter = 0.01;  // m
+    double density = 800.0;                // kg/m^3
+    double viscosity = 1.0e-5;             // 動粘度 (m^2/s)
+    double flow = 0.0;                     // 初めの流量 (m^3/s、from → to が正)
+    // v49: 流量を抑えるパイプ（定流量の弁）。maxFlow > 0 なら |Q| <= maxFlow（それを超える加速だけを止める）。
+    // pumping なら必要なだけの圧力を足して Q = maxFlow（from → to）に保つ（流れを作る源になる）。
+    double maxFlow = 0.0;
+    bool pumping = false;
+};
+// 油圧のシリンダ（v49）: 直動ジョイント joint（body1 が body2 に対して axis の正へ動く向きが伸び）の
+// 2 つの部屋を節点 in / out に結ぶ。伸びの速さ v で in の部屋の体積が areaIn v 増え（節点 in から
+// areaIn v が出る）、out の部屋が areaOut v 減る（節点 out へ areaOut v が入る）。ジョイントの向きの力
+// F = P_in areaIn − P_out areaOut を body1 に +、body2 に −。部屋の閉じた側にタンクの圧力は掛けない。
+struct HydraulicCylinderDesc {
+    std::size_t joint = static_cast<std::size_t>(-1);
+    int in = -1, out = -1;  // 節点の番号（-1 はタンク）
+    double areaIn = 0.0, areaOut = 0.0;  // m^2（> 0）
+};
+// リリーフ弁（v49）: 節点 node から to（-1 はタンク）へ drains 本の逃がし道。k 本目（0 始まり）は
+// 圧力差 P_node − P_to が p_k = cracking + k (fullOpen − cracking) / (drains − 1)（drains = 1 なら cracking）を
+// 超えている間だけ開き、(ρ L / a) dQ/dt = (P_node − P_to − p_k) − R Q、Q >= 0（a = area / drains、
+// R は径 a の層流）。閉じている間 Q = 0。全部開くのは fullOpen で、それより上の圧力の上がりは止めない。
+struct HydraulicReliefValveDesc {
+    int node = -1, to = -1;
+    double cracking = 0.0, fullOpen = 0.0;  // Pa（cracking < fullOpen、drains = 1 なら fullOpen は使わない）
+    double area = 0.0;                      // 全部開いたときの面積 m^2（> 0）
+    int drains = 6;
+    double length = 0.1, density = 800.0, viscosity = 1.0e-5;
+};
+// スプール弁（v50）: 口（節点 ports）どうしの繋ぎ方を時刻で切り替える弁。段 s は時刻 times[s] から次の段の
+// 時刻まで（times は増える順）。段 s では groups[s * portCount + k] が同じ非負の値の口どうしがつながり、
+// 1 つの圧力を持つ（損失も慣性も無い合流。体積は保つので、つないだ刻みの圧力は柔らかさで重みを付けた平均）。
+// -1 の口と、仲間の無い口は閉じている（その節点へ入るパイプは行き止まり）。times[0] より前はすべて閉じる。
+// 段の切り替えは刻みの始めの時刻で決める（時刻 t から始まる刻みは t の段）。口にタンク（-1）は使えない。
+struct HydraulicSpoolValveDesc {
+    const int* ports = nullptr;  // 節点の番号
+    std::size_t portCount = 0;
+    const double* times = nullptr;  // 段の始まりの時刻 (s)
+    std::size_t stageCount = 0;
+    const int* groups = nullptr;  // stageCount * portCount
+};
+struct HydraulicPumpDesc {
+    int shaft = -1;  // 回す軸（shafts の番号）
+    int from = -1, to = -1;
+    double displacement = 0.0;  // m^3/rad（> 0）
+};
+// 直前の step の後の値。
+struct HydraulicPipeState {
+    double flow = 0.0;  // m^3/s
+};
+struct HydraulicPumpState {
+    double flow = 0.0;    // m^3/s
+    double torque = 0.0;  // 軸に掛けたトルク (N m)
+};
+struct HydraulicCylinderState {  // v49
+    double force = 0.0;     // ジョイントの向きの力 (N、伸ばす向きが正)
+    double velocity = 0.0;  // 伸びの速さ (m/s)
+};
+struct HydraulicReliefValveState {  // v49
+    double flow = 0.0;  // 逃がした流量の和 (m^3/s)
+    int open = 0;       // 開いている逃がし道の数
+};
+// 燃焼エンジン（v51。軸 shaft を回す、反トルクは固定のケース = 世界へ）: 平均値エンジンモデル。状態は
+// 吸気の圧力 p（Pa）と軸の角速度 ω（rad/s）。rpm = 60 ω / 2π、n = ω / 2π（回転/s）。定数は p_a = 101325 Pa・
+// T_a = 298 K（外気）、T_im = 300 K、R = 287 J/(kg K)、γ = 1.4、吸気の容積 V_im = 1.1 displacement。
+//   dp/dt = R T_im / V_im (m_at - m_ac)
+//   m_at = p_a / sqrt(R T_a) A_max (1 - cos α) Ψ(p / p_a)（絞りを通る空気）
+//     Ψ(Π) = sqrt(2γ/(γ-1) (Π^(2/γ) - Π^((γ+1)/γ)))、Π < (2/(γ+1))^(γ/(γ-1)) は臨界の値、
+//     Π > 0.99 は Ψ(0.99) から Π = 1 で 0 になる直線（Π ≥ 1 は 0）
+//   m_ac = ν(rpm) displacement n p / (revolutions R T_im)（シリンダへ入る空気）
+//     ν(rpm) = volumetric max(0.05, 1 - volumetricCurve (rpm / maxTorqueRpm - 1)^2)
+//   軸へのトルク M = m_ac heatValue η / (airFuel ω)（= ω に依らない形で計算する）
+//                    - displacement / (2π revolutions) (1e5 (cfr0 + cfr1 k + cfr2 k^2) + p_a - p)、k = rpm / 1000
+//   絞りの開き α = idleAngle + throttle(t) (maxAngle - idleAngle)（度で与える、throttle は 0〜1 に丸める）
+// 公開しない係数 A_max（絞りの最大の面積）と η（熱効率）は、網を張るときに次の 2 つの釣り合いから決める:
+//   (1) α = idleAngle・rpm = idleRpm で dp/dt = 0 の p のとき M = 0（スロットル 0・負荷なしで idleRpm に釣り合う）
+//   (2) α = maxAngle・rpm = maxTorqueRpm で dp/dt = 0 の p のとき M = maxTorque
+// p は初め (1) の圧力。刻みごとに刻みの前の ω で p を陰的 Euler で進め、新しい p の M を陽に掛ける。
+// ω の初めは軸の w0（ふつう idleRpm に合わせる）。rpm > maxRpm（> 0 のとき）になったら止まり、以後 M = 0。
+// throttle は (throttleTime[i], throttle[i]) の折れ線（時刻は網を張ってからの秒・増える順、端の外は端の値、
+// 空なら 0）。
+struct ShaftCombustionEngineDesc {
+    int shaft = -1;
+    double displacement = 0.0;  // m^3
+    double maxTorque = 0.0, maxTorqueRpm = 0.0, idleRpm = 0.0, maxRpm = 0.0;
+    double cfr0 = 0.97, cfr1 = 0.15, cfr2 = 0.05;  // bar
+    double airFuel = 14.6, heatValue = 42.5e6;
+    double volumetric = 0.92, volumetricCurve = 0.9;
+    double idleAngle = 10.0, maxAngle = 90.0;  // 度
+    double revolutions = 2.0;
+    const double* throttleTime = nullptr;
+    const double* throttle = nullptr;
+    std::size_t throttleCount = 0;
+};
+// 配列は呼び出しの間だけ有効。
+struct ShaftNetworkDesc {
+    const ShaftDesc* shafts = nullptr;
+    std::size_t shaftCount = 0;
+    const ShaftGearDesc* gears = nullptr;
+    std::size_t gearCount = 0;
+    const ShaftJointLinkDesc* jointLinks = nullptr;
+    std::size_t jointLinkCount = 0;
+    const ElectricMotorDesc* motors = nullptr;
+    std::size_t motorCount = 0;
+    const ShaftEngineDesc* engines = nullptr;  // v36
+    std::size_t engineCount = 0;
+    const ShaftPlanetaryDesc* planetaries = nullptr;  // v38
+    std::size_t planetaryCount = 0;
+    const ShaftClutchDesc* clutches = nullptr;  // v39
+    std::size_t clutchCount = 0;
+    const ShaftTorqueConverterDesc* torqueConverters = nullptr;  // v47
+    std::size_t torqueConverterCount = 0;
+    const HydraulicNodeDesc* hydraulicNodes = nullptr;  // v48
+    std::size_t hydraulicNodeCount = 0;
+    const HydraulicPipeDesc* pipes = nullptr;  // v48
+    std::size_t pipeCount = 0;
+    const HydraulicPumpDesc* pumps = nullptr;  // v48
+    std::size_t pumpCount = 0;
+    const HydraulicCylinderDesc* cylinders = nullptr;  // v49
+    std::size_t cylinderCount = 0;
+    const HydraulicReliefValveDesc* reliefValves = nullptr;  // v49
+    std::size_t reliefValveCount = 0;
+    const HydraulicSpoolValveDesc* spoolValves = nullptr;  // v50
+    std::size_t spoolValveCount = 0;
+    const ShaftCombustionEngineDesc* combustionEngines = nullptr;  // v51
+    std::size_t combustionEngineCount = 0;
+    double tankPressure = 0.0;  // v48（Pa）
+};
+// 実行中に書くシャフト網の値（v52）。index は setShaftNetwork に渡した配列の並び。
+//   GearRatio      = 歯車 gears[index] の比（ω_b = ratio ω_a。0 は無視してよい）
+//   ClutchTorque   = クラッチ clutches[index] の伝えるトルクの上限 N m（0 以上。b の無いクラッチ = ブレーキも同じ）
+//   EngineThrottle = 燃焼エンジン combustionEngines[index] のスロットル（0〜1）
+// 書いた値は次の step から、書き直すか網を張り直すまで、文書の時刻表（ratios / torque / throttle）に代わって効く。
+enum class ShaftInput : int { GearRatio = 0, ClutchTorque = 1, EngineThrottle = 2 };
+
+struct ShaftState {
+    double angle = 0.0;  // 初めからの回転角 (rad)
+    double w = 0.0;      // 角速度 (rad/s)
+};
+struct ElectricMotorState {
+    double current = 0.0;  // 電流 (A)
+    double torque = 0.0;   // 軸へのトルク Kt i (N m)
+};
+
+// 四面体のソフトボディ（v46、addSoftTetra）。配列は呼び出しの間だけ有効。
+struct SoftTetraDesc {
+    const Vec3* vertices = nullptr;  // 頂点（ボディのローカル）
+    std::size_t vertexCount = 0;
+    const int* tetrahedra = nullptr;  // 4 個で 1 つの四面体の頂点番号（向きはエンジンが揃える）
+    std::size_t tetraCount = 0;
+    double youngsModulus = 1.0e6;  // Pa
+    double poissonsRatio = 0.3;
+    double density = 1000.0;  // kg/m^3（質量 = 密度 x 四面体の体積の和）
+    double dampingTime = -1.0;  // 内部の減衰の時間 (s)。負 = エンジンの既定
+};
+
 struct RayHit {
     double distance = 0.0;           // 始点から当たった点までの距離 (m)
     Vec3 point;                      // 当たった点（ワールド）
@@ -314,6 +635,17 @@ struct JointDesc {
     double coneAngle1 = -1.0, coneAngle2 = -1.0;
     // ジョイントの摩擦の係数（v20。負 = 摩擦なし）。意味は上の約束。
     double friction = -1.0, coneFriction = -1.0;
+    // ジョイントの行をどの解き方で解くかのエンジンへの希望（v41。FrictionSolve と同じ並び:
+    // Default = エンジン任せ・Direct = 直接法・Iterative = 反復法・Split = 両方 = 直接法で解いた上で
+    // 反復法の接触・摩擦の解きにも加える）。長い鎖を接触で支える物（木・梁）では、接触の摩擦を
+    // 反復法で解くエンジンだと、鎖を直接法だけで解くと摩擦が鎖の重さを支えきれず滑ることがある。
+    // 持たないエンジンは無視してよい。
+    FrictionSolve solve = FrictionSolve::Default;
+    // 戻したときに今の姿勢でつなぎ直す（v44）。setJointEnabled(true) で戻すとき、張ったときの 2 体の
+    // 相対の姿勢ではなく、その時の相対の姿勢を保つようにつなぐ（つなぐ点は body1 側の張ったときの点の
+    // まま）。enabled="false" で始めて、触れたら戻す吸着のグリッパなどに使う。持たないエンジンは
+    // 無視してよい（張ったときの姿勢へ引き戻す）。
+    bool captureOnEnable = false;
     // 曲線に沿うジョイントの点列（v27。ワールド座標、呼び出しの間だけ有効）・補間の張り・
     // 接線まわりの回転を止めるか。意味は上の約束。他の種類では使わない。
     const Vec3* points = nullptr;
@@ -571,6 +903,80 @@ public:
     // 制御器の contact:<名前>:<名前>.enabled（名前 world は地面）。呼ばれるのは step と step の間で、
     // 開始・Reset では切った組を全部 true で戻す。持たないエンジンは log で知らせて無視してよい。
     virtual void setPairContactEnabled(std::size_t a, std::size_t b, bool enabled) = 0;
+
+    // ---- 掘れる地面（v34。任意の機能 Feature::DeformableTerrain）----
+    // 文書の <terrain deform="true"> の高さ格子を、エンジンが持つ掘れる地面として張る（前のがあれば
+    // 置き換える）。物は地面に当たり、掘る道具（setDiggingTool）が地面を削ると高さが変わる。切り離された
+    // 土の扱い（粒にする・戻す）はエンジンに任せる。ボディの追加の後、最初の step の前に 1 度呼ばれる。
+    // 張れたら true。持たないエンジンは false を返す（Charon は地面を見せるだけにして 1 度警告する）。
+    virtual bool setDeformableTerrain(const DeformableTerrainDesc& desc) = 0;
+    // 今の高さを out に count 個まで書く（setDeformableTerrain と同じ並び・同じフレーム）。
+    // includeLoose = true は地面の上に乗った動く土も高さに含める（見せる用）。書いた数を返す
+    // （地面が無ければ 0）。呼ばれるのは step と step の間。
+    virtual std::size_t terrainHeights(double* out, std::size_t count, bool includeLoose) = 0;
+    // ボディ body を掘る道具にする（setDeformableTerrain の後に呼ばれる）。できたら true。
+    virtual bool setDiggingTool(std::size_t body, const DiggingToolDesc& tool) = 0;
+    // 道具の状態（直前の step の値）。道具でなければ false。
+    virtual bool diggingToolState(std::size_t body, DiggingToolState& out) = 0;
+
+    // ---- 1 次元のシャフト網（v35。任意の機能 Feature::ShaftNetwork）----
+    // 文書の <shafts> の網を張る（前のがあれば置き換える。shaftCount・hydraulicNodeCount・pipeCount がどれも 0 なら外すだけ）。ボディと
+    // ジョイントの追加の後、最初の step の前に呼ばれ、ジョイントを張り直したときにも呼ばれる。
+    // 張れたら true。持たないエンジンは false を返す（Charon は 1 度警告して網を無視する）。
+    virtual bool setShaftNetwork(const ShaftNetworkDesc& desc) = 0;
+    // 直前の step の後の軸とモータの状態を、setShaftNetwork と同じ並びで書く（shafts / motors は
+    // それぞれ shaftCount / motorCount 個）。網が無い・数が違えば false。呼ばれるのは step と step の間。
+    virtual bool shaftNetworkState(ShaftState* shafts, std::size_t shaftCount,
+                                   ElectricMotorState* motors, std::size_t motorCount) = 0;
+    // 油圧の網（v48）の直前の step の後の値を setShaftNetwork と同じ並びで書く（pressures は節点の圧力 Pa）。
+    // 網が無い・数が違えば false。油圧を持たないエンジンは false を返す。
+    virtual bool hydraulicState(double* pressures, std::size_t nodeCount, HydraulicPipeState* pipes,
+                                std::size_t pipeCount, HydraulicPumpState* pumps, std::size_t pumpCount) = 0;
+    // シリンダとリリーフ弁（v49）の直前の step の後の値を setShaftNetwork と同じ並びで書く。数が違えば false。
+    virtual bool hydraulicDeviceState(HydraulicCylinderState* cylinders, std::size_t cylinderCount,
+                                      HydraulicReliefValveState* valves, std::size_t valveCount) = 0;
+    // 部品の値を実行中に書く（v52。意味は ShaftInput）。呼ばれるのは step と step の間。網が無い・
+    // 添字が範囲の外なら何もしない。
+    virtual void setShaftInput(ShaftInput input, std::size_t index, double value) = 0;
+
+    // ---- 触れたら外す（v42）----
+    // 組 a（na 個のボディ）と組 b（nb 個）のどれか 1 組の接触がある刻みの衝突判定で初めて見つかったら、
+    // その刻みの解く前に joints（nj 個）を全部外す（setJointEnabled(false) と同じ状態。1 回だけで、
+    // その後は戻さない）。制御器が接触を読んでから外すと 1 刻み遅れる（触れた刻みには外す前の
+    // 拘束で解かれる）ので、それを避ける口。外したらその刻みの時刻を log に出す。文書の
+    // <joint release="<名前>:<名前>">。ジョイントを張り直すたびに clearContactReleases の後に
+    // 呼ばれる（step の前）。同じ刻みに判定できないエンジンは、step の後に接触を見て外してよい
+    // （1 刻み遅れる。log で知らせる）。
+    // v43: wake（nw 個のボディ）も同じ刻みの解く前に setBodyKinematic(false) と同じ状態にする
+    // （キネマティックから力・接触で動く物へ戻す。速度はその時の値を引き継ぐ）。止まっていた物が
+    // 触れられて初めて動き出す形（例: 当てられるまで動かない木）に使う。文書の
+    // <body kinematic="true" release="<名前>:<名前>">（同じ文字のジョイントの release と 1 つの決まりに
+    // まとめる）。joints と wake の片方は空でよい。
+    virtual void addContactRelease(const std::size_t* a, std::size_t na, const std::size_t* b,
+                                   std::size_t nb, const std::size_t* joints, std::size_t nj,
+                                   const std::size_t* wake, std::size_t nw) = 0;
+    virtual void clearContactReleases() = 0;
+
+    // ---- 形を変える（v45） ----
+    // addTriangleMesh で作ったボディの当たりのメッシュの頂点を、作ったときの頂点の scale 倍
+    // （ボディの原点まわり。scale > 0）に置き換える。三角形のつながりは変えない。法線・外接箱・
+    // 当たり判定の木はエンジンが作り直す。scaleMass なら密度を保つ（質量は作ったときの scale^3 倍、
+    // 重心のずれは scale 倍、慣性は形から決め直す）。false なら質量・重心・慣性はそのまま。
+    // 速度は変えない（大きくなって床にめり込んだぶんは接触が押し返す）。呼ばれるのは step の前で、
+    // その刻みから新しい形で当たる。三角メッシュでない・作れないときは false を返す。
+    virtual bool scaleTriangleMesh(std::size_t id, double scale, bool scaleMass) = 0;
+
+    // ---- 四面体のソフトボディ（v46） ----
+    // 頂点と四面体の連続体（線形の有限要素など、解き方はエンジンが決める）を pose に置いて作る。
+    // 番号は他のボディと同じ並びで、bodyPose は頂点の重心の位置と作ったときの向きを返す
+    // （当てはめた姿勢。描画は softNodePositions の頂点で行う）。表面は床・他のボディと当たり、
+    // 接触の報告ではこの番号のボディとして出す。fixed なら頂点を動かさない。placeBody（置き直し・
+    // シーンの巻き戻し）は頂点を作ったときの形のまま pose へ置き、速度を 0 にする。作れないエンジンは
+    // kInvalidBody を返す（Charon は警告して剛体へ倒す）。
+    virtual std::size_t addSoftTetra(const SoftTetraDesc& desc, const Pose& pose, bool fixed) = 0;
+    // 頂点のワールドの位置（作ったときの頂点の順）を out へ max 個まで書き、頂点の数を返す。
+    // ソフトボディでなければ 0。読み取りは他の読み取り（bodyPose）と同じく step の後の値。
+    virtual std::size_t softNodePositions(std::size_t id, Vec3* out, std::size_t max) const = 0;
 
 protected:
     ~World() = default;  // destroy を通す
