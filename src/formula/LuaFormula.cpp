@@ -35,8 +35,18 @@ const char* kNewBuffers =
     "end\n";
 
 // コンパイル済み関数（プログラム 1 個につき 1 回）。実体はこれを共有する。
+// 最後の実体が消えたら Lua の関数も手放す（レジストリの参照を外す）。外さないと、開始・
+// Reset・式の編集で作り直すたびに関数と JIT のトレースがステートに残り続ける。実体は
+// ステートより先に壊れる約束（LuaInstance のデストラクタも同じステートを触る）。
 struct CompiledChunk {
+    lua_State* L = nullptr;
     int fnRef = LUA_NOREF;
+    CompiledChunk() = default;
+    CompiledChunk(const CompiledChunk&) = delete;
+    CompiledChunk& operator=(const CompiledChunk&) = delete;
+    ~CompiledChunk() {
+        if (L && fnRef != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, fnRef);
+    }
 };
 
 class LuaInstance : public FormulaInstance {
@@ -185,9 +195,14 @@ std::unique_ptr<FormulaInstance> LuaRuntime::instantiate(
             return nullptr;
         }
         chunk = std::make_shared<CompiledChunk>();
+        chunk->L = L_;
         chunk->fnRef = luaL_ref(L_, LUA_REGISTRYINDEX);
+        // 切れた項目（プログラムごと消えたもの）を表から落としてから入れる。
+        for (auto it = cache.begin(); it != cache.end();) {
+            if (it->second.expired()) it = cache.erase(it);
+            else ++it;
+        }
         cache[program.get()] = chunk;
-        // 参照が切れたら関数も手放す（プログラムごと消えたとき）。
     }
     auto inst = std::make_unique<LuaInstance>(L_, program, chunk);
     if (!inst->init(newBuffersRef_, error)) return nullptr;

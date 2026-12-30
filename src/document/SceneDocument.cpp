@@ -270,10 +270,35 @@ xml::Element visualElement(const RenderDesc& r) {
     return v;
 }
 
+// 画面に重ねる目印（<marks>）。既定値と違う項目だけを書く。
+xml::Element marksElement(const ViewMarks& m) {
+    const ViewMarks d;
+    xml::Element e("marks");
+    if (m.grid != d.grid) e.setBool("grid", m.grid);
+    if (m.gridStep != d.gridStep) e.setNumber("gridStep", m.gridStep, 4);
+    if (m.icons != d.icons) e.setBool("icons", m.icons);
+    if (m.jointLines != d.jointLines) e.setBool("jointLines", m.jointLines);
+    if (m.centers != d.centers) e.setBool("centers", m.centers);
+    if (m.contacts != d.contacts) e.setBool("contacts", m.contacts);
+    if (m.colliders != d.colliders) e.setBool("colliders", m.colliders);
+    return e;
+}
+
+ViewMarks marksFromXml(const xml::Element& e, ViewMarks m) {
+    m.grid = e.boolean("grid", m.grid);
+    m.gridStep = e.number("gridStep", m.gridStep);
+    m.icons = e.boolean("icons", m.icons);
+    m.jointLines = e.boolean("jointLines", m.jointLines);
+    m.centers = e.boolean("centers", m.centers);
+    m.contacts = e.boolean("contacts", m.contacts);
+    m.colliders = e.boolean("colliders", m.colliders);
+    return clampMarks(m);
+}
+
 RenderDesc visualFromXml(const xml::Element& e, const RenderDesc& base,
                          Warn& warn) {
     RenderDesc r = base;
-    warnUnknownChildren(e, {"quality", "postprocess", "exposure", "grading"},
+    warnUnknownChildren(e, {"quality", "postprocess", "exposure", "grading", "marks"},
                         "<visual>", warn);
     if (const xml::Element* q = e.first("quality")) {
         r.shadowMap = q->integer("shadowMap", r.shadowMap);
@@ -1967,6 +1992,7 @@ xml::Element nodeElement(const NodeDesc& n) {
     if (nodeIsAudio(n.kind) && !n.element.empty()) e.set("source", n.element);
     // メッセージのトリガー: 受ける名前（空 = どの名前でも）。
     if (nodeIsMessage(n.kind) && !n.element.empty()) e.set("message", n.element);
+    if (n.kind == NodeKind::RunCommand && !n.element.empty()) e.set("command", n.element);
     // シーンの切り替え: 切り替え先の名前（空 = 今のシーンを読み直す）とフェード。フェードの
     // 欄は既定値（使わない・kSceneFadeSeconds・黒）なら書かない = フェードの無い切り替えは
     // 従来の文書のまま。秒数と色は使わないときも既定値でなければ書く（チェックを外して
@@ -2029,6 +2055,12 @@ NodeDesc nodeFromXml(const xml::Element& e, Warn& warn) {
         n.element = e.attr("source");
     } else if (nodeIsMessage(n.kind)) {
         n.element = e.attr("message");
+    } else if (n.kind == NodeKind::RunCommand) {
+        n.element = e.attr("command");
+        if (!n.element.empty() && !wizengine::isSafeName(n.element)) {
+            warn("<node type=\"runCommand\"> invalid command name - ignored");
+            n.element.clear();
+        }
     } else if (nodeIsScene(n.kind)) {
         n.element = e.attr("scene");
         // 名前はファイル名の決まり（英数字と _ -）。拡張子やフォルダを書いたら黙って別の
@@ -2691,7 +2723,12 @@ xml::Element toXml(const SceneDocument& doc) {
     // 描画品質。MJCF と同じく <option> の次（「どう解くか」の次に
     // 「どう見せるか」）。節を持たない文書は既定値で開くので、書くのは
     // hasVisual のときだけ。
-    if (doc.hasVisual) root.append(visualElement(doc.render));
+    if (doc.hasVisual) {
+        xml::Element v = visualElement(doc.render);
+        xml::Element marks = marksElement(doc.marks);
+        if (!marks.attributes().empty()) v.append(std::move(marks));
+        root.append(std::move(v));
+    }
 
     // <asset>: メッシュ（glTF）とイベントアセット（ノードの中身）。どちらも
     // 「名前で参照される素材」なので MJCF と同じくこの節にまとめる。
@@ -2872,6 +2909,7 @@ SceneDocument fromXml(const xml::Element& root,
 
     if (const xml::Element* v = root.first("visual")) {
         doc.render = visualFromXml(*v, doc.render, warn);
+        if (const xml::Element* m = v->first("marks")) doc.marks = marksFromXml(*m, doc.marks);
         doc.hasVisual = true;
     }
 
