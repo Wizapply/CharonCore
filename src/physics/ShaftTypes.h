@@ -99,7 +99,25 @@ struct ShaftNetworkSpec {
         double density = 890.0, diameter = 0.0;
     };
 
+    // 油圧の網（約束 v48。物理プラグインだけ）。端の番号 -1 はタンク（圧力 tankPressure）。
+    struct HydraulicNode {
+        double compliance = 1.0e-10;  // m^3/Pa
+        double pressure = 0.0;        // 初めの圧力 (Pa)
+    };
+    struct Pipe {
+        int from = -1, to = -1;
+        double length = 1.0, diameter = 0.01, density = 800.0, viscosity = 1.0e-5, flow = 0.0;
+    };
+    struct Pump {
+        int shaft = -1, from = -1, to = -1;
+        double displacement = 0.0;  // m^3/rad
+    };
+
     std::vector<Shaft> shafts;
+    std::vector<HydraulicNode> hydraulicNodes;
+    std::vector<Pipe> pipes;
+    std::vector<Pump> pumps;
+    double tankPressure = 0.0;
     std::vector<TorqueConverter> torqueConverters;
     std::vector<JointLink> jointLinks;
     std::vector<ElectricMotor> electricMotors;
@@ -135,6 +153,8 @@ struct ShaftNetworkState {
         double speedRatio = 0.0;
     };
     std::vector<ConverterState> converters;
+    // 油圧の網（v48）: 節点の圧力 (Pa)、パイプの流量 (m^3/s)、ポンプの流量と軸へのトルク。
+    std::vector<double> nodePressure, pipeFlow, pumpFlow, pumpTorque;
 };
 
 }  // namespace physics

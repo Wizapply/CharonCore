@@ -74,7 +74,10 @@
 //           45 = 三角メッシュの大きさを実行中に変える（World::scaleTriangleMesh。制御器の
 //                body:<名前>.meshscale）、
 //           46 = 四面体のソフトボディ（World::addSoftTetra・softNodePositions。文書の
-//                <soft type="tetra">）。
+//                <soft type="tetra">）、
+//           47 = シャフト網のトルクコンバータ（ShaftTorqueConverterDesc）、
+//           48 = シャフト網の油圧（HydraulicNodeDesc / HydraulicPipeDesc / HydraulicPumpDesc と
+//                World::hydraulicState。文書の <shafts><hydraulicnode> / <pipe> / <pump>）。
 
 #include <cstddef>
 
@@ -88,7 +91,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 47;
+constexpr int kApiVersion = 48;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -298,6 +301,37 @@ struct ShaftTorqueConverterDesc {
     double density = 890.0;  // 油の密度 (kg/m^3)
     double diameter = 0.0;   // ポンプの径 (m)
 };
+// 油圧の網（v48）: 圧力を持つ節点と、流量を持つパイプ・ポンプでできた 1 次元の流れの網。端の番号は
+// hydraulicNodes の並び、-1 はタンク（圧力 ShaftNetworkDesc::tankPressure で一定）。式（エンジンは同じ意味を
+// 自分の解き方で満たす。刻みごとに陰に解くのが望ましい）:
+//   節点: compliance dP/dt = 入る流量の和 − 出る流量の和（compliance = 溜まる体積 / 圧力）
+//   パイプ: (ρ L / A) dQ/dt = P_from − P_to − R Q、R = 128 ρ ν L / (π d^4)（層流）、A = π d^2 / 4
+//   ポンプ: 流量 Q = displacement ω（from → to）、軸へのトルク −displacement (P_to − P_from)
+// キャビテーション（負圧の禁止）は扱わない。
+struct HydraulicNodeDesc {
+    double compliance = 1.0e-10;  // m^3/Pa（> 0）
+    double pressure = 0.0;        // 初めの圧力 (Pa)
+};
+struct HydraulicPipeDesc {
+    int from = -1, to = -1;
+    double length = 1.0, diameter = 0.01;  // m
+    double density = 800.0;                // kg/m^3
+    double viscosity = 1.0e-5;             // 動粘度 (m^2/s)
+    double flow = 0.0;                     // 初めの流量 (m^3/s、from → to が正)
+};
+struct HydraulicPumpDesc {
+    int shaft = -1;  // 回す軸（shafts の番号）
+    int from = -1, to = -1;
+    double displacement = 0.0;  // m^3/rad（> 0）
+};
+// 直前の step の後の値。
+struct HydraulicPipeState {
+    double flow = 0.0;  // m^3/s
+};
+struct HydraulicPumpState {
+    double flow = 0.0;    // m^3/s
+    double torque = 0.0;  // 軸に掛けたトルク (N m)
+};
 // 配列は呼び出しの間だけ有効。
 struct ShaftNetworkDesc {
     const ShaftDesc* shafts = nullptr;
@@ -316,6 +350,13 @@ struct ShaftNetworkDesc {
     std::size_t clutchCount = 0;
     const ShaftTorqueConverterDesc* torqueConverters = nullptr;  // v47
     std::size_t torqueConverterCount = 0;
+    const HydraulicNodeDesc* hydraulicNodes = nullptr;  // v48
+    std::size_t hydraulicNodeCount = 0;
+    const HydraulicPipeDesc* pipes = nullptr;  // v48
+    std::size_t pipeCount = 0;
+    const HydraulicPumpDesc* pumps = nullptr;  // v48
+    std::size_t pumpCount = 0;
+    double tankPressure = 0.0;  // v48（Pa）
 };
 struct ShaftState {
     double angle = 0.0;  // 初めからの回転角 (rad)
@@ -775,7 +816,7 @@ public:
     virtual bool diggingToolState(std::size_t body, DiggingToolState& out) = 0;
 
     // ---- 1 次元のシャフト網（v35。任意の機能 Feature::ShaftNetwork）----
-    // 文書の <shafts> の網を張る（前のがあれば置き換える。shaftCount = 0 は外すだけ）。ボディと
+    // 文書の <shafts> の網を張る（前のがあれば置き換える。shaftCount・hydraulicNodeCount・pipeCount がどれも 0 なら外すだけ）。ボディと
     // ジョイントの追加の後、最初の step の前に呼ばれ、ジョイントを張り直したときにも呼ばれる。
     // 張れたら true。持たないエンジンは false を返す（Charon は 1 度警告して網を無視する）。
     virtual bool setShaftNetwork(const ShaftNetworkDesc& desc) = 0;
@@ -783,6 +824,10 @@ public:
     // それぞれ shaftCount / motorCount 個）。網が無い・数が違えば false。呼ばれるのは step と step の間。
     virtual bool shaftNetworkState(ShaftState* shafts, std::size_t shaftCount,
                                    ElectricMotorState* motors, std::size_t motorCount) = 0;
+    // 油圧の網（v48）の直前の step の後の値を setShaftNetwork と同じ並びで書く（pressures は節点の圧力 Pa）。
+    // 網が無い・数が違えば false。油圧を持たないエンジンは false を返す。
+    virtual bool hydraulicState(double* pressures, std::size_t nodeCount, HydraulicPipeState* pipes,
+                                std::size_t pipeCount, HydraulicPumpState* pumps, std::size_t pumpCount) = 0;
 
     // ---- 触れたら外す（v42）----
     // 組 a（na 個のボディ）と組 b（nb 個）のどれか 1 組の接触がある刻みの衝突判定で初めて見つかったら、
