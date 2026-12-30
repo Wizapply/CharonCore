@@ -27,6 +27,9 @@ struct ShaftNetworkSpec {
     // トルクの上限は毎ステップ setShaftClutchLimits で与える（初めは 0 = 切れている）。
     struct Clutch {
         int a = -1, b = -1;
+        // 約束 v39（物理プラグインだけ）: 上限 (N·m) と粘性 (N·m·s/rad) の時刻の折れ線。空 = 上限なし /
+        // 固い（粘性の表の値 0 = 伝えない）。Chrono の網はこれを読まず、上限は setShaftClutchLimits で与える。
+        std::vector<double> torqueTime, torque, viscosityTime, viscosity;
     };
     // ねじりばね（ChShaftsTorsionSpring）。
     struct Spring {
