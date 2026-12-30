@@ -685,7 +685,37 @@ inline bool sameSoftTirePhysics(const SoftTireDesc& a, const SoftTireDesc& b) {
            a.force == b.force && a.lateral == b.lateral && a.longitudinal == b.longitudinal;
 }
 
+// 接触物性・描画とは独立した、接続断面の簡易強度評価。
+struct StrengthDesc {
+    std::string grade;
+    std::string load = "axial";
+    double yieldMPa = 0;
+    double areaMM2 = 0;
+    double modulusMM3 = 0;  // 曲げは Z、ねじりは Zp
+
+    bool valid() const {
+        const bool axial = load == "axial" || load == "axialBending" || load == "axialTorsion";
+        return !grade.empty() && grade.size() <= 64 &&
+               grade.find_first_of("<>&\"'\r\n\t") == std::string::npos &&
+               (axial || load == "bending" || load == "torsion") &&
+               yieldMPa > 0 && yieldMPa <= 1e6 &&
+               areaMM2 >= (axial ? 1e-6 : 0) && areaMM2 <= 1e12 &&
+               modulusMM3 >= (load == "axial" ? 0 : 1e-6) && modulusMM3 <= 1e18;
+    }
+
+    // 反力は絶対値のみ。軸力と曲げの併用時は最大絶対値となる縁を評価する。
+    double equivalentMPa(double force, double torque) const {
+        const double normal = (load == "torsion" || load == "bending") ? 0 : std::abs(force) / areaMM2;
+        if (load == "axial") return normal;
+        const double momentStress = std::abs(torque) * 1000 / modulusMM3;
+        if (load == "torsion" || load == "axialTorsion")
+            return std::hypot(normal, std::sqrt(3.0) * momentStress);
+        return normal + momentStress;
+    }
+};
+
 struct BodyDesc {
+    StrengthDesc strength;
     std::string name;
     ShapeKind shape = ShapeKind::Box;
     // shape=Model のとき、どの glTF モデルで描くか（シーン文書の <asset> 節に
@@ -2274,6 +2304,9 @@ inline nlohmann::json toJson(const BodyDesc& b) {
     j["position"] = toJson(b.position);
     j["rotation"] = toJson(b.rotation);
     j["mass"] = b.mass;
+    const auto& st = b.strength;
+    if (st.valid()) j["strength"] = {{"grade", st.grade}, {"load", st.load},
+        {"yieldMPa", st.yieldMPa}, {"areaMM2", st.areaMM2}, {"modulusMM3", st.modulusMM3}};
     j["fixed"] = b.fixed;
     j["kinematic"] = b.kinematic;
     if (!b.release.empty()) j["release"] = b.release;
@@ -2375,6 +2408,16 @@ inline BodyDesc bodyFromJson(const nlohmann::json& j, const BodyDesc& base) {
     b.position = vec3FromJson(j.value("position", nlohmann::json()), b.position);
     b.rotation = vec3FromJson(j.value("rotation", nlohmann::json()), b.rotation);
     b.mass = j.value("mass", b.mass);
+    if (j.contains("strength")) {
+        const auto& v = j["strength"];
+        if (v.is_null()) b.strength = {};
+        else if (v.is_object()) {
+            StrengthDesc st{jsonString(v, "grade", ""), jsonString(v, "load", ""),
+                jsonNumber(v, "yieldMPa", 0.0), jsonNumber(v, "areaMM2", 0.0),
+                jsonNumber(v, "modulusMM3", 0.0)};
+            if (st.valid()) b.strength = st;
+        }
+    }
     b.fixed = j.value("fixed", b.fixed);
     b.kinematic = j.value("kinematic", b.kinematic);
     if (j.contains("release") && j["release"].is_string()) b.release = j["release"].get<std::string>();

@@ -858,6 +858,32 @@ bool Joints::setMotorTarget(std::size_t joint, double target) {
     return true;
 }
 
+bool Joints::wrench(std::size_t joint, bool first, JointWrench& out) const {
+    if (joint >= joints_.size()) return false;
+    const auto& j = joints_[joint];
+    // 方向を復元できない手計算や付加ばねは部分的な反力を表示しない。
+    if (j.broken || j.disabled || !j.link || j.extra || j.softWeld || j.manual.limited ||
+        j.manual.kind != JointRec::Manual::Kind::None) return false;
+    if (auto spring = std::dynamic_pointer_cast<ChLinkTSDA>(j.link)) {
+        const auto a = spring->GetPoint1Abs(), b = spring->GetPoint2Abs();
+        if ((b-a).Length() < 1e-10) return false;
+        out = {first ? a : b, (b-a).GetNormalized() * (first ? -spring->GetForce() : spring->GetForce()),
+               ChVector3d(0,0,0)};
+        return true;
+    }
+    const auto frame = first ? j.link->GetFrame1Abs() : j.link->GetFrame2Abs();
+    const auto r = first ? j.link->GetReaction1() : j.link->GetReaction2();
+    out = {frame.GetPos(), frame.TransformDirectionLocalToParent(r.force),
+           frame.TransformDirectionLocalToParent(r.torque)};
+    // 力指定モータは拘束反力に駆動成分が含まれない。
+    const double sign = first ? 1 : -1;
+    if (auto motor = std::dynamic_pointer_cast<ChLinkMotorRotationTorque>(j.link))
+        out.torque += frame.GetRot().GetAxisZ() * (sign * motor->GetMotorTorque());
+    if (auto motor = std::dynamic_pointer_cast<ChLinkMotorLinearForce>(j.link))
+        out.force += frame.GetRot().GetAxisX() * (sign * motor->GetMotorForce());
+    return true;
+}
+
 bool Joints::reaction(std::size_t joint, double& force, double& torque) const {
     force = 0.0;
     torque = 0.0;

@@ -452,6 +452,8 @@ public:
     // しない）。頂点数・インデックス数が変わったらレンダラブルごと作り直す。
     // RENDER スレッド。
     std::size_t addOverlayMesh();
+    // 応力表示用。通常の描画レイヤで剛体の姿勢に追従する。
+    void placeSolidOverlay(std::size_t id, const filament::math::mat4f& transform);
     // colors は rgba（リニア、0〜1、乗算前の生の値）で positions と同じ数。
     // indices は 3 個で 1 三角形。positions か indices が空なら非表示。
     // 次の場合も非表示にして警告を 1 回だけ出す: 色と頂点の数が違う・
