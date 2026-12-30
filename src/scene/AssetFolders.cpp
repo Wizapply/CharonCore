@@ -187,6 +187,31 @@ bool isSealed(const std::string& rel) {
     return isHidden(rel) || underFormulaLib(rel);
 }
 
+bool readPreview(const std::string& path, std::string& kind, std::string& text) {
+    std::string rel;
+    if (path.size() > 4096 || path.find('\0') != std::string::npos ||
+        !cleanRel(path, rel) || path != rel || rel.find("/.") != std::string::npos) return false;
+    const auto top = topOf(rel);
+    if (top != "events" && top != "formulas" && top != "nodebeams") return false;
+    try {
+        const auto file = absPath(rel);
+        kind = kindOfFile(rel, file);
+        if (kind != "event" && kind != "formula" && kind != "formulalib" && kind != "nodebeam")
+            return false;
+        // リンクで別のカテゴリや assets/ の外へ抜けるパスも断る。
+        std::error_code ec;
+        const auto resolved = fs::canonical(file, ec);
+        if (ec || relOf(resolved) != rel || !fs::is_regular_file(resolved, ec)) return false;
+        std::vector<std::uint8_t> bytes;
+        std::string reason;
+        if (!readFileBytes(resolved, 8 * 1024 * 1024, bytes, reason)) return false;
+        text.assign(bytes.begin(), bytes.end());
+        return true;
+    } catch (const std::exception&) {
+        return false;  // 不正な文字コードなど、パスに変換できない入力
+    }
+}
+
 std::vector<Entry> listTree(std::size_t limit, bool& truncated) {
     truncated = false;
     std::vector<Entry> out;

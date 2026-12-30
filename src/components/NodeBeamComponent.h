@@ -124,6 +124,13 @@ private:
     std::uint64_t physAssetVersion_ = ~std::uint64_t(0);
     std::vector<wizengine::editor::PrefabDesc> prefabs_;
     std::uint64_t prefabVersion_ = ~std::uint64_t(0);
+    // onPhysicsStep の下書き（入れ物だけ使い回す。中身は毎回作り直す）: 物ごとの当たり
+    // 形状と tag → オブジェクト番号、描画へ渡す写し（毎ステップ visuals_ と swap）と、
+    // そのステップで書いた番号（昇順）。
+    std::vector<wizengine::nodebeam::Collider> colliders_;
+    std::vector<std::size_t> tagObject_;
+    std::map<std::size_t, VisFrame> visBuild_;
+    std::vector<std::size_t> visKeys_;
 
     // ---- PHYSICS → RENDER（visMutex_ の下）----
     std::mutex visMutex_;
