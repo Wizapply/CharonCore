@@ -1,0 +1,63 @@
+# CSV 再生: 表 motion（シリンダ 6 本の伸びと回転盤の角度の CSV）を流す。動かし方「CSV 再生」のときだけ使う。
+# 列: Time (s)、DOF_1〜DOF_6 Extension (in、0 = ホームポジション)、Yaw (deg、+ = 上から見て右回り、折り返さない)
+# 操作: param:csv_play（1 = 再生、0 = その場で一時停止。最後まで流すと 0 に戻る）、param:csv_reset（1 にすると先頭へ戻る）
+fc = 10                         # 行の間の折れ線をならすローパス (Hz)。遅れるぶんは先を読んで打ち消す
+ahead = sqrt(2) / (2 * pi * fc)
+T_back = 2                      # 先頭の姿勢へ移る時間 (s)
+inch = 0.0254
+s_max = {L_SAFE} - {L_HOME}     # 安全可動域の上限（8.75 in）
+T_end = table:motion.duration
+
+in_use = round(param:mode) == 5 and param:power > 0.5
+w = smoothstep(0, 1, ratelimit(in_use, 0.5, 0.5))      # 他の動かし方との切り替え（2 秒で混ぜる）
+play = in_use and param:csv_play > 0.5 and T_end > 0
+
+# ---- 先頭へ移るきっかけ: 使い始め・リセット・ファイルの差し替え・最後まで流した後のスタート
+swap = increased(table:motion.changes)
+reset = rising(param:csv_reset)
+begin = rising(in_use) or swap or reset or (rising(play) and delay(at_end))
+since = select(begin, 0, delay(since) + dt)
+m = smoothstep(0, T_back, since)
+armed = select(begin, 0, select(m >= 1 and w >= 1 and abs(goal_yaw - joint:table.angle) < 0.01, 1, delay(armed)))
+
+# ---- 再生の時刻 t（止める / 途中から再開するときは 0.4 秒で速さを変える。先頭からはすぐ流す）
+run = play and armed and not delay(at_end)
+r_was = delay(r)
+r = select(begin or not in_use, 0, select(run and delay(t) <= 0, 1, clamp(run, r_was - 2.5 * dt, r_was + 2.5 * dt)))
+t = select(begin, 0, min(delay(t) + r * dt, T_end))
+at_end = t >= T_end
+table:motion.time = min(t + r * (ahead + dt), T_end)
+finish = at_end and not delay(at_end)
+param:csv_play = select(swap or reset or finish, 0, param:csv_play)
+param:csv_reset = select(delay(param:csv_reset) > 0.5, 0, param:csv_reset)
+
+# ---- シリンダの伸び（m、0 = ホームポジション）。先頭へ移る間は、動いていた速さを落としながら寄せる
+def approach(x, begin, m, since) -> s
+  was = delay(s)
+  s0 = select(begin, was, delay(s0))
+  v0 = select(begin, clamp((was - delay(was)) / dt, -0.6, 0.6), delay(v0))
+  coast = s0 + v0 * 0.2 * (1 - exp(-since / 0.2))
+  s = coast + (x - coast) * m
+end
+# 脚 n に使う列: DOF_n か、逆回りの番号（DOF_1〜6 = 脚 1, 6, 5, 4, 3, 2）
+other = round(param:csv_order) == 1
+for n, k in 1 1, 2 6, 3 5, 4 4, 5 3, 6 2
+  dof[{n}] = clamp(select(other, table:motion.DOF_{k}_Extension__in_, table:motion.DOF_{n}_Extension__in_) * inch, 0, s_max)
+  var:csv_len{n} = lowpass2(approach(dof[{n}], begin, m, since), fc, 0.7071)
+end
+
+# ---- 回転盤の角度（rad）。先頭へ戻るときは何回転したかを足して近い方へ回る
+yaw = rad(table:motion.Yaw__deg_)
+turns = select(delay(begin), round((joint:table.angle - yaw) / (2 * pi)), delay(turns))
+goal_yaw = select(in_use, select(begin, delay(goal_yaw), yaw + 2 * pi * turns), joint:table.angle)
+var:csv_yaw = lowpass2(goal_yaw, fc, 0.7071)
+
+# ---- 外の窓（csv_player.py）が読む状態
+var:csv_w = w
+var:csv_time = t
+# 0 使っていない / 1 先頭へ移動中 / 2 止まっている / 3 再生中 / 4 最後まで流した
+var:csv_state = select(in_use, select(armed, select(run or r > 0, 3, select(at_end, 4, 2)), 1), 0)
+var:lim_stroke_in = s_max / inch
+var:lim_speed_in = {V_MAX} / inch
+var:lim_table_dps = deg({TABLE_MAX})
+scope:csv_time = t

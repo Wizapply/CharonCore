@@ -95,8 +95,13 @@ void Renderer::setParticles(std::size_t id, const std::vector<Particle>& particl
     mesh.lastCount = n;
     if (upload == 0) return;
     const std::size_t vcount = upload * kVertsPerParticle;
-    std::vector<float3> pos(vcount, float3{0.0f});
-    std::vector<float4> col(vcount, float4{0.0f});
+    // 転送に渡す領域へ直接組む（作業用の vector に組んでから写すと、毎フレーム 2 回ずつ
+    // 確保して写すことになる）。全部の席に値を入れる: 描く粒子は下のループ、残り（前回より
+    // 減ったぶん）は原点・黒。
+    std::unique_ptr<float3[]> pos(new float3[vcount]);
+    std::unique_ptr<float4[]> col(new float4[vcount]);
+    std::fill(pos.get() + n * kVertsPerParticle, pos.get() + vcount, float3{0.0f});
+    std::fill(col.get(), col.get() + vcount, float4{0.0f});
     // 円盤 3 枚の向き（法線 Z / X / Y）。縁の頂点 = 中心 + 半径 × (cos u + sin v)。
     static const float3 kU[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
     static const float3 kV[3] = {{0, 1, 0}, {0, 0, 1}, {1, 0, 0}};
@@ -123,8 +128,8 @@ void Renderer::setParticles(std::size_t id, const std::vector<Particle>& particl
             }
         }
     }
-    mesh.vb->setBufferAt(*engine_, 0, copyToDescriptor(pos.data(), vcount));
-    mesh.vb->setBufferAt(*engine_, 1, copyToDescriptor(col.data(), vcount));
+    mesh.vb->setBufferAt(*engine_, 0, adoptToDescriptor(std::move(pos), vcount));
+    mesh.vb->setBufferAt(*engine_, 1, adoptToDescriptor(std::move(col), vcount));
 }
 
 }  // namespace wizengine
