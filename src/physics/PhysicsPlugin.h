@@ -88,7 +88,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 46;
+constexpr int kApiVersion = 47;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -283,6 +283,21 @@ struct ShaftEngineDesc {
     double targetRpm = 0.0;
     double pGain = 0.0, dGain = 0.0, iGain = 0.0, iRange = 0.0;
 };
+// トルクコンバータ（v47）: 流体でつなぐ 2 本の軸（pump が入力、turbine が出力）。速度比 ν = ω_turbine / ω_pump
+// で、ポンプへの反トルク M_p = geometry(ν) density diameter^5 ω_pump |ω_pump|（pump に −M_p）、タービンへの
+// トルク M_t = efficiency(ν) M_p（turbine に +M_t）。ω は rad/s。表は (ν, 値) の折れ線（ν は増える順）で、
+// 端の外は端の 2 点の直線で延ばす。|ω_pump| が十分小さい刻みはどちらも 0。刻みの前の角速度で計算して掛ける。
+struct ShaftTorqueConverterDesc {
+    int pump = -1, turbine = -1;
+    const double* geometryRatio = nullptr;
+    const double* geometry = nullptr;
+    std::size_t geometryCount = 0;
+    const double* efficiencyRatio = nullptr;
+    const double* efficiency = nullptr;
+    std::size_t efficiencyCount = 0;
+    double density = 890.0;  // 油の密度 (kg/m^3)
+    double diameter = 0.0;   // ポンプの径 (m)
+};
 // 配列は呼び出しの間だけ有効。
 struct ShaftNetworkDesc {
     const ShaftDesc* shafts = nullptr;
@@ -299,6 +314,8 @@ struct ShaftNetworkDesc {
     std::size_t planetaryCount = 0;
     const ShaftClutchDesc* clutches = nullptr;  // v39
     std::size_t clutchCount = 0;
+    const ShaftTorqueConverterDesc* torqueConverters = nullptr;  // v47
+    std::size_t torqueConverterCount = 0;
 };
 struct ShaftState {
     double angle = 0.0;  // 初めからの回転角 (rad)
