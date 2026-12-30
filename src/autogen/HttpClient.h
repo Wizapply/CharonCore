@@ -45,6 +45,10 @@ struct HttpOptions {
     int connectTimeoutSec = 15;
     int readTimeoutSec = 120;
     std::string caFile;  // 空 = OpenSSL / OS の既定の CA
+    // request の応答の本文の上限（展開後のバイト数）。超えたら打ち切って失敗にする
+    // （相手が際限なく送ってきてもメモリを食い尽くさない。JSON の応答には十分大きい）。
+    // download は引数の maxBytes を使う。
+    std::size_t maxResponseBytes = 32u * 1024u * 1024u;
 };
 
 struct HttpResponse {

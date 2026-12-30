@@ -312,11 +312,11 @@ function nodeBeamTiles(tile, BADGE) {
   const lib = ((sceneData && sceneData.library) || {}).nodebeams || [];
   const key = assets.map((a) => a.name + ':' + a.nodes + ':' + a.beams + ':' + (a.file || '')).join('|') +
               '/' + lib.join('|');
-  const one = (a) => tile('data-nodebeam="' + a.name + '" onclick="placeNodeBeam(this.dataset.nodebeam)"',
+  const one = (a) => tile('data-nodebeam="' + a.name + '" onclick="previewAsset(this)"',
     'ノード＆ビーム構造（ノード ' + a.nodes + '・ビーム ' + a.beams + (a.wheels ? '・車輪 ' + a.wheels : '') + '）' +
     (a.file ? '\nグローバル（' + a.file + '）' : '') +
-    '\nクリック: カメラ正面に置く ／ 右クリック: メニュー',
-    '🕸' + (a.file ? BADGE : ''), ndEsc(a.name), 'nodebeam');
+    '\nクリック: 中身を見る ／ 右クリック: カメラ正面に置くなど',
+    '🕸' + (a.file ? BADGE : ''), ndEsc(a.name), 'nodebeam', '', a.file ? 'global' : 'local');
   // byName = グローバルのタイルを名前で引く表（アセットパネルのフォルダの見え方が使う）。
   let local = '', global = '';
   const byName = new Map();
@@ -327,10 +327,10 @@ function nodeBeamTiles(tile, BADGE) {
   const used = new Set(assets.map((a) => a.name));
   for (const n of lib) {
     if (used.has(n)) continue;
-    const t = tile('data-nblib="' + ndEsc(n) + '" onclick="placeLibraryNodeBeam(this.dataset.nblib)"',
+    const t = tile('data-nblib="' + ndEsc(n) + '" onclick="previewAsset(this)"',
       'グローバル（assets/nodebeams/ の ' + n + '.xml）。このシーンではまだ使っていません\n' +
-      'クリック: このシーンで使ってカメラ正面に置く ／ 右クリック: メニュー',
-      '🕸' + BADGE, ndEsc(n), 'nodebeam', 'lib');
+      'クリック: 中身を見る ／ 右クリック: カメラ正面に置くなど',
+      '🕸' + BADGE, ndEsc(n), 'nodebeam', 'lib', 'global');
     global += t;
     byName.set(n, t);
   }
@@ -348,7 +348,9 @@ async function placeLibraryNodeBeam(name) {
 async function newNodeBeamAsset() {
   const name = await uiPrompt('新しい（空の）ノード＆ビーム構造の名前（英数字と _ -）', 'structure',
                               { title: 'ノード＆ビーム構造' });
-  if (name) send('edit.nodebeam.add', { name: name });
+  if (!validNewAssetName(name)) return;
+  watchNewAsset('nodebeam', name);
+  send('edit.nodebeam.add', { name });
 }
 function nodeBeamTileMenuItems(tileEl, sel) {
   const libName = tileEl.dataset.nblib;

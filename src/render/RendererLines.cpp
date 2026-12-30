@@ -1,6 +1,8 @@
 // Renderer の線（グラブ線・ジョイント線・太線バッチ・細線セット）。
 #include "render/RendererInternal.h"
 
+#include <cstring>
+
 using namespace filament;
 using namespace filament::math;
 using utils::Entity;
@@ -62,6 +64,9 @@ void buildTube(filament::math::float3* out, const filament::math::float3& a,
     out[7] = {b.x - vx, b.y - vy, b.z - vz};
 }
 
+// 深度を見ない線の描く順（0 = 最初 〜 7 = 最後。既定は 4）。
+constexpr uint8_t kOnTopPriority = 7;
+
 }  // namespace
 
 namespace wizengine {
@@ -118,16 +123,23 @@ void Renderer::updateLine(LineEntity& line, const filament::math::float3& from,
         return;
     }
 
-    // The buffer must outlive the call: Filament copies it asynchronously, so
-    // hand over heap memory and free it from the completion callback.
-    auto* verts = new float[6]{from.x, from.y, from.z, to.x, to.y, to.z};
-    line.vb->setBufferAt(
-        *engine_, 0,
-        VertexBuffer::BufferDescriptor(
-            verts, sizeof(float) * 6,
-            [](void* buffer, size_t, void*) {
-                delete[] static_cast<float*>(buffer);
-            }));
+    // 端点が前に送ったものとビットまで同じなら送らない（頂点バッファは隠している間も
+    // 中身を保つ）。
+    const float ends[6] = {from.x, from.y, from.z, to.x, to.y, to.z};
+    if (!line.sent || std::memcmp(ends, line.lastEnds, sizeof(ends)) != 0) {
+        // The buffer must outlive the call: Filament copies it asynchronously, so
+        // hand over heap memory and free it from the completion callback.
+        auto* verts = new float[6]{from.x, from.y, from.z, to.x, to.y, to.z};
+        line.vb->setBufferAt(
+            *engine_, 0,
+            VertexBuffer::BufferDescriptor(
+                verts, sizeof(float) * 6,
+                [](void* buffer, size_t, void*) {
+                    delete[] static_cast<float*>(buffer);
+                }));
+        std::memcpy(line.lastEnds, ends, sizeof(ends));
+        line.sent = true;
+    }
 
     if (!line.inScene) {
         scene_->addEntity(line.entity);
@@ -178,9 +190,13 @@ void Renderer::setJointLine(std::size_t index,
                             const filament::math::float3& color, bool visible) {
     if (index >= jointLines_.size()) return;
     LineEntity& line = jointLines_[index];
-    if (visible && line.mi) {
+    const float rgb[3] = {color.x, color.y, color.z};
+    if (visible && line.mi &&
+        (!line.colorSent || std::memcmp(rgb, line.lastColor, sizeof(rgb)) != 0)) {
         line.mi->setParameter("baseColor", RgbaType::PREMULTIPLIED_LINEAR,
                               float4{color.x, color.y, color.z, 1.0f});
+        std::memcpy(line.lastColor, rgb, sizeof(rgb));
+        line.colorSent = true;
     }
     updateLine(line, from, to, visible);
 }
@@ -196,7 +212,7 @@ void Renderer::configureLineBatches(
 }
 
 std::size_t Renderer::addLineBatch(const filament::math::float3& c,
-                                   std::size_t maxSegments, uint8_t layer) {
+                                   std::size_t maxSegments, uint8_t layer, bool onTop) {
     if (maxSegments == 0) maxSegments = 1;
     // 三角形の並びは固定（線分あたり 8 頂点 / 12 インデックス）。毎フレーム
     // 書き換えるのは頂点座標だけで、ジオメトリの構成には触らない。
@@ -247,6 +263,7 @@ std::size_t Renderer::addLineBatch(const filament::math::float3& c,
         batch.mi = lineMaterial_->createInstance();
         batch.mi->setParameter("baseColor", RgbaType::PREMULTIPLIED_LINEAR,
                                float4{c.x, c.y, c.z, 1.0f});
+        if (onTop) batch.mi->setDepthCulling(false);
 
         batch.entity = EntityManager::get().create();
         RenderableManager::Builder(1)
@@ -262,6 +279,8 @@ std::size_t Renderer::addLineBatch(const filament::math::float3& c,
 
         auto& rm = engine_->getRenderableManager();
         rm.setLayerMask(rm.getInstance(batch.entity), 0xFF, layer);
+        // 深度を見ない線は最後に描く（後から描いた物に塗りつぶされない）。
+        if (onTop) rm.setPriority(rm.getInstance(batch.entity), kOnTopPriority);
 
         lineBatches_.push_back(std::move(batch));
     }
@@ -289,10 +308,14 @@ void Renderer::setLineBatch(std::size_t index,
 
     // 余りは面積 0 の三角形で埋める。プリミティブ数を変えずに見た目だけ
     // 消せるので、ジオメトリを組み直す必要がない。
-    const std::size_t capacity = batch.capacity;
+    // 送るのは先頭の「今回の数と、前に中身を入れた数の大きいほう」の席だけ。それより
+    // 後ろは前の転送で 1 点に潰してあり（面積 0 = 何も描かない）、送り直しても絵は
+    // 変わらない。最初の 1 回だけは全席を送る（未初期化の頂点を描かせない）。
+    const std::size_t used = std::min(shapes.size(), batch.capacity);
+    const std::size_t capacity =
+        batch.filled ? std::min(batch.capacity, std::max(used, batch.uploaded)) : batch.capacity;
     const std::size_t vertexCount = capacity * kTubeVertices;
     auto* verts = new float3[vertexCount];
-    const std::size_t used = std::min(shapes.size(), capacity);
     for (std::size_t s = 0; s < used; ++s) {
         const BatchShape& shape = shapes[s];
         float3* out = verts + s * kTubeVertices;
@@ -320,6 +343,8 @@ void Renderer::setLineBatch(std::size_t index,
         VertexBuffer::BufferDescriptor(
             verts, sizeof(float3) * vertexCount,
             [](void* p, size_t, void*) { delete[] static_cast<float3*>(p); }));
+    batch.uploaded = used;
+    batch.filled = true;
 
     if (!batch.inScene) {
         scene_->addEntity(batch.entity);
@@ -327,11 +352,13 @@ void Renderer::setLineBatch(std::size_t index,
     }
 }
 
-std::size_t Renderer::addLineSet(const filament::math::float3& color) {
+std::size_t Renderer::addLineSet(const filament::math::float3& color, bool onTop) {
     LineSet set;
+    set.onTop = onTop;
     set.mi = lineMaterial_->createInstance();
     set.mi->setParameter("baseColor", RgbaType::PREMULTIPLIED_LINEAR,
                          float4{color.x, color.y, color.z, 1.0f});
+    if (onTop) set.mi->setDepthCulling(false);
     // エンティティとバッファは最初の setLineSet で本数が決まってから作る。
     lineSets_.push_back(set);
     return lineSets_.size() - 1;
@@ -369,23 +396,45 @@ void Renderer::setLineSet(std::size_t id,
                                 sizeof(float) * 3)
                      .build(*engine_);
 
-        auto* indices = new uint16_t[vertexCount];
-        for (std::size_t i = 0; i < vertexCount; ++i) indices[i] = uint16_t(i);
-        set.ib = IndexBuffer::Builder()
-                     .indexCount(uint32_t(vertexCount))
-                     .bufferType(IndexBuffer::IndexType::USHORT)
-                     .build(*engine_);
-        set.ib->setBuffer(
-            *engine_,
-            IndexBuffer::BufferDescriptor(
-                indices, sizeof(uint16_t) * vertexCount,
-                [](void* p, size_t, void*) {
-                    delete[] static_cast<uint16_t*>(p);
-                }));
+        // 頂点が 16 ビットの番号に収まらない本数（32768 本以上。構造編集の大きな網）は
+        // 32 ビットで作る。収まる本数は今までどおり 16 ビット。
+        if (vertexCount > 65535) {
+            auto* indices = new uint32_t[vertexCount];
+            for (std::size_t i = 0; i < vertexCount; ++i) indices[i] = uint32_t(i);
+            set.ib = IndexBuffer::Builder()
+                         .indexCount(uint32_t(vertexCount))
+                         .bufferType(IndexBuffer::IndexType::UINT)
+                         .build(*engine_);
+            set.ib->setBuffer(
+                *engine_,
+                IndexBuffer::BufferDescriptor(
+                    indices, sizeof(uint32_t) * vertexCount,
+                    [](void* p, size_t, void*) {
+                        delete[] static_cast<uint32_t*>(p);
+                    }));
+        } else {
+            auto* indices = new uint16_t[vertexCount];
+            for (std::size_t i = 0; i < vertexCount; ++i) indices[i] = uint16_t(i);
+            set.ib = IndexBuffer::Builder()
+                         .indexCount(uint32_t(vertexCount))
+                         .bufferType(IndexBuffer::IndexType::USHORT)
+                         .build(*engine_);
+            set.ib->setBuffer(
+                *engine_,
+                IndexBuffer::BufferDescriptor(
+                    indices, sizeof(uint16_t) * vertexCount,
+                    [](void* p, size_t, void*) {
+                        delete[] static_cast<uint16_t*>(p);
+                    }));
+        }
 
         set.entity = buildEditorRenderable(
             *engine_, RenderableManager::PrimitiveType::LINES, set.vb, set.ib,
             vertexCount, set.mi);
+        if (set.onTop) {
+            auto& rm = engine_->getRenderableManager();
+            rm.setPriority(rm.getInstance(set.entity), kOnTopPriority);
+        }
     }
 
     set.vb->setBufferAt(*engine_, 0,
