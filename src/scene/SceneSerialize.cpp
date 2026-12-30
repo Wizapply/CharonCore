@@ -395,6 +395,7 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex,
     // サイドバー全体を描ける。
     j["mode"] = ed::modeName(editor_.mode());
     j["editorCam"] = int(editorCamera());
+    if (solid_.index >= 0) j["solid"] = solid_.info;
     // エディタ機能を使えるか（Window モードは false = ブラウザは制御盤だけを出す）。
     j["editorEnabled"] = sys_.editorEnabled;
     j["sim"] = ed::toJson(editor_.sim());
@@ -464,6 +465,19 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex,
                 e["force"] = stats[i].force;
                 e["torque"] = stats[i].torque;
                 e["broken"] = stats[i].broken;
+                if (stats[i].measured && j["mode"] == "simulate") {
+                    const auto evaluate = [&](int id, const char* key) {
+                        if (id < 0 || std::size_t(id) >= boxes_.size() || !boxes_[id].alive) return;
+                        const auto& st = boxes_[id].desc.strength;
+                        if (!st.valid()) return;
+                        const double stress = st.equivalentMPa(stats[i].force, stats[i].torque);
+                        if (!std::isfinite(stress)) return;
+                        e[key]["equivalentMPa"] = stress;
+                        if (stress > 0) e[key]["safetyFactor"] = st.yieldMPa / stress;
+                    };
+                    evaluate(joints[i].bodyA, "strengthA");
+                    evaluate(joints[i].bodyB, "strengthB");
+                }
             }
             j["joints"].push_back(e);
         }

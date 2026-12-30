@@ -128,6 +128,10 @@ bool PhysicsWorld::jointReaction(std::size_t joint, double& force, double& torqu
     return p_->joints.reaction(joint, force, torque);
 }
 
+bool PhysicsWorld::jointWrench(std::size_t joint, bool first, JointWrench& out) const {
+    return !plugin_ && p_->joints.wrench(joint, first, out);
+}
+
 bool PhysicsWorld::jointBroken(std::size_t joint) const {
     return plugin_ ? plugin_->jointBroken(joint) : p_->joints.broken(joint);
 }

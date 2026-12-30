@@ -76,6 +76,14 @@ void Scene::applyAssetFolderOp(const std::string& kind, const nlohmann::json& a)
         editor_.setStatus("フォルダの整理はエディタモードでだけできます");
         return;
     }
+    if (kind == "asset.refresh") {
+        // 開いている文書を再読込せず、一覧とフォルダの木だけを更新する。
+        editor_.refreshSceneFiles();
+        refreshTerrainFiles();
+        editor_.refreshLibraries();
+        editor_.setStatus("アセット一覧を更新しました");
+        return;
+    }
     if (kind == "asset.mkdir") {
         std::string created, error;
         if (!af::makeFolder(ed::jsonString(a, "parent", ""), ed::jsonString(a, "name", ""),
