@@ -19,6 +19,9 @@ void Scene::buildShafts() {
         shaftNodeNames_.clear();
         shaftPipeNames_.clear();
         shaftPumpNames_.clear();
+        shaftCylinderNames_.clear();
+        shaftReliefNames_.clear();
+        for (auto& v : shaftPartNames_) v.clear();
         shaftState_ = wp::ShaftNetworkState{};
     }
     if (!physics_.supportsPluginShaftNetwork()) {
@@ -31,6 +34,7 @@ void Scene::buildShafts() {
     }
     wp::ShaftNetworkSpec spec;
     std::vector<std::string> names;
+    std::vector<std::string> partNames[3];  // v52
     auto shaftIndex = [&](const std::string& name) -> int {
         for (std::size_t i = 0; i < names.size(); ++i) {
             if (names[i] == name) return int(i);
@@ -64,6 +68,7 @@ void Scene::buildShafts() {
         ge.ratioTime = g.ratioTime;    // v40
         ge.ratioValue = g.ratioValue;
         spec.gears.push_back(ge);
+        partNames[0].push_back(g.name);
     }
     for (const auto& p : d.planetaries) {
         const int c = shaftIndex(p.carrier), s = shaftIndex(p.sun), r = shaftIndex(p.ring);
@@ -89,6 +94,7 @@ void Scene::buildShafts() {
         cl.viscosityTime = k.viscosityTime;
         cl.viscosity = k.viscosity;
         spec.clutches.push_back(cl);
+        partNames[1].push_back(k.name);
     }
     for (const auto& k : d.torqueConverters) {
         const int p = shaftIndex(k.pump), t = shaftIndex(k.turbine);
@@ -134,6 +140,8 @@ void Scene::buildShafts() {
             continue;
         }
         wp::ShaftNetworkSpec::Pipe pp;
+        pp.maxFlow = p.maxFlow;  // v49
+        pp.pumping = p.pumping;
         pp.from = a;
         pp.to = b;
         pp.length = p.length;
@@ -156,6 +164,71 @@ void Scene::buildShafts() {
     }
     spec.tankPressure = d.tankPressure;
     const auto joints = editor_.joints();
+    // シリンダ（v49）: 直動ジョイントの名前を物理の番号へ。
+    std::vector<std::string> cylNames, reliefNames;
+    for (const auto& y : d.cylinders) {
+        const int a = nodeIndex(y.in), b = nodeIndex(y.out);
+        std::size_t joint = PhysicsWorld::kInvalidJoint;
+        for (std::size_t i = 0; i < joints.size() && i < jointPhysIds_.size(); ++i) {
+            if (joints[i].name == y.joint) {
+                if (joints[i].kind == ed::JointKind::Prismatic) joint = jointPhysIds_[i];
+                break;
+            }
+        }
+        if (a == -2 || b == -2 || a == b || joint == PhysicsWorld::kInvalidJoint) {
+            LOGW("scene", "shafts: cylinder on '%s' (%s - %s) needs a created prismatic joint and existing nodes - "
+                          "skipped",
+                 y.joint.c_str(), y.in.c_str(), y.out.c_str());
+            continue;
+        }
+        spec.cylinders.push_back(wp::ShaftNetworkSpec::Cylinder{joint, a, b, y.areaIn, y.areaOut});
+        cylNames.push_back(y.name.empty() ? y.joint : y.name);
+    }
+    for (const auto& v : d.reliefValves) {
+        const int a = nodeIndex(v.node), b = nodeIndex(v.to);
+        if (a == -2 || b == -2 || a == b) {
+            LOGW("scene", "shafts: reliefvalve on '%s' (to %s) refers to a missing node - skipped", v.node.c_str(),
+                 v.to.c_str());
+            continue;
+        }
+        wp::ShaftNetworkSpec::ReliefValve r;
+        r.node = a;
+        r.to = b;
+        r.cracking = v.cracking;
+        r.fullOpen = v.fullOpen;
+        r.area = v.area;
+        r.drains = v.drains;
+        r.length = v.length;
+        r.density = v.density;
+        r.viscosity = v.viscosity;
+        spec.reliefValves.push_back(r);
+        reliefNames.push_back(v.name.empty() ? v.node : v.name);
+    }
+    for (const auto& v : d.spoolValves) {  // v50: 口の名前を番号へ、段ごとの組を口ごとの組の番号へ
+        wp::ShaftNetworkSpec::SpoolValve sv;
+        bool bad = false;
+        for (const auto& p : v.ports) {
+            const int i = nodeIndex(p);
+            if (i < 0) bad = true;
+            sv.ports.push_back(i);
+        }
+        for (const auto& st : v.stages) {
+            sv.times.push_back(st.time);
+            std::vector<int> g(v.ports.size(), -1);
+            for (std::size_t k = 0; k < st.links.size(); ++k) {
+                for (const auto& name : st.links[k]) {
+                    const auto it = std::find(v.ports.begin(), v.ports.end(), name);
+                    if (it != v.ports.end()) g[std::size_t(it - v.ports.begin())] = int(k);
+                }
+            }
+            sv.groups.insert(sv.groups.end(), g.begin(), g.end());
+        }
+        if (bad) {
+            LOGW("scene", "shafts: spoolvalve '%s' has a port that is not a hydraulic node - skipped", v.name.c_str());
+            continue;
+        }
+        spec.spoolValves.push_back(sv);
+    }
     for (const auto& l : d.jointLinks) {
         const int s = shaftIndex(l.shaft);
         std::size_t joint = PhysicsWorld::kInvalidJoint;
@@ -211,6 +284,35 @@ void Scene::buildShafts() {
         en.iRange = g.iRange;
         spec.engines.push_back(en);
     }
+    for (const auto& g : d.combustionEngines) {  // v51
+        const int s = shaftIndex(g.shaft);
+        if (s < 0) {
+            LOGW("scene", "shafts: combustionengine on '%s' refers to a missing shaft - skipped",
+                 g.shaft.c_str());
+            continue;
+        }
+        wp::ShaftNetworkSpec::CombustionEngine en;
+        en.shaft = s;
+        en.displacement = g.displacement;
+        en.maxTorque = g.maxTorque;
+        en.maxTorqueRpm = g.maxTorqueRpm;
+        en.idleRpm = g.idleRpm;
+        en.maxRpm = g.maxRpm;
+        en.cfr0 = g.cfr0;
+        en.cfr1 = g.cfr1;
+        en.cfr2 = g.cfr2;
+        en.airFuel = g.airFuel;
+        en.heatValue = g.heatValue;
+        en.volumetric = g.volumetric;
+        en.volumetricCurve = g.volumetricCurve;
+        en.idleAngle = g.idleAngle;
+        en.maxAngle = g.maxAngle;
+        en.revolutions = g.revolutions;
+        en.throttleTime = g.throttleTime;
+        en.throttle = g.throttle;
+        spec.combustionEngines.push_back(en);
+        partNames[2].push_back(g.name);
+    }
     // 空の網でも呼ぶ = 前の網を外す。
     const bool ok = physics_.setPluginShaftNetwork(spec);
     if (spec.shafts.empty() && spec.hydraulicNodes.empty() && spec.pipes.empty()) return;
@@ -220,10 +322,10 @@ void Scene::buildShafts() {
     }
     LOGI("scene",
          "shafts: %zu shafts, %zu gears, %zu planetaries, %zu clutches, %zu joint links, "
-         "%zu electric motors, %zu engines, %zu hydraulic nodes, %zu pipes, %zu pumps",
+         "%zu electric motors, %zu engines (+%zu combustion), %zu hydraulic nodes, %zu pipes, %zu pumps",
          spec.shafts.size(), spec.gears.size(), spec.planetaries.size(), spec.clutches.size(),
          spec.jointLinks.size(),
-         spec.electricMotors.size(), spec.engines.size(), spec.hydraulicNodes.size(), spec.pipes.size(),
+         spec.electricMotors.size(), spec.engines.size(), spec.combustionEngines.size(), spec.hydraulicNodes.size(), spec.pipes.size(),
          spec.pumps.size());
     std::lock_guard<std::mutex> lk(shaftMutex_);
     shaftLive_ = true;
@@ -232,6 +334,42 @@ void Scene::buildShafts() {
     shaftNodeNames_ = std::move(nodeNames);
     shaftPipeNames_ = std::move(pipeNames);
     shaftPumpNames_ = std::move(pumpNames);
+    shaftCylinderNames_ = std::move(cylNames);
+    shaftReliefNames_ = std::move(reliefNames);
+    for (int i = 0; i < 3; ++i) shaftPartNames_[i] = std::move(partNames[i]);
+}
+
+int Scene::shaftIndexOf(const std::string& name) const {
+    std::lock_guard<std::mutex> lk(shaftMutex_);
+    for (std::size_t i = 0; i < shaftNames_.size(); ++i) {
+        if (shaftNames_[i] == name) return int(i);
+    }
+    return -1;
+}
+
+int Scene::shaftPartOf(int part, const std::string& name) const {
+    if (part < 0 || part > 2 || name.empty()) return -1;
+    std::lock_guard<std::mutex> lk(shaftMutex_);
+    const auto& v = shaftPartNames_[part];
+    for (std::size_t i = 0; i < v.size(); ++i) {
+        if (v[i] == name) return int(i);
+    }
+    return -1;
+}
+
+double Scene::shaftReading(int shaft, bool angle) const {
+    std::lock_guard<std::mutex> lk(shaftMutex_);
+    const auto& v = angle ? shaftState_.angle : shaftState_.w;
+    return shaft >= 0 && std::size_t(shaft) < v.size() ? v[std::size_t(shaft)] : 0.0;
+}
+
+void Scene::setShaftPart(int part, int index, double value) {
+    if (index < 0) return;
+    {
+        std::lock_guard<std::mutex> lk(shaftMutex_);
+        if (!shaftLive_) return;
+    }
+    physics_.setPluginShaftInput(part, std::size_t(index), value);
 }
 
 void Scene::pullShafts() {
@@ -284,6 +422,21 @@ nlohmann::json Scene::shaftsJson() const {
             h["pumps"].push_back({{"name", shaftPumpNames_[i]},
                                   {"flow", i < shaftState_.pumpFlow.size() ? shaftState_.pumpFlow[i] : 0.0},
                                   {"torque", i < shaftState_.pumpTorque.size() ? shaftState_.pumpTorque[i] : 0.0}});
+        }
+        h["cylinders"] = nlohmann::json::array();  // v49
+        for (std::size_t i = 0; i < shaftCylinderNames_.size(); ++i) {
+            const auto& st = shaftState_;
+            h["cylinders"].push_back(
+                {{"name", shaftCylinderNames_[i]},
+                 {"force", i < st.cylinderForce.size() ? st.cylinderForce[i] : 0.0},
+                 {"velocity", i < st.cylinderVelocity.size() ? st.cylinderVelocity[i] : 0.0}});
+        }
+        h["reliefvalves"] = nlohmann::json::array();
+        for (std::size_t i = 0; i < shaftReliefNames_.size(); ++i) {
+            const auto& st = shaftState_;
+            h["reliefvalves"].push_back({{"name", shaftReliefNames_[i]},
+                                         {"flow", i < st.reliefFlow.size() ? st.reliefFlow[i] : 0.0},
+                                         {"open", i < st.reliefOpen.size() ? st.reliefOpen[i] : 0}});
         }
         j["hydraulics"] = h;
     }

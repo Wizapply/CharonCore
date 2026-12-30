@@ -1189,6 +1189,7 @@ struct ShaftsDesc {
     // ratios="時刻 比 ..."（約束 v40、変速機）: その時刻から比を切り替える階段（時刻は増える順、網を張って
     // からの秒、最初の時刻より前は ratio）。空 = ratio の一定。
     struct Gear {
+        std::string name;  // 任意。制御器の shaft:<name>.<量> で引く（約束 v52）
         std::string a, b;
         double ratio = 1.0;
         std::vector<double> ratioTime, ratioValue;
@@ -1204,6 +1205,7 @@ struct ShaftsDesc {
     // 柔らかい行（0 = 伝えない = 切れている）。どちらも「時刻 値 時刻 値 ...」の折れ線（端の外は端の
     // 値）、空 = 上限なし / 固い。時刻は網を張ってからの秒（開始時に張るのでふつうは simTime）。
     struct Clutch {
+        std::string name;  // 任意。制御器の shaft:<name>.<量> で引く（約束 v52）
         std::string a, b;
         std::vector<double> torqueTime, torque;
         std::vector<double> viscosityTime, viscosity;
@@ -1217,6 +1219,22 @@ struct ShaftsDesc {
         std::string shaft;
         double voltage = 0.0, resistance = 1.0, inductance = 0.0;
         double torqueConstant = 1.0, emfConstant = 1.0;
+    };
+    // 燃焼エンジン（約束 v51）: 平均値エンジンモデル（吸気の圧力の微分方程式）で軸 shaft を回す。
+    // 式と内部の係数の決め方は PhysicsPlugin.h の ShaftCombustionEngineDesc。throttle は「時刻 値 ...」の折れ線。
+    struct CombustionEngine {
+        std::string name;  // 任意。制御器の shaft:<name>.<量> で引く（約束 v52）
+        std::string shaft;
+        double displacement = 0.0;                    // 排気量 (m^3)
+        double maxTorque = 0.0, maxTorqueRpm = 0.0;   // 全開で maxTorqueRpm のときのトルク (N m)
+        double idleRpm = 0.0;                         // スロットル 0・負荷なしで釣り合う回転数
+        double maxRpm = 0.0;                          // 越えたら止まる（0 = 止めない）
+        double cfr0 = 0.97, cfr1 = 0.15, cfr2 = 0.05; // 摩擦の平均有効圧 (bar) の係数
+        double airFuel = 14.6, heatValue = 42.5e6;    // 空燃比・燃料の発熱量 (J/kg)
+        double volumetric = 0.92, volumetricCurve = 0.9;  // 体積効率の最大と曲がり
+        double idleAngle = 10.0, maxAngle = 90.0;     // 絞りの開き (度)
+        double revolutions = 2.0;                     // 1 周期の回転数（4 ストローク = 2）
+        std::vector<double> throttleTime, throttle;   // 時刻 (s) とスロットル 0〜1
     };
     // トルク表のエンジン（約束 v36）: 軸へのトルク = throttle × T(rpm)。T は回転数 (rpm) → トルク
     // (N m) の折れ線（端の外は端の値）、表が空なら torque。反トルクは固定のケースへ。
@@ -1257,6 +1275,31 @@ struct ShaftsDesc {
         double density = 800.0;                // kg/m^3
         double viscosity = 1.0e-5;             // 動粘度 m^2/s
         double flow = 0.0;                     // 初めの流量 (m^3/s、from → to が正)
+        double maxFlow = 0.0;                  // v49: > 0 なら |Q| <= maxflow（定流量の弁）
+        bool pumping = false;                  // v49: Q = maxflow に保つ（流れの源）
+    };
+    // v49: 直動ジョイント joint の 2 つの部屋を節点 in / out に結ぶシリンダ（伸びで in の部屋が areain v 増え、
+    // out の部屋が areaout v 減る。力 P_in areain − P_out areaout）。
+    struct Cylinder {
+        std::string name, joint, in, out;
+        double areaIn = 0.0, areaOut = 0.0;  // m^2
+    };
+    // v49: 節点 node から to（既定 tank）へ逃がすリリーフ弁（cracking で開き始め fullopen で drains 本すべて開く）。
+    struct ReliefValve {
+        std::string name, node, to = "tank";
+        double cracking = 0.0, fullOpen = 0.0, area = 0.0;
+        int drains = 6;
+        double length = 0.1, density = 800.0, viscosity = 1.0e-5;
+    };
+    // v50: 口（節点 ports）の繋ぎ方を時刻で切り替えるスプール弁。段ごとに、つながる口の組の並び（仲間の無い口は閉じる）。
+    struct SpoolValve {
+        struct Stage {
+            double time = 0.0;
+            std::vector<std::vector<std::string>> links;
+        };
+        std::string name;
+        std::vector<std::string> ports;
+        std::vector<Stage> stages;
     };
     struct Pump {
         std::string name, shaft, from, to;
@@ -1265,10 +1308,14 @@ struct ShaftsDesc {
     std::vector<HydraulicNode> hydraulicNodes;  // v48
     std::vector<Pipe> pipes;                    // v48
     std::vector<Pump> pumps;                    // v48
+    std::vector<Cylinder> cylinders;            // v49
+    std::vector<ReliefValve> reliefValves;      // v49
+    std::vector<SpoolValve> spoolValves;        // v50
     double tankPressure = 0.0;                  // v48（Pa）
     std::vector<JointLink> jointLinks;
     std::vector<ElectricMotor> motors;
     std::vector<Engine> engines;
+    std::vector<CombustionEngine> combustionEngines;  // v51
     bool empty() const { return shafts.empty() && hydraulicNodes.empty() && pipes.empty(); }
 };
 

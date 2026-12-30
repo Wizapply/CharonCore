@@ -77,7 +77,14 @@
 //                <soft type="tetra">）、
 //           47 = シャフト網のトルクコンバータ（ShaftTorqueConverterDesc）、
 //           48 = シャフト網の油圧（HydraulicNodeDesc / HydraulicPipeDesc / HydraulicPumpDesc と
-//                World::hydraulicState。文書の <shafts><hydraulicnode> / <pipe> / <pump>）。
+//                World::hydraulicState。文書の <shafts><hydraulicnode> / <pipe> / <pump>）、
+//           49 = 油圧のシリンダ・流量を抑えるパイプ・リリーフ弁（HydraulicCylinderDesc /
+//                HydraulicReliefValveDesc、HydraulicPipeDesc::maxFlow / pumping と World::hydraulicDeviceState。
+//                文書の <shafts><cylinder> / <reliefvalve>、<pipe maxflow pumping>）、
+//           50 = 油圧のスプール弁（HydraulicSpoolValveDesc。文書の <shafts><spoolvalve><stage>）、
+//           51 = 燃焼エンジン（平均値エンジンモデル、ShaftCombustionEngineDesc。文書の <shafts><combustionengine>）、
+//           52 = シャフト網の部品へ実行中に値を書く（ShaftInput と World::setShaftInput。制御器の
+//                shaft:<部品>.ratio / torque / throttle と、軸のセンサ shaft:<軸>.w / angle）。
 
 #include <cstddef>
 
@@ -91,7 +98,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 48;
+constexpr int kApiVersion = 52;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -318,6 +325,42 @@ struct HydraulicPipeDesc {
     double density = 800.0;                // kg/m^3
     double viscosity = 1.0e-5;             // 動粘度 (m^2/s)
     double flow = 0.0;                     // 初めの流量 (m^3/s、from → to が正)
+    // v49: 流量を抑えるパイプ（定流量の弁）。maxFlow > 0 なら |Q| <= maxFlow（それを超える加速だけを止める）。
+    // pumping なら必要なだけの圧力を足して Q = maxFlow（from → to）に保つ（流れを作る源になる）。
+    double maxFlow = 0.0;
+    bool pumping = false;
+};
+// 油圧のシリンダ（v49）: 直動ジョイント joint（body1 が body2 に対して axis の正へ動く向きが伸び）の
+// 2 つの部屋を節点 in / out に結ぶ。伸びの速さ v で in の部屋の体積が areaIn v 増え（節点 in から
+// areaIn v が出る）、out の部屋が areaOut v 減る（節点 out へ areaOut v が入る）。ジョイントの向きの力
+// F = P_in areaIn − P_out areaOut を body1 に +、body2 に −。部屋の閉じた側にタンクの圧力は掛けない。
+struct HydraulicCylinderDesc {
+    std::size_t joint = static_cast<std::size_t>(-1);
+    int in = -1, out = -1;  // 節点の番号（-1 はタンク）
+    double areaIn = 0.0, areaOut = 0.0;  // m^2（> 0）
+};
+// リリーフ弁（v49）: 節点 node から to（-1 はタンク）へ drains 本の逃がし道。k 本目（0 始まり）は
+// 圧力差 P_node − P_to が p_k = cracking + k (fullOpen − cracking) / (drains − 1)（drains = 1 なら cracking）を
+// 超えている間だけ開き、(ρ L / a) dQ/dt = (P_node − P_to − p_k) − R Q、Q >= 0（a = area / drains、
+// R は径 a の層流）。閉じている間 Q = 0。全部開くのは fullOpen で、それより上の圧力の上がりは止めない。
+struct HydraulicReliefValveDesc {
+    int node = -1, to = -1;
+    double cracking = 0.0, fullOpen = 0.0;  // Pa（cracking < fullOpen、drains = 1 なら fullOpen は使わない）
+    double area = 0.0;                      // 全部開いたときの面積 m^2（> 0）
+    int drains = 6;
+    double length = 0.1, density = 800.0, viscosity = 1.0e-5;
+};
+// スプール弁（v50）: 口（節点 ports）どうしの繋ぎ方を時刻で切り替える弁。段 s は時刻 times[s] から次の段の
+// 時刻まで（times は増える順）。段 s では groups[s * portCount + k] が同じ非負の値の口どうしがつながり、
+// 1 つの圧力を持つ（損失も慣性も無い合流。体積は保つので、つないだ刻みの圧力は柔らかさで重みを付けた平均）。
+// -1 の口と、仲間の無い口は閉じている（その節点へ入るパイプは行き止まり）。times[0] より前はすべて閉じる。
+// 段の切り替えは刻みの始めの時刻で決める（時刻 t から始まる刻みは t の段）。口にタンク（-1）は使えない。
+struct HydraulicSpoolValveDesc {
+    const int* ports = nullptr;  // 節点の番号
+    std::size_t portCount = 0;
+    const double* times = nullptr;  // 段の始まりの時刻 (s)
+    std::size_t stageCount = 0;
+    const int* groups = nullptr;  // stageCount * portCount
 };
 struct HydraulicPumpDesc {
     int shaft = -1;  // 回す軸（shafts の番号）
@@ -331,6 +374,46 @@ struct HydraulicPipeState {
 struct HydraulicPumpState {
     double flow = 0.0;    // m^3/s
     double torque = 0.0;  // 軸に掛けたトルク (N m)
+};
+struct HydraulicCylinderState {  // v49
+    double force = 0.0;     // ジョイントの向きの力 (N、伸ばす向きが正)
+    double velocity = 0.0;  // 伸びの速さ (m/s)
+};
+struct HydraulicReliefValveState {  // v49
+    double flow = 0.0;  // 逃がした流量の和 (m^3/s)
+    int open = 0;       // 開いている逃がし道の数
+};
+// 燃焼エンジン（v51。軸 shaft を回す、反トルクは固定のケース = 世界へ）: 平均値エンジンモデル。状態は
+// 吸気の圧力 p（Pa）と軸の角速度 ω（rad/s）。rpm = 60 ω / 2π、n = ω / 2π（回転/s）。定数は p_a = 101325 Pa・
+// T_a = 298 K（外気）、T_im = 300 K、R = 287 J/(kg K)、γ = 1.4、吸気の容積 V_im = 1.1 displacement。
+//   dp/dt = R T_im / V_im (m_at - m_ac)
+//   m_at = p_a / sqrt(R T_a) A_max (1 - cos α) Ψ(p / p_a)（絞りを通る空気）
+//     Ψ(Π) = sqrt(2γ/(γ-1) (Π^(2/γ) - Π^((γ+1)/γ)))、Π < (2/(γ+1))^(γ/(γ-1)) は臨界の値、
+//     Π > 0.99 は Ψ(0.99) から Π = 1 で 0 になる直線（Π ≥ 1 は 0）
+//   m_ac = ν(rpm) displacement n p / (revolutions R T_im)（シリンダへ入る空気）
+//     ν(rpm) = volumetric max(0.05, 1 - volumetricCurve (rpm / maxTorqueRpm - 1)^2)
+//   軸へのトルク M = m_ac heatValue η / (airFuel ω)（= ω に依らない形で計算する）
+//                    - displacement / (2π revolutions) (1e5 (cfr0 + cfr1 k + cfr2 k^2) + p_a - p)、k = rpm / 1000
+//   絞りの開き α = idleAngle + throttle(t) (maxAngle - idleAngle)（度で与える、throttle は 0〜1 に丸める）
+// 公開しない係数 A_max（絞りの最大の面積）と η（熱効率）は、網を張るときに次の 2 つの釣り合いから決める:
+//   (1) α = idleAngle・rpm = idleRpm で dp/dt = 0 の p のとき M = 0（スロットル 0・負荷なしで idleRpm に釣り合う）
+//   (2) α = maxAngle・rpm = maxTorqueRpm で dp/dt = 0 の p のとき M = maxTorque
+// p は初め (1) の圧力。刻みごとに刻みの前の ω で p を陰的 Euler で進め、新しい p の M を陽に掛ける。
+// ω の初めは軸の w0（ふつう idleRpm に合わせる）。rpm > maxRpm（> 0 のとき）になったら止まり、以後 M = 0。
+// throttle は (throttleTime[i], throttle[i]) の折れ線（時刻は網を張ってからの秒・増える順、端の外は端の値、
+// 空なら 0）。
+struct ShaftCombustionEngineDesc {
+    int shaft = -1;
+    double displacement = 0.0;  // m^3
+    double maxTorque = 0.0, maxTorqueRpm = 0.0, idleRpm = 0.0, maxRpm = 0.0;
+    double cfr0 = 0.97, cfr1 = 0.15, cfr2 = 0.05;  // bar
+    double airFuel = 14.6, heatValue = 42.5e6;
+    double volumetric = 0.92, volumetricCurve = 0.9;
+    double idleAngle = 10.0, maxAngle = 90.0;  // 度
+    double revolutions = 2.0;
+    const double* throttleTime = nullptr;
+    const double* throttle = nullptr;
+    std::size_t throttleCount = 0;
 };
 // 配列は呼び出しの間だけ有効。
 struct ShaftNetworkDesc {
@@ -356,8 +439,23 @@ struct ShaftNetworkDesc {
     std::size_t pipeCount = 0;
     const HydraulicPumpDesc* pumps = nullptr;  // v48
     std::size_t pumpCount = 0;
+    const HydraulicCylinderDesc* cylinders = nullptr;  // v49
+    std::size_t cylinderCount = 0;
+    const HydraulicReliefValveDesc* reliefValves = nullptr;  // v49
+    std::size_t reliefValveCount = 0;
+    const HydraulicSpoolValveDesc* spoolValves = nullptr;  // v50
+    std::size_t spoolValveCount = 0;
+    const ShaftCombustionEngineDesc* combustionEngines = nullptr;  // v51
+    std::size_t combustionEngineCount = 0;
     double tankPressure = 0.0;  // v48（Pa）
 };
+// 実行中に書くシャフト網の値（v52）。index は setShaftNetwork に渡した配列の並び。
+//   GearRatio      = 歯車 gears[index] の比（ω_b = ratio ω_a。0 は無視してよい）
+//   ClutchTorque   = クラッチ clutches[index] の伝えるトルクの上限 N m（0 以上。b の無いクラッチ = ブレーキも同じ）
+//   EngineThrottle = 燃焼エンジン combustionEngines[index] のスロットル（0〜1）
+// 書いた値は次の step から、書き直すか網を張り直すまで、文書の時刻表（ratios / torque / throttle）に代わって効く。
+enum class ShaftInput : int { GearRatio = 0, ClutchTorque = 1, EngineThrottle = 2 };
+
 struct ShaftState {
     double angle = 0.0;  // 初めからの回転角 (rad)
     double w = 0.0;      // 角速度 (rad/s)
@@ -828,6 +926,12 @@ public:
     // 網が無い・数が違えば false。油圧を持たないエンジンは false を返す。
     virtual bool hydraulicState(double* pressures, std::size_t nodeCount, HydraulicPipeState* pipes,
                                 std::size_t pipeCount, HydraulicPumpState* pumps, std::size_t pumpCount) = 0;
+    // シリンダとリリーフ弁（v49）の直前の step の後の値を setShaftNetwork と同じ並びで書く。数が違えば false。
+    virtual bool hydraulicDeviceState(HydraulicCylinderState* cylinders, std::size_t cylinderCount,
+                                      HydraulicReliefValveState* valves, std::size_t valveCount) = 0;
+    // 部品の値を実行中に書く（v52。意味は ShaftInput）。呼ばれるのは step と step の間。網が無い・
+    // 添字が範囲の外なら何もしない。
+    virtual void setShaftInput(ShaftInput input, std::size_t index, double value) = 0;
 
     // ---- 触れたら外す（v42）----
     // 組 a（na 個のボディ）と組 b（nb 個）のどれか 1 組の接触がある刻みの衝突判定で初めて見つかったら、

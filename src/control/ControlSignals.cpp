@@ -58,6 +58,15 @@ const std::vector<Entry>& jointActuators() {
     static const std::vector<Entry> t = {{"target", Quantity::Target}, {"enabled", Quantity::Enabled}};
     return t;
 }
+const std::vector<Entry>& shaftSensors() {
+    static const std::vector<Entry> t = {{"w", Quantity::ShaftW}, {"angle", Quantity::ShaftAngle}};
+    return t;
+}
+const std::vector<Entry>& shaftActuators() {
+    static const std::vector<Entry> t = {
+        {"ratio", Quantity::ShaftRatio}, {"torque", Quantity::ShaftTorque}, {"throttle", Quantity::ShaftThrottle}};
+    return t;
+}
 const std::vector<Entry>& emitterActuators() {
     static const std::vector<Entry> t = {{"rate", Quantity::EmitRate}};
     return t;
@@ -364,6 +373,9 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
     } else if (kind == "vehicle") {
         src = Source::Vehicle;
         table = sensor ? &vehicleSensors() : &vehicleActuators();
+    } else if (kind == "shaft") {
+        src = Source::Shaft;
+        table = sensor ? &shaftSensors() : &shaftActuators();
     } else if (kind == "emitter" && !sensor) {
         src = Source::Emitter;
         table = &emitterActuators();
@@ -372,8 +384,8 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
         table = &audioActuators();
     } else {
         error = "\"" + name + "\": unknown signal kind \"" + kind + "\" (" +
-                (sensor ? "time, body:, joint:, vehicle:, trans:, table:, air:, gravity:, ray:, param:, var:, shm:, key:, ui:"
-                        : "body:, joint:, vehicle:, trans:, table:, air:, gravity:, ray:, emitter:, audio:, audiogroup:, "
+                (sensor ? "time, body:, joint:, vehicle:, shaft:, trans:, table:, air:, gravity:, ray:, param:, var:, shm:, key:, ui:"
+                        : "body:, joint:, vehicle:, shaft:, trans:, table:, air:, gravity:, ray:, emitter:, audio:, audiogroup:, "
                           "contact:, ui:, param:, var:, shm:, scene:, xr:, assert:, check:, scope:") +
                 ")";
         return false;
@@ -421,11 +433,13 @@ const std::vector<std::string>& sensorQuantities(Source source) {
     static const std::vector<std::string> body = names(bodySensors());
     static const std::vector<std::string> joint = names(jointSensors());
     static const std::vector<std::string> vehicle = names(vehicleSensors());
+    static const std::vector<std::string> shaft = names(shaftSensors());
     static const std::vector<std::string> none;
     switch (source) {
         case Source::Body: return body;
         case Source::Joint: return joint;
         case Source::Vehicle: return vehicle;
+        case Source::Shaft: return shaft;
         default: return none;
     }
 }
@@ -442,6 +456,7 @@ const std::vector<std::string>& actuatorQuantities(Source source) {
     static const std::vector<std::string> body = names(bodyActuators());
     static const std::vector<std::string> joint = names(jointActuators());
     static const std::vector<std::string> vehicle = names(vehicleActuators());
+    static const std::vector<std::string> shaft = names(shaftActuators());
     static const std::vector<std::string> emitter = names(emitterActuators());
     static const std::vector<std::string> audio = names(audioActuators());
     static const std::vector<std::string> none;
@@ -449,6 +464,7 @@ const std::vector<std::string>& actuatorQuantities(Source source) {
         case Source::Body: return body;
         case Source::Joint: return joint;
         case Source::Vehicle: return vehicle;
+        case Source::Shaft: return shaft;
         case Source::Emitter: return emitter;
         case Source::Audio: return audio;
         default: return none;

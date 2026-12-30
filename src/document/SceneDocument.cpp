@@ -2446,6 +2446,7 @@ xml::Element shaftsElement(const ShaftsDesc& s) {
     }
     for (const auto& g : s.gears) {
         xml::Element c("gear");
+        if (!g.name.empty()) c.set("name", g.name);
         c.set("a", g.a);
         c.set("b", g.b);
         c.setNumber("ratio", g.ratio, 9);
@@ -2476,6 +2477,7 @@ xml::Element shaftsElement(const ShaftsDesc& s) {
     };
     for (const auto& k : s.clutches) {
         xml::Element c("clutch");
+        if (!k.name.empty()) c.set("name", k.name);
         c.set("a", k.a);
         if (!k.b.empty()) c.set("b", k.b);
         const auto tq = pairs(k.torqueTime, k.torque);
@@ -2515,6 +2517,8 @@ xml::Element shaftsElement(const ShaftsDesc& s) {
         c.setNumber("density", p.density, 9);
         c.setNumber("viscosity", p.viscosity, 9);
         if (p.flow != 0.0) c.setNumber("flow", p.flow, 9);
+        if (p.maxFlow > 0.0) c.setNumber("maxflow", p.maxFlow, 9);  // v49
+        if (p.pumping) c.setBool("pumping", true);
         e.append(c);
     }
     for (const auto& p : s.pumps) {
@@ -2524,6 +2528,49 @@ xml::Element shaftsElement(const ShaftsDesc& s) {
         c.set("from", p.from);
         c.set("to", p.to);
         c.setNumber("displacement", p.displacement, 9);
+        e.append(c);
+    }
+    for (const auto& y : s.cylinders) {  // v49
+        xml::Element c("cylinder");
+        if (!y.name.empty()) c.set("name", y.name);
+        c.set("joint", y.joint);
+        c.set("in", y.in);
+        c.set("out", y.out);
+        c.setNumber("areain", y.areaIn, 9);
+        c.setNumber("areaout", y.areaOut, 9);
+        e.append(c);
+    }
+    for (const auto& v : s.reliefValves) {  // v49
+        xml::Element c("reliefvalve");
+        if (!v.name.empty()) c.set("name", v.name);
+        c.set("node", v.node);
+        if (v.to != "tank") c.set("to", v.to);
+        c.setNumber("cracking", v.cracking, 9);
+        c.setNumber("fullopen", v.fullOpen, 9);
+        c.setNumber("area", v.area, 9);
+        c.setNumber("drains", v.drains, 9);
+        c.setNumber("length", v.length, 9);
+        c.setNumber("density", v.density, 9);
+        c.setNumber("viscosity", v.viscosity, 9);
+        e.append(c);
+    }
+    for (const auto& v : s.spoolValves) {  // v50
+        xml::Element c("spoolvalve");
+        if (!v.name.empty()) c.set("name", v.name);
+        std::string ports;
+        for (const auto& p : v.ports) ports += (ports.empty() ? "" : " ") + p;
+        c.set("ports", ports);
+        for (const auto& st : v.stages) {
+            xml::Element g("stage");
+            g.setNumber("time", st.time, 9);
+            std::string links;
+            for (const auto& grp : st.links) {
+                if (!links.empty()) links += ", ";
+                for (std::size_t k = 0; k < grp.size(); ++k) links += (k ? " " : "") + grp[k];
+            }
+            g.set("links", links);
+            c.append(g);
+        }
         e.append(c);
     }
     for (const auto& l : s.jointLinks) {
@@ -2564,13 +2611,36 @@ xml::Element shaftsElement(const ShaftsDesc& s) {
         }
         e.append(c);
     }
+    for (const auto& g : s.combustionEngines) {  // v51
+        xml::Element c("combustionengine");
+        if (!g.name.empty()) c.set("name", g.name);
+        c.set("shaft", g.shaft);
+        c.setNumber("displacement", g.displacement, 9);
+        c.setNumber("maxtorque", g.maxTorque, 9);
+        c.setNumber("maxtorquerpm", g.maxTorqueRpm, 9);
+        c.setNumber("idlerpm", g.idleRpm, 9);
+        c.setNumber("maxrpm", g.maxRpm, 9);
+        const double cfr[3] = {g.cfr0, g.cfr1, g.cfr2};
+        c.setNumbers("friction", cfr, 3);
+        c.setNumber("airfuel", g.airFuel, 9);
+        c.setNumber("heatvalue", g.heatValue, 9);
+        c.setNumber("volumetric", g.volumetric, 9);
+        c.setNumber("volumetriccurve", g.volumetricCurve, 9);
+        c.setNumber("idleangle", g.idleAngle, 9);
+        c.setNumber("maxangle", g.maxAngle, 9);
+        c.setNumber("revolutions", g.revolutions, 9);
+        const auto th = pairs(g.throttleTime, g.throttle);
+        if (!th.empty()) c.setNumbers("throttle", th.data(), th.size());
+        e.append(c);
+    }
     return e;
 }
 
 ShaftsDesc shaftsFromXml(const xml::Element& e, Warn& warn) {
     ShaftsDesc s;
-    warnUnknownChildren(e, {"shaft", "gear", "planetary", "clutch", "torqueconverter", "jointlink", "electricmotor",
-                         "engine", "hydraulicnode", "pipe", "pump"}, "<shafts>",
+    warnUnknownChildren(e, {"shaft", "gear", "planetary", "clutch", "torqueconverter", "jointlink", "electricmotor", "combustionengine",
+                         "engine", "hydraulicnode", "pipe", "pump", "cylinder", "reliefvalve", "spoolvalve"},
+                        "<shafts>",
                         warn);
     s.tankPressure = e.number("tankpressure", 0.0);  // v48
     for (const auto& c : e.children()) {
@@ -2596,6 +2666,12 @@ ShaftsDesc shaftsFromXml(const xml::Element& e, Warn& warn) {
             p.density = c.number("density", 800.0);
             p.viscosity = c.number("viscosity", 1.0e-5);
             p.flow = c.number("flow", 0.0);
+            p.maxFlow = c.number("maxflow", 0.0);  // v49
+            p.pumping = c.boolean("pumping", false);
+            if (p.pumping && !(p.maxFlow > 0.0)) {
+                warn("<shafts><pipe pumping> needs maxflow > 0 - pumping ignored");
+                p.pumping = false;
+            }
             if (p.name.empty() || p.from.empty() || p.to.empty() || p.from == p.to || !(p.length > 0.0) ||
                 !(p.diameter > 0.0) || !(p.density > 0.0) || p.viscosity < 0.0) {
                 warn("<shafts><pipe> needs name=, from= / to= (different nodes or \"tank\"), length > 0, "
@@ -2621,6 +2697,84 @@ ShaftsDesc shaftsFromXml(const xml::Element& e, Warn& warn) {
             s.pumps.push_back(p);
             continue;
         }
+        if (c.name() == "cylinder") {  // v49
+            ShaftsDesc::Cylinder y;
+            y.name = c.attr("name");
+            y.joint = c.attr("joint");
+            y.in = c.attr("in");
+            y.out = c.attr("out");
+            y.areaIn = c.number("areain", 0.0);
+            y.areaOut = c.number("areaout", 0.0);
+            if (y.joint.empty() || y.in.empty() || y.out.empty() || y.in == y.out || !(y.areaIn > 0.0) ||
+                !(y.areaOut > 0.0)) {
+                warn("<shafts><cylinder> needs joint=, in= / out= (different nodes or \"tank\"), areain > 0 and "
+                     "areaout > 0 - ignored");
+                continue;
+            }
+            s.cylinders.push_back(y);
+            continue;
+        }
+        if (c.name() == "reliefvalve") {  // v49
+            ShaftsDesc::ReliefValve v;
+            v.name = c.attr("name");
+            v.node = c.attr("node");
+            v.to = c.attr("to");
+            if (v.to.empty()) v.to = "tank";
+            v.cracking = c.number("cracking", 0.0);
+            v.fullOpen = c.number("fullopen", v.cracking);
+            v.area = c.number("area", 0.0);
+            v.drains = int(c.number("drains", 6.0));
+            v.length = c.number("length", 0.1);
+            v.density = c.number("density", 800.0);
+            v.viscosity = c.number("viscosity", 1.0e-5);
+            if (v.node.empty() || v.node == v.to || v.drains < 1 || !(v.area > 0.0) || !(v.length > 0.0) ||
+                !(v.density > 0.0) || v.viscosity < 0.0 || (v.drains > 1 && !(v.fullOpen > v.cracking))) {
+                warn("<shafts><reliefvalve> needs node= (different from to=), area > 0, drains >= 1, "
+                     "fullopen > cracking (when drains > 1), length > 0, density > 0 and viscosity >= 0 - ignored");
+                continue;
+            }
+            s.reliefValves.push_back(v);
+            continue;
+        }
+        if (c.name() == "spoolvalve") {  // v50
+            ShaftsDesc::SpoolValve v;
+            v.name = c.attr("name");
+            {
+                std::istringstream in(c.attr("ports"));
+                std::string w;
+                while (in >> w) v.ports.push_back(w);
+            }
+            std::set<std::string> portSet(v.ports.begin(), v.ports.end());
+            bool bad = v.ports.empty() || portSet.size() != v.ports.size() || portSet.count("tank") > 0;
+            warnUnknownChildren(c, {"stage"}, "<spoolvalve>", warn);
+            for (const auto& g : c.children()) {
+                if (g.name() != "stage") continue;
+                ShaftsDesc::SpoolValve::Stage st;
+                st.time = g.number("time", 0.0);
+                if (!v.stages.empty() && !(st.time > v.stages.back().time)) bad = true;
+                std::set<std::string> used;
+                std::stringstream all(g.attr("links"));
+                std::string part;
+                while (std::getline(all, part, ',')) {
+                    std::istringstream in(part);
+                    std::vector<std::string> grp;
+                    std::string w;
+                    while (in >> w) {
+                        if (!portSet.count(w) || !used.insert(w).second) bad = true;
+                        grp.push_back(w);
+                    }
+                    if (!grp.empty()) st.links.push_back(grp);
+                }
+                v.stages.push_back(st);
+            }
+            if (bad || v.stages.empty()) {
+                warn("<shafts><spoolvalve> needs distinct ports= (nodes, not tank) and <stage time links> with "
+                     "increasing time and links of listed ports, each port at most once per stage - ignored");
+                continue;
+            }
+            s.spoolValves.push_back(v);
+            continue;
+        }
         if (c.name() == "shaft") {
             ShaftsDesc::Shaft sh;
             sh.name = c.attr("name");
@@ -2636,6 +2790,7 @@ ShaftsDesc shaftsFromXml(const xml::Element& e, Warn& warn) {
             s.shafts.push_back(sh);
         } else if (c.name() == "gear") {
             ShaftsDesc::Gear g;
+            g.name = c.attr("name");
             g.a = c.attr("a");
             g.b = c.attr("b");
             g.ratio = c.number("ratio", 1.0);
@@ -2672,6 +2827,7 @@ ShaftsDesc shaftsFromXml(const xml::Element& e, Warn& warn) {
         } else if (c.name() == "clutch") {
             // v39: torque= / viscosity= は「時刻 値 時刻 値 ...」（時刻は増える順、値は 0 以上）。
             ShaftsDesc::Clutch k;
+            k.name = c.attr("name");
             k.a = c.attr("a");
             k.b = c.attr("b");
             bool good = !k.a.empty() && k.a != k.b;
@@ -2768,6 +2924,52 @@ ShaftsDesc shaftsFromXml(const xml::Element& e, Warn& warn) {
                 continue;
             }
             s.engines.push_back(g);
+        } else if (c.name() == "combustionengine") {
+            // v51: friction="cfr0 cfr1 cfr2"（bar）、throttle="時刻 値 時刻 値 ..."（時刻は増える順、値は 0〜1）。
+            ShaftsDesc::CombustionEngine g;
+            g.name = c.attr("name");
+            g.shaft = c.attr("shaft");
+            g.displacement = c.number("displacement", 0.0);
+            g.maxTorque = c.number("maxtorque", 0.0);
+            g.maxTorqueRpm = c.number("maxtorquerpm", 0.0);
+            g.idleRpm = c.number("idlerpm", 0.0);
+            g.maxRpm = c.number("maxrpm", 0.0);
+            double cfr[3] = {g.cfr0, g.cfr1, g.cfr2};
+            const std::size_t nf = c.numbers("friction", cfr, 3);
+            if (nf == 3) {
+                g.cfr0 = cfr[0];
+                g.cfr1 = cfr[1];
+                g.cfr2 = cfr[2];
+            }
+            g.airFuel = c.number("airfuel", g.airFuel);
+            g.heatValue = c.number("heatvalue", g.heatValue);
+            g.volumetric = c.number("volumetric", g.volumetric);
+            g.volumetricCurve = c.number("volumetriccurve", g.volumetricCurve);
+            g.idleAngle = c.number("idleangle", g.idleAngle);
+            g.maxAngle = c.number("maxangle", g.maxAngle);
+            g.revolutions = c.number("revolutions", g.revolutions);
+            bool good = !g.shaft.empty() && g.displacement > 0.0 && g.maxTorque > 0.0 && g.maxTorqueRpm > 0.0 &&
+                        g.idleRpm > 0.0 && g.idleRpm < g.maxTorqueRpm && g.maxRpm >= 0.0 &&
+                        (nf == 0 || nf == 3) && g.airFuel > 0.0 && g.heatValue > 0.0 && g.volumetric > 0.0 &&
+                        g.volumetricCurve >= 0.0 && g.idleAngle >= 0.0 && g.maxAngle > g.idleAngle &&
+                        g.maxAngle <= 90.0 && g.revolutions > 0.0;
+            std::vector<double> buf(2 * 1024, 0.0);
+            const std::size_t got = c.numbers("throttle", buf.data(), buf.size());
+            if (got % 2 != 0) good = false;
+            for (std::size_t i = 0; i + 1 < got; i += 2) {
+                if ((!g.throttleTime.empty() && !(buf[i] > g.throttleTime.back())) || buf[i + 1] < 0.0 ||
+                    buf[i + 1] > 1.0)
+                    good = false;
+                g.throttleTime.push_back(buf[i]);
+                g.throttle.push_back(buf[i + 1]);
+            }
+            if (!good) {
+                warn("<shafts><combustionengine> needs shaft=, displacement > 0, maxtorque > 0, "
+                     "0 < idlerpm < maxtorquerpm, idleangle < maxangle <= 90, friction= as 3 numbers and "
+                     "throttle= as increasing time / 0..1 pairs - ignored");
+                continue;
+            }
+            s.combustionEngines.push_back(g);
         }
     }
     return s;

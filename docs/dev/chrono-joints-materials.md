@@ -99,6 +99,35 @@ geom の無いボディなので慣性は `addFrame` の既定（m / 24）で、
   式は節点 compliance dP/dt = Σ入 − Σ出、パイプ (ρL/A) dQ/dt = P_from − P_to − R Q。キャビテーションは扱わない（負圧も出る）。
   /scene の `shafts.hydraulics` に nodes（pressure）・pipes（flow）・pumps（flow・torque）。軸の無い油圧だけの網も張れる。
   `HydraulicNodeDesc` / `HydraulicPipeDesc` / `HydraulicPumpDesc`、`World::hydraulicState`。Core の網は読まない。
+  **v49**: 油圧のシリンダ・流量を抑えるパイプ・リリーフ弁。`<cylinder name joint in out areain areaout>`（直動ジョイント
+  joint の 2 つの部屋を節点 in / out に結ぶ。body1 が body2 に対して axis の正へ動く速さ v で節点 in から areain v が出て、
+  節点 out へ areaout v が入る。ジョイントの向きの力 P_in areain − P_out areaout を body1 に +、body2 に −。モータの付いた
+  ジョイントには付けられない）・`<pipe maxflow pumping>`（maxflow > 0 で |Q| <= maxflow、pumping="true" で必要なだけ
+  圧力を足して Q = maxflow に保つ = 定流量の弁・流れの源）・`<reliefvalve name node to cracking fullopen area drains length
+  density viscosity>`（節点 node から to（既定 tank）へ drains 本（既定 6）の逃がし道。k 本目は圧力差が
+  cracking + k (fullopen − cracking) / (drains − 1) を超えている間だけ開く面積 area / drains・長さ length（既定 0.1）の
+  層流のパイプで、Q >= 0）。/scene の `shafts.hydraulics` に cylinders（force・velocity）・reliefvalves（flow・open）。
+  `HydraulicCylinderDesc` / `HydraulicReliefValveDesc`、`World::hydraulicDeviceState`。
+  **v50**: スプール弁 `<spoolvalve name ports="a b c ..."><stage time links="a b, c d"/>...</spoolvalve>`（口 = 節点の名前、
+  tank は不可）。段は time（シミュレーションの時刻 s、増える順）から次の段まで効き、links の「,」で区切った組ごとに
+  口どうしがつながって 1 つの圧力を持つ（損失・慣性の無い合流。体積を保つので、つないだ刻みの圧力は柔らかさで重みを
+  付けた平均）。組に入らない口・最初の段より前はすべて閉じる（その節点へ入るパイプは行き止まり）。切り替えは刻みの
+  始めの時刻で決める。/scene には出さない（段は文書と時刻で決まる）。`HydraulicSpoolValveDesc`。
+  **v51**: 燃焼エンジン `<combustionengine shaft displacement maxtorque maxtorquerpm idlerpm maxrpm friction airfuel
+  heatvalue volumetric volumetriccurve idleangle maxangle revolutions throttle>`（平均値エンジンモデル: 吸気の圧力 p の
+  微分方程式 dp/dt = R T_im / V_im (絞りを通る流量 − シリンダへ入る流量) と、軸へのトルク = 図示トルク − 摩擦
+  （friction="cfr0 cfr1 cfr2" の平均有効圧 bar、既定 0.97 0.15 0.05）− ポンプ損失。絞りの開き = idleangle（既定 10 度）
+  + throttle (maxangle（既定 90）− idleangle) で、スロットル 0 でも閉じ切らない = アイドルとエンジンブレーキが式から出る。
+  throttle= は「時刻 値 ...」の折れ線（0〜1、空なら 0）。公開しない絞りの最大面積と熱効率は「スロットル 0・負荷なしで
+  idlerpm に釣り合う」「全開・maxtorquerpm で maxtorque」の 2 条件で決める。体積効率は volumetric（既定 0.92）を頂点に
+  maxtorquerpm で最大の 2 次式（曲がり volumetriccurve、既定 0.9）。rpm > maxrpm（> 0）で止まる。p の初めはアイドルの
+  釣り合い、軸の初めの速さは `<shaft w0>`。式の全部は `ShaftCombustionEngineDesc` のコメント。/scene には軸の w だけ）。
+  **v52**: 部品へ実行中に値を書く。`<gear>` `<clutch>` `<combustionengine>` に任意の `name` を付け、制御器から
+  `shaft:<部品>.ratio`（歯車の比 ω_b = ratio ω_a）・`shaft:<部品>.torque`（クラッチの伝えるトルクの上限 N m。b の無い
+  クラッチ = ブレーキ）・`shaft:<部品>.throttle`（燃焼エンジン、0〜1）を書く。書いた値は次の刻みから、書き直すか網を
+  張り直すまで文書の時刻表（ratios / torque / throttle）に代わる（制御器は毎刻み渡す）。センサ `shaft:<軸>.w angle` は
+  直前の刻みの軸の角速度・回転角。車速で変速・クラッチ・ブレーキを切り替える状態機械を式で書ける。
+  `World::setShaftInput(ShaftInput, index, value)`（index は setShaftNetwork の配列の並び）。Core は網を張らないので効かない。
 - **点列を通る縄（約束 v33、`type="rope"`）**: `points="x y z x y z ..."`（ワールド座標、2 点以上）を順に通る 1 本の
   縄。`via="world body1 body1 world"` で点ごとの持ち主（`world` = 世界に固定、`body1` / `body2` = そのボディに付いて
   一緒に動く。足りない点は world）を書く。縄は区間の長さの和が `distance`（0 = 張ったときの和）を超えないように

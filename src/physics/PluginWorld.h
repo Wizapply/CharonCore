@@ -156,11 +156,14 @@ public:
     bool supportsShaftNetwork() const;
     bool setShaftNetwork(const wizengine::physics::ShaftNetworkSpec& spec);
     bool readShaftNetwork(wizengine::physics::ShaftNetworkState& out) const;
+    // 部品の値を実行中に書く（約束 v52。input は plugin::ShaftInput の値、index は張った網の並び）。
+    void setShaftInput(int input, std::size_t index, double value);
 
 private:
     // 張ったシャフト網の軸と電気モータの数（readShaftNetwork が読む数。0 = 網が無い）。
     std::size_t netShafts_ = 0, netMotors_ = 0;
     std::size_t netNodes_ = 0, netPipes_ = 0, netPumps_ = 0;  // 油圧（v48）
+    std::size_t netCylinders_ = 0, netReliefs_ = 0;           // 油圧（v49）
     // 折れ線に沿う面の速度（v28）をプラグインへ渡す（2 点未満 = 外す）。
     void setSurfacePath(std::size_t id, const BodyOptions& options);
     // 回転の面の速度（v31）をプラグインへ渡す（角速度が零 = 外す）。

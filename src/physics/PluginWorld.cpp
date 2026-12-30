@@ -666,7 +666,7 @@ bool PluginWorld::supportsShaftNetwork() const {
 
 bool PluginWorld::setShaftNetwork(const wizengine::physics::ShaftNetworkSpec& spec) {
     netShafts_ = netMotors_ = 0;
-    netNodes_ = netPipes_ = netPumps_ = 0;
+    netNodes_ = netPipes_ = netPumps_ = netCylinders_ = netReliefs_ = 0;
     if (!supportsShaftNetwork()) return false;
     if (!spec.springs.empty() ||
         !spec.converters.empty() || !spec.motors.empty() || !spec.bodyLinks.empty() ||
@@ -740,11 +740,36 @@ bool PluginWorld::setShaftNetwork(const wizengine::physics::ShaftNetworkSpec& sp
         e.iRange = g.iRange;
         engines.push_back(e);
     }
+    std::vector<pl::ShaftCombustionEngineDesc> combustion;  // v51（時刻表は spec が持ち、呼び出しの間だけ指す）
+    for (const auto& g : spec.combustionEngines) {
+        pl::ShaftCombustionEngineDesc e;
+        e.shaft = g.shaft;
+        e.displacement = g.displacement;
+        e.maxTorque = g.maxTorque;
+        e.maxTorqueRpm = g.maxTorqueRpm;
+        e.idleRpm = g.idleRpm;
+        e.maxRpm = g.maxRpm;
+        e.cfr0 = g.cfr0;
+        e.cfr1 = g.cfr1;
+        e.cfr2 = g.cfr2;
+        e.airFuel = g.airFuel;
+        e.heatValue = g.heatValue;
+        e.volumetric = g.volumetric;
+        e.volumetricCurve = g.volumetricCurve;
+        e.idleAngle = g.idleAngle;
+        e.maxAngle = g.maxAngle;
+        e.revolutions = g.revolutions;
+        e.throttleTime = g.throttleTime.data();
+        e.throttle = g.throttle.data();
+        e.throttleCount = std::min(g.throttleTime.size(), g.throttle.size());
+        combustion.push_back(e);
+    }
     std::vector<pl::HydraulicNodeDesc> nodes;  // v48
     for (const auto& n : spec.hydraulicNodes) nodes.push_back(pl::HydraulicNodeDesc{n.compliance, n.pressure});
     std::vector<pl::HydraulicPipeDesc> pipes;
     for (const auto& p : spec.pipes) {
-        pipes.push_back(pl::HydraulicPipeDesc{p.from, p.to, p.length, p.diameter, p.density, p.viscosity, p.flow});
+        pipes.push_back(pl::HydraulicPipeDesc{p.from, p.to, p.length, p.diameter, p.density, p.viscosity, p.flow,
+                                              p.maxFlow, p.pumping});
     }
     std::vector<pl::HydraulicPumpDesc> pumps;
     for (const auto& p : spec.pumps) pumps.push_back(pl::HydraulicPumpDesc{p.shaft, p.from, p.to, p.displacement});
@@ -755,9 +780,32 @@ bool PluginWorld::setShaftNetwork(const wizengine::physics::ShaftNetworkSpec& sp
     d.pipeCount = pipes.size();
     d.pumps = pumps.data();
     d.pumpCount = pumps.size();
+    std::vector<pl::HydraulicCylinderDesc> cyls;  // v49
+    for (const auto& y : spec.cylinders) {
+        // ジョイントの番号は PluginWorld の番号 = プラグインの番号（addJoint の戻りをそのまま渡している）
+        cyls.push_back(pl::HydraulicCylinderDesc{y.joint, y.in, y.out, y.areaIn, y.areaOut});
+    }
+    std::vector<pl::HydraulicReliefValveDesc> rvs;
+    for (const auto& v : spec.reliefValves) {
+        rvs.push_back(pl::HydraulicReliefValveDesc{v.node, v.to, v.cracking, v.fullOpen, v.area, v.drains, v.length,
+                                                   v.density, v.viscosity});
+    }
+    d.cylinders = cyls.data();
+    d.cylinderCount = cyls.size();
+    d.reliefValves = rvs.data();
+    d.reliefValveCount = rvs.size();
+    std::vector<pl::HydraulicSpoolValveDesc> svs;  // v50（配列は spec のものを指す）
+    for (const auto& v : spec.spoolValves) {
+        svs.push_back(pl::HydraulicSpoolValveDesc{v.ports.data(), v.ports.size(), v.times.data(), v.times.size(),
+                                                  v.groups.data()});
+    }
+    d.spoolValves = svs.data();
+    d.spoolValveCount = svs.size();
     d.tankPressure = spec.tankPressure;
     d.engines = engines.data();
     d.engineCount = engines.size();
+    d.combustionEngines = combustion.data();
+    d.combustionEngineCount = combustion.size();
     d.shafts = shafts.data();
     d.shaftCount = shafts.size();
     d.gears = gears.data();
@@ -778,7 +826,14 @@ bool PluginWorld::setShaftNetwork(const wizengine::physics::ShaftNetworkSpec& sp
     netNodes_ = nodes.size();
     netPipes_ = pipes.size();
     netPumps_ = pumps.size();
+    netCylinders_ = cyls.size();
+    netReliefs_ = rvs.size();
     return true;
+}
+
+void PluginWorld::setShaftInput(int input, std::size_t index, double value) {
+    if (netShafts_ == 0 && netNodes_ == 0 && netPipes_ == 0) return;
+    w_->setShaftInput(static_cast<pl::ShaftInput>(input), index, value);
 }
 
 bool PluginWorld::readShaftNetwork(wizengine::physics::ShaftNetworkState& out) const {
@@ -805,6 +860,20 @@ bool PluginWorld::readShaftNetwork(wizengine::physics::ShaftNetworkState& out) c
             for (const auto& x : u) {
                 out.pumpFlow.push_back(x.flow);
                 out.pumpTorque.push_back(x.torque);
+            }
+        }
+    }
+    if (netCylinders_ + netReliefs_ > 0) {  // 油圧（v49）
+        std::vector<pl::HydraulicCylinderState> c(netCylinders_);
+        std::vector<pl::HydraulicReliefValveState> r(netReliefs_);
+        if (w_->hydraulicDeviceState(c.data(), c.size(), r.data(), r.size())) {
+            for (const auto& x : c) {
+                out.cylinderForce.push_back(x.force);
+                out.cylinderVelocity.push_back(x.velocity);
+            }
+            for (const auto& x : r) {
+                out.reliefFlow.push_back(x.flow);
+                out.reliefOpen.push_back(x.open);
             }
         }
     }
