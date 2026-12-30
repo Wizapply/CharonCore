@@ -99,6 +99,7 @@ public:
     bool bodyFixed(std::size_t id) const;
     void setBodyKinematic(std::size_t id, bool kinematic);  // v14
     void setBodyEnabled(std::size_t id, bool enabled);      // v22
+    bool scaleTriangleMesh(std::size_t id, double scale, bool scaleMass);  // v45
     double bodyMass(std::size_t id) const;
     chrono::ChVector3d bodyVelocity(std::size_t id) const;
     chrono::ChVector3d bodyAngularVelocity(std::size_t id) const;

@@ -70,7 +70,9 @@
 //                その刻みの衝突判定で見つかったら、同じ刻みの解く前にジョイントを外す）、
 //           43 = 触れたら動かす（addContactRelease の wake。同じ刻みの解く前にキネマティックの
 //                ボディを動く物へ戻す。文書の <body kinematic="true" release="<名前>:<名前>">）、
-//           44 = 戻したときに今の姿勢でつなぎ直す（JointDesc の captureOnEnable。文書の <joint capture="true">）。
+//           44 = 戻したときに今の姿勢でつなぎ直す（JointDesc の captureOnEnable。文書の <joint capture="true">）、
+//           45 = 三角メッシュの大きさを実行中に変える（World::scaleTriangleMesh。制御器の
+//                body:<名前>.meshscale）。
 
 #include <cstddef>
 
@@ -84,7 +86,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 44;
+constexpr int kApiVersion = 45;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -768,6 +770,15 @@ public:
                                    std::size_t nb, const std::size_t* joints, std::size_t nj,
                                    const std::size_t* wake, std::size_t nw) = 0;
     virtual void clearContactReleases() = 0;
+
+    // ---- 形を変える（v45） ----
+    // addTriangleMesh で作ったボディの当たりのメッシュの頂点を、作ったときの頂点の scale 倍
+    // （ボディの原点まわり。scale > 0）に置き換える。三角形のつながりは変えない。法線・外接箱・
+    // 当たり判定の木はエンジンが作り直す。scaleMass なら密度を保つ（質量は作ったときの scale^3 倍、
+    // 重心のずれは scale 倍、慣性は形から決め直す）。false なら質量・重心・慣性はそのまま。
+    // 速度は変えない（大きくなって床にめり込んだぶんは接触が押し返す）。呼ばれるのは step の前で、
+    // その刻みから新しい形で当たる。三角メッシュでない・作れないときは false を返す。
+    virtual bool scaleTriangleMesh(std::size_t id, double scale, bool scaleMass) = 0;
 
 protected:
     ~World() = default;  // destroy を通す
