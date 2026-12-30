@@ -39,6 +39,7 @@ public:
     std::size_t count() const { return joints_.size(); }
     bool setMotorTarget(std::size_t joint, double target);
     bool reaction(std::size_t joint, double& force, double& torque) const;
+    bool wrench(std::size_t joint, bool first, JointWrench& out) const;
     bool broken(std::size_t joint) const;
     std::vector<std::size_t> takeBroken();
     // 外す / 戻す（約束 v25）。外している間は拘束・ばね・手計算の力を掛けず、反力 0、破断も見ない。

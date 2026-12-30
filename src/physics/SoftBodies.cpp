@@ -199,8 +199,12 @@ void SoftBodies::solve(SoftBody& soft, double dt) {
     if (!soft.active || dt <= 0.0 || soft.springs.empty()) return;
     const auto particles = bodies_.members(soft.root);
     const std::size_t n = particles.size();
-    std::vector<ChVector3d> pos(n), vel(n);
-    std::vector<double> invMass(n, 0.0);
+    std::vector<ChVector3d>& pos = scratchPos_;
+    std::vector<ChVector3d>& vel = scratchVel_;
+    std::vector<double>& invMass = scratchInvMass_;
+    pos.resize(n);
+    vel.resize(n);
+    invMass.assign(n, 0.0);
     bool anyFree = false;
     for (std::size_t i = 0; i < n; ++i) {
         const auto& b = bodies_.body(particles[i]);

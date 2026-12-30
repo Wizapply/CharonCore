@@ -54,6 +54,10 @@ struct GameObject {
     // 描く - でないと原点が底にあるモデルは当たり判定から浮いて見える。
     // 書くのは物理スレッド（createBody）、読むのは RENDER スレッド。
     wizengine::editor::Vec3d hullCenter{0.0, 0.0, 0.0};
+    // 三角メッシュの当たりの形の今の倍率（制御器の body:<名前>.meshscale、物理プラグインの約束 v45）。
+    // 見た目もこの倍率で描く。書くのは物理スレッド（制御器）、読むのは RENDER スレッド
+    // （hullCenter と同じく見た目だけに効く値なので、1 コマずれても害は無い）。
+    float meshScale = 1.0f;
     // 描画側に色と材質を送り直す必要があるか（RENDER スレッドが見て落とす）。
     bool colorDirty = true;
     // 形や大きさが変わったのでレンダラブルを作り直す（同上）。

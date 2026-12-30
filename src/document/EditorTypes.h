@@ -230,6 +230,25 @@ inline GizmoSpace gizmoSpaceFromName(const std::string& s, GizmoSpace fallback) 
     return fallback;
 }
 
+// 画面に重ねる目印（World タブの「表示」）。ギズモの設定と一緒に運ぶが、これだけは
+// **シーンに保存する**（<visual> の <marks>。既定値と同じ項目は書かない）。
+// 映るのはエディタカメラだけ（ジョイントの線だけは全ビュー）。
+struct ViewMarks {
+    // Y=0 の格子グリッド（エディタ中の置き場の目印）と間隔 (m)。
+    bool grid = true;
+    double gridStep = 1.0;
+    // ライト / カメラの線画アイコン（エディタ中）。false でも選択中の 1 個は出す。
+    bool icons = true;
+    // ジョイントの線（A → アンカー → B）。機構の多いシーン（V6 など）では
+    // 線が部品に重なって見づらいので消せるようにする。描くのはサーバー
+    // （全ビュー共通）なので、エディタ / シミュレートとも同じ設定に従う。
+    bool jointLines = true;
+    // 物理の目印（DebugMarksComponent）: 重心・接触点と力・当たり判定の枠。
+    bool centers = false;
+    bool contacts = false;
+    bool colliders = false;
+};
+
 // ギズモの設定。ブラウザの Inspector タブから変える。
 struct GizmoSettings {
     GizmoMode mode = GizmoMode::Translate;
@@ -238,13 +257,7 @@ struct GizmoSettings {
     double moveStep = 0.25;   // m
     double rotateStep = 15.0; // 度
     double scaleStep = 0.1;   // 倍率ではなく寸法の刻み (m)
-    // Y=0 の格子グリッド（エディタ中の置き場の目印）。
-    bool grid = true;
-    double gridStep = 1.0;    // 格子の間隔 (m)
-    // ジョイントの線（A → アンカー → B）。機構の多いシーン（V6 など）では
-    // 線が部品に重なって見づらいので消せるようにする。描くのはサーバー
-    // （全ビュー共通）なので、エディタ / シミュレートとも同じ設定に従う。
-    bool jointLines = true;
+    ViewMarks marks;          // 画面に重ねる目印（ここだけシーンに保存する）
 };
 
 struct Color3 {
@@ -412,6 +425,18 @@ struct SoftDesc {
     double shear = 1.0;          // せん断ばね（対角線）の倍率。0 で無し
     double bend = 0.5;           // 曲げばね（1 個おき）の倍率。0 で無し
     int iterations = 2;          // 1 ステップあたりのばね反復（ガウス・ザイデル）
+    // 四面体のソフトボディ（<soft type="tetra">、物理プラグインの約束 v46）。tets が空で
+    // なければ格子ではなく、ボディのローカルの頂点（3 個で 1 点）と四面体（4 個で 1 つの頂点番号）
+    // の連続体（有限要素）としてプラグインへ渡す。組み込みの物理は作れず剛体へ倒す（警告）。
+    // 上の格子の欄は使わない。young はヤング率 (Pa)、poisson はポアソン比、density は kg/m^3、
+    // dampingTime は内部の減衰の時間 (s、負ならエンジンの既定)。
+    std::vector<double> tetVertices;
+    std::vector<int> tets;
+    double young = 1.0e6;
+    double poisson = 0.3;
+    double density = 1000.0;
+    double dampingTime = -1.0;
+    bool isTetra() const { return !tets.empty(); }
 };
 
 // ソフトボディの常識的な範囲。粒子数は n^3 で効くので上限を低めに置く
@@ -427,13 +452,31 @@ inline SoftDesc clampSoft(SoftDesc s) {
     s.bend = cl(s.bend, 0.0, 4.0, d.bend);
     if (s.iterations < 1) s.iterations = 1;
     if (s.iterations > 10) s.iterations = 10;
+    // 四面体: 範囲外の頂点番号の四面体・端数の数は捨てる。
+    if (s.isTetra()) {
+        s.tetVertices.resize(s.tetVertices.size() / 3 * 3);
+        const int nv = int(s.tetVertices.size() / 3);
+        std::vector<int> kept;
+        for (std::size_t i = 0; i + 3 < s.tets.size(); i += 4) {
+            bool ok = true;
+            for (std::size_t k = 0; k < 4; ++k) ok = ok && s.tets[i + k] >= 0 && s.tets[i + k] < nv;
+            if (ok) kept.insert(kept.end(), s.tets.begin() + long(i), s.tets.begin() + long(i) + 4);
+        }
+        s.tets = std::move(kept);
+        s.young = cl(s.young, 1.0, 1.0e12, d.young);
+        s.poisson = cl(s.poisson, 0.0, 0.49, d.poisson);
+        s.density = cl(s.density, 1.0, 1.0e5, d.density);
+        if (!std::isfinite(s.dampingTime)) s.dampingTime = d.dampingTime;
+    }
     return s;
 }
 
 inline bool operator==(const SoftDesc& a, const SoftDesc& b) {
     return a.resolution == b.resolution && a.stiffness == b.stiffness &&
            a.damping == b.damping && a.shear == b.shear && a.bend == b.bend &&
-           a.iterations == b.iterations;
+           a.iterations == b.iterations && a.tetVertices == b.tetVertices && a.tets == b.tets &&
+           a.young == b.young && a.poisson == b.poisson && a.density == b.density &&
+           a.dampingTime == b.dampingTime;
 }
 inline bool operator!=(const SoftDesc& a, const SoftDesc& b) { return !(a == b); }
 
@@ -640,7 +683,37 @@ inline bool sameSoftTirePhysics(const SoftTireDesc& a, const SoftTireDesc& b) {
            a.force == b.force && a.lateral == b.lateral && a.longitudinal == b.longitudinal;
 }
 
+// 接触物性・描画とは独立した、接続断面の簡易強度評価。
+struct StrengthDesc {
+    std::string grade;
+    std::string load = "axial";
+    double yieldMPa = 0;
+    double areaMM2 = 0;
+    double modulusMM3 = 0;  // 曲げは Z、ねじりは Zp
+
+    bool valid() const {
+        const bool axial = load == "axial" || load == "axialBending" || load == "axialTorsion";
+        return !grade.empty() && grade.size() <= 64 &&
+               grade.find_first_of("<>&\"'\r\n\t") == std::string::npos &&
+               (axial || load == "bending" || load == "torsion") &&
+               yieldMPa > 0 && yieldMPa <= 1e6 &&
+               areaMM2 >= (axial ? 1e-6 : 0) && areaMM2 <= 1e12 &&
+               modulusMM3 >= (load == "axial" ? 0 : 1e-6) && modulusMM3 <= 1e18;
+    }
+
+    // 反力は絶対値のみ。軸力と曲げの併用時は最大絶対値となる縁を評価する。
+    double equivalentMPa(double force, double torque) const {
+        const double normal = (load == "torsion" || load == "bending") ? 0 : std::abs(force) / areaMM2;
+        if (load == "axial") return normal;
+        const double momentStress = std::abs(torque) * 1000 / modulusMM3;
+        if (load == "torsion" || load == "axialTorsion")
+            return std::hypot(normal, std::sqrt(3.0) * momentStress);
+        return normal + momentStress;
+    }
+};
+
 struct BodyDesc {
+    StrengthDesc strength;
     std::string name;
     ShapeKind shape = ShapeKind::Box;
     // shape=Model のとき、どの glTF モデルで描くか（シーン文書の <asset> 節に
@@ -664,6 +737,10 @@ struct BodyDesc {
     // true = キネマティック（力・重力・接触では動かず、速度 velocity / angvel と制御器の
     // body:<名前>.vx.. で進む。他の物は押す。物理プラグインの約束 v14）。fixed より勝つ。
     bool kinematic = false;
+    // 触れたら動かす（物理プラグインの約束 v43）: "<名前>:<名前>"。kinematic のときだけ効く。2 つの組の
+    // 接触が初めて見つかった刻みの解く前に動く物へ戻す（同じ文字のジョイントの release と同じ決まり）。
+    // 開始・Reset でキネマティックに戻る。空 = 使わない。文書は <body kinematic="true" release="ball:t">。
+    std::string release;
     // false = 休ませて始める（動かず何とも当たらない。制御器の body:<名前>.enabled で戻す。
     // 物理プラグインの約束 v22）。開始・Reset でこの値に戻る。
     bool enabled = true;
@@ -788,6 +865,13 @@ struct JointDesc {
     // モータの柔らかさ（文書では motorcompliance。speed / position モータ）。目標からのずれ / 力
     // （speed は m/s / N・rad/s / N·m、position は m / N・rad / N·m）。負 = エンジンの既定。
     double motorCompliance = -1.0;
+    // ジョイントの解き方の希望（文書では solve="direct|iterative|both"）。0 = エンジン任せ、
+    // 1 = 直接法、2 = 反復法、3 = 両方。組み込みの物理は使わない（外部の物理プラグインへ渡すだけ）。
+    int solve = 0;
+    // 戻したときに今の姿勢でつなぎ直す（文書では capture="true"、約束 v44）。enabled="false" で始めて
+    // 制御器の joint:<名前>.enabled で戻すと、その時の 2 体の相対の姿勢を保つ（触れたらつかむ吸着など）。
+    // 組み込みの物理には無く、1 度警告して張ったときの姿勢で戻す。
+    bool capture = false;
     // ばね・ダンパ。Spring 種類では 2 点間のばね（k N/m, c N·s/m）。Revolute に
     // 書けば回転ばね（k N·m/rad, c N·m·s/rad、自然角 = 開始姿勢）、Prismatic
     // に書けば軸方向のばね（両体の中心間、自然長 = 開始時の距離）。0 = 無し。
@@ -803,6 +887,11 @@ struct JointDesc {
     // 開始時に外しておく（false）。制御器の joint:<名前>.enabled で戻せる（物理プラグインの約束 v25）。
     // 開始・Reset でこの値に戻る。文書は <joint enabled="false">。
     bool enabled = true;
+    // 触れたら外す（物理プラグインの約束 v42）: "<名前>:<名前>"。2 つの組（オブジェクトの name・
+    // その名前が無ければ名前がその文字で始まる物の全部）の接触が初めて見つかった刻みに、解く前に
+    // このジョイントを外す（1 回だけ。同じ文字のジョイントはまとめて外す）。空 = 使わない。
+    // 文書は <joint release="ball:t">。
+    std::string release;
     // Gear: 変速比（シャフト 2 の角速度 / シャフト 1 の角速度）。Screw:
     // 1 回転あたりの前進 (m)。
     double ratio = 1.0;
@@ -885,6 +974,7 @@ inline JointDesc clampJoint(JointDesc j) {
     j.rotComplianceAxial = soft(j.rotComplianceAxial, d.rotComplianceAxial, 1.0);
     j.complianceDamping = soft(j.complianceDamping, d.complianceDamping, 1000.0);
     j.motorCompliance = soft(j.motorCompliance, d.motorCompliance, 1.0);
+    if (j.solve < 0 || j.solve > 3) j.solve = 0;
     j.linSlack = cl(j.linSlack, -1.0, 1000.0, d.linSlack);
     if (j.linSlack < 0.0) j.linSlack = -1.0;
     j.rotSlack = cl(j.rotSlack, -1.0, 180.0, d.rotSlack);
@@ -1069,6 +1159,164 @@ struct TerrainDesc {
     Color3 color{0.35f, 0.45f, 0.25f};  // 単色 / テクスチャに乗す色（リニア）
     double roughness = 0.9;       // 地面と同じつや消しが既定
     double metallic = 0.0;
+    // 掘れる地面（物理プラグインの約束 v34）。deform = true のとき、掘れる地面を持つ物理なら
+    // 地面の当たりと形の変化を物理に任せ、変わった高さを描画へ戻す。持たない物理（Core）は
+    // 今までどおり動かない地面（1 度警告）。XML の <terrain deform depth soil> と子の <digger>。
+    struct Digger {
+        std::string body;                 // 掘る道具にするボディの名前
+        Vec3d cutA, cutB, topA, topB;     // 刃先・受ける面の上の縁（ボディの座標）
+        Vec3d direction;                  // 刃が土に入る向き（ボディの座標。零 = 物理任せ）
+        std::string options;              // 物理固有の設定（"名前=値" の空白区切り）
+    };
+    bool deform = false;
+    double depth = 0.0;                   // 掘れる深さ (m)。0 以下 = 物理の既定
+    std::string soil;                     // 土の種類の名前（物理が知っている名前。空 = 既定）
+    std::vector<Digger> diggers;
+};
+
+// 1 次元のシャフト網（物理プラグインの約束 v35。XML の <shafts>）。回転の 1 自由度を持つ軸を
+// 歯車でつなぎ、ヒンジ（type="hinge"）の相対回転へ結び、電気モータで回す。部品どうしは名前で
+// 引く（軸は <shaft name>、ジョイントは <equality> の <joint name>）。持たない物理（Core）は
+// 何もしない（1 度警告）。
+struct ShaftsDesc {
+    struct Shaft {
+        std::string name;
+        double inertia = 0.0;  // kg m²。0 以下 = 物理の既定
+        double w0 = 0.0;       // 初めの角速度 (rad/s)
+        double damping = 0.0;  // 角速度の減衰 (1/s)。dω/dt = −damping ω（約束 v36）
+    };
+    // 歯車: ω_b = ratio ω_a（負 = 逆回転）。
+    // ratios="時刻 比 ..."（約束 v40、変速機）: その時刻から比を切り替える階段（時刻は増える順、網を張って
+    // からの秒、最初の時刻より前は ratio）。空 = ratio の一定。
+    struct Gear {
+        std::string name;  // 任意。制御器の shaft:<name>.<量> で引く（約束 v52）
+        std::string a, b;
+        double ratio = 1.0;
+        std::vector<double> ratioTime, ratioValue;
+    };
+    // 単純遊星（約束 v38）: ω_sun + k ω_ring − (1 + k) ω_carrier = 0。k = 1 は差動
+    // （carrier = 入力、sun・ring = 左右の出力。入力 = 出力の平均、出力のトルクは等しい）。
+    struct Planetary {
+        std::string carrier, sun, ring;
+        double k = 1.0;
+    };
+    // クラッチ（約束 v39）: 軸 a と b（空 = 固定のケース = ブレーキ）の角速度を合わせる 1 行。
+    // 伝えるトルクの上限 |τ| ≤ torque(t)。viscosity の表があれば τ = viscosity(t) (ω_a − ω_b) の
+    // 柔らかい行（0 = 伝えない = 切れている）。どちらも「時刻 値 時刻 値 ...」の折れ線（端の外は端の
+    // 値）、空 = 上限なし / 固い。時刻は網を張ってからの秒（開始時に張るのでふつうは simTime）。
+    struct Clutch {
+        std::string name;  // 任意。制御器の shaft:<name>.<量> で引く（約束 v52）
+        std::string a, b;
+        std::vector<double> torqueTime, torque;
+        std::vector<double> viscosityTime, viscosity;
+    };
+    // 軸をヒンジの相対回転（body1 が body2 に対して軸まわりに回る角速度）に結ぶ。
+    struct JointLink {
+        std::string shaft, joint;
+    };
+    // 直流の電気モータ: L di/dt = V − R i − Ke ω、軸へのトルク Kt i（反トルクは固定のケースへ）。
+    struct ElectricMotor {
+        std::string shaft;
+        double voltage = 0.0, resistance = 1.0, inductance = 0.0;
+        double torqueConstant = 1.0, emfConstant = 1.0;
+    };
+    // 燃焼エンジン（約束 v51）: 平均値エンジンモデル（吸気の圧力の微分方程式）で軸 shaft を回す。
+    // 式と内部の係数の決め方は PhysicsPlugin.h の ShaftCombustionEngineDesc。throttle は「時刻 値 ...」の折れ線。
+    struct CombustionEngine {
+        std::string name;  // 任意。制御器の shaft:<name>.<量> で引く（約束 v52）
+        std::string shaft;
+        double displacement = 0.0;                    // 排気量 (m^3)
+        double maxTorque = 0.0, maxTorqueRpm = 0.0;   // 全開で maxTorqueRpm のときのトルク (N m)
+        double idleRpm = 0.0;                         // スロットル 0・負荷なしで釣り合う回転数
+        double maxRpm = 0.0;                          // 越えたら止まる（0 = 止めない）
+        double cfr0 = 0.97, cfr1 = 0.15, cfr2 = 0.05; // 摩擦の平均有効圧 (bar) の係数
+        double airFuel = 14.6, heatValue = 42.5e6;    // 空燃比・燃料の発熱量 (J/kg)
+        double volumetric = 0.92, volumetricCurve = 0.9;  // 体積効率の最大と曲がり
+        double idleAngle = 10.0, maxAngle = 90.0;     // 絞りの開き (度)
+        double revolutions = 2.0;                     // 1 周期の回転数（4 ストローク = 2）
+        std::vector<double> throttleTime, throttle;   // 時刻 (s) とスロットル 0〜1
+    };
+    // トルク表のエンジン（約束 v36）: 軸へのトルク = throttle × T(rpm)。T は回転数 (rpm) → トルク
+    // (N m) の折れ線（端の外は端の値）、表が空なら torque。反トルクは固定のケースへ。
+    struct Engine {
+        std::string shaft;
+        std::vector<double> rpm, torque;  // 表（同じ長さ、rpm は増える順）
+        double defaultTorque = 0.0;       // 表が空のときのトルク (N m)
+        double throttle = 1.0;            // 0〜1
+        // 回転数の制御器（約束 v37）: targetRpm > 0 なら刻みごとに throttle を計算し直す。
+        // 要るトルク (N m) = pGain e + dGain (e - 前の刻みの e) + iGain clamp(∫e dt, ±iRange)、
+        // e = targetRpm - rpm。throttle = 要るトルク / T(rpm) を 0〜1 に制限する。
+        double targetRpm = 0.0, pGain = 0.0, dGain = 0.0, iGain = 0.0, iRange = 0.0;
+    };
+    std::vector<Shaft> shafts;
+    std::vector<Gear> gears;
+    std::vector<Planetary> planetaries;
+    std::vector<Clutch> clutches;  // v39
+    // トルクコンバータ（約束 v47）: pump（入力）と turbine（出力）の 2 本の軸を流体でつなぐ。ν = ω_turbine /
+    // ω_pump、ポンプへの反トルク geometry(ν) density diameter^5 ω_pump |ω_pump|、タービンへ efficiency(ν) 倍。
+    // geometry= / efficiency= は「速度比 値 速度比 値 ...」（速度比は増える順、端の外は直線で延ばす）。
+    struct TorqueConverter {
+        std::string pump, turbine;
+        std::vector<double> geometryRatio, geometry, efficiencyRatio, efficiency;
+        double density = 890.0, diameter = 0.0;
+    };
+    std::vector<TorqueConverter> torqueConverters;  // v47
+    // 油圧の網（約束 v48）: 節点（圧力を 1 つ持つ接合点。柔らかさ compliance m^3/Pa = 溜まる体積 / 圧力）、
+    // パイプ（流量 m^3/s を持つ。流体の慣性 ρL/A と層流の抵抗 128 ρν L / (π d^4)）、軸で回すポンプ
+    // （流量 = displacement ω、軸へ −displacement (P_to − P_from)）。端の名前 "tank" はタンク（圧力 tankPressure）。
+    struct HydraulicNode {
+        std::string name;
+        double compliance = 1.0e-10;  // m^3/Pa
+        double pressure = 0.0;        // 初めの圧力 (Pa)
+    };
+    struct Pipe {
+        std::string name, from, to;
+        double length = 1.0, diameter = 0.01;  // m
+        double density = 800.0;                // kg/m^3
+        double viscosity = 1.0e-5;             // 動粘度 m^2/s
+        double flow = 0.0;                     // 初めの流量 (m^3/s、from → to が正)
+        double maxFlow = 0.0;                  // v49: > 0 なら |Q| <= maxflow（定流量の弁）
+        bool pumping = false;                  // v49: Q = maxflow に保つ（流れの源）
+    };
+    // v49: 直動ジョイント joint の 2 つの部屋を節点 in / out に結ぶシリンダ（伸びで in の部屋が areain v 増え、
+    // out の部屋が areaout v 減る。力 P_in areain − P_out areaout）。
+    struct Cylinder {
+        std::string name, joint, in, out;
+        double areaIn = 0.0, areaOut = 0.0;  // m^2
+    };
+    // v49: 節点 node から to（既定 tank）へ逃がすリリーフ弁（cracking で開き始め fullopen で drains 本すべて開く）。
+    struct ReliefValve {
+        std::string name, node, to = "tank";
+        double cracking = 0.0, fullOpen = 0.0, area = 0.0;
+        int drains = 6;
+        double length = 0.1, density = 800.0, viscosity = 1.0e-5;
+    };
+    // v50: 口（節点 ports）の繋ぎ方を時刻で切り替えるスプール弁。段ごとに、つながる口の組の並び（仲間の無い口は閉じる）。
+    struct SpoolValve {
+        struct Stage {
+            double time = 0.0;
+            std::vector<std::vector<std::string>> links;
+        };
+        std::string name;
+        std::vector<std::string> ports;
+        std::vector<Stage> stages;
+    };
+    struct Pump {
+        std::string name, shaft, from, to;
+        double displacement = 0.0;  // m^3/rad
+    };
+    std::vector<HydraulicNode> hydraulicNodes;  // v48
+    std::vector<Pipe> pipes;                    // v48
+    std::vector<Pump> pumps;                    // v48
+    std::vector<Cylinder> cylinders;            // v49
+    std::vector<ReliefValve> reliefValves;      // v49
+    std::vector<SpoolValve> spoolValves;        // v50
+    double tankPressure = 0.0;                  // v48（Pa）
+    std::vector<JointLink> jointLinks;
+    std::vector<ElectricMotor> motors;
+    std::vector<Engine> engines;
+    std::vector<CombustionEngine> combustionEngines;  // v51
+    bool empty() const { return shafts.empty() && hydraulicNodes.empty() && pipes.empty(); }
 };
 
 // ノイズ生成の値（fbm）。テレインの形は持たず、「ノイズで生成」の道具と、
@@ -1308,6 +1556,8 @@ enum class NodeKind {
     // に使う（「体験者を座らせてから押す」ボタン・開始など、いつ合わせるかはシーンが決める）。
     // HMD の無い起動では何もしない。target は持たない。
     XrRecenter,
+    // ホストがこのシーンに許可したコマンドの名前（element）。実行ファイルや引数は持たない。
+    RunCommand,
 };
 
 // マウスの入力のトリガーか（INPUT スレッドで評価する種類。物理のステップでは見ない）。
@@ -1439,6 +1689,7 @@ inline const char* nodeKindName(NodeKind k) {
         case NodeKind::CameraPan: return "cameraPan";
         case NodeKind::CameraZoom: return "cameraZoom";
         case NodeKind::LoadScene: return "loadScene";
+        case NodeKind::RunCommand: return "runCommand";
         case NodeKind::XrRecenter: return "xrRecenter";
         case NodeKind::OnCollision: break;
     }
@@ -1473,6 +1724,7 @@ inline NodeKind nodeKindFromName(const std::string& s, NodeKind fallback) {
     if (s == "playAudio" || s == "playSound" || s == "play") return NodeKind::PlayAudio;
     if (s == "stopAudio" || s == "stopSound" || s == "stop") return NodeKind::StopAudio;
     if (s == "loadScene" || s == "switchScene") return NodeKind::LoadScene;
+    if (s == "runCommand") return NodeKind::RunCommand;
     if (s == "xrRecenter" || s == "recenter") return NodeKind::XrRecenter;
     return fallback;
 }
@@ -1522,6 +1774,7 @@ inline NodeTargetKind nodeTargetKind(NodeKind k) {
         case NodeKind::OnMouseDrag:
         case NodeKind::OnWheel:
         case NodeKind::LoadScene:
+        case NodeKind::RunCommand:
         case NodeKind::XrRecenter: break;
     }
     return NodeTargetKind::None;
@@ -1974,6 +2227,15 @@ inline nlohmann::json toJson(const SoftDesc& s, bool enabled) {
     j["shear"] = s.shear;
     j["bend"] = s.bend;
     j["iterations"] = s.iterations;
+    if (s.isTetra()) {
+        j["type"] = "tetra";
+        j["vertices"] = s.tetVertices;
+        j["tets"] = s.tets;
+        j["young"] = s.young;
+        j["poisson"] = s.poisson;
+        j["density"] = s.density;
+        j["dampingtime"] = s.dampingTime;
+    }
     return j;
 }
 // 送られてきたキーだけ上書き（部分更新）。enabled は呼び出し側が受け取る。
@@ -1986,6 +2248,19 @@ inline SoftDesc softFromJson(const nlohmann::json& j, const SoftDesc& base) {
     s.shear = jsonNumber(j, "shear", s.shear);
     s.bend = jsonNumber(j, "bend", s.bend);
     s.iterations = jsonInt(j, "iterations", s.iterations);
+    // 四面体（v46）: 頂点・四面体の配列は送られてきたときだけ丸ごと替える。
+    const auto vit = j.find("vertices");
+    const auto tit = j.find("tets");
+    if (vit != j.end() && vit->is_array() && tit != j.end() && tit->is_array()) {
+        s.tetVertices.clear();
+        s.tets.clear();
+        for (const auto& v : *vit) s.tetVertices.push_back(v.is_number() ? v.get<double>() : 0.0);
+        for (const auto& t : *tit) s.tets.push_back(t.is_number_integer() ? t.get<int>() : -1);
+    }
+    s.young = jsonNumber(j, "young", s.young);
+    s.poisson = jsonNumber(j, "poisson", s.poisson);
+    s.density = jsonNumber(j, "density", s.density);
+    s.dampingTime = jsonNumber(j, "dampingtime", s.dampingTime);
     return clampSoft(s);
 }
 
@@ -2027,8 +2302,12 @@ inline nlohmann::json toJson(const BodyDesc& b) {
     j["position"] = toJson(b.position);
     j["rotation"] = toJson(b.rotation);
     j["mass"] = b.mass;
+    const auto& st = b.strength;
+    if (st.valid()) j["strength"] = {{"grade", st.grade}, {"load", st.load},
+        {"yieldMPa", st.yieldMPa}, {"areaMM2", st.areaMM2}, {"modulusMM3", st.modulusMM3}};
     j["fixed"] = b.fixed;
     j["kinematic"] = b.kinematic;
+    if (!b.release.empty()) j["release"] = b.release;
     j["enabled"] = b.enabled;
     j["grabbable"] = b.grabbable;
     j["hullParts"] = b.hullParts;
@@ -2125,8 +2404,19 @@ inline BodyDesc bodyFromJson(const nlohmann::json& j, const BodyDesc& base) {
     b.position = vec3FromJson(j.value("position", nlohmann::json()), b.position);
     b.rotation = vec3FromJson(j.value("rotation", nlohmann::json()), b.rotation);
     b.mass = j.value("mass", b.mass);
+    if (j.contains("strength")) {
+        const auto& v = j["strength"];
+        if (v.is_null()) b.strength = {};
+        else if (v.is_object()) {
+            StrengthDesc st{jsonString(v, "grade", ""), jsonString(v, "load", ""),
+                jsonNumber(v, "yieldMPa", 0.0), jsonNumber(v, "areaMM2", 0.0),
+                jsonNumber(v, "modulusMM3", 0.0)};
+            if (st.valid()) b.strength = st;
+        }
+    }
     b.fixed = j.value("fixed", b.fixed);
     b.kinematic = j.value("kinematic", b.kinematic);
+    if (j.contains("release") && j["release"].is_string()) b.release = j["release"].get<std::string>();
     b.enabled = j.value("enabled", b.enabled);
     b.grabbable = jsonBool(j, "grabbable", b.grabbable);
     b.hullParts = j.value("hullParts", b.hullParts);
@@ -2196,11 +2486,14 @@ inline nlohmann::json toJson(const JointDesc& jt) {
     j["motorTarget2"] = jt.motorTarget2;
     j["motorMaxForce"] = jt.motorMaxForce;
     j["motorCompliance"] = jt.motorCompliance;
+    j["solve"] = jt.solve;
+    if (jt.capture) j["capture"] = true;
     j["stiffness"] = jt.stiffness;
     j["damping"] = jt.damping;
     j["breakForce"] = jt.breakForce;
     j["breakLateral"] = jt.breakLateral;
     j["enabled"] = jt.enabled;
+    if (!jt.release.empty()) j["release"] = jt.release;
     j["ratio"] = jt.ratio;
     j["epicyclic"] = jt.epicyclic;
     j["pitch"] = jt.pitch;
@@ -2252,11 +2545,14 @@ inline JointDesc jointFromJson(const nlohmann::json& j, const JointDesc& base) {
     jt.motorTarget2 = jsonNumber(j, "motorTarget2", jt.motorTarget2);
     jt.motorMaxForce = jsonNumber(j, "motorMaxForce", jt.motorMaxForce);
     jt.motorCompliance = jsonNumber(j, "motorCompliance", jt.motorCompliance);
+    jt.solve = jsonInt(j, "solve", jt.solve);
+    if (j.contains("capture") && j["capture"].is_boolean()) jt.capture = j["capture"];
     jt.stiffness = jsonNumber(j, "stiffness", jt.stiffness);
     jt.damping = jsonNumber(j, "damping", jt.damping);
     jt.breakForce = jsonNumber(j, "breakForce", jt.breakForce);
     if (j.contains("breakLateral") && j["breakLateral"].is_boolean()) jt.breakLateral = j["breakLateral"];
     if (j.contains("enabled") && j["enabled"].is_boolean()) jt.enabled = j["enabled"];
+    if (j.contains("release") && j["release"].is_string()) jt.release = j["release"].get<std::string>();
     jt.ratio = jsonNumber(j, "ratio", jt.ratio);
     if (j.contains("epicyclic") && j["epicyclic"].is_boolean()) jt.epicyclic = j["epicyclic"];
     jt.pitch = jsonNumber(j, "pitch", jt.pitch);
@@ -3288,10 +3584,23 @@ inline nlohmann::json toJson(const GizmoSettings& g) {
     j["moveStep"] = g.moveStep;
     j["rotateStep"] = g.rotateStep;
     j["scaleStep"] = g.scaleStep;
-    j["grid"] = g.grid;
-    j["gridStep"] = g.gridStep;
-    j["jointLines"] = g.jointLines;
+    j["grid"] = g.marks.grid;
+    j["gridStep"] = g.marks.gridStep;
+    j["icons"] = g.marks.icons;
+    j["jointLines"] = g.marks.jointLines;
+    j["centers"] = g.marks.centers;
+    j["contacts"] = g.marks.contacts;
+    j["colliders"] = g.marks.colliders;
     return j;
+}
+
+// グリッドの間隔。下限は使い勝手（100m 幅で 0.25m だと 800 本 =
+// これ以上細かくしてもモアレで見えない）。
+inline ViewMarks clampMarks(ViewMarks m) {
+    if (!std::isfinite(m.gridStep)) m.gridStep = ViewMarks{}.gridStep;
+    if (m.gridStep < 0.25) m.gridStep = 0.25;
+    if (m.gridStep > 10.0) m.gridStep = 10.0;
+    return m;
 }
 
 inline GizmoSettings gizmoFromJson(const nlohmann::json& j,
@@ -3308,19 +3617,18 @@ inline GizmoSettings gizmoFromJson(const nlohmann::json& j,
     g.moveStep = j.value("moveStep", g.moveStep);
     g.rotateStep = j.value("rotateStep", g.rotateStep);
     g.scaleStep = j.value("scaleStep", g.scaleStep);
-    g.grid = j.value("grid", g.grid);
-    g.gridStep = j.value("gridStep", g.gridStep);
-    if (j.contains("jointLines") && j["jointLines"].is_boolean()) {
-        g.jointLines = j["jointLines"].get<bool>();
-    }
+    g.marks.grid = jsonBool(j, "grid", g.marks.grid);
+    g.marks.gridStep = jsonNumber(j, "gridStep", g.marks.gridStep);
+    g.marks.icons = jsonBool(j, "icons", g.marks.icons);
+    g.marks.jointLines = jsonBool(j, "jointLines", g.marks.jointLines);
+    g.marks.centers = jsonBool(j, "centers", g.marks.centers);
+    g.marks.contacts = jsonBool(j, "contacts", g.marks.contacts);
+    g.marks.colliders = jsonBool(j, "colliders", g.marks.colliders);
+    g.marks = clampMarks(g.marks);
     // 刻みが 0 だとスナップの割り算が壊れる。
     if (g.moveStep < 1e-4) g.moveStep = 0.25;
     if (g.rotateStep < 1e-4) g.rotateStep = 15.0;
     if (g.scaleStep < 1e-4) g.scaleStep = 0.1;
-    // グリッドの間隔。下限は使い勝手（100m 幅で 0.25m だと 800 本 =
-    // これ以上細かくしてもモアレで見えない）。
-    if (g.gridStep < 0.25) g.gridStep = 0.25;
-    if (g.gridStep > 10.0) g.gridStep = 10.0;
     return g;
 }
 
@@ -3665,6 +3973,8 @@ inline NodeDesc clampNode(NodeDesc n) {
     n.vec.y = cl(n.vec.y, -vecLimit, vecLimit, d.vec.y);
     n.vec.z = cl(n.vec.z, -vecLimit, vecLimit, d.vec.z);
     // UI の名前は名前の決まり（英数字と _ -）。文字の欄は上限で切る（字の途中で切らない）。
+    // 不正な文字を取り除いて別の登録名に化けるのを防ぐ。
+    if (n.kind == NodeKind::RunCommand && !wizengine::isSafeName(n.element)) n.element.clear();
     n.element = sanitizeSafeName(n.element);
     n.prop = sanitizeSafeName(n.prop);
     n.text.resize(utf8PrefixLength(n.text, kMaxNodeTextBytes));

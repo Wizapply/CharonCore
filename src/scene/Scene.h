@@ -2,6 +2,7 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -36,6 +37,7 @@
 #include "fluid/Atmosphere.h"     // 空気の状態（AirState / AirOverride）
 #include "physics/MeshCollision.h"  // CollisionTriangles
 #include "physics/PhysicsWorld.h"  // for BodyTransform
+#include "physics/SolidStress.h"
 #include "terrain/TerrainFile.h"     // TerrainLayers（層の定義を値で持つ）
 #include "terrain/TerrainUndo.h"     // TerrainEdit / GridRect（ストロークの状態が値で持つ）
 
@@ -216,6 +218,7 @@ public:
         double force = 0.0;   // 拘束の反力 (N)。ばねはばね力
         double torque = 0.0;  // 反トルク (N·m)。モータの出力もここ
         bool broken = false;  // breakForce を超えて外れた
+        bool measured = false;  // 未計測と無荷重を区別
     };
     std::vector<JointStat> jointStats();
 
@@ -236,6 +239,13 @@ public:
     // 文書のジョイント番号 → 物理のジョイント番号（シミュレートしていない・
     // 作れなかったものは PhysicsWorld::kInvalidJoint）。PHYSICS スレッド専用
     // （制御器のアクチュエータが setJointMotorTarget に使う）。
+    // 制御器の shaft:<名>（約束 v52）。shaftIndexOf は張った軸の並び（無ければ -1）、shaftPartOf は
+    // 名前の部品の並び（part 0 = 歯車・1 = クラッチ・2 = 燃焼エンジン、無ければ -1）。shaftReading は直前の
+    // 物理のパスの終わりの軸の角速度 / 回転角（無ければ 0）。setShaftPart は物理スレッドから呼ぶ。
+    int shaftIndexOf(const std::string& name) const;
+    int shaftPartOf(int part, const std::string& name) const;
+    double shaftReading(int shaft, bool angle) const;
+    void setShaftPart(int part, int index, double value);
     std::size_t jointPhysId(std::size_t index) const {
         return index < jointPhysIds_.size() ? jointPhysIds_[index]
                                             : PhysicsWorld::kInvalidJoint;
@@ -476,12 +486,10 @@ public:
     // シミュレート中だけ受け付ける（エディタでは false）。PHYSICS の runEventGraph が次の
     // ステップで取り出す。モードをまたいだ・Reset をまたいだメッセージは捨てる。
     bool postMessage(const std::string& name);
-    // キーを押した（`key` コマンド = ブラウザ・Window の窓が押した瞬間に 1 回送る）。どの
-    // スレッドからでも。シミュレート中だけ受け付ける（エディタでは false）。PHYSICS の
-    // 制御器（ControlComponent）が takeKeyPresses で毎ステップ取り出し、センサ key:<名前> の
-    // 押した回数に足す。名前は normalizeKeyName で揃えた綴り。モードをまたいだ物は捨てる。
-    bool postKey(const std::string& name);
-    std::vector<std::string> takeKeyPresses();
+    // 押した回数と押下状態を同時に PHYSICS へ渡す。従来の Tap は回数だけを増やす。
+    enum class KeyAction { Tap, Down, Up, Refresh };
+    bool postKey(const std::string& name, std::size_t camera, KeyAction action);
+    std::vector<std::string> takeKeyPresses(std::set<std::string>& held);
     // シミュレートを最初から（Reset）にする頼み。制御器のアクチュエータ scene:reset が立てる。
     // 物理のループ（app/PhysicsLoop）が次のパスの始めに reset コマンドと同じ道で Reset する
     // （ステップの途中で置き直さない）。
@@ -519,6 +527,8 @@ public:
     bool runInputEvents(std::size_t camIndex, const InputEvent& ev);
 
     PhysicsWorld& physics() { return physics_; }
+    // 直前のステップの接触（物理スレッド専用。updateContactStats が取った一覧）。
+    const std::vector<ContactInfo>& stepContacts() const { return stepContacts_; }
     wizengine::Renderer& renderer() { return renderer_; }
 
     // オブジェクト一覧へのアクセス。ロックは取らない: 物理スレッド（唯一の
@@ -669,7 +679,11 @@ public:
     // cameras (with colours and who selected what), the lights, the objects,
     // and - new with the editor - the mode, the joints and the sim settings.
     // Called from the HTTP thread.
-    std::string hierarchyJson(std::size_t cameraIndex);
+    // extend（あれば）: 文字列へ書き出す直前に、一覧のロックの外で呼ぶ。呼び手が自分の項目
+    // （paths / busy / ai / control など）を足す口 = 書き出した文字列を解析し直さずに済む。
+    // "ui" は足さない（最後に書き出し済みの文字列を差し込む）。
+    std::string hierarchyJson(std::size_t cameraIndex,
+                              const std::function<void(nlohmann::json&)>& extend = {});
 
     void build();
 
@@ -764,6 +778,8 @@ public:
     // 回し終えたら呼ぶ。最新の姿勢を描画補間用のフレームとして公開する
     // （前回のフレームと合わせて、描画はその間を補間する）。
     void endPhysicsPass();
+    // PHYSICS thread: 一時停止中で 1 ステップも進めなかったパス（部品の onPhysicsPaused）。
+    void pausedPhysicsPass();
     // Re-drop the boxes (browser Reset / R key).
     // Integration substeps per physics update (perf/stability trade-off).
     int substeps() const;
@@ -776,6 +792,9 @@ public:
     bool idleWhenUnwatched() const;
     // エディタ機能を使えるか（SceneSystemConfig::editorEnabled。Window モードは false）。
     bool editorEnabled() const;
+    // ジョイントの線を描いてよいか（config.json の window.jointLines。Window / OpenXR モード）。
+    // false ならシーンの設定に関わらず描かない。スレッドを起こす前に 1 回だけ呼ぶ。
+    void setJointLinesAllowed(bool on) { jointLinesAllowed_ = on; }
     void reset();
     void applyToRenderer();
 
@@ -1093,6 +1112,7 @@ private:
     std::string loadStatusSuffix(std::size_t warnCount);
     // ジョイントの端点に使う物理ボディ番号。-1 は地面。
     std::size_t jointBodyId(int objectIndex) const;
+    void buildContactReleases();  // 触れたら外す（約束 v42）。buildJoints の中から
 
     // RENDER thread: 実体のできていないオブジェクトのレンダラブルを作り、
     // 削除済みのものを片付ける。applyToRenderer の先頭から呼ぶ。
@@ -1400,6 +1420,14 @@ private:
     void rebuildTerrainBody();
     // 上の本体（例外をそのまま投げる）。rebuildTerrainBody からだけ呼ぶ。
     void rebuildTerrainBodyUnguarded();
+    // 掘れる地面（約束 v34。SceneTerrainDeform.cpp）。start は張れたら true（false = 動かない地面へ）。
+    bool startDeformableTerrain(std::shared_ptr<const wizengine::terrain::HeightField> field);
+    void pullDeformableTerrain();     // 物理のパスの後: 変わった高さを描画の格子へ
+    nlohmann::json deformTerrainJson() const;  // /scene の terrainDeform（張っていなければ null）
+    // 1 次元のシャフト網（約束 v35。SceneShafts.cpp）。build は buildJoints の最後から呼ぶ。
+    void buildShafts();
+    void pullShafts();                  // 物理のパスの後: 軸とモータの状態を読み戻す
+    nlohmann::json shaftsJson() const;  // /scene の shafts（張っていなければ null）
     // テレインの接触を止めて番号を手放す（番号は先に手放す）。例外は外へ
     // 出さない（LOGE）。
     void releaseTerrainContact();
@@ -1493,8 +1521,29 @@ private:
     std::vector<std::pair<std::size_t, bool>> retiredShapes_;
     std::vector<std::size_t> retiredLights_;
     std::uint64_t objectsEpoch_ = 0;
+    // 物理スレッドが計算し、objectsMutex_ 下で結果だけを描画と HTTP に公開。
+    struct SolidMonitor {
+        int index = -1, joint = -1;
+        bool first = true;
+        wizengine::physics::SolidCase model{};
+        std::array<double,3> force{};
+        double limit = 0, period = .1, next = 0;
+        int support = 0;
+        std::unique_ptr<wizengine::physics::SolidSolver> solver;
+        wizengine::physics::SolidResult values;
+        nlohmann::json info;
+        double scale = 0;
+    } solid_;
+    void configureSolid(const nlohmann::json& args);
+    void updateSolid();
+    void resetSolid();
+    void syncSolid();
+    std::uint64_t solidRevision_ = 0, drawnSolidRevision_ = 0;
+    std::size_t solidOverlay_ = GameObject::kInvalidId;
+    bool solidVisible_ = false;
     // 実行環境の設定（コンストラクタで受けて以後は読むだけ）。
     SceneSystemConfig sys_;
+    bool jointLinesAllowed_ = true;  // setJointLinesAllowed
     std::vector<std::unique_ptr<SceneComponent>> components_;
     EditorState editor_;
     wizengine::UiState ui_;
@@ -1509,6 +1558,10 @@ private:
     std::vector<std::size_t> jointPhysIds_;
     std::vector<JointStat> jointStats_;  // poseMutex_ の下
     std::vector<ContactStat> contactStats_;  // poseMutex_ の下
+    // このステップの接触（PHYSICS 専用）。updateContactStats(true) が 1 回だけ物理から取り、
+    // 直後の runEventGraph の衝突トリガーも同じ一覧を読む（1 ステップに 2 回走査しない）。
+    std::vector<ContactInfo> stepContacts_;
+    std::vector<ContactStat> contactScratch_;  // updateContactStats の下書き（容量を使い回す）
     // 文書のケーブル番号 → PhysicsWorld のケーブル番号（buildCables が作る）。
     std::vector<std::size_t> cablePhysIds_;
     // ケーブルの節点位置（3 個で 1 節点、ケーブル番号ごと）。snapshot() が
@@ -1645,6 +1698,31 @@ private:
     // 系が自前の接触を扱えず張れなかった（警告済み）。この間 publish は張り直さない。
     // 張れたとき・releaseTerrainContact（外す・例外）で戻す。
     bool terrainBackendWarned_ = false;
+    // 掘れる地面（v34）。deformBase_ = 張ったときの格子、deformLiveField_ = 読み戻して差し替えた格子
+    // （作り直しで base へ戻すための目印）。deformHeights_ / deformStats_ / deformTime_ は
+    // terrainFieldMutex_ の中で読み書きする（/scene が読む）。
+    struct DeformToolStat {
+        std::string body;
+        DiggingToolStats stats;
+    };
+    bool deformLive_ = false;
+    bool terrainDeformWarned_ = false;
+    std::shared_ptr<const wizengine::terrain::HeightField> deformBase_;
+    std::shared_ptr<const wizengine::terrain::HeightField> deformLiveField_;
+    std::vector<std::pair<std::string, std::size_t>> deformTools_;
+    std::vector<double> deformHeights_;
+    std::vector<DeformToolStat> deformStats_;
+    double deformTime_ = 0.0;
+    // シャフト網（v35）。shaftMutex_ の中で読み書きする（/scene が読む）。shaftWarned_ は物理スレッドだけ。
+    mutable std::mutex shaftMutex_;
+    bool shaftLive_ = false;
+    bool shaftWarned_ = false;
+    std::vector<std::string> shaftNames_;        // 張った軸の名前（網の並び）
+    std::vector<std::string> shaftMotorShafts_;  // 電気モータが回す軸の名前（モータの並び）
+    std::vector<std::string> shaftNodeNames_, shaftPipeNames_, shaftPumpNames_;  // 油圧（v48）の並び
+    std::vector<std::string> shaftCylinderNames_, shaftReliefNames_;  // 油圧（v49）の並び
+    std::vector<std::string> shaftPartNames_[3];  // 歯車・クラッチ・燃焼エンジンの name（v52、網の並び）
+    wizengine::physics::ShaftNetworkState shaftState_;
     // 直前の読込の注意（loadStatusSuffix が返して消す）。物理スレッド専用。
     // テレインだけでなく、グローバルの計算式 / プレハブ・共通イベント・共用 UI の
     // 読めないファイルの注意も入る箱。
@@ -1726,6 +1804,12 @@ private:
     std::vector<BodyTransform> latestPoses_;  // one per box, in box order
     // 休ませた物（約束 v22、シミュレート中だけ）= 描かない。latestPoses_ と同じ並び（1 = 隠す）。
     std::vector<std::uint8_t> latestHidden_;
+    // 階層一覧に出す今の重さ (kg) と速さ (m/s)。latestPoses_ と同じ並び。
+    struct BodyStat {
+        double mass = 0.0;
+        double speed = 0.0;
+    };
+    std::vector<BodyStat> latestStats_;
     // latestPoses_ がどの時刻のものか（シミュレーション時刻 s）。snapshot() が
     // 姿勢と一緒に書く。外から測るとき、姿勢と時刻を別々に読むと 1 往復ぶん
     // ずれる（落下中は数 cm になる）ので、/scene の JSON に添えて返す。
@@ -1737,8 +1821,22 @@ private:
     // 空）。latestPoses_ と同じく snapshot() が書き、RENDER スレッドが
     // 表面メッシュを組むのに読む。poseMutex_ の下。
     std::vector<std::vector<float>> latestSoft_;
+    // snapshot() の下書き（物理スレッド専用。ロックの外で組み、poseMutex_ の下で
+    // latest* と swap する = 手元に残るのは 1 つ前の公開ぶんで、次の回に全部書き直す）。
+    std::vector<BodyTransform> snapPoses_;
+    std::vector<std::uint8_t> snapHidden_;
+    std::vector<BodyStat> snapStats_;
+    std::vector<std::vector<float>> snapSoft_;
+    std::vector<std::vector<float>> snapCables_;
+    std::vector<double> snapTension_;
     // RENDER スレッド専用の作業領域（毎フレームの再確保を避ける）。
     std::vector<float> softVerts_, softNormals_;
+    // 描画が読むジョイント / ケーブルの設計値の写し（applyToRenderer の線・syncCables）。
+    // 一覧の版が変わったフレームだけ写し直す（EditorState::jointsIfChanged）。RENDER 専用。
+    std::vector<wizengine::editor::JointDesc> renderJoints_;
+    std::vector<wizengine::editor::CableDesc> renderCableDescs_;
+    std::uint64_t renderJointsVersion_ = 0;
+    std::uint64_t renderCablesVersion_ = 0;
     // 画面のフェード（シーンの切り替えの暗転）。色はリニア、level = 濃さ 0..1。物理が
     // snapshot のたびにそのステップの暗さを latestFade_ へ書き（poseMutex_ の下）、姿勢と
     // 同じフレームに載せて描画が同じ α で補間する = 暗さが描いた姿勢と揃い、切り替えの
@@ -1823,6 +1921,12 @@ private:
     std::uint64_t audioRtGeneration_ = ~std::uint64_t(0);
     // 呼び手が先に取った世代で audioRt_ を合わせる（audioMutex_ を持って呼ぶ）。
     void audioSyncLocked(std::uint64_t generation, std::size_t count);
+    // buildAudioFrame の下書き（RENDER 専用）。音源の設計値は audioVersion が変わったとき
+    // だけ写し直し、他は入れ物の容量を使い回す（カメラごと・フレームごとに確保しない）。
+    std::vector<wizengine::editor::AudioSourceDesc> audioFrameSources_;
+    std::uint64_t audioFrameSourcesVersion_ = ~std::uint64_t(0);
+    std::vector<char> audioFrameAlive_;
+    std::vector<AudioRuntime> audioFrameRt_;
     // assets/ の音のファイルの一覧（数秒ごとに取り直す。/scene のポーリングのたびに
     // ディスクを歩かない）。audioClipsMutex_ の下。
     std::mutex audioClipsMutex_;
@@ -1841,6 +1945,8 @@ private:
     };
     std::vector<PostedMessage> postedMessages_;
     std::vector<PostedMessage> postedKeys_;    // postKey（同じ形: 名前 + モードの世代）
+    std::map<std::pair<std::size_t, std::string>, std::chrono::steady_clock::time_point> heldKeys_;
+    std::uint64_t heldKeysEpoch_ = 0;
     std::atomic<bool> resetRequested_{false};  // requestReset
     std::atomic<bool> quitRequested_{false};   // requestQuit
     std::string tableDialogRequest_;           // requestTableDialog（空 = 無し。postMutex_ の下）
@@ -1862,11 +1968,20 @@ private:
         std::vector<wizengine::editor::EventAssetDesc> assets;
         // 実行の単位 =「付いているアセット 1 個」。同じアセットを複数の
         // オブジェクトに付ければ、その数だけ実体ができる。
+        struct InstanceState;
         struct Instance {
             std::size_t asset = 0;  // assets の位置
             int owner = -1;         // オブジェクト番号（-1 = ワールド）
+            // 実行状態（下の state の要素）を引いた先。最初に走らせたときに覚える
+            // （毎ステップ文字列のキーで引き直さない）。instances を作り直すと消える。
+            // state を空にするときは instances も必ず空にする（resetGraphRuntime）。
+            InstanceState* state = nullptr;
         };
         std::vector<Instance> instances;
+        // 付いているアセットが OnCollision / OnGrab を使っているか（rebuildGraphInstances が
+        // 一覧を作り直したときに数える。接触の走査と掴みの計算はこれが立つときだけ）。
+        bool wantContacts = false;
+        bool wantGrabs = false;
         // 実体ごとの実行状態。キーは（アセット名, owner）で、一覧を作り
         // 直しても残る - 編集のたびにタイマーが振り出しに戻らないように、
         // 位置ではなく名前で引く（ノードを id で引くのと同じ理由）。

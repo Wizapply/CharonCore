@@ -30,19 +30,20 @@
     <!-- タブ。Inspector（旧 Editor）はエディタカメラのページにだけ出る
          （app.js が editorCam を見て隠す）。 -->
     <div class="sbTabs">
-      <button id="tabScene" class="sbTab active" onclick="showTab('scene')">Scene</button>
-      <button id="tabEditor" class="sbTab" onclick="showTab('editor')">Inspector</button>
+      <button id="tabScene" class="sbTab active" onclick="showTab('scene')">シーン</button>
+      <button id="tabEditor" class="sbTab" onclick="showTab('editor')">インスペクター</button>
       <!-- World: シーン全体の設定（シミュレート設定・World・描画・
            ソルバ・レート・配信）。内部 id は tabPhysics / panePhysics のまま。 -->
-      <button id="tabPhysics" class="sbTab" onclick="showTab('physics')">⚙&#xFE0E; World</button>
+      <button id="tabPhysics" class="sbTab" onclick="showTab('physics')"><span aria-hidden="true">⚙&#xFE0E; </span>ワールド</button>
     </div>
 
     <div id="paneScene" class="sbPane">
+    <section class="sbSec" id="playback" aria-label="シミュレーション操作" hidden>
     <div class="sbRow playRow">
-      <button id="btnPlay" class="wide" onclick="togglePause()">⏸&#xFE0E; Pause</button>
-      <button class="wide" onclick="send('reset')">⟲ Reset</button>
+      <button id="btnPlay" class="wide" onclick="togglePause()">⏸&#xFE0E; ポーズ</button>
+      <button class="wide" onclick="send('reset')">⟲ リセット</button>
     </div>
-    <div id="simTime" title="Simulated time (resets with ⟲)">t = 0.00 s</div>
+    <div id="simTime" title="シミュレーション時間（⟲ リセットで 0 に戻る）">t = 0.00 s</div>
     <!-- 時間の速さ（スローモーション）。実時間 1x から 0.01x まで。Play / Reset と
          同じくシミュレート中だけ出る（app.js の renderEditor）。どのカメラの
          ページからでも変えられる（Pause と同じ = シーンの書き換えではない）。
@@ -66,6 +67,15 @@
         <span class="lbl">時刻まで</span></button>
     </div>
 
+    </section>
+    <div id="sceneActions" role="group" aria-label="シーン操作" hidden>
+      <button onclick="newScene()" aria-label="新規シーン作成"
+              title="新規シーン作成（今のシーンを閉じて空のシーンを開始）"><span>✨</span>新規</button>
+      <button id="asSave" onclick="saveScene()" aria-label="シーン保存"
+              title="シーンを保存"><span>💾</span>保存</button>
+      <button onclick="toggleXmlEditor()" aria-label="シーンXML"
+              title="シーンのXMLを表示・編集"><span>📄</span>XML</button>
+    </div>
     <section class="sbSec" data-sec="cameras">
       <!-- カメラの一覧。エディタモード中はクリック = 選択（ギズモで移動 /
            回転）・ダブルクリック = ページ移動・目アイコン = 小窓プレビュー、
@@ -91,18 +101,29 @@
         <span id="objCount" class="sbCount"></span>
       </div>
       <div class="secBody">
-        <input id="objFilter" class="filter" placeholder="filter by index…">
+        <input id="objFilter" class="filter" placeholder="名前・番号で絞り込み" aria-label="オブジェクトの名前・番号で絞り込み">
         <div id="objList" class="list scroll"></div>
       </div>
     </section>
 
     <div class="rowResize" data-resize="objects" title="Drag to resize"></div>
 
+    <!-- 選択中オブジェクトの読み取り専用の要約。編集は Inspector タブで。 -->
+    <section class="sbSec" data-sec="inspector">
+      <div class="sbSecHead" onclick="toggleSection('inspector')">
+        <span><span class="caret"></span>Selection</span>
+      </div>
+      <div class="secBody">
+        <div id="inspector" class="inspector">nothing selected</div>
+      </div>
+    </section>
+    <div class="rowResize" data-resize="inspector" title="Drag to resize"></div>
+
     <section class="sbSec" data-sec="events">
       <div class="sbSecHead" onclick="toggleSection('events')">
         <span><span class="caret"></span>Events</span>
         <span class="sbCount" id="evtClear"
-              onclick="event.stopPropagation(); clearEvents()">clear</span>
+              onclick="event.stopPropagation(); clearEvents()">クリア</span>
       </div>
       <div class="secBody">
         <div id="evtList" class="list scroll evtList"></div>
@@ -115,16 +136,6 @@
               title="制御盤を別ウィンドウで開く（パラメータのスライダー・現在値・グラフ）">🎛 制御盤（コントローラ）</button>
     </div>
 
-    <!-- 選択中オブジェクトの読み取り専用の要約。編集は Inspector タブで。 -->
-    <section class="sbSec" data-sec="inspector">
-      <div class="sbSecHead" onclick="toggleSection('inspector')">
-        <span><span class="caret"></span>Selection</span>
-      </div>
-      <div class="secBody">
-        <div id="inspector" class="inspector">nothing selected</div>
-      </div>
-    </section>
-    <div class="rowResize" data-resize="inspector" title="Drag to resize"></div>
     </div><!-- /paneScene -->
 
     <!-- ================= Inspector タブ =================
@@ -148,20 +159,6 @@
                  title="回転の刻み (度)" onchange="applyGizmo()">
           <input id="gzScaleStep" class="num" type="number" step="0.05" min="0.001"
                  title="寸法の刻み (m)" onchange="applyGizmo()">
-        </div>
-        <div class="edRow">
-          <span>グリッド (Y=0)</span>
-          <input id="gzGrid" type="checkbox" onchange="applyGizmo()">
-        </div>
-        <div class="edRow">
-          <span>グリッド間隔 (m)</span>
-          <input id="gzGridStep" class="num" type="number" step="0.25" min="0.25"
-                 max="10" onchange="applyGizmo()">
-        </div>
-        <div class="edRow">
-          <span>ジョイント線</span>
-          <input id="gzJointLines" type="checkbox" onchange="applyGizmo()"
-                 title="ジョイントを結ぶ線を表示する（エディタ・シミュレートとも）">
         </div>
         <div class="edHint">ギズモは選択中のオブジェクトに出ます。移動 / 回転 /
           拡縮の切り替えは映像左上のボタンか W / E / R、スナップは X。矢印を
@@ -265,7 +262,7 @@
       </section>
 
       <section class="sbSec" id="secObj">
-        <div class="sbSecHead">選択オブジェクト</div>
+        <div class="sbSecHead">選択オブジェクト<span class="sbCount" id="objectId"></span></div>
         <div id="edNoSel" class="edHint">ビューかリストで選択してください。</div>
         <div id="edProps" hidden>
           <div class="edRow">
@@ -273,9 +270,11 @@
             <input id="edName" class="txt" type="text" placeholder="(既定)"
                    onchange="applyName()">
           </div>
+          <details class="propertyGroup" open>
+          <summary>位置・回転・サイズ</summary>
+          <div class="propertyBody">
           <!-- Unity の Transform 相当。行ラベル + X/Y/Z タグ付きの 3 欄。
                スケールは倍率ではなく実寸 (m) - 物理形状の大きさそのもの。 -->
-          <div class="edLabel">Transform</div>
           <div class="trRow" title="位置 (m)">
             <span class="trName">位置</span>
             <label class="trCell"><span class="axis axX">X</span>
@@ -303,11 +302,104 @@
             <label class="trCell"><span class="axis axZ">Z</span>
               <input id="edSZ" class="num" type="number" step="0.05" min="0.01" onchange="applySize()"></label>
           </div>
-          <div class="edRow">
-            <span>質量 (kg)</span>
+          </div>
+          </details>
+          <div class="edRow" data-unit="kg">
+            <span>質量</span>
             <input id="edMass" class="num" type="number" step="0.1" min="0.001"
                    onchange="applyMass()">
           </div>
+          <details id="solidRow" class="stressPanel" hidden>
+            <summary>リアルタイム応力分布<span class="stressBadge" id="solidBadge"></span></summary>
+            <div class="stressBody">
+            <div id="solidResults" class="stressResults" hidden>
+              <div><span>最大応力</span><b id="solidMax"></b></div>
+              <div><span>最大変位</span><b id="solidDisp"></b></div>
+              <div id="solidSafetyRow"><span>最小安全率</span><b id="solidSafety"></b></div>
+              <small id="solidMeta"></small>
+            </div>
+            <div id="solidStatus" class="stressNote"></div>
+            <form id="solidForm">
+              <div class="stressHeading">解析条件</div>
+              <label class="stressField"><span>荷重</span><select name="joint"></select></label>
+              <div id="solidForces" hidden>
+                <small>固定面の反対側に加える合力（N）</small>
+                <div class="solidTriple" id="solidForceFields"></div>
+              </div>
+              <label class="stressField"><span>固定面</span><select name="face">
+                <option value="0">自動</option>
+                <option value="-1">−X</option><option value="1">+X</option>
+                <option value="-2">−Y</option><option value="2">+Y</option>
+                <option value="-3">−Z</option><option value="3">+Z</option>
+              </select></label>
+              <label class="stressField"><span>材質</span><select name="grade"></select></label>
+              <label class="stressField" data-unit="GPa"><span>ヤング率</span><input class="num" name="youngGPa" type="number" step="any" min="0.001" max="2000" required></label>
+              <label class="stressField"><span>ポアソン比</span><input class="num" name="poisson" type="number" step="any" min="0" max="0.49" required></label>
+              <label class="stressField" data-unit="MPa"><span>降伏強さ</span><input class="num" name="yieldMPa" type="number" step="any" min="0" max="1000000" placeholder="未設定"></label>
+              <div class="stressHeading">メッシュ分割<span id="solidCount"></span></div>
+              <div class="solidTriple" id="solidDivs"></div>
+              <div class="stressHeading">表示設定</div>
+              <label class="stressField"><span>更新頻度</span><select name="hz">
+                <option value="5">5 Hz</option><option value="10" selected>10 Hz</option><option value="20">20 Hz</option>
+              </select></label>
+              <label class="stressField" data-unit="MPa"><span>色の上限</span><input class="num" name="limit" type="number" min="0" max="1e9" step="any" value="0" required></label>
+              <div class="stressPresets">
+                <button type="button" id="solidAuto">自動（最大値）</button>
+                <button type="button" id="solidYield">降伏強さ</button>
+              </div>
+              <div class="stressActions"><button class="stressApply" type="submit">応力分布を表示</button><button type="button" id="solidOff">解除</button></div>
+            </form>
+            <small>対象は1部品。設定は保存されません。</small>
+            <details class="stressHelp"><summary>解析条件と色の読み方</summary>
+              材質は参考値です。選んだ荷重だけで直方体の1面を固定し、部品のローカル座標で微小変形を仮定して準静的に評価します。上限が0のときは毎回の最大値が赤になります。比較には固定の上限を指定してください。
+            </details>
+            </div>
+          </details>
+          <details id="strengthPanel" class="stressPanel">
+            <summary>材質・簡易応力<span id="stBadge" class="stressBadge"></span></summary>
+            <div class="stressBody">
+            <div id="strengthFields">
+              <label class="stressField"><span>材質</span>
+                <select id="stGrade" onchange="chooseGrade()">
+                  <option value="">未設定</option>
+                  <option data-y="245">SS400</option>
+                  <option data-y="345">S45C</option>
+                  <option data-y="205">SUS304</option>
+                  <option data-y="276">A6061-T6</option>
+                  <option data-y="503">A7075-T6</option>
+                  <option data-y="880">Ti-6Al-4V</option>
+                  <option data-y="40">ABS</option>
+                  <option value="custom">カスタム</option>
+                </select>
+              </label>
+              <div id="stParams" hidden>
+                <label class="stressField" id="stNameRow"><span>材質名</span><input id="stName" class="txt" maxlength="64"></label>
+                <label class="stressField" data-unit="MPa"><span title="降伏強さ・耐力">降伏強さ</span><input id="stYield" class="num" type="number" min="0.000001" max="1000000" step="any" required></label>
+                <div class="stressHeading">荷重と断面</div>
+                <label class="stressField"><span>荷重の仮定</span>
+                  <select id="stLoad" onchange="showSection(true)">
+                    <option value="axial">軸力のみ</option>
+                    <option value="bending">曲げのみ</option>
+                    <option value="torsion">ねじりのみ</option>
+                    <option value="axialBending">軸力＋曲げ</option>
+                    <option value="axialTorsion">軸力＋ねじり</option>
+                  </select>
+                </label>
+                <label class="stressField" data-unit="mm²" id="stAreaRow"><span>断面積 A</span><input id="stArea" class="num" type="number" min="0.000001" max="1e12" step="any" required></label>
+                <label class="stressField" data-unit="mm³" id="stModRow"><span id="stModLabel"></span><input id="stMod" class="num" type="number" min="0.000001" max="1e18" step="any" required></label>
+                <small>全接続に同じ断面を使います。質量は変わりません。</small>
+              </div>
+              <div class="stressActions"><button class="stressApply" id="stApply" onclick="applyStrength()">材質・断面を適用</button></div>
+            </div>
+            <div id="stResult" class="stressNote"></div>
+            <details class="stressHelp"><summary>計算の前提</summary>
+              材質は参考値です。実材の耐力と断面を確認してください。反力を軸力、反トルクを曲げまたはねじりと仮定します。選択外の荷重・応力集中・座屈は対象外です。
+            </details>
+            </div>
+          </details>
+          <details class="propertyGroup" open>
+          <summary>剛体・接触物性</summary>
+          <div class="propertyBody">
           <div class="edRow">
             <span>固定（土台）</span>
             <input id="edFixed" type="checkbox" onchange="applyFixed()">
@@ -330,7 +422,7 @@
           <!-- 物性・衝突レイヤ・重力・初速（Chrono のボディごとの設定。
                XML では <geom friction restitution rolling cohesion layer
                nocollide gravity velocity angvel/>）。空欄 = シーン設定に従う。 -->
-          <div class="edLabel">物性（空欄 = シーン設定）</div>
+          <div class="edLabel">接触物性<span>空欄はシーン設定</span></div>
           <div class="edRow">
             <span>摩擦</span>
             <input id="edSurfFric" class="num" type="number" step="0.05" min="0" max="2"
@@ -346,8 +438,8 @@
             <input id="edSurfRoll" class="num" type="number" step="0.001" min="0" max="1"
                    placeholder="シーン" onchange="applySurface()">
           </div>
-          <div class="edRow">
-            <span>粘着 (N)</span>
+          <div class="edRow" data-unit="N">
+            <span>粘着</span>
             <input id="edSurfCoh" class="num" type="number" step="1" min="0"
                    onchange="applySurface()">
           </div>
@@ -376,6 +468,11 @@
             <span>当てないレイヤ</span>
             <span id="edNoCollide" class="ndVec"></span>
           </div>
+          </div>
+          </details>
+          <details class="propertyGroup">
+          <summary>重力・初速・荷重</summary>
+          <div class="propertyBody">
           <div class="edRow">
             <span>重力を受ける</span>
             <input id="edGravityOn" type="checkbox" onchange="applyBodyGravity()">
@@ -418,13 +515,17 @@
             <label class="trCell"><span class="axis axZ">Z</span>
               <input id="edTZ" class="num" type="number" step="0.5" onchange="applyLoads()"></label>
           </div>
+          </div>
+          </details>
+          <details class="propertyGroup" open>
+          <summary>色・外観材質</summary>
+          <div class="propertyBody">
           <div class="edRow">
             <span>色</span>
             <input id="edColor" class="col" type="color" onchange="applyColor()">
           </div>
           <!-- 材質（PBR）。色が「何色か」なら、こちらは「どう光るか」。
                値は XML の <geom roughness metallic .../> として保存される。 -->
-          <div class="edLabel">材質</div>
           <div class="edRow">
             <span>粗さ / 金属</span>
             <span>
@@ -453,15 +554,15 @@
                    title="色そのままの光を足す（ブルームの光源になる）"
                    onchange="applyMaterial()">
           </div>
-          <div class="edRow btnRow">
-            <button onclick="send('edit.duplicate')">⧉ 複製</button>
-            <button class="danger" onclick="send('edit.remove')">🗑 削除</button>
           </div>
+          </details>
           <!-- このオブジェクトに付いているイベントアセット（Unity の
                スクリプト欄と同じ位置づけ）。アセットの中身はアセットパネル
                の ⚡ タイル、または下のボタンからノードエディタで編集する。
                同じアセットを何本でも、複数のオブジェクトにも付けられる。 -->
-          <div class="edLabel">イベント</div>
+          <details class="propertyGroup" open>
+          <summary>イベント<span id="objectEventCount" class="sbCount"></span></summary>
+          <div class="propertyBody">
           <div id="edObjEvents" class="ndList"></div>
           <div class="edRow">
             <select id="edObjEventPick" class="strSel"></select>
@@ -470,6 +571,12 @@
                     >＋ 付ける</button>
           </div>
           <button class="wide" onclick="openNodeEditor()">⚡&#xFE0E; ノードエディタを開く</button>
+          </div>
+          </details>
+          <div class="edRow btnRow">
+            <button onclick="send('edit.duplicate')">⧉ 複製</button>
+            <button class="danger" onclick="send('edit.remove')">🗑 削除</button>
+          </div>
           <!-- ここから下の「車輪」「ソフトボディ」と、別の節の「オーディオソース」は、物に付ける
                コンポーネント（Unity の Add Component と同じ）。付いているときだけ節が出て、付けるのは
                一番下の「＋ コンポーネントを追加」（app.js の addComponentMenu）。 -->
@@ -1396,12 +1503,55 @@
     </div><!-- /paneEditor -->
 
     <div id="panePhysics" class="sbPane" hidden>
+      <!-- 表示: 画面に重ねる目印の出し入れ。シーンに保存する（<visual> の <marks>）。
+           実行時の値は GizmoSettings で、edit.gizmo として送る。edit.* なのでエディタカメラの
+           ページでだけ出す。 -->
+      <section class="sbSec" id="secView" hidden>
+        <div class="sbSecHead">表示<span class="sbCount">シーンに保存</span></div>
+        <div class="edRow">
+          <span>グリッド (Y=0)</span>
+          <input id="gzGrid" type="checkbox" onchange="applyGizmo()"
+                 title="高さ 0 の格子。エディタのときだけ出る">
+        </div>
+        <div class="edRow" data-unit="m">
+          <span>グリッド間隔</span>
+          <input id="gzGridStep" class="num" type="number" step="0.25" min="0.25"
+                 max="10" onchange="applyGizmo()">
+        </div>
+        <div class="edRow">
+          <span>アイコン</span>
+          <input id="gzIcons" type="checkbox" onchange="applyGizmo()"
+                 title="ライト（黄）とカメラ（水色）のアイコン。エディタのときだけ出る。消しても選択中の 1 個は出る（選ぶのは Scene タブの一覧から）">
+        </div>
+        <div class="edRow">
+          <span>ジョイント線</span>
+          <input id="gzJointLines" type="checkbox" onchange="applyGizmo()"
+                 title="ジョイントを結ぶ線を表示する（エディタ・シミュレートとも、全カメラ）">
+        </div>
+        <div class="edLabel">物理の目印（このカメラの画面だけ）</div>
+        <div class="edRow">
+          <span>重心</span>
+          <input id="gzCenters" type="checkbox" onchange="applyGizmo()"
+                 title="動く物の重心（水色の十字。物に隠れない）">
+        </div>
+        <div class="edRow">
+          <span>接触点と力</span>
+          <input id="gzContacts" type="checkbox" onchange="applyGizmo()"
+                 title="物が当たっている点と、そこで受けている力の向き（橙）。線の長さは力が 10 倍になるごとに一段長い。シミュレート中だけ。スリープした物には出ない">
+        </div>
+        <div class="edRow">
+          <span>当たり判定の枠</span>
+          <input id="gzColliders" type="checkbox" onchange="applyGizmo()"
+                 title="物理が使っている形の輪郭（動く物 = 緑、固定の物 = 青緑）。テレインは出ない">
+        </div>
+      </section>
+
       <!-- シミュレート設定（Inspector タブから移設）。ここの値はシーンと
            一緒に保存される。どのカメラのページからでも変えられる。 -->
       <section class="sbSec">
-        <div class="sbSecHead">シミュレート設定（シーンに保存）</div>
-        <div class="edRow">
-          <span>重力 Y (m/s²)</span>
+        <div class="sbSecHead">シミュレート設定<span class="sbCount">シーンに保存</span></div>
+        <div class="edRow" data-unit="m/s²">
+          <span>重力 Y</span>
           <input id="edGravity" class="num" type="number" step="0.5" min="-100"
                  max="100" onchange="applySim()">
         </div>
@@ -1448,29 +1598,29 @@
               <option value="atmosphere">気象条件から</option>
             </select>
           </div>
-          <div class="edRow" id="edRowAirDensity">
-            <span>空気密度 kg/m³</span>
+          <div class="edRow" id="edRowAirDensity" data-unit="kg/m³">
+            <span>空気密度</span>
             <input id="edAirDensity" class="num" type="number" step="0.05" min="0"
                    max="100" onchange="applySim()">
           </div>
           <div id="edAirCond" class="edGroup">
-            <div class="edRow">
-              <span>気温 ℃</span>
+            <div class="edRow" data-unit="℃">
+              <span>気温</span>
               <input id="edAirTemp" class="num" type="number" step="1" min="-80"
                      max="80" onchange="applySim()">
             </div>
-            <div class="edRow">
-              <span>湿度 %</span>
+            <div class="edRow" data-unit="%">
+              <span>湿度</span>
               <input id="edAirHum" class="num" type="number" step="5" min="0"
                      max="100" onchange="applySim()">
             </div>
-            <div class="edRow" title="海面気圧（天気予報の気圧）。標高のぶんは自動で下げる">
-              <span>海面気圧 hPa</span>
+            <div class="edRow" data-unit="hPa" title="海面気圧（天気予報の気圧）。標高のぶんは自動で下げる">
+              <span>海面気圧</span>
               <input id="edAirPres" class="num" type="number" step="1" min="10"
                      max="2000" onchange="applySim()">
             </div>
-            <div class="edRow">
-              <span>標高 m</span>
+            <div class="edRow" data-unit="m">
+              <span>標高</span>
               <input id="edAirAlt" class="num" type="number" step="100" min="-500"
                      max="11000" onchange="applySim()">
             </div>
@@ -1985,6 +2135,11 @@
   </div>
   <div id="stage">
     <video id="video" autoplay playsinline muted></video>
+    <div id="solidLegend" hidden>
+      <div class="solidLegendHead"><strong id="solidName"></strong><span id="solidSource"></span></div>
+      <div id="solidReading"></div>
+      <div id="solidScale"><div></div><span>0</span><span id="solidUpper"></span></div>
+    </div>
     <div id="loading"><div class="spin"></div><span>connecting…</span></div>
     <div id="hit"></div>
     <!-- 映像左上のツールバーを縦に並べる入れ物（入れ物自体はクリックを
@@ -2006,7 +2161,7 @@
                 title="ギズモの座標系を切り替え（World ⇄ Local）">🌐 World</button>
         <span class="gzSep"></span>
         <button id="gzSettings" onclick="toggleGizmoSettings()"
-                title="ギズモ設定（スナップ・刻み・グリッド）を Inspector に開く">⚙&#xFE0E;</button>
+                title="ギズモ設定（スナップ・刻み）を Inspector に開く">⚙&#xFE0E;</button>
         <button id="gzNodes" onclick="toggleNodeEditor()"
                 title="イベント設計（ノードエディタ）を開閉">⚡&#xFE0E;</button>
       </div>
@@ -2088,6 +2243,7 @@
       <div class="ndWin">
       <div class="ndHead">
         <span class="ndTitle" id="ndTitle">⚡&#xFE0E; イベント設計</span>
+        <button id="ndSource" onclick="showPreviewSource()">ソースを見る</button>
         <!-- どのイベントアセットを編集しているか。ノードはアセットの中に
              属するので、まずここで選ぶ（アセットパネルの ⚡ タイルを
              クリックしても切り替わる）。 -->
@@ -2292,21 +2448,11 @@
   <div id="assets" hidden>
     <div class="asHead" onclick="toggleAssets()">
       <span><span class="caret"></span>Assets</span>
+      <span id="asStatus" class="xmStatus" role="status"></span>
     </div>
-    <!-- 操作列。新規シーン・保存・XML・アセットの取込（配置も読込もこのパネルの
-         仕事なので、道具も同じ場所に置く）。シーンの名前は「新規シーン」の
-         ときに決める（無題のまま保存すると、そのとき聞く）。今の名前は映像
-         ヘッダーのシーンタイトル。新しく置く物の大きさ・色の欄は置かない -
-         置いた後に Inspector で決める。 -->
+    <!-- アセットの取込。シーン操作はシーンタブの Cameras の上に置く。 -->
     <div class="asBar">
       <span class="asGroup">
-        <button onclick="newScene()"
-                title="空のシーンを名前を付けて始める（今のシーンは閉じる）">✨ 新規シーン</button>
-        <button id="asSave" onclick="saveScene()"
-                title="assets/scenes/&lt;名前&gt;.xml へ保存">💾 保存</button>
-        <button onclick="toggleXmlEditor()"
-                title="シーンを XML で見る・編集して適用する"
-                >📄 XML</button>
         <button onclick="pickAssetFiles()"
                 title="このパソコンのファイルを assets/ にアップロードする（パネルへのドラッグ &amp; ドロップでも可）。&#10;モデル .glb .gltf・ガウシアンスプラッティング .ply → 置く / テクスチャ .png .jpg / 環境光 .hdr / 音 .wav .ogg .mp3 / フォント .ttf .otf&#10;シーン・イベント・計算式・プレハブ・UI の .xml → 一覧へ / URDF .urdf・OpenSim .osim・ADAMS .adm → 今のシーンに足す"
                 >📥 アセットを取込</button>
@@ -2315,13 +2461,26 @@
                accept=".glb,.gltf,.ply,.png,.jpg,.jpeg,.hdr,.wav,.ogg,.mp3,.flac,.m4a,.aac,.opus,.webm,.ttf,.otf,.urdf,.osim,.adm,.csv,.tsv,.xml"
                onchange="uploadAssetFiles(this.files); this.value = ''">
       </span>
-      <!-- サーバーのステータス（保存・名前の変更などの結果）。pollScene が出す。 -->
-      <span id="asStatus" class="xmStatus"></span>
+      <div class="asGroup">
+        <button id="asRefresh" title="ディスクからアセット一覧を再取得">↻ 更新</button>
+        <button id="asMkdir">＋ フォルダ</button>
+      </div>
+      <input type="search" id="asSearch" class="filter" placeholder="全アセットを検索" aria-label="名前・パスで全アセットを検索">
+      <div class="asGroup">
+        <button id="asFavorite" disabled aria-pressed="false" title="選択した項目をお気に入りに追加・解除">☆ お気に入り</button>
+        <button id="asUsage" disabled title="現在のシーンでの使用箇所を確認">使用箇所</button>
+      </div>
+      <div class="asGroup">
+        <button id="asTiles" aria-label="タイル表示" title="タイル表示">▦</button>
+        <button id="asRows" aria-label="一覧表示" title="一覧表示">☰</button>
+        <input type="range" id="asSize" min="56" max="148" step="2" value="78" title="タイルの大きさ" aria-label="タイルの大きさ">
+      </div>
     </div>
     <!-- 左 = フォルダの木（🧱 作成・📍 このシーン・📁 assets の本物のフォルダ）、右 = 開いている
          フォルダの中身（assetfolders.js）。木の高さは右の一覧（右下のつまみで変える）に揃う。 -->
     <div class="asBody">
       <div id="assetTree" class="asTree"></div>
+      <div id="assetTreeResize" title="左右にドラッグしてフォルダツリーの幅を変更"></div>
       <div id="assetList" class="asList"></div>
     </div>
   </div>
@@ -2372,11 +2531,24 @@
     </div>
   </aside>
 </div>
+<dialog id="assetPreview" aria-labelledby="previewTitle">
+  <header>
+    <strong id="previewTitle"></strong>
+    <span>読み取り専用</span>
+    <button type="button" onclick="this.closest('dialog').close()">閉じる</button>
+  </header>
+  <div id="previewTabs"></div>
+  <textarea readonly spellcheck="false" wrap="off" aria-label="プレビュー"></textarea>
+</dialog>
 <script src="dialog.js"></script>
+<script src="solid.js"></script>
+<script src="controlkeys.js"></script>
 <script src="app.js"></script>
 <script src="formulaview.js"></script>
 <script src="nodebeam.js"></script>
 <script src="assetfolders.js"></script>
+<script src="assettools.js"></script>
+<script src="assetpreview.js"></script>
 <script src="ui.js"></script>
 <script src="ui-inspector.js"></script>
 <script src="terrain.js"></script>

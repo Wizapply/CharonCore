@@ -73,6 +73,15 @@ private:
     std::vector<WheelSpec> wheels_;
     std::vector<GroupSpec> groups_;
     std::vector<int> drivenGroups_;  // 駆動輪のある group の番号（重複なし、車輪の順）
+    // tick の下書き: 軸ごとの平均速度と慣性（毎ティック作り直す。入れ物だけ使い回す）。
+    struct AxleAgg {
+        int axle = 0;
+        double omega = 0.0;
+        double inertia = 0.0;
+        int count = 0;
+        double torque = 0.0;
+    };
+    std::vector<AxleAgg> axles_;
 
     double engineOmega_ = 0.0;
     double clutch_ = 0.0;

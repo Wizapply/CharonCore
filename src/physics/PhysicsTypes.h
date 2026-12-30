@@ -2,7 +2,10 @@
 
 // PhysicsWorld の窓口でやり取りする値の型（Chrono の系を知らなくても使える）を集めたヘッダ。
 
+#include <array>
 #include <cstddef>
+#include <string>
+#include <memory>
 #include <vector>
 
 #include <chrono/core/ChQuaternion.h>
@@ -103,6 +106,10 @@ enum class JointType {
 // リミットとは併用できない。
 enum class MotorType { None, Speed, Position, Force };
 
+struct JointWrench {
+    chrono::ChVector3d point, force, torque;  // ワールド座標、指定した端に働く荷重
+};
+
 // addJoint への指定をひとまとめにしたもの。角度は**ラジアン**、長さは m、
 // 力は N（文書の度からの変換は Scene 側）。
 struct JointSpec {
@@ -129,6 +136,10 @@ struct JointSpec {
     double motorMaxForce = -1.0;
     // speed / position モータの柔らかさ（目標からのずれ / 力）。負 = エンジンの既定。
     double motorCompliance = -1.0;
+    // 解き方の希望（0 = エンジン任せ・1 = 直接法・2 = 反復法・3 = 両方）。外部の物理プラグインへ渡すだけ。
+    int solve = 0;
+    // 戻したときに今の姿勢でつなぎ直す（約束 v44）。外部の物理プラグインへ渡す。組み込みの物理には無い。
+    bool capture = false;
     // ばね・ダンパ。Spring は 2 点間（N/m, N·s/m）。Revolute は回転ばね
     // （N·m/rad, N·m·s/rad）、Prismatic は両体の中心間の直線ばね。0 = 無し。
     double stiffness = 0.0;
@@ -297,6 +308,20 @@ struct ContactInfo {
     double normalForce = 0.0;      // 法線方向の成分 (N)
     double nx = 0.0, ny = 0.0, nz = 0.0;  // 接触の法線（a から b へ向く）
     double depth = 0.0;            // めり込み (m、正 = 重なっている)
+    // 接触点（ワールド）と、b がその点で受ける力（摩擦込み、N）。画面の目印用。
+    // 物理プラグインは点を返さない（hasPoint = false）。
+    bool hasPoint = false;
+    double px = 0.0, py = 0.0, pz = 0.0;
+    double fx = 0.0, fy = 0.0, fz = 0.0;
+};
+
+// 当たり判定の形の輪郭（PhysicsWorld::colliderBodies）。画面の目印用。
+struct ColliderBody {
+    std::size_t id = 0;  // physId（プレハブの部品など、Scene が知らない番号も出る）
+    BodyTransform pose{0, 0, 0, 1, 0, 0, 0};
+    bool fixed = false;
+    // ボディのローカルの線分（xyz × 2 で 1 本）。形が変わるまで同じ物を指す。
+    std::shared_ptr<const std::vector<float>> lines;
 };
 
 // 線分の当たり（PhysicsWorld::rayCast の結果）。
@@ -305,6 +330,32 @@ struct RayResult {
     double px = 0.0, py = 0.0, pz = 0.0;   // 当たった点（ワールド）
     double nx = 0.0, ny = 0.0, nz = 0.0;   // 当たった面の外向きの単位法線（始点の側）
     std::size_t body = static_cast<std::size_t>(-1);  // 当たったボディの physId（持ち主へ寄せた後）
+};
+
+// 掘れる地面（約束 v34。PhysicsWorld::setDeformableTerrain）。格子点 (i, j) は地面のフレーム
+// （position・rotation。Y が上）で (minX + i * cell, heights[j * countX + i], minZ + j * cell)。
+// maxDepth <= 0 = エンジンの既定。soil は土の種類の名前（空 = エンジンの既定）。
+struct DeformableTerrainSpec {
+    chrono::ChVector3d position{0, 0, 0};
+    chrono::ChQuaternion<> rotation{1, 0, 0, 0};
+    double minX = 0.0, minZ = 0.0, cell = 1.0;
+    int countX = 0, countZ = 0;
+    std::vector<double> heights;
+    double maxDepth = 0.0;
+    std::string soil;
+};
+// 掘る道具（v34）。点・向きはボディの座標。cutA-cutB = 刃先、topA-topB = 受ける面の上の縁、
+// direction = 刃が土に入る向き（零 = エンジン任せ）。
+struct DiggingToolSpec {
+    chrono::ChVector3d cutA, cutB, topA, topB, direction;
+    std::string options;  // エンジン固有の設定（"名前=値" の空白区切り）
+};
+// 道具の状態（v34。直前の step の値）。力はワールドの向き (N)、質量は kg。
+struct DiggingToolStats {
+    chrono::ChVector3d separationForce, deformationForce, contactForce;
+    double soilMass = 0.0;
+    double looseMass = 0.0;
+    std::size_t looseCount = 0;
 };
 
 // 2 つの材質から接触の摩擦・反発・粘着をどう合成するか。
@@ -348,6 +399,13 @@ struct SoftBodySpec {
     int iterations = 2;
     bool fixed = false;
     BodyOptions options;  // 物性・レイヤ・重力（全粒子に同じ）
+    // 四面体の連続体（v46。空でなければ rest = 頂点、ばね・半径・粒子の質量は使わない）。
+    // 物理プラグインだけが作れる（組み込みの物理は kInvalidId を返す）。
+    std::vector<std::array<int, 4>> tetrahedra;
+    double young = 1.0e6;       // ヤング率 (Pa)
+    double poisson = 0.3;       // ポアソン比
+    double density = 1000.0;    // kg/m^3
+    double dampingTime = -1.0;  // 内部の減衰の時間 (s)。負 = エンジンの既定
 };
 
 // addJoint が作れなかったときに返す番号。

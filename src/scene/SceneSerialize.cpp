@@ -107,7 +107,8 @@ std::string loadUiFromDocument(wizengine::UiState& ui, const ed::SceneDocument& 
 
 }  // namespace
 
-std::string Scene::hierarchyJson(std::size_t cameraIndex) {
+std::string Scene::hierarchyJson(std::size_t cameraIndex,
+                                 const std::function<void(nlohmann::json&)>& extend) {
     auto hex = [](const filament::math::float3& c) {
         auto ch = [](float v) {
             const int i = int(v * 255.0f + 0.5f);
@@ -140,6 +141,144 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
     // 最後に埋める（ポーリングのたびに写し直さない）。
     const std::shared_ptr<const wizengine::uijson::Cache::Entry> uiEntry = uiJsonCache_.get(
         ui_, selKind == EditorState::SelKind::Canvas ? selIndex : -1, selSub);
+    // ---- 一覧（オブジェクト・ライト・カメラ）を読まない節 ----------------------------
+    // エディタの設計値（EditorState は自分のロックを持つ）と決まった表だけで組めるので、一覧の
+    // ロックの外で組む（ロックの中で組むと、その間じゅう描画 = applyToRenderer と物理の編集が
+    // 待つ。音のファイル・表の CSV の一覧はディスクも読む）。一覧のロックを取る前に済ませる
+    // ので、ロック順（objects → editor → poses）にも掛からない。
+
+    // オーディオ（Inspector の「オーディオソース」節・World タブの「オーディオ」節・
+    // 制御器の audio:<名前> の候補）。
+    j["audio"] = audioSceneJson();
+
+    // イベントアセット（ASSETS パネルのタイル・Inspector の付け外し・
+    // ノードエディタが描く）。発火回数付き: シミュレート中にどのノードが
+    // 動いたかが見える（Node-RED のデバッグバッジに相当）。
+    {
+        nlohmann::json ev;
+        ev["assets"] = nlohmann::json::array();
+        const auto fires = editor_.nodeFireCounts();
+        for (const auto& a : editor_.eventAssets()) {
+            nlohmann::json e = ed::toJson(a);
+            // 共通化したものに、ファイルへ書いていない変更があるか（タイルの *）。
+            e["dirty"] = !a.file.empty() && editor_.eventAssetDirty(a.name);
+            for (std::size_t k = 0; k < a.nodes.size(); ++k) {
+                nlohmann::json& n = e["nodes"][k];
+                const auto it = fires.find({a.name, a.nodes[k].id});
+                if (it != fires.end()) n["fired"] = it->second;
+                // SetUiProp が動かない理由（"" = 動く。規則は editor::uiPropNodeUnset = 実行と同じ）。
+                if (a.nodes[k].kind == ed::NodeKind::SetUiProp) {
+                    n["unset"] = ed::uiNodeUnsetName(ed::uiPropNodeUnset(a, a.nodes[k]));
+                }
+            }
+            ev["assets"].push_back(std::move(e));
+        }
+        // シーン全体に付いているアセット（オブジェクトに付いているぶんは
+        // それぞれの selected / objects 側に入る）。
+        ev["world"] = editor_.worldEvents();
+        // イベントライブラリ（assets/events/*.xml の名前）。アセットパネルが
+        // 今のシーンに無いものを「読み込める」タイルとして出す。
+        ev["library"] = editor_.eventLibrary();
+        // グローバル（ライブラリ）の一覧をまとめて（アセットパネルの「グローバル」）。
+        // アセットパネルのフォルダの木の版（中身は GET <prefix>/assets/tree。変わったときだけ読む）。
+        j["assetTreeVersion"] = editor_.assetTreeVersion();
+        j["library"] = {{"events", editor_.eventLibrary()},
+                        {"formulas", editor_.formulaLibrary()},
+                        {"prefabs", editor_.prefabLibrary()},
+                        {"nodebeams", editor_.nodeBeamLibrary()},
+                        {"meshes", editor_.meshLibrary()},
+                        {"ui", editor_.uiLibrary()}};
+        j["events"] = ev;
+    }
+    // プレハブ（ASSETS パネルの 🧩 タイル）。プレハブ編集モードの中身（prefabEdit）は一覧を
+    // 読むので、下のロックの中。
+    {
+        nlohmann::json pf;
+        pf["assets"] = nlohmann::json::array();
+        for (const auto& d : editor_.prefabAssets()) {
+            nlohmann::json e;
+            e["name"] = d.name;
+            e["parts"] = int(d.parts.size());
+            e["file"] = d.file;  // 空 = ローカル、あり = グローバル（ライブラリ）
+            pf["assets"].push_back(e);
+        }
+        j["prefabs"] = pf;
+    }
+    // 計算式アセット（ASSETS パネルの 🧮 タイル・ノードエディタ・式エディタが
+    // 使う）。text は同じグラフを数式のテキストに起こしたもの（FormulaText.h。
+    // 📝 式エディタの初期値）。
+    {
+        nlohmann::json f;
+        f["assets"] = nlohmann::json::array();
+        for (const auto& g : editor_.formulaAssets()) {
+            nlohmann::json e = ed::toJson(g);
+            // 式エディタで書いたものなら元のテキスト（コメント・名前付き定数つき）、
+            // ノードで組んだ / 編集したものはグラフから起こし直したもの。
+            e["text"] = g.source.empty() ? wizengine::formula::formulaToText(g) : g.source;
+            e["fromText"] = !g.source.empty();
+            e["file"] = g.file;  // 空 = ローカル、あり = グローバル（ライブラリ）
+            f["assets"].push_back(std::move(e));
+        }
+        // 新規作成の雛形（名前・説明）。中身はサーバー（ControlTemplates.cpp）
+        // だけが持つ = UI は名前を送るだけ。
+        f["templates"] = nlohmann::json::array();
+        for (const auto& t : wizengine::control::formulaTemplates()) {
+            // text の {joint} / {body} はそのまま（相手はブラウザが選んで置き換える）。
+            f["templates"].push_back(
+                {{"id", t.id},
+                 {"label", t.label},
+                 {"hint", t.hint},
+                 {"needs", t.needs},
+                 {"text", wizengine::control::templateText(
+                              t.id, t.needs == "joint" ? "{joint}" : "{body}")}});
+        }
+        // 制御器（計算式をブロック線図として回すもの）と、in / out の名前の
+        // 候補を組むための量の一覧（"body:<名前>." の後ろに付く）。
+        f["controllers"] = nlohmann::json::array();
+        for (const auto& c : editor_.controllers()) f["controllers"].push_back(ed::toJson(c));
+        f["params"] = nlohmann::json::array();
+        for (const auto& p : editor_.params()) f["params"].push_back(ed::toJson(p));
+        f["charts"] = nlohmann::json::array();
+        for (const auto& c : editor_.charts()) f["charts"].push_back(ed::toJson(c));
+        // 表（CSV）。読み込んだ結果（行数・列名・エラー）は control.tables。
+        f["tables"] = nlohmann::json::array();
+        for (const auto& t : editor_.tables()) f["tables"].push_back(ed::toJson(t));
+        // 制御盤で選べる CSV（assets/ の下。表の無いシーンでは探さない）。
+        if (!f["tables"].empty()) f["tableFiles"] = wizengine::tableimport::listFiles();
+        {
+            namespace ctl = wizengine::control;
+            nlohmann::json q;
+            q["body"] = ctl::sensorQuantities(ctl::Source::Body);
+            q["joint"] = ctl::sensorQuantities(ctl::Source::Joint);
+            q["vehicle"] = ctl::sensorQuantities(ctl::Source::Vehicle);
+            q["shaft"] = ctl::sensorQuantities(ctl::Source::Shaft);
+            q["air"] = ctl::sensorQuantities(ctl::Source::Air);
+            q["gravity"] = ctl::sensorQuantities(ctl::Source::Gravity);
+            f["sensors"] = q;
+            q["body"] = ctl::actuatorQuantities(ctl::Source::Body);
+            q["joint"] = ctl::actuatorQuantities(ctl::Source::Joint);
+            q["vehicle"] = ctl::actuatorQuantities(ctl::Source::Vehicle);
+            q["shaft"] = ctl::actuatorQuantities(ctl::Source::Shaft);
+            q["emitter"] = ctl::actuatorQuantities(ctl::Source::Emitter);
+            q["audio"] = ctl::actuatorQuantities(ctl::Source::Audio);
+            q["trans"] = ctl::actuatorQuantities(ctl::Source::Transmission);
+            q["air"] = ctl::actuatorQuantities(ctl::Source::Air);
+            q["gravity"] = ctl::actuatorQuantities(ctl::Source::Gravity);
+            q["contact"] = ctl::actuatorQuantities(ctl::Source::Contact);
+            f["actuators"] = q;
+            f["sensors"]["trans"] = ctl::sensorQuantities(ctl::Source::Transmission);
+            // AT の名前と、要素・軸ごとの量（torque_A など）を含む読める量の一覧。
+            f["transmissions"] = nlohmann::json::array();
+            for (const auto& t : editor_.transmissions()) {
+                nlohmann::json e;
+                e["name"] = t.name;
+                e["sensors"] = wizengine::transmission::atSensorNames(t);
+                f["transmissions"].push_back(std::move(e));
+            }
+        }
+        j["formulas"] = f;
+    }
+
     // ここからライト・カメラ有効フラグ・オブジェクト一覧を読むのでロックする
     // （物理スレッドが追加・削除している最中かもしれない）。ロック順は
     // objects → editor → poses の一方向（CLAUDE.md の規約）。
@@ -236,9 +375,16 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
     // Objects. Positions come from the shared pose snapshot, so this never
     // touches the physics world from the HTTP thread.
     std::vector<BodyTransform> poses;
+    std::vector<BodyStat> stats;
+    std::vector<std::vector<float>> softNodes;  // 四面体のソフトボディの頂点（v46）
     {
         std::lock_guard<std::mutex> pl(poseMutex_);
         poses = latestPoses_;
+        stats = latestStats_;
+        softNodes.resize(latestSoft_.size());
+        for (std::size_t i = 0; i < latestSoft_.size() && i < boxes_.size(); ++i) {
+            if (boxes_[i].desc.hasSoft && boxes_[i].desc.soft.isTetra()) softNodes[i] = latestSoft_[i];
+        }
         // この姿勢のシミュレーション時刻。/stats の simTime を別に読むと 1 往復
         // ぶんずれるので、外から測るときはこちらを使う。
         j["poseTime"] = latestPoseTime_;
@@ -249,6 +395,7 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
     // サイドバー全体を描ける。
     j["mode"] = ed::modeName(editor_.mode());
     j["editorCam"] = int(editorCamera());
+    if (solid_.index >= 0) j["solid"] = solid_.info;
     // エディタ機能を使えるか（Window モードは false = ブラウザは制御盤だけを出す）。
     j["editorEnabled"] = sys_.editorEnabled;
     j["sim"] = ed::toJson(editor_.sim());
@@ -301,6 +448,8 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
     j["environment"] = ed::toJson(environment_);
     // テレイン（World 節の Terrain 欄とアセットパネルのタイル）。
     j.update(terrainJson());
+    j["terrainDeform"] = deformTerrainJson();  // 掘れる地面（v34）。無ければ null
+    j["shafts"] = shaftsJson();                // シャフト網（v35）。無ければ null
     // 描画設定（Inspector の「描画」節）。文書の <visual> と同じ値。
     j["render"] = ed::toJson(render_);
     j["objects"] = nlohmann::json::array();
@@ -316,6 +465,19 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
                 e["force"] = stats[i].force;
                 e["torque"] = stats[i].torque;
                 e["broken"] = stats[i].broken;
+                if (stats[i].measured && j["mode"] == "simulate") {
+                    const auto evaluate = [&](int id, const char* key) {
+                        if (id < 0 || std::size_t(id) >= boxes_.size() || !boxes_[id].alive) return;
+                        const auto& st = boxes_[id].desc.strength;
+                        if (!st.valid()) return;
+                        const double stress = st.equivalentMPa(stats[i].force, stats[i].torque);
+                        if (!std::isfinite(stress)) return;
+                        e[key]["equivalentMPa"] = stress;
+                        if (stress > 0) e[key]["safetyFactor"] = st.yieldMPa / stress;
+                    };
+                    evaluate(joints[i].bodyA, "strengthA");
+                    evaluate(joints[i].bodyB, "strengthB");
+                }
             }
             j["joints"].push_back(e);
         }
@@ -374,63 +536,9 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
             j["cloths"].push_back(c);
         }
     }
-
-    // オーディオ（Inspector の「オーディオソース」節・World タブの「オーディオ」節・
-    // 制御器の audio:<名前> の候補）。
-    j["audio"] = audioSceneJson();
-
-    // イベントアセット（ASSETS パネルのタイル・Inspector の付け外し・
-    // ノードエディタが描く）。発火回数付き: シミュレート中にどのノードが
-    // 動いたかが見える（Node-RED のデバッグバッジに相当）。
+    // プレハブ編集モードの中身（Inspector の部品一覧・映像ヘッダーの表示）。タイルの一覧
+    // （prefabs）はロックの前に組んである。
     {
-        nlohmann::json ev;
-        ev["assets"] = nlohmann::json::array();
-        const auto fires = editor_.nodeFireCounts();
-        for (const auto& a : editor_.eventAssets()) {
-            nlohmann::json e = ed::toJson(a);
-            // 共通化したものに、ファイルへ書いていない変更があるか（タイルの *）。
-            e["dirty"] = !a.file.empty() && editor_.eventAssetDirty(a.name);
-            for (std::size_t k = 0; k < a.nodes.size(); ++k) {
-                nlohmann::json& n = e["nodes"][k];
-                const auto it = fires.find({a.name, a.nodes[k].id});
-                if (it != fires.end()) n["fired"] = it->second;
-                // SetUiProp が動かない理由（"" = 動く。規則は editor::uiPropNodeUnset = 実行と同じ）。
-                if (a.nodes[k].kind == ed::NodeKind::SetUiProp) {
-                    n["unset"] = ed::uiNodeUnsetName(ed::uiPropNodeUnset(a, a.nodes[k]));
-                }
-            }
-            ev["assets"].push_back(std::move(e));
-        }
-        // シーン全体に付いているアセット（オブジェクトに付いているぶんは
-        // それぞれの selected / objects 側に入る）。
-        ev["world"] = editor_.worldEvents();
-        // イベントライブラリ（assets/events/*.xml の名前）。アセットパネルが
-        // 今のシーンに無いものを「読み込める」タイルとして出す。
-        ev["library"] = editor_.eventLibrary();
-        // グローバル（ライブラリ）の一覧をまとめて（アセットパネルの「グローバル」）。
-        // アセットパネルのフォルダの木の版（中身は GET <prefix>/assets/tree。変わったときだけ読む）。
-        j["assetTreeVersion"] = editor_.assetTreeVersion();
-        j["library"] = {{"events", editor_.eventLibrary()},
-                        {"formulas", editor_.formulaLibrary()},
-                        {"prefabs", editor_.prefabLibrary()},
-                        {"nodebeams", editor_.nodeBeamLibrary()},
-                        {"meshes", editor_.meshLibrary()},
-                        {"ui", editor_.uiLibrary()}};
-        j["events"] = ev;
-    }
-    // プレハブ（ASSETS パネルの 🧩 タイル）と、プレハブ編集モードの中身
-    // （Inspector の部品一覧・映像ヘッダーの表示）。
-    {
-        nlohmann::json pf;
-        pf["assets"] = nlohmann::json::array();
-        for (const auto& d : editor_.prefabAssets()) {
-            nlohmann::json e;
-            e["name"] = d.name;
-            e["parts"] = int(d.parts.size());
-            e["file"] = d.file;  // 空 = ローカル、あり = グローバル（ライブラリ）
-            pf["assets"].push_back(e);
-        }
-        j["prefabs"] = pf;
         const int obj = editor_.prefabEditObject();
         if (obj >= 0 && std::size_t(obj) < boxes_.size() && boxes_[std::size_t(obj)].alive) {
             const ed::BodyDesc& d = boxes_[std::size_t(obj)].desc;
@@ -450,78 +558,6 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
     }
     // ノード＆ビーム構造（アセットパネルの 🕸 タイル）と、構造編集モードの中身。
     nodeBeamJson(j);
-    // 計算式アセット（ASSETS パネルの 🧮 タイル・ノードエディタ・式エディタが
-    // 使う）。text は同じグラフを数式のテキストに起こしたもの（FormulaText.h。
-    // 📝 式エディタの初期値）。
-    {
-        nlohmann::json f;
-        f["assets"] = nlohmann::json::array();
-        for (const auto& g : editor_.formulaAssets()) {
-            nlohmann::json e = ed::toJson(g);
-            // 式エディタで書いたものなら元のテキスト（コメント・名前付き定数つき）、
-            // ノードで組んだ / 編集したものはグラフから起こし直したもの。
-            e["text"] = g.source.empty() ? wizengine::formula::formulaToText(g) : g.source;
-            e["fromText"] = !g.source.empty();
-            e["file"] = g.file;  // 空 = ローカル、あり = グローバル（ライブラリ）
-            f["assets"].push_back(std::move(e));
-        }
-        // 新規作成の雛形（名前・説明）。中身はサーバー（ControlTemplates.cpp）
-        // だけが持つ = UI は名前を送るだけ。
-        f["templates"] = nlohmann::json::array();
-        for (const auto& t : wizengine::control::formulaTemplates()) {
-            // text の {joint} / {body} はそのまま（相手はブラウザが選んで置き換える）。
-            f["templates"].push_back(
-                {{"id", t.id},
-                 {"label", t.label},
-                 {"hint", t.hint},
-                 {"needs", t.needs},
-                 {"text", wizengine::control::templateText(
-                              t.id, t.needs == "joint" ? "{joint}" : "{body}")}});
-        }
-        // 制御器（計算式をブロック線図として回すもの）と、in / out の名前の
-        // 候補を組むための量の一覧（"body:<名前>." の後ろに付く）。
-        f["controllers"] = nlohmann::json::array();
-        for (const auto& c : editor_.controllers()) f["controllers"].push_back(ed::toJson(c));
-        f["params"] = nlohmann::json::array();
-        for (const auto& p : editor_.params()) f["params"].push_back(ed::toJson(p));
-        f["charts"] = nlohmann::json::array();
-        for (const auto& c : editor_.charts()) f["charts"].push_back(ed::toJson(c));
-        // 表（CSV）。読み込んだ結果（行数・列名・エラー）は control.tables。
-        f["tables"] = nlohmann::json::array();
-        for (const auto& t : editor_.tables()) f["tables"].push_back(ed::toJson(t));
-        // 制御盤で選べる CSV（assets/ の下。表の無いシーンでは探さない）。
-        if (!f["tables"].empty()) f["tableFiles"] = wizengine::tableimport::listFiles();
-        {
-            namespace ctl = wizengine::control;
-            nlohmann::json q;
-            q["body"] = ctl::sensorQuantities(ctl::Source::Body);
-            q["joint"] = ctl::sensorQuantities(ctl::Source::Joint);
-            q["vehicle"] = ctl::sensorQuantities(ctl::Source::Vehicle);
-            q["air"] = ctl::sensorQuantities(ctl::Source::Air);
-            q["gravity"] = ctl::sensorQuantities(ctl::Source::Gravity);
-            f["sensors"] = q;
-            q["body"] = ctl::actuatorQuantities(ctl::Source::Body);
-            q["joint"] = ctl::actuatorQuantities(ctl::Source::Joint);
-            q["vehicle"] = ctl::actuatorQuantities(ctl::Source::Vehicle);
-            q["emitter"] = ctl::actuatorQuantities(ctl::Source::Emitter);
-            q["audio"] = ctl::actuatorQuantities(ctl::Source::Audio);
-            q["trans"] = ctl::actuatorQuantities(ctl::Source::Transmission);
-            q["air"] = ctl::actuatorQuantities(ctl::Source::Air);
-            q["gravity"] = ctl::actuatorQuantities(ctl::Source::Gravity);
-            q["contact"] = ctl::actuatorQuantities(ctl::Source::Contact);
-            f["actuators"] = q;
-            f["sensors"]["trans"] = ctl::sensorQuantities(ctl::Source::Transmission);
-            // AT の名前と、要素・軸ごとの量（torque_A など）を含む読める量の一覧。
-            f["transmissions"] = nlohmann::json::array();
-            for (const auto& t : editor_.transmissions()) {
-                nlohmann::json e;
-                e["name"] = t.name;
-                e["sensors"] = wizengine::transmission::atSensorNames(t);
-                f["transmissions"].push_back(std::move(e));
-            }
-        }
-        j["formulas"] = f;
-    }
 
     // Who (if anyone) is holding each object, so the list can colour it.
     std::vector<int> heldBy(boxes_.size(), -1);
@@ -547,6 +583,11 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
             e["qz"] = poses[i].qz;
         }
         e["heldBy"] = heldBy[i];
+        // 階層一覧の右の列（重さ kg・速さ m/s）。
+        if (i < stats.size()) {
+            e["mass"] = stats[i].mass;
+            e["speed"] = stats[i].speed;
+        }
         e["shape"] = ed::shapeName(boxes_[i].desc.shape);
         if (boxes_[i].desc.fixed) e["fixed"] = true;
         if (boxes_[i].desc.kinematic) e["kinematic"] = true;
@@ -558,6 +599,8 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
         if (!boxes_[i].desc.prefab.empty()) e["prefab"] = boxes_[i].desc.prefab;
         if (boxes_[i].desc.hasVehicle) e["vehicle"] = true;
         if (boxes_[i].desc.hasSoft) e["soft"] = true;  // 階層一覧の 🫧
+        // 四面体のソフトボディは頂点のワールドの位置も（3 個で 1 点、作ったときの頂点の順）。
+        if (i < softNodes.size() && !softNodes[i].empty()) e["nodes"] = softNodes[i];
         if (!boxes_[i].desc.nodebeam.empty()) e["nodebeam"] = boxes_[i].desc.nodebeam;  // 🕸
         j["objects"].push_back(e);
     }
@@ -605,6 +648,15 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex) {
     // "ui" は前に書き出した文字列をそのまま足す。前提: j は camera などを持つ空でない object で、
     // "ui" をまだ持たない（書き出した末尾の '}' の前に ,"ui":… を差し込む）。
     assert(j.is_object() && !j.empty() && !j.contains("ui"));
+    // 文字列への書き出しは一覧のロックの外で（j はもう写しだけを持つ）。ロックの中で
+    // 書き出すと、ポーリングのたびにその間じゅう描画（applyToRenderer）が待つ。
+    lk.unlock();
+    // 呼び手が足す項目（main の paths / busy / ai / control）。書き出す前に足すので、
+    // 書き出した文字列を解析し直さずに済む。一覧のロックの外で呼ぶ。"ui" は足さない約束。
+    if (extend) {
+        extend(j);
+        assert(j.is_object() && !j.contains("ui"));
+    }
     std::string out = wizengine::jsonDumpLenient(j);
     assert(!out.empty() && out.back() == '}');
     out.insert(out.size() - 1, ",\"ui\":" + uiEntry->text);
@@ -633,6 +685,7 @@ ed::SceneDocument Scene::document() {
     doc.hasEnvironment = true;
     doc.render = render_;
     doc.hasVisual = true;
+    doc.marks = editor_.gizmo().marks;
     // テレイン。無ければ節を書かない（hasTerrain = false = 読み戻しても無し）。
     doc.hasTerrain = hasTerrain_;
     if (hasTerrain_) doc.terrain = terrain_;
@@ -700,6 +753,7 @@ ed::SceneDocument Scene::document() {
         doc.cables.push_back(c);
     }
     // 水面と流体粒子（単一要素。番号を持たないので付け替えは無い）。
+    doc.shafts = editor_.shafts();  // シャフト網（v35。名前で引くので付け替えは無い）
     doc.hasWater = editor_.hasWater();
     doc.water = editor_.water();
     doc.hasFluid = editor_.hasFluid();
@@ -857,6 +911,7 @@ void Scene::loadDocument(const ed::SceneDocument& doc, bool keepSameTerrain) {
         doc.hasEnvironment ? doc.environment : ed::EnvironmentDesc{});
     // 描画設定（<visual>）も同じ。書いていない文書は既定値 = 従来の絵。
     setRenderDesc(doc.hasVisual ? doc.render : ed::RenderDesc{});
+    editor_.setViewMarks(doc.marks);
 
     // ライト。文書がライトを 1 つも持たなければ初期構成へ戻す（旧 v1 の保存や、
     // 手で書いた最小の XML）。読み込んだシーンが保存時と同じ見た目になるのが
@@ -983,6 +1038,7 @@ void Scene::loadDocument(const ed::SceneDocument& doc, bool keepSameTerrain) {
     // 水面と流体粒子（節が無い文書は無し）。系の種類は末尾の syncBackend が見る。
     editor_.setWater(doc.hasWater, doc.hasWater ? doc.water : ed::WaterDesc{});
     editor_.setFluid(doc.hasFluid, doc.hasFluid ? doc.fluid : ed::FluidDesc{});
+    editor_.setShafts(doc.shafts);  // シャフト網（v35）。無い文書は空
 
     // イベントアセット。中身のノードの対象番号は、ジョイントと同じく今回
     // 足されたぶんの先頭（base / lightBase）だけずらす（カメラはスロット
@@ -1223,6 +1279,7 @@ std::string Scene::appendDocument(const ed::SceneDocument& doc) {
     // （持っていなければ今のまま）。
     if (doc.hasWater) editor_.setWater(true, doc.water);
     if (doc.hasFluid) editor_.setFluid(true, doc.fluid);
+    if (!doc.shafts.empty()) editor_.setShafts(doc.shafts);  // シャフト網（v35）も同じ扱い
     // UI は後ろへ足す（共用 UI とフォントは名前が重ならないものだけ）。読めない
     // 共用 UI と名前の重なった物は loadUiFromDocument が LOGW に出し、件数を注意に返す。
     // 取込はイベントを入れないので、Canvas の先頭の番号は使わない。

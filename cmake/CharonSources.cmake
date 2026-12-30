@@ -7,6 +7,7 @@ endif()
 
 set(WIZ_APP_SOURCES
     ${CHARON_ROOT}/src/app/AppConfig.cpp
+    ${CHARON_ROOT}/src/app/EventCommands.cpp
     ${CHARON_ROOT}/src/app/BatchRun.cpp
     ${CHARON_ROOT}/src/app/FileDialog.cpp)
 # 物理のループと、エンジンの係（SceneComponent）の登録。配信も config.json も知らないので、
@@ -21,6 +22,9 @@ set(WIZ_ENGINE_LOOP_SOURCES
 set(WIZ_OPENXR_SOURCES
     ${CHARON_ROOT}/src/openxr/OpenXrSession.cpp
     ${CHARON_ROOT}/src/openxr/OpenXrRenderModels.cpp)
+# Steam Frame の公式 Filament 配布物を古い glibc とつなぐ場合だけ使う。
+set(WIZ_STEAM_FRAME_COMPAT_SOURCES
+    ${CHARON_ROOT}/src/xrviewer/FilamentGlibcCompat.cpp)
 # 共有メモリ（Windows / Linux。Android は「使えない」を返す）。エンジンの他の部分に
 # 依存しないので、外のプログラム（samples/shm/）もこの 2 ファイルだけで使える。
 set(WIZ_SHM_SOURCES
@@ -41,6 +45,7 @@ set(WIZ_PHYSICS_SOURCES
     ${CHARON_ROOT}/src/physics/BodyMotion.cpp
     ${CHARON_ROOT}/src/physics/BodyRegistry.cpp
     ${CHARON_ROOT}/src/physics/Cables.cpp
+    ${CHARON_ROOT}/src/physics/ColliderLines.cpp
     ${CHARON_ROOT}/src/physics/ContactMaterials.cpp
     ${CHARON_ROOT}/src/physics/ContactReport.cpp
     ${CHARON_ROOT}/src/physics/Diagnostics.cpp
@@ -59,6 +64,7 @@ set(WIZ_PHYSICS_SOURCES
     ${CHARON_ROOT}/src/physics/PluginWorld.cpp
     ${CHARON_ROOT}/src/physics/ShaftNetworks.cpp
     ${CHARON_ROOT}/src/physics/ClothSim.cpp
+    ${CHARON_ROOT}/src/physics/SolidStress.cpp
     ${CHARON_ROOT}/src/physics/Sleeping.cpp
     ${CHARON_ROOT}/src/physics/SoftBodies.cpp
     ${CHARON_ROOT}/src/physics/StaticPairs.cpp
@@ -112,6 +118,7 @@ set(WIZ_SCENE_SOURCES
     ${CHARON_ROOT}/src/scene/PrefabDefaults.cpp
     ${CHARON_ROOT}/src/scene/Scene.cpp
     ${CHARON_ROOT}/src/scene/SceneEdit.cpp
+    ${CHARON_ROOT}/src/scene/SceneSolid.cpp
     ${CHARON_ROOT}/src/scene/SceneEvents.cpp
     ${CHARON_ROOT}/src/scene/SceneFluid.cpp
     ${CHARON_ROOT}/src/scene/SceneAudio.cpp
@@ -127,6 +134,8 @@ set(WIZ_SCENE_SOURCES
     ${CHARON_ROOT}/src/scene/SceneTerrainScatter.cpp
     ${CHARON_ROOT}/src/scene/SceneTerrainScatterBody.cpp
     ${CHARON_ROOT}/src/scene/SceneTerrainSculpt.cpp
+    ${CHARON_ROOT}/src/scene/SceneTerrainDeform.cpp
+    ${CHARON_ROOT}/src/scene/SceneShafts.cpp
     ${CHARON_ROOT}/src/scene/SceneUiEvents.cpp
     ${CHARON_ROOT}/src/scene/SceneUiPlane.cpp
     ${CHARON_ROOT}/src/scene/SceneXr.cpp
@@ -152,6 +161,7 @@ set(WIZ_COMPONENT_SOURCES
     ${CHARON_ROOT}/src/components/SoftTireComponent.cpp
     ${CHARON_ROOT}/src/components/SharedMemoryComponent.cpp
     ${CHARON_ROOT}/src/components/FluidComponent.cpp
+    ${CHARON_ROOT}/src/components/DebugMarksComponent.cpp
     ${CHARON_ROOT}/src/components/GizmoComponent.cpp
     ${CHARON_ROOT}/src/components/PrefabComponent.cpp
     ${CHARON_ROOT}/src/components/ScatterComponent.cpp

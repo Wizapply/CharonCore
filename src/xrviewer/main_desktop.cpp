@@ -12,8 +12,7 @@
 // Space / C = 上下（fly のシーン）、Shift = 走る、Esc = 閉じる。
 //
 // assets/ はカレントディレクトリから読む（CharonCore と同じ）。カレントの assets/ に
-// マテリアル（shaded.filamat）が無く、exe の 1 つ上（build-xrviewer/Release/ から見た
-// build-xrviewer/）にあればそこへ移る。
+// マテリアルが無ければ、実行ファイルの隣（Steam Frame）か 1 つ上（Visual Studio）を探す。
 #include <cstdio>
 #include <filesystem>
 #include <string>
@@ -188,13 +187,22 @@ int main(int argc, char** argv) {
             root = argv[++i];
         } else if (a == "--check") {
             options.check = true;
+        } else if (a == "--check-controllers") {
+            options.checkControllers = true;
+        } else if (a == "--generic-controllers") {
+            options.genericControllers = true;
+        } else if (a == "--runtime-controllers") {
+            options.genericControllers = false;
         } else if (a == "--screen") {
             options.forceScreen = true;
         } else if (a == "--help" || a == "-h") {
             std::puts(
                 "usage: CharonXrViewer [scene] [--root <folder that has assets/>] [--check] "
-                "[--screen]\n"
+                "[--check-controllers] [--generic-controllers | --runtime-controllers] [--screen]\n"
                 "  --check   load the scene headless (no OpenXR) and exit\n"
+                "  --check-controllers  test controller rendering without OpenXR (engine build)\n"
+                "  --generic-controllers  use bundled models (engine build)\n"
+                "  --runtime-controllers  prefer OpenXR models (default, engine build)\n"
                 "  --screen  skip OpenXR and draw to a window (the phone path)");
             return 0;
         } else {
@@ -208,8 +216,13 @@ int main(int argc, char** argv) {
     } else if (!fs::exists("assets/shaded.filamat", ec) && argc > 0) {
         // マテリアルの入った（ビルドした）assets/ を探す。リポジトリの直下の assets/ は
         // ソースなので .filamat が無い。
-        const fs::path up = fs::absolute(fs::path(argv[0]), ec).parent_path().parent_path();
-        if (fs::exists(up / "assets" / "shaded.filamat", ec)) fs::current_path(up, ec);
+        const fs::path dir = fs::absolute(fs::path(argv[0]), ec).parent_path();
+        for (const auto& candidate : {dir, dir.parent_path()}) {
+            if (fs::exists(candidate / "assets" / "shaded.filamat", ec)) {
+                fs::current_path(candidate, ec);
+                break;
+            }
+        }
     }
     if (ec) LOGW("viewer", "could not change the working directory: %s", ec.message().c_str());
 

@@ -343,11 +343,34 @@ bool Scene::postMessage(const std::string& name) {
     return true;
 }
 
-bool Scene::postKey(const std::string& name) {
+bool Scene::postKey(const std::string& name, std::size_t camera, KeyAction action) {
     if (name.empty() || editor_.isEditor()) return false;
     std::lock_guard<std::mutex> lk(postMutex_);
+    const auto epoch = editor_.modeEpoch();
+    if (heldKeysEpoch_ != epoch) {
+        heldKeys_.clear();
+        heldKeysEpoch_ = epoch;
+    }
+    if (action != KeyAction::Tap) {
+        const auto id = std::make_pair(camera, name);
+        if (action == KeyAction::Up) {
+            heldKeys_.erase(id);
+            return true;
+        }
+        // 切断して離した通知が来ない場合にも止める。Reset 後に更新だけで再発進させない。
+        const auto now = std::chrono::steady_clock::now();
+        const auto until = now + std::chrono::milliseconds(800);
+        auto it = heldKeys_.find(id);
+        if (action == KeyAction::Refresh) {
+            if (it != heldKeys_.end() && it->second > now) it->second = until;
+            return true;
+        }
+        if (it != heldKeys_.end() && it->second > now) return true;
+        if (heldKeys_.size() >= 64) return false;
+        heldKeys_[id] = until;
+    }
     if (postedKeys_.size() >= 64) postedKeys_.erase(postedKeys_.begin());
-    postedKeys_.push_back({name, editor_.modeEpoch()});
+    postedKeys_.push_back({name, epoch});
     return true;
 }
 
@@ -364,14 +387,26 @@ bool Scene::takeTableDialogRequest(std::string& table) {
     return true;
 }
 
-std::vector<std::string> Scene::takeKeyPresses() {
+std::vector<std::string> Scene::takeKeyPresses(std::set<std::string>& held) {
     std::vector<PostedMessage> taken;
+    const std::uint64_t epoch = editor_.modeEpoch();
+    held.clear();
     {
         std::lock_guard<std::mutex> lk(postMutex_);
         taken.swap(postedKeys_);
+        if (heldKeysEpoch_ != epoch) heldKeys_.clear();
+        if (!heldKeys_.empty()) {
+            const auto now = std::chrono::steady_clock::now();
+            for (auto it = heldKeys_.begin(); it != heldKeys_.end();) {
+                if (it->second <= now) it = heldKeys_.erase(it);
+                else {
+                    held.insert(it->first.second);
+                    ++it;
+                }
+            }
+        }
     }
     std::vector<std::string> out;
-    const std::uint64_t epoch = editor_.modeEpoch();
     for (auto& k : taken) {
         if (k.modeEpoch == epoch) out.push_back(std::move(k.name));
     }
@@ -762,6 +797,7 @@ void Scene::stepPhysics(double dt) {
         }
     }
     updateJointStats();
+    if (solid_.index >= 0) updateSolid();
     updateContactStats(true);
     // イベントグラフは step の後: 衝突トリガーはこのステップが作った接触を
     // 見る（前に置くと 1 ステップ古い接触に反応する）。
@@ -777,6 +813,8 @@ void Scene::stepPhysics(double dt) {
 
 void Scene::endPhysicsPass() {
     const double wall = wizengine::steadyNowSeconds();
+    pullDeformableTerrain();  // 掘れる地面（v34）の高さを描画の格子へ（張っていなければ何もしない）
+    pullShafts();             // シャフト網（v35）の状態（張っていなければ何もしない）
     // 流体粒子の位置（描画が補間する 2 フレームと同じ区切りで写す。ロックの外で
     // Chrono から読む = 物理スレッドなので触ってよい）。
     std::vector<std::vector<float>> fluidPts;
@@ -803,6 +841,10 @@ void Scene::endPhysicsPass() {
     for (auto& c : components_) c->onPhysicsPassEnd(*this);
 }
 
+void Scene::pausedPhysicsPass() {
+    for (auto& c : components_) c->onPhysicsPaused(*this);
+}
+
 void Scene::updateJointStats() {
     std::vector<JointStat> stats(jointPhysIds_.size());
     for (std::size_t i = 0; i < jointPhysIds_.size(); ++i) {
@@ -810,7 +852,7 @@ void Scene::updateJointStats() {
         if (phys == PhysicsWorld::kInvalidJoint) continue;
         stats[i].broken = physics_.jointBroken(phys);
         if (!stats[i].broken) {
-            physics_.jointReaction(phys, stats[i].force, stats[i].torque);
+            stats[i].measured = physics_.jointReaction(phys, stats[i].force, stats[i].torque);
         }
     }
     std::lock_guard<std::mutex> lk(poseMutex_);
@@ -823,8 +865,11 @@ std::vector<Scene::JointStat> Scene::jointStats() {
 }
 
 void Scene::updateContactStats(bool collect) {
-    std::vector<ContactStat> stats;
+    std::vector<ContactStat>& stats = contactScratch_;
+    stats.clear();
+    stepContacts_.clear();
     if (collect) {
+        stepContacts_ = physics_.activeContacts();
         // physId -> オブジェクト番号。ボディは他にも居る（地面・静的メッシュ・
         // 作り直しで退場した旧ボディ）ので、生きている物だけを引く
         // （SceneEvents の衝突トリガーと同じ寄せ方）。
@@ -837,7 +882,7 @@ void Scene::updateContactStats(bool collect) {
         auto isGround = [this](std::size_t id) {
             return id == groundPhysId_ || isTerrainBody(id);
         };
-        for (const ContactInfo& c : physics_.activeContacts()) {
+        for (const ContactInfo& c : stepContacts_) {
             if (stats.size() >= kMaxContactStats) break;
             int a = 0, b = 0;
             const auto ia = byPhys.find(c.a);
@@ -894,6 +939,12 @@ void Scene::stepEditor(double dt) {
 // Put everything back where it was placed. Called from the browser (Reset) and
 // whenever the simulation is stopped.
 void Scene::reset() {
+    resetSolid();
+    {
+        std::lock_guard<std::mutex> lk(postMutex_);
+        postedKeys_.clear();
+        heldKeys_.clear();
+    }
     // /scene の poseTime は「置き直してから何秒」で返す（/stats の simTime と同じ
     // 数え方。simClock_ 自体はフェードの予定に使うので戻さない）。
     poseTimeBase_ = simClock_;
@@ -942,6 +993,8 @@ void Scene::restoreAuthoredPoses() {
         // 休ませる / 戻す（約束 v22）: 制御器が変えた状態を文書の値へ戻す。置き直しの前に
         // 戻す（戻すときに速度を捨てるので、初速は下で与える）。状態が同じなら何もしない。
         physics_.setBodyEnabled(obj.physId, obj.desc.enabled);
+        // 触れたら動かす（約束 v43）で動く物へ戻したキネマティックを戻す。
+        if (obj.desc.kinematic && !obj.desc.release.empty()) physics_.setBodyKinematic(obj.physId, true);
         const ChVector3d p(obj.desc.position.x, obj.desc.position.y,
                            obj.desc.position.z);
         physics_.placeBody(obj.physId, p, quatFromEuler(obj.desc.rotation));
@@ -1079,7 +1132,54 @@ void Scene::buildJoints() {
     if (!joints.empty()) {
         LOGI("editor", "joints: %zu / %zu created", made, joints.size());
     }
+    buildContactReleases();
+    buildShafts();  // シャフト網（v35）はジョイントの番号を使うので、張り直すたびに張り直す
     updateJointStats();
+}
+
+// 触れたら外す（約束 v42）: release の文字が同じジョイントを 1 つの決まりにまとめ、両側の名前を
+// ボディの番号の組にする（名前の物が無ければ名前がその文字で始まる物の全部。制御器の touching と同じ）。
+void Scene::buildContactReleases() {
+    physics_.clearContactReleases();
+    const auto joints = editor_.joints();
+    // release の文字 → {ジョイント, 動く物へ戻すキネマティックのボディ（約束 v43）}
+    std::map<std::string, std::pair<std::vector<std::size_t>, std::vector<std::size_t>>> groups;
+    for (std::size_t i = 0; i < joints.size(); ++i) {
+        if (joints[i].release.empty() || jointPhysIds_[i] == PhysicsWorld::kInvalidJoint) continue;
+        groups[joints[i].release].first.push_back(jointPhysIds_[i]);
+    }
+    for (std::size_t i = 0; i < objectCount(); ++i) {
+        const GameObject& o = object(i);
+        if (!o.alive || !o.desc.kinematic || o.desc.release.empty()) continue;
+        const std::size_t id = bodyPhysId(int(i));
+        if (id != GameObject::kInvalidId) groups[o.desc.release].second.push_back(id);
+    }
+    for (const auto& g : groups) {
+        const auto c = g.first.find(':');
+        const std::string names[2] = {g.first.substr(0, c), g.first.substr(c + 1)};
+        std::vector<std::size_t> side[2];
+        for (int k = 0; k < 2; ++k) {
+            for (int pass = 0; pass < 2 && side[k].empty(); ++pass) {
+                for (std::size_t i = 0; i < objectCount(); ++i) {
+                    const GameObject& o = object(i);
+                    if (!o.alive) continue;
+                    const bool hit = pass == 0 ? o.desc.name == names[k]
+                                               : o.desc.name.compare(0, names[k].size(), names[k]) == 0;
+                    if (!hit) continue;
+                    const std::size_t id = bodyPhysId(int(i));
+                    if (id != GameObject::kInvalidId) side[k].push_back(id);
+                }
+            }
+        }
+        if (side[0].empty() || side[1].empty()) {
+            LOGW("editor", "release=\"%s\": no body named (or starting with) one side - ignored",
+                 g.first.c_str());
+            continue;
+        }
+        physics_.addContactRelease(side[0], side[1], g.second.first, g.second.second);
+        LOGI("editor", "release=\"%s\": %zu joints, %zu kinematic bodies to wake, bodies %zu / %zu",
+             g.first.c_str(), g.second.first.size(), g.second.second.size(), side[0].size(), side[1].size());
+    }
 }
 
 void Scene::beginSimulationRun() {
@@ -1137,6 +1237,7 @@ void Scene::endSimulationRun() {
 
 void Scene::enterMode(ed::AppMode target) {
     if (target == editor_.mode()) return;
+    resetSolid();
     // 筆のストロークはエディタだけのもの。途中で切り替えたら、そこまでを
     // 1 段として積み、当たり判定を張り直してから移る。
     endTerrainStroke();
@@ -1451,16 +1552,24 @@ void Scene::buildRenderFrame() {
 }
 
 void Scene::snapshot(bool cut) {
-    std::vector<BodyTransform> poses;
+    // 下書きの入れ物はメンバを使い回す（毎ステップの確保を避ける）。下で公開側と
+    // swap するので、手元に残るのは 1 つ前に公開した中身 = **全部の要素を書き直す**
+    // （書かない要素は空 / 0 に戻す。作り立ての入れ物と同じ中身になる）。
+    std::vector<BodyTransform>& poses = snapPoses_;
+    poses.clear();
     poses.reserve(boxes_.size());
     // ソフトボディの粒子位置も一緒に。オブジェクト番号で引けるように
     // 全オブジェクトぶんの外側の配列を持つ（剛体のぶんは空のまま = 確保
     // しない）。
-    std::vector<std::vector<float>> soft(boxes_.size());
+    std::vector<std::vector<float>>& soft = snapSoft_;
+    soft.resize(boxes_.size());
     // 休ませた物（約束 v22）はシミュレート中だけ描かない（世界にいない物として見せる。
     // エディタでは置き場所を直せるよう描く）。
     const bool simulatingNow = editor_.mode() == ed::AppMode::Simulate;
-    std::vector<std::uint8_t> hidden(boxes_.size(), 0);
+    std::vector<std::uint8_t>& hidden = snapHidden_;
+    hidden.assign(boxes_.size(), 0);
+    std::vector<BodyStat>& stats = snapStats_;
+    stats.assign(boxes_.size(), BodyStat{});
     for (std::size_t i = 0; i < boxes_.size(); ++i) {
         const GameObject& obj = boxes_[i];
         // 消えたオブジェクトの physId は読まない: 系を作り直したあと
@@ -1468,21 +1577,33 @@ void Scene::snapshot(bool cut) {
         // 範囲を超えることがある（シーンを何度か読み込むと落ちた原因）。
         if (!obj.alive || obj.physId == GameObject::kInvalidId) {
             poses.push_back(BodyTransform{0, 0, 0, 1, 0, 0, 0});
+            soft[i].clear();  // 使い回しの残りを捨てる
             continue;
         }
         // ソフトボディの代表番号なら、粒子群に当てはめた剛体姿勢が返る。
         poses.push_back(physics_.bodyTransform(obj.physId));
+        stats[i].mass = physics_.bodyMass(obj.physId);
+        stats[i].speed = physics_.bodyVelocity(obj.physId).Length();
         if (simulatingNow && !physics_.bodyEnabled(obj.physId)) hidden[i] = 1;
         if (obj.alive && obj.lattice) {
+            // 中身は softParticlePositions が空にしてから詰める。
             physics_.softParticlePositions(obj.physId, soft[i]);
+        } else {
+            soft[i].clear();  // 剛体のぶんは空（使い回しの残りを捨てる）
         }
     }
     // ケーブルの節点（シミュレート中だけ実体がある。無ければ空 = 描画側は
     // 設計値の直線を描く）。
-    std::vector<std::vector<float>> cables(cablePhysIds_.size());
-    std::vector<double> tension(cablePhysIds_.size(), 0.0);
+    std::vector<std::vector<float>>& cables = snapCables_;
+    cables.resize(cablePhysIds_.size());
+    std::vector<double>& tension = snapTension_;
+    tension.assign(cablePhysIds_.size(), 0.0);
     for (std::size_t i = 0; i < cablePhysIds_.size(); ++i) {
-        if (cablePhysIds_[i] == PhysicsWorld::kInvalidId) continue;
+        if (cablePhysIds_[i] == PhysicsWorld::kInvalidId) {
+            cables[i].clear();  // 使い回しの残りを捨てる
+            continue;
+        }
+        // 中身は cableNodePositions が空にしてから詰める。
         physics_.cableNodePositions(cablePhysIds_[i], cables[i]);
         tension[i] = physics_.cableTension(cablePhysIds_[i]);
     }
@@ -1500,6 +1621,7 @@ void Scene::snapshot(bool cut) {
     std::lock_guard<std::mutex> lk(poseMutex_);
     latestPoses_.swap(poses);
     latestHidden_.swap(hidden);
+    latestStats_.swap(stats);
     latestPoseTime_ = simClock_ - poseTimeBase_;
     latestSoft_.swap(soft);
     latestCables_.swap(cables);
@@ -1722,6 +1844,7 @@ void Scene::compactObjects() {
             }
         }
         boxes_.clear();
+        solid_ = {};
         ++objectsEpoch_;
     }
     for (auto& c : components_) c->onObjectsCleared(*this);
@@ -1822,7 +1945,9 @@ void Scene::runModalAnalysis() {
 void Scene::syncCables() {
     using filament::math::float3;
     using filament::math::mat4f;
-    const auto cables = editor_.cables();
+    // 設計値は一覧の版が変わったフレームだけ写す（毎フレームの写しを省く）。
+    editor_.cablesIfChanged(renderCablesVersion_, renderCableDescs_);
+    const std::vector<ed::CableDesc>& cables = renderCableDescs_;
     // このフレームに描く節点（buildRenderFrame が補間したもの）。
     const std::vector<std::vector<float>>& pts = renderCables_;
     auto release = [&](CableRender& r) {
@@ -2155,7 +2280,8 @@ void Scene::applyToRenderer() {
                  std::size_t(obj.meshIndex) < meshes_.size())
                     ? float(meshes_[std::size_t(obj.meshIndex)].desc.scale)
                     : 1.0f;
-            s = filament::math::float3{sc};
+            // 制御器で当たりの形の倍率を変えた三角メッシュ（約束 v45）は見た目も同じ倍率で描く。
+            s = filament::math::float3{sc * obj.meshScale};
         } else if (d.shape == ed::ShapeKind::Sphere) {
             s = filament::math::float3{float(d.size.x)};
         } else {
@@ -2171,9 +2297,10 @@ void Scene::applyToRenderer() {
             // 重ねる（hullCenter はボディ座標の m。scale の前に掛ける）。
             const ed::Vec3d& c = obj.hullCenter;
             if (c.x != 0.0 || c.y != 0.0 || c.z != 0.0) {
+                const float ms = obj.meshScale;
                 m = toFilament(poses[k]) *
                     filament::math::mat4f::translation(filament::math::float3{
-                        float(-c.x), float(-c.y), float(-c.z)}) *
+                        float(-c.x) * ms, float(-c.y) * ms, float(-c.z) * ms}) *
                     filament::math::mat4f::scaling(s);
             }
             renderer_.setModelInstanceTransform(obj.renderId, m);
@@ -2182,12 +2309,16 @@ void Scene::applyToRenderer() {
         }
     }
 
+    syncSolid();
     // ---- ジョイントの線 --------------------------------------------------
     // エディタでは A→アンカー→B の 2 本（どこを軸にしたかが見える）、
     // シミュレート中は A→B の 1 本（拘束が今どこを結んでいるかが見える）。
-    const auto joints = editor_.joints();
+    // 設計値は一覧の版が変わったフレームだけ写す（毎フレームの写しを省く）。
+    editor_.jointsIfChanged(renderJointsVersion_, renderJoints_);
+    const std::vector<ed::JointDesc>& joints = renderJoints_;
     const bool editing = editor_.isEditor();
-    const bool showJointLines = editor_.gizmo().jointLines;  // ⚙ の「ジョイント線」
+    // World タブの「ジョイント線」（シーンに保存）。config.json で禁じた起動では常に描かない。
+    const bool showJointLines = jointLinesAllowed_ && editor_.gizmo().marks.jointLines;
     // 縄（rope）は点列の区間ごとに 1 本（2 本より多ければ後ろへ足す）。
     std::size_t extraLines = 0;
     for (const auto& j : joints) {

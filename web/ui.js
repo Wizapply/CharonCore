@@ -29,14 +29,14 @@
   // 階層一覧の UI の行: Canvas の行と、その下に要素を文書順に、親子の段で字下げして並べる。
   // 段（depth）と親を引けなかった印（parentMissing）はサーバーの scene/UiJson が配置の規則
   // （ui/UiLayout の parentIndices）から作る。canPick / color は地面・テレインの行と同じ。
-  function uiHierarchyRows(canPick, color) {
+  function uiHierarchyRows(canPick, color, include) {
     const u = uiData();
     if (!u || !u.canvases) return '';
     let html = '';
     for (const c of u.canvases) {
       const attrs = (element) =>
         ' data-ui-canvas="' + c.index + '" data-ui-element="' + element + '"';
-      html += sceneItemRow({
+      if (include(c.label)) html += sceneItemRow({
         kind: 'canvas', icon: '🖼&#xFE0E;',
         label: ndEsc(c.label) + (c.ui ? ' 🔗' : ''),
         // cameras に正しくない番号があると、どのカメラにも出ない（サーバーの規則）。
@@ -45,6 +45,7 @@
         selected: uiRowSelected(c.index, -1), canPick: canPick, color: color,
         attrs: attrs(-1), depth: 0 });
       for (const e of (c.elements || [])) {
+        if (!include(e.label)) continue;
         // 段と「親を引けなかった」の印はサーバーが配置と同じ規則で作って送る（ここは出すだけ）。
         const note = e.parentMissing ? ' · 親 #' + e.parent + ' を引けない（直下に置く）' : '';
         html += sceneItemRow({
@@ -211,7 +212,8 @@
       (a.file ? '\nグローバル（' + a.file + '。編集はシーンの保存でファイルに書きます）' : '') +
       (a.unreadable ? '\nファイルが読めません（中身は空・編集できません）' : '') +
       ' ／ 右クリック: メニュー',
-      '🖼&#xFE0E;' + (a.file ? badge : ''), ndEsc(a.name), 'ui', a.unreadable ? 'lib' : '');
+      '🖼&#xFE0E;' + (a.file ? badge : ''), ndEsc(a.name), 'ui', a.unreadable ? 'lib' : '',
+      a.file ? 'global' : 'local');
     const used = new Set(assets.map((a) => a.name));
     for (const a of assets) {
       if (a.file) { const t = one(a); out.global += t; out.byName.set(a.name, t); }
@@ -222,7 +224,7 @@
       const t = tile('data-ulib="' + ndEsc(n) + '" onclick="importLibraryAsset(\'ui\', this.dataset.ulib)"',
         'グローバル（assets/' + LIB_DIR.ui + '/ の ' + n + '.xml）。このシーンではまだ使っていません\n' +
         'クリック: このシーンで使う ／ 右クリック: メニュー',
-        '🖼&#xFE0E;' + badge, ndEsc(n), 'ui', 'lib');
+        '🖼&#xFE0E;' + badge, ndEsc(n), 'ui', 'lib', 'global');
       out.global += t;
       out.byName.set(n, t);
     }

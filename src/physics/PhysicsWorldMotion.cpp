@@ -57,6 +57,17 @@ bool PhysicsWorld::bodyKinematic(std::size_t id) const {
     return p_->kinematic.count(id) > 0;
 }
 
+bool PhysicsWorld::scaleTriangleMesh(std::size_t id, double scale, bool scaleMass) {
+    if (plugin_) return plugin_->scaleTriangleMesh(id, scale, scaleMass);
+    // 組み込みの物理は当たりの形を作り直せない（1 度だけ知らせる）。
+    static bool warned = false;
+    if (!warned) {
+        warned = true;
+        LOGW("physics", "meshscale is not supported by the built-in physics (body %zu keeps its shape)", id);
+    }
+    return false;
+}
+
 void PhysicsWorld::setBodyEnabled(std::size_t id, bool enabled) {
     if (plugin_) {
         // 状態が同じなら呼ばない（開始・Reset で全ボディに文書の値を渡すので）。
@@ -74,6 +85,9 @@ void PhysicsWorld::setBodyEnabled(std::size_t id, bool enabled) {
         b->SetFixed(true);
         b->ForceToRest();
         if (!multicore) {
+            // 固定物の集合から先に外す（Bullet 側の実体が解放され、アドレスが
+            // 別のボディに使い回されうる。退場と同じ）。
+            p_->staticPairs.onBodyCollisionRemoving(id);
             b->EnableCollision(false);
         } else {
             LOGW("physics", "setBodyEnabled(false) on Multicore keeps collision (body %zu is only fixed)", id);
@@ -87,6 +101,9 @@ void PhysicsWorld::setBodyEnabled(std::size_t id, bool enabled) {
         b->SetFixed(wasFixed);
         b->ForceToRest();
         if (!wasFixed) wakeUp(b.get(), 0);
+        // 固定に戻った物は固定物の集合へ入れ直していない（固定どうしの狭域判定が
+        // 走り続けるだけで、接触は Chrono が捨てる）。入れ直すとペアの並びが変わり、
+        // 反復ソルバの結果がビット単位で動きうるので、従来のままにしてある。
     }
 }
 
