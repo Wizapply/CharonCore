@@ -373,6 +373,21 @@ add_executable(CharonCore
     ${WIZ_TERRAIN_SOURCES}
     ${WIZ_AUTOGEN_SOURCES}
     ${WIZ_UI_SOURCES})
+
+# Windows: exe のアイコン（Charon のロゴ）と、プロパティに出る版。番号は src/core/Versions.h から取る。
+if(WIN32)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/core/Versions.h)
+    set(CHARON_VERSION "")
+    foreach(part Major Minor Patch)
+        file(STRINGS src/core/Versions.h line REGEX "kVersion${part} = [0-9]+")
+        string(REGEX REPLACE ".*= ([0-9]+).*" "\\1" num "${line}")
+        list(APPEND CHARON_VERSION ${num})
+    endforeach()
+    string(REPLACE ";" "," CHARON_VERSION_COMMAS "${CHARON_VERSION}")
+    string(REPLACE ";" "." CHARON_VERSION "${CHARON_VERSION}")
+    configure_file(src/app/CharonCore.rc.in ${CMAKE_CURRENT_BINARY_DIR}/CharonCore.rc @ONLY)
+    target_sources(CharonCore PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/CharonCore.rc)
+endif()
 # ノード式の実行エンジン（LuaJIT）。無ければ C++ の参照インタプリタに落ちる。
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/LuaJIT.cmake)
 wiz_link_luajit(CharonCore)

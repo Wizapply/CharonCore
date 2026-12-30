@@ -12,6 +12,7 @@
 #include <nlohmann/json.hpp>
 
 #include "core/Ascii.h"
+#include "core/SafeName.h"
 #include "core/SceneLimits.h"
 
 namespace wizengine {
@@ -145,6 +146,33 @@ public:
         out = std::move(list);
     }
 
+    void commands(EventCommands& out) {
+        const json* scenes = find("eventCommands");
+        if (!scenes) return;
+        out.clear();
+        if (!scenes->is_object()) {
+            warn("eventCommands: expected an object keyed by scene name - disabled");
+            return;
+        }
+        for (const auto& [scene, commands] : scenes->items()) {
+            if (!isSafeName(scene) || !commands.is_object()) {
+                warn("eventCommands: invalid scene or command table - ignored");
+                continue;
+            }
+            for (const auto& [name, args] : commands.items()) {
+                if (!isSafeName(name) || !args.is_array() || args.empty() ||
+                    !std::all_of(args.begin(), args.end(), [](const json& arg) {
+                        return arg.is_string() &&
+                               arg.get_ref<const std::string&>().find('\0') == std::string::npos;
+                    }) || args.front() == "") {
+                    warn("eventCommands." + scene + ": invalid command name or argument list - ignored");
+                    continue;
+                }
+                out[scene][name] = args.get<std::vector<std::string>>();
+            }
+        }
+    }
+
     // 値として null を許すキー（「送らない」を null で書けるように）。
     bool isNull(const char* path) {
         const json* v = find(path);
@@ -231,11 +259,13 @@ bool parseAppConfig(const std::string& text, AppConfig& cfg,
         return false;
     }
     Reader r(root, warnings);
+    r.commands(cfg.eventCommands);
 
     // ---- server ----
     auto& sv = cfg.server;
     r.str("server.mode", sv.mode, {"web", "window", "stream", "rtsp", "xr"});
     r.integer("server.httpPort", sv.httpPort, 1, 65535);
+    r.boolean("server.httpLocalOnly", sv.httpLocalOnly);
     r.str("server.streamHost", sv.streamHost);
     r.integer("server.streamPort", sv.streamPort, 1, 65535);
     r.str("server.rtspUrl", sv.rtspUrl);
@@ -245,6 +275,9 @@ bool parseAppConfig(const std::string& text, AppConfig& cfg,
     r.boolean("window.hideCursor", cfg.window.hideCursor);
     r.boolean("window.allCameras", cfg.window.allCameras);
     r.intList("window.monitors", cfg.window.monitors, 0, 16, 0);
+    r.integer("window.width", cfg.window.width, -1, 7680);
+    r.integer("window.height", cfg.window.height, -1, 4320);
+    r.boolean("window.jointLines", cfg.window.jointLines);
 
     // ---- audio（Window / OpenXR モードのローカルの音）----
     r.boolean("audio.enabled", cfg.audio.enabled);
