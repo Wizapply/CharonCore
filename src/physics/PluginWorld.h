@@ -100,6 +100,12 @@ public:
     void setBodyKinematic(std::size_t id, bool kinematic);  // v14
     void setBodyEnabled(std::size_t id, bool enabled);      // v22
     bool scaleTriangleMesh(std::size_t id, double scale, bool scaleMass);  // v45
+    // 四面体のソフトボディ（v46）。spec.tetrahedra が空なら作らない（格子のソフトボディは断る = 約束 v1）。
+    std::size_t addSoftTetra(const SoftBodySpec& spec, const chrono::ChVector3d& pos,
+                             const chrono::ChQuaternion<>& rot);
+    bool isSoftBody(std::size_t id) const;
+    std::size_t softNodeCount(std::size_t id) const;
+    void softNodePositions(std::size_t id, std::vector<float>& out) const;  // 3 個で 1 頂点（ワールド）
     double bodyMass(std::size_t id) const;
     chrono::ChVector3d bodyVelocity(std::size_t id) const;
     chrono::ChVector3d bodyAngularVelocity(std::size_t id) const;
@@ -161,6 +167,7 @@ private:
     explicit PluginWorld(plugin::World* world);
     std::size_t owner(std::size_t id) const;
     plugin::World* w_;
+    std::unordered_map<std::size_t, std::size_t> softNodes_;  // v46: ソフトボディの番号 → 頂点の数
     std::unordered_map<std::size_t, std::size_t> alias_;  // 子 → 持ち主
 };
 

@@ -72,7 +72,9 @@
 //                ボディを動く物へ戻す。文書の <body kinematic="true" release="<名前>:<名前>">）、
 //           44 = 戻したときに今の姿勢でつなぎ直す（JointDesc の captureOnEnable。文書の <joint capture="true">）、
 //           45 = 三角メッシュの大きさを実行中に変える（World::scaleTriangleMesh。制御器の
-//                body:<名前>.meshscale）。
+//                body:<名前>.meshscale）、
+//           46 = 四面体のソフトボディ（World::addSoftTetra・softNodePositions。文書の
+//                <soft type="tetra">）。
 
 #include <cstddef>
 
@@ -86,7 +88,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 45;
+constexpr int kApiVersion = 46;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -305,6 +307,18 @@ struct ShaftState {
 struct ElectricMotorState {
     double current = 0.0;  // 電流 (A)
     double torque = 0.0;   // 軸へのトルク Kt i (N m)
+};
+
+// 四面体のソフトボディ（v46、addSoftTetra）。配列は呼び出しの間だけ有効。
+struct SoftTetraDesc {
+    const Vec3* vertices = nullptr;  // 頂点（ボディのローカル）
+    std::size_t vertexCount = 0;
+    const int* tetrahedra = nullptr;  // 4 個で 1 つの四面体の頂点番号（向きはエンジンが揃える）
+    std::size_t tetraCount = 0;
+    double youngsModulus = 1.0e6;  // Pa
+    double poissonsRatio = 0.3;
+    double density = 1000.0;  // kg/m^3（質量 = 密度 x 四面体の体積の和）
+    double dampingTime = -1.0;  // 内部の減衰の時間 (s)。負 = エンジンの既定
 };
 
 struct RayHit {
@@ -779,6 +793,18 @@ public:
     // 速度は変えない（大きくなって床にめり込んだぶんは接触が押し返す）。呼ばれるのは step の前で、
     // その刻みから新しい形で当たる。三角メッシュでない・作れないときは false を返す。
     virtual bool scaleTriangleMesh(std::size_t id, double scale, bool scaleMass) = 0;
+
+    // ---- 四面体のソフトボディ（v46） ----
+    // 頂点と四面体の連続体（線形の有限要素など、解き方はエンジンが決める）を pose に置いて作る。
+    // 番号は他のボディと同じ並びで、bodyPose は頂点の重心の位置と作ったときの向きを返す
+    // （当てはめた姿勢。描画は softNodePositions の頂点で行う）。表面は床・他のボディと当たり、
+    // 接触の報告ではこの番号のボディとして出す。fixed なら頂点を動かさない。placeBody（置き直し・
+    // シーンの巻き戻し）は頂点を作ったときの形のまま pose へ置き、速度を 0 にする。作れないエンジンは
+    // kInvalidBody を返す（Charon は警告して剛体へ倒す）。
+    virtual std::size_t addSoftTetra(const SoftTetraDesc& desc, const Pose& pose, bool fixed) = 0;
+    // 頂点のワールドの位置（作ったときの頂点の順）を out へ max 個まで書き、頂点の数を返す。
+    // ソフトボディでなければ 0。読み取りは他の読み取り（bodyPose）と同じく step の後の値。
+    virtual std::size_t softNodePositions(std::size_t id, Vec3* out, std::size_t max) const = 0;
 
 protected:
     ~World() = default;  // destroy を通す

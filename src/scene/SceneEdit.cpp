@@ -87,6 +87,19 @@ std::size_t Scene::createBody(
         }
         spec.iterations = desc.soft.iterations;
         spec.fixed = desc.fixed;
+        // 四面体（v46）: 格子の作り方で揃えた頂点の並びのまま四面体を渡す（Lattice の rest =
+        // 頂点。四面体の頂点番号は文書のまま = 向きはエンジンが決める）。
+        const ed::SoftDesc soft = ed::clampSoft(desc.soft);
+        if (soft.isTetra()) {
+            for (std::size_t t = 0; t + 3 < soft.tets.size(); t += 4) {
+                spec.tetrahedra.push_back(
+                    {soft.tets[t], soft.tets[t + 1], soft.tets[t + 2], soft.tets[t + 3]});
+            }
+            spec.young = soft.young;
+            spec.poisson = soft.poisson;
+            spec.density = soft.density;
+            spec.dampingTime = soft.dampingTime;
+        }
         const std::size_t physId = physics_.addSoftBody(spec, pos, rot);
         if (physId != GameObject::kInvalidId) {
             lattice = l;
