@@ -107,6 +107,11 @@ void Scene::buildShafts() {
         en.torque = g.torque;
         en.defaultTorque = g.defaultTorque;
         en.throttle = g.throttle;
+        en.targetRpm = g.targetRpm;
+        en.pGain = g.pGain;
+        en.dGain = g.dGain;
+        en.iGain = g.iGain;
+        en.iRange = g.iRange;
         spec.engines.push_back(en);
     }
     // 空の網でも呼ぶ = 前の網を外す。
