@@ -64,7 +64,8 @@
 //           35 = 1 次元のシャフト網（Feature::ShaftNetwork。World::setShaftNetwork / shaftNetworkState。
 //                軸・歯車・ヒンジの相対回転への接続・直流の電気モータ）、
 //           36 = シャフト網の軸の速度減衰（ShaftDesc の damping）とトルク表のエンジン（ShaftEngineDesc）、
-//           37 = エンジンの回転数の制御器（ShaftEngineDesc の targetRpm / pGain / dGain / iGain / iRange）。
+//           37 = エンジンの回転数の制御器（ShaftEngineDesc の targetRpm / pGain / dGain / iGain / iRange）、
+//           41 = ジョイントの解き方の希望（JointDesc の solve。直接法 / 反復法 / 両方）。
 
 #include <cstddef>
 
@@ -78,7 +79,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 40;
+constexpr int kApiVersion = 41;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -451,6 +452,12 @@ struct JointDesc {
     double coneAngle1 = -1.0, coneAngle2 = -1.0;
     // ジョイントの摩擦の係数（v20。負 = 摩擦なし）。意味は上の約束。
     double friction = -1.0, coneFriction = -1.0;
+    // ジョイントの行をどの解き方で解くかのエンジンへの希望（v41。FrictionSolve と同じ並び:
+    // Default = エンジン任せ・Direct = 直接法・Iterative = 反復法・Split = 両方 = 直接法で解いた上で
+    // 反復法の接触・摩擦の解きにも加える）。長い鎖を接触で支える物（木・梁）では、接触の摩擦を
+    // 反復法で解くエンジンだと、鎖を直接法だけで解くと摩擦が鎖の重さを支えきれず滑ることがある。
+    // 持たないエンジンは無視してよい。
+    FrictionSolve solve = FrictionSolve::Default;
     // 曲線に沿うジョイントの点列（v27。ワールド座標、呼び出しの間だけ有効）・補間の張り・
     // 接線まわりの回転を止めるか。意味は上の約束。他の種類では使わない。
     const Vec3* points = nullptr;

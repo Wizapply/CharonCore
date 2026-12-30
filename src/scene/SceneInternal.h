@@ -171,6 +171,7 @@ inline JointSpec toJointSpec(const ed::JointDesc& j) {
     s.rotDamping = j.rotDamping;
     s.motorMaxForce = j.motorMaxForce;
     s.motorCompliance = j.motorCompliance;
+    s.solve = j.solve;
     s.linCompliance = j.linCompliance;
     s.rotCompliance = j.rotCompliance;
     s.linComplianceAxial = j.linComplianceAxial;
