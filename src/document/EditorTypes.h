@@ -707,6 +707,10 @@ struct BodyDesc {
     // true = キネマティック（力・重力・接触では動かず、速度 velocity / angvel と制御器の
     // body:<名前>.vx.. で進む。他の物は押す。物理プラグインの約束 v14）。fixed より勝つ。
     bool kinematic = false;
+    // 触れたら動かす（物理プラグインの約束 v43）: "<名前>:<名前>"。kinematic のときだけ効く。2 つの組の
+    // 接触が初めて見つかった刻みの解く前に動く物へ戻す（同じ文字のジョイントの release と同じ決まり）。
+    // 開始・Reset でキネマティックに戻る。空 = 使わない。文書は <body kinematic="true" release="ball:t">。
+    std::string release;
     // false = 休ませて始める（動かず何とも当たらない。制御器の body:<名前>.enabled で戻す。
     // 物理プラグインの約束 v22）。開始・Reset でこの値に戻る。
     bool enabled = true;
@@ -834,6 +838,10 @@ struct JointDesc {
     // ジョイントの解き方の希望（文書では solve="direct|iterative|both"）。0 = エンジン任せ、
     // 1 = 直接法、2 = 反復法、3 = 両方。組み込みの物理は使わない（外部の物理プラグインへ渡すだけ）。
     int solve = 0;
+    // 戻したときに今の姿勢でつなぎ直す（文書では capture="true"、約束 v44）。enabled="false" で始めて
+    // 制御器の joint:<名前>.enabled で戻すと、その時の 2 体の相対の姿勢を保つ（触れたらつかむ吸着など）。
+    // 組み込みの物理には無く、1 度警告して張ったときの姿勢で戻す。
+    bool capture = false;
     // ばね・ダンパ。Spring 種類では 2 点間のばね（k N/m, c N·s/m）。Revolute に
     // 書けば回転ばね（k N·m/rad, c N·m·s/rad、自然角 = 開始姿勢）、Prismatic
     // に書けば軸方向のばね（両体の中心間、自然長 = 開始時の距離）。0 = 無し。
@@ -849,6 +857,11 @@ struct JointDesc {
     // 開始時に外しておく（false）。制御器の joint:<名前>.enabled で戻せる（物理プラグインの約束 v25）。
     // 開始・Reset でこの値に戻る。文書は <joint enabled="false">。
     bool enabled = true;
+    // 触れたら外す（物理プラグインの約束 v42）: "<名前>:<名前>"。2 つの組（オブジェクトの name・
+    // その名前が無ければ名前がその文字で始まる物の全部）の接触が初めて見つかった刻みに、解く前に
+    // このジョイントを外す（1 回だけ。同じ文字のジョイントはまとめて外す）。空 = 使わない。
+    // 文書は <joint release="ball:t">。
+    std::string release;
     // Gear: 変速比（シャフト 2 の角速度 / シャフト 1 の角速度）。Screw:
     // 1 回転あたりの前進 (m)。
     double ratio = 1.0;
@@ -2163,6 +2176,7 @@ inline nlohmann::json toJson(const BodyDesc& b) {
         {"yieldMPa", st.yieldMPa}, {"areaMM2", st.areaMM2}, {"modulusMM3", st.modulusMM3}};
     j["fixed"] = b.fixed;
     j["kinematic"] = b.kinematic;
+    if (!b.release.empty()) j["release"] = b.release;
     j["enabled"] = b.enabled;
     j["grabbable"] = b.grabbable;
     j["hullParts"] = b.hullParts;
@@ -2271,6 +2285,7 @@ inline BodyDesc bodyFromJson(const nlohmann::json& j, const BodyDesc& base) {
     }
     b.fixed = j.value("fixed", b.fixed);
     b.kinematic = j.value("kinematic", b.kinematic);
+    if (j.contains("release") && j["release"].is_string()) b.release = j["release"].get<std::string>();
     b.enabled = j.value("enabled", b.enabled);
     b.grabbable = jsonBool(j, "grabbable", b.grabbable);
     b.hullParts = j.value("hullParts", b.hullParts);
@@ -2341,11 +2356,13 @@ inline nlohmann::json toJson(const JointDesc& jt) {
     j["motorMaxForce"] = jt.motorMaxForce;
     j["motorCompliance"] = jt.motorCompliance;
     j["solve"] = jt.solve;
+    if (jt.capture) j["capture"] = true;
     j["stiffness"] = jt.stiffness;
     j["damping"] = jt.damping;
     j["breakForce"] = jt.breakForce;
     j["breakLateral"] = jt.breakLateral;
     j["enabled"] = jt.enabled;
+    if (!jt.release.empty()) j["release"] = jt.release;
     j["ratio"] = jt.ratio;
     j["epicyclic"] = jt.epicyclic;
     j["pitch"] = jt.pitch;
@@ -2398,11 +2415,13 @@ inline JointDesc jointFromJson(const nlohmann::json& j, const JointDesc& base) {
     jt.motorMaxForce = jsonNumber(j, "motorMaxForce", jt.motorMaxForce);
     jt.motorCompliance = jsonNumber(j, "motorCompliance", jt.motorCompliance);
     jt.solve = jsonInt(j, "solve", jt.solve);
+    if (j.contains("capture") && j["capture"].is_boolean()) jt.capture = j["capture"];
     jt.stiffness = jsonNumber(j, "stiffness", jt.stiffness);
     jt.damping = jsonNumber(j, "damping", jt.damping);
     jt.breakForce = jsonNumber(j, "breakForce", jt.breakForce);
     if (j.contains("breakLateral") && j["breakLateral"].is_boolean()) jt.breakLateral = j["breakLateral"];
     if (j.contains("enabled") && j["enabled"].is_boolean()) jt.enabled = j["enabled"];
+    if (j.contains("release") && j["release"].is_string()) jt.release = j["release"].get<std::string>();
     jt.ratio = jsonNumber(j, "ratio", jt.ratio);
     if (j.contains("epicyclic") && j["epicyclic"].is_boolean()) jt.epicyclic = j["epicyclic"];
     jt.pitch = jsonNumber(j, "pitch", jt.pitch);

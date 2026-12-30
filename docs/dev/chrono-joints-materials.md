@@ -157,6 +157,24 @@ geom の無いボディなので慣性は `addFrame` の既定（m / 24）で、
   加える）。長い鎖（柔らかい weld の木・梁）を接触で支えるとき、接触の摩擦を反復法で解くエンジンでは、鎖を
   直接法だけで解くと摩擦が鎖を支えきれず根元が滑ることがある。外部の物理プラグインへ渡すだけで、組み込みの
   物理は使わない（JSON は `solve` = 0〜3）。
+- **戻したら今の姿勢でつなぐ**（`<joint capture="true">`、約束 v44 の `JointDesc::captureOnEnable`、JSON は `capture`）:
+  `enabled="false"` で始めたジョイントを制御器の `joint:<名前>.enabled` などで戻すとき、張ったときの 2 体の相対の
+  姿勢へ引き戻さず、戻した時の相対の姿勢を保つようにつなぐ（つなぐ点は body1 側の張ったときの点のまま）。
+  触れたらつかむ吸着のグリッパ（つかむ瞬間の相手の位置が前もって分からない）に使う。外部の物理プラグインへ
+  渡すだけで、組み込みの物理には無い（1 度警告して、張ったときの姿勢で戻す）。
+- **触れたら外す**（`<joint release="<名前>:<名前>">`、約束 v42 の `World::addContactRelease` / `clearContactReleases`、
+  JSON は `release`）: 2 つの組（オブジェクトの name、その名前の物が無ければ名前がその文字で始まる物の全部。制御器の
+  touching と同じ決め方）の接触が初めて見つかった刻みに、その刻みの解く前にジョイントを外す（`setJointEnabled(false)` と
+  同じ状態、1 回だけ）。同じ文字のジョイントは 1 つの決まりにまとめる（`Scene::buildContactReleases`、`buildJoints` の
+  たびに張り直す）。制御器の `contact:..touching` → `joint:..enabled` は 1 刻み遅れる（触れた刻みは外す前の拘束で解く）ので、
+  止めておいた物を触れたら動かす場面に使う。組み込みの物理は Chrono の接触を足すときのコールバック
+  （`ChContactContainer::AddContactCallback`、衝突判定の後・Setup の前）で外す。Multicore は step の後に接触の組を見て
+  外す（1 刻み遅れる、1 度警告）。外した刻みの時刻を `contact release: ... at t` のログに出す。
+  **触れたら動かす**（約束 v43、`<body kinematic="true" release="<名前>:<名前>">`、JSON は body の `release`）:
+  同じ文字の release を持つキネマティックのボディも同じ決まりに入り、その刻みの解く前に動く物へ戻す
+  （`setBodyKinematic(false)` と同じ、速度は引き継ぐ）。当てられるまで動かない物（留めた木など）を世界への
+  ジョイントで留めると相手を押し退ける固さが変わるので、キネマティックで留めて触れたら戻す。開始・Reset で
+  キネマティックに戻る（`restoreAuthoredPoses`）。ジョイントだけ・ボディだけの決まりでもよい。
 - **自在継手のモータ**（`<joint type="universal" motor="speed|position" target="1 本目 2 本目">`。deg/s・deg、
   1 つだけなら 2 本とも同じ、force は無い）。十字軸はジョイントのフレーム（Z を axis へ最短の回転で向けたもの、
   張ったときの姿勢）の X（1 本目、body1 に付く）と Y（2 本目、body2 に付く）で、符号はヒンジと同じ

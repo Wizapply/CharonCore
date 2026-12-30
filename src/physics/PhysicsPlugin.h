@@ -65,7 +65,12 @@
 //                軸・歯車・ヒンジの相対回転への接続・直流の電気モータ）、
 //           36 = シャフト網の軸の速度減衰（ShaftDesc の damping）とトルク表のエンジン（ShaftEngineDesc）、
 //           37 = エンジンの回転数の制御器（ShaftEngineDesc の targetRpm / pGain / dGain / iGain / iRange）、
-//           41 = ジョイントの解き方の希望（JointDesc の solve。直接法 / 反復法 / 両方）。
+//           41 = ジョイントの解き方の希望（JointDesc の solve。直接法 / 反復法 / 両方）、
+//           42 = 触れたら外す（World::addContactRelease / clearContactReleases。2 つの組の接触が
+//                その刻みの衝突判定で見つかったら、同じ刻みの解く前にジョイントを外す）、
+//           43 = 触れたら動かす（addContactRelease の wake。同じ刻みの解く前にキネマティックの
+//                ボディを動く物へ戻す。文書の <body kinematic="true" release="<名前>:<名前>">）、
+//           44 = 戻したときに今の姿勢でつなぎ直す（JointDesc の captureOnEnable。文書の <joint capture="true">）。
 
 #include <cstddef>
 
@@ -79,7 +84,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 41;
+constexpr int kApiVersion = 44;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -458,6 +463,11 @@ struct JointDesc {
     // 反復法で解くエンジンだと、鎖を直接法だけで解くと摩擦が鎖の重さを支えきれず滑ることがある。
     // 持たないエンジンは無視してよい。
     FrictionSolve solve = FrictionSolve::Default;
+    // 戻したときに今の姿勢でつなぎ直す（v44）。setJointEnabled(true) で戻すとき、張ったときの 2 体の
+    // 相対の姿勢ではなく、その時の相対の姿勢を保つようにつなぐ（つなぐ点は body1 側の張ったときの点の
+    // まま）。enabled="false" で始めて、触れたら戻す吸着のグリッパなどに使う。持たないエンジンは
+    // 無視してよい（張ったときの姿勢へ引き戻す）。
+    bool captureOnEnable = false;
     // 曲線に沿うジョイントの点列（v27。ワールド座標、呼び出しの間だけ有効）・補間の張り・
     // 接線まわりの回転を止めるか。意味は上の約束。他の種類では使わない。
     const Vec3* points = nullptr;
@@ -740,6 +750,24 @@ public:
     // それぞれ shaftCount / motorCount 個）。網が無い・数が違えば false。呼ばれるのは step と step の間。
     virtual bool shaftNetworkState(ShaftState* shafts, std::size_t shaftCount,
                                    ElectricMotorState* motors, std::size_t motorCount) = 0;
+
+    // ---- 触れたら外す（v42）----
+    // 組 a（na 個のボディ）と組 b（nb 個）のどれか 1 組の接触がある刻みの衝突判定で初めて見つかったら、
+    // その刻みの解く前に joints（nj 個）を全部外す（setJointEnabled(false) と同じ状態。1 回だけで、
+    // その後は戻さない）。制御器が接触を読んでから外すと 1 刻み遅れる（触れた刻みには外す前の
+    // 拘束で解かれる）ので、それを避ける口。外したらその刻みの時刻を log に出す。文書の
+    // <joint release="<名前>:<名前>">。ジョイントを張り直すたびに clearContactReleases の後に
+    // 呼ばれる（step の前）。同じ刻みに判定できないエンジンは、step の後に接触を見て外してよい
+    // （1 刻み遅れる。log で知らせる）。
+    // v43: wake（nw 個のボディ）も同じ刻みの解く前に setBodyKinematic(false) と同じ状態にする
+    // （キネマティックから力・接触で動く物へ戻す。速度はその時の値を引き継ぐ）。止まっていた物が
+    // 触れられて初めて動き出す形（例: 当てられるまで動かない木）に使う。文書の
+    // <body kinematic="true" release="<名前>:<名前>">（同じ文字のジョイントの release と 1 つの決まりに
+    // まとめる）。joints と wake の片方は空でよい。
+    virtual void addContactRelease(const std::size_t* a, std::size_t na, const std::size_t* b,
+                                   std::size_t nb, const std::size_t* joints, std::size_t nj,
+                                   const std::size_t* wake, std::size_t nw) = 0;
+    virtual void clearContactReleases() = 0;
 
 protected:
     ~World() = default;  // destroy を通す

@@ -39,7 +39,7 @@ std::string controlSignalSpecText() {
         {"ray:<名前>.<量>", Source::Ray, "線分の当たり（始点・向き・長さを書いて、当たりを読む）"},
         {"emitter:<名前>.<量>", Source::Emitter, "パーティクルの量（粒子 / 秒）"},
         {"audio:<名前>.<量>", Source::Audio, "音源（play は 0.5 をまたいで再生 / 停止、trigger は立ち上がりで一発）"},
-        {"contact:<名前>:<名前>.<量>", Source::Contact, "2 体の接触を切る / 戻す（world = 地面）"},
+        {"contact:<名前>:<名前>.<量>", Source::Contact, "2 体の接触を切る / 戻す・触れているか（world = 地面、touching は名前の頭が同じ物の組も）"},
     };
     for (const Row& r : rows) {
         o << "| `" << r.pattern << "` | " << joinNames(sensorQuantities(r.source)) << " | "

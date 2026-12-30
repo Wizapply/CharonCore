@@ -713,6 +713,7 @@ xml::Element bodyElement(const BodyDesc& b) {
     setVec3(body, "euler", b.rotation);
     body.setBool("fixed", b.fixed);
     if (b.kinematic) body.setBool("kinematic", true);
+    if (!b.release.empty()) body.set("release", b.release);
     if (!b.enabled) body.setBool("enabled", false);
     if (!b.grabbable) body.setBool("grabbable", false);
     const auto& st = b.strength;
@@ -768,6 +769,15 @@ BodyDesc bodyFromXml(const xml::Element& e,
     b.rotation = getVec3(e, "euler", b.rotation);
     b.fixed = e.boolean("fixed", b.fixed);
     b.kinematic = e.boolean("kinematic", b.kinematic);
+    // 触れたら動かす（約束 v43）: release="<名前>:<名前>"（ジョイントの release と同じ書式）
+    if (e.has("release")) {
+        const std::string r = e.attr("release");
+        const auto c = r.find(':');
+        if (c == std::string::npos || c == 0 || c + 1 >= r.size() || r.find(':', c + 1) != std::string::npos)
+            warn("body " + b.name + " release=\"" + r + "\" needs <name>:<name> - ignored");
+        else
+            b.release = r;
+    }
     b.enabled = e.boolean("enabled", b.enabled);
     b.grabbable = e.boolean("grabbable", b.grabbable);
     if (e.has("grade") || e.has("stressLoad") || e.has("yieldMPa") ||
@@ -1226,6 +1236,8 @@ xml::Element jointElement(const JointDesc& j,
     if (j.breakForce != 0.0) e.setNumber("breakforce", j.breakForce);
     if (j.breakLateral) e.set("breakmode", "lateral");
     if (!j.enabled) e.setBool("enabled", false);
+    if (j.capture) e.setBool("capture", true);
+    if (!j.release.empty()) e.set("release", j.release);
     if (j.linCompliance >= 0.0 || j.rotCompliance >= 0.0) {
         const double c[2] = {j.linCompliance, j.rotCompliance};
         e.setNumbers("compliance", c, 2);  // 片方だけ負（= 既定）もそのまま書く
@@ -1408,6 +1420,17 @@ JointDesc jointFromXml(const xml::Element& e,
     }
     j.breakForce = e.number("breakforce", j.breakForce);
     j.enabled = e.boolean("enabled", j.enabled);
+    // 戻したときに今の姿勢でつなぎ直す（約束 v44）: capture="true"
+    j.capture = e.boolean("capture", j.capture);
+    // 触れたら外す（約束 v42）: release="<名前>:<名前>"
+    if (e.has("release")) {
+        const std::string r = e.attr("release");
+        const auto c = r.find(':');
+        if (c == std::string::npos || c == 0 || c + 1 >= r.size() || r.find(':', c + 1) != std::string::npos)
+            warn(label + " release=\"" + r + "\" needs <name>:<name> - ignored");
+        else
+            j.release = r;
+    }
     // 曲線に沿うジョイント: points="x y z x y z ..."（ワールド座標、2 点以上）・tension・twist。
     // 縄（rope）も points を使い、via="world body1 body2 .." で点ごとの持ち主を書く。
     if (j.kind == JointKind::Rope) {

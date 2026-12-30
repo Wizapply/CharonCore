@@ -993,6 +993,8 @@ void Scene::restoreAuthoredPoses() {
         // 休ませる / 戻す（約束 v22）: 制御器が変えた状態を文書の値へ戻す。置き直しの前に
         // 戻す（戻すときに速度を捨てるので、初速は下で与える）。状態が同じなら何もしない。
         physics_.setBodyEnabled(obj.physId, obj.desc.enabled);
+        // 触れたら動かす（約束 v43）で動く物へ戻したキネマティックを戻す。
+        if (obj.desc.kinematic && !obj.desc.release.empty()) physics_.setBodyKinematic(obj.physId, true);
         const ChVector3d p(obj.desc.position.x, obj.desc.position.y,
                            obj.desc.position.z);
         physics_.placeBody(obj.physId, p, quatFromEuler(obj.desc.rotation));
@@ -1130,8 +1132,54 @@ void Scene::buildJoints() {
     if (!joints.empty()) {
         LOGI("editor", "joints: %zu / %zu created", made, joints.size());
     }
+    buildContactReleases();
     buildShafts();  // シャフト網（v35）はジョイントの番号を使うので、張り直すたびに張り直す
     updateJointStats();
+}
+
+// 触れたら外す（約束 v42）: release の文字が同じジョイントを 1 つの決まりにまとめ、両側の名前を
+// ボディの番号の組にする（名前の物が無ければ名前がその文字で始まる物の全部。制御器の touching と同じ）。
+void Scene::buildContactReleases() {
+    physics_.clearContactReleases();
+    const auto joints = editor_.joints();
+    // release の文字 → {ジョイント, 動く物へ戻すキネマティックのボディ（約束 v43）}
+    std::map<std::string, std::pair<std::vector<std::size_t>, std::vector<std::size_t>>> groups;
+    for (std::size_t i = 0; i < joints.size(); ++i) {
+        if (joints[i].release.empty() || jointPhysIds_[i] == PhysicsWorld::kInvalidJoint) continue;
+        groups[joints[i].release].first.push_back(jointPhysIds_[i]);
+    }
+    for (std::size_t i = 0; i < objectCount(); ++i) {
+        const GameObject& o = object(i);
+        if (!o.alive || !o.desc.kinematic || o.desc.release.empty()) continue;
+        const std::size_t id = bodyPhysId(int(i));
+        if (id != GameObject::kInvalidId) groups[o.desc.release].second.push_back(id);
+    }
+    for (const auto& g : groups) {
+        const auto c = g.first.find(':');
+        const std::string names[2] = {g.first.substr(0, c), g.first.substr(c + 1)};
+        std::vector<std::size_t> side[2];
+        for (int k = 0; k < 2; ++k) {
+            for (int pass = 0; pass < 2 && side[k].empty(); ++pass) {
+                for (std::size_t i = 0; i < objectCount(); ++i) {
+                    const GameObject& o = object(i);
+                    if (!o.alive) continue;
+                    const bool hit = pass == 0 ? o.desc.name == names[k]
+                                               : o.desc.name.compare(0, names[k].size(), names[k]) == 0;
+                    if (!hit) continue;
+                    const std::size_t id = bodyPhysId(int(i));
+                    if (id != GameObject::kInvalidId) side[k].push_back(id);
+                }
+            }
+        }
+        if (side[0].empty() || side[1].empty()) {
+            LOGW("editor", "release=\"%s\": no body named (or starting with) one side - ignored",
+                 g.first.c_str());
+            continue;
+        }
+        physics_.addContactRelease(side[0], side[1], g.second.first, g.second.second);
+        LOGI("editor", "release=\"%s\": %zu joints, %zu kinematic bodies to wake, bodies %zu / %zu",
+             g.first.c_str(), g.second.first.size(), g.second.second.size(), side[0].size(), side[1].size());
+    }
 }
 
 void Scene::beginSimulationRun() {
