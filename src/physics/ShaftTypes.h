@@ -40,6 +40,9 @@ struct ShaftNetworkSpec {
     struct Gear {
         int a = -1, b = -1;
         double ratio = 1.0;
+        // 約束 v40（物理プラグインだけ）: 比の時刻の階段（ratioTime[i] 以後 ratioValue[i]）。空 = ratio の一定。
+        // Chrono の網はこれを読まない。
+        std::vector<double> ratioTime, ratioValue;
     };
     // トルクコンバータ（ChShaftsTorqueConverter。ステータはケース）。表は速度比 SR の
     // 折れ線: 容量係数 K = ω_pump / √T_pump（(rad/s)/√(N·m)）とトルク比 TR。

@@ -56,6 +56,8 @@ void Scene::buildShafts() {
         ge.a = a;
         ge.b = b;
         ge.ratio = g.ratio;
+        ge.ratioTime = g.ratioTime;    // v40
+        ge.ratioValue = g.ratioValue;
         spec.gears.push_back(ge);
     }
     for (const auto& p : d.planetaries) {
