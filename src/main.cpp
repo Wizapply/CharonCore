@@ -24,6 +24,7 @@
 
 #include <functional>
 #include <memory>
+#include <mutex>
 
 #include <nlohmann/json.hpp>
 
@@ -710,9 +711,10 @@ int run(int argc, char** argv) {
         bool q = false, e = false, c = false;  // XR カメラの回転（Q / E）と下降（C）
         bool ctrlKey = false, altKey = false, shiftKey = false;  // 押し離しで覚えた修飾キー
         bool grabbing = false;                 // 左ドラッグで物を掴んでいる
-        // 押している最中のキー（key コマンドを押した瞬間に 1 回だけ送る = シンクが送る
-        // 押しっぱなしの繰り返しを除く）。窓のスレッドだけが触る。
+        // キーの押し離しは窓のスレッド、押下の有効期限の更新は描画ループ。
+        std::mutex keyMutex;
         std::set<std::string> heldKeys;
+        std::chrono::steady_clock::time_point nextKeyRefresh{};
         int dragButton = 0;                    // Ctrl + ドラッグのボタン（0 = なし）
         double lastX = 0.0, lastY = 0.0;
         double sent[4] = {0, 0, 0, 0};
@@ -1250,7 +1252,7 @@ int run(int argc, char** argv) {
         for (auto& cw : windows) {
         const auto win = cw.input;
         wizengine::streaming::AudioPlayer* const player = audioPlayer.get();
-        cw.streamer->setNavigationHandler([&scene, &tuning, &audioEar, &tableDialog, player, win,
+        cw.streamer->setNavigationHandler([&scene, &tuning, &audioEar, &tableDialog, controlComp, player, win,
                                            videoW, videoH](const NavEvent& e) {
             // この窓のカメラ（XR モードのミラーはシーンの切り替えで変わることがある）。
             const std::size_t cam = win->camera.load();
@@ -1342,22 +1344,30 @@ int run(int argc, char** argv) {
                     if (xrWalking()) sendXr();  // XR カメラは Shift = 走る
                     return;
                 }
-                // キー（制御器のセンサ key:<名前>）: 押した瞬間に 1 回（ブラウザと同じ）。
-                // 運転・歩行のキーでも送る = 何に使うかはシーンの制御器が決める。
+                // OS のリピートは押した回数に足さない。解放は修飾キーに関係なく知らせる。
                 {
                     const std::string kname = wizengine::normalizeKeyName(e.key);
                     if (!kname.empty()) {
+                        std::lock_guard<std::mutex> lk(win->keyMutex);
                         if (!down) {
-                            win->heldKeys.erase(kname);
-                        } else if (win->heldKeys.insert(kname).second && !ctrl && !alt) {
-                            post({{"cmd", "key"}, {"key", kname}});
+                            if (win->heldKeys.erase(kname))
+                                post({{"cmd", "key"}, {"key", kname}, {"down", false}});
+                        } else if (!ctrl && !alt) {
+                            if (win->heldKeys.insert(kname).second)
+                                post({{"cmd", "key"}, {"key", kname}, {"down", true}});
+                            else if (is({"m", "r"})) return;
                         }
                     }
                 }
                 if (down && !alt && is({"o"})) {
                     // ダイアログへフォーカスが移ると、押しているキーを離した知らせは窓に
                     // 届かない。押しっぱなしに見えないように、ここで全部離したことにする。
-                    win->heldKeys.clear();
+                    {
+                        std::lock_guard<std::mutex> lk(win->keyMutex);
+                        for (const auto& k : win->heldKeys)
+                            post({{"cmd", "key"}, {"key", k}, {"down", false}});
+                        win->heldKeys.clear();
+                    }
                     win->ctrlKey = win->shiftKey = false;
                     win->w = win->s = win->a = win->d = win->space = false;
                     win->q = win->e = win->c = false;
@@ -1416,6 +1426,9 @@ int run(int argc, char** argv) {
                 if (is({"d"})) { win->d = down; sendDrive(); return; }
                 if (is({"space", " ", "spacebar"})) { win->space = down; sendDrive(); return; }
                 if (!down) return;
+                // 傾斜などに長押しを割り当てた軸では、同時にカメラを回さない。
+                if (is({"left", "arrowleft", "right", "arrowright", "up", "arrowup", "down", "arrowdown"}) &&
+                    controlComp->readsHeldKey(wizengine::normalizeKeyName(e.key))) return;
                 if (is({"f11"})) {
                     // シンクのプロパティは描画スレッドで触る（ここは窓のスレッド）。
                     win->fullscreenToggle.store(true);
@@ -1703,6 +1716,21 @@ int run(int argc, char** argv) {
                     LOGW("video", "this video sink has no fullscreen mode");
                 }
                 w.streamer->maintainWindow();
+                // 同時押しでも OS のリピート対象に依存せず、押している全キーを更新する。
+                const auto keyNow = std::chrono::steady_clock::now();
+                if (keyNow >= w.input->nextKeyRefresh) {
+                    w.input->nextKeyRefresh = keyNow + std::chrono::milliseconds(150);
+                    std::lock_guard<std::mutex> lk(w.input->keyMutex);
+                    if (!w.input->heldKeys.empty()) {
+                        const bool focus = w.streamer->windowFocused();
+                        for (const auto& k : w.input->heldKeys) {
+                            nlohmann::json msg = {{"cmd", "key"}, {"key", k}, {"down", focus}};
+                            if (focus) msg["refresh"] = true;
+                            scene.postCommand(w.input->camera.load(), std::move(msg));
+                        }
+                        if (!focus) w.input->heldKeys.clear();
+                    }
+                }
                 w.streamer->updateCursor();
                 std::string why;
                 if (w.streamer->pollError(why)) {

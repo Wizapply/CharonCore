@@ -514,20 +514,9 @@
   document.addEventListener('keydown', (e) => driveKey(e, true));
   document.addEventListener('keyup', (e) => driveKey(e, false));
 
-  // ---- キー（制御器のセンサ key:<名前> が数える）-----------------------------
-  // シミュレート中、押した瞬間に 1 回だけ送る（押しっぱなしの繰り返しは送らない）。
-  // 名前の綴りはサーバーが揃える（core/KeyName.h）。運転・XR の歩行と同じキーでも送る
-  // = 何に使うかはシーンの制御器が決める（地震の見本は Space = スタート、S = ストップ）。
-  document.addEventListener('keydown', (e) => {
-    if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
-    if (focusInField()) return;
-    if (!owner || !sceneData || sceneData.mode !== 'simulate') return;
-    if (nodeEdOpen || xmlEdOpen) return;
-    const k = e.code === 'Space' ? 'space' : String(e.key || '');
-    if (!k || ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Tab'].includes(k)) return;
-    if (k === 'space') e.preventDefault();  // Space でボタンを押したりページを流したりしない
-    send('key', { key: k });
-  });
+  // 運転・XR の歩行と同じキーでも計算式に送る。使い方はシーンの制御器が決める。
+  bindControlKeys(() => owner && sceneData && sceneData.mode === 'simulate' &&
+    !focusInField() && !nodeEdOpen && !xmlEdOpen);
   window.addEventListener('blur', () => {
     for (const k in driveKeys) {
       if (driveKeys[k]) { driveKeys[k] = false; driveDirty = true; }
@@ -6266,9 +6255,14 @@
     return true;
   }
 
+  // 大きな計算式の転送・解析中に次の取得を積むと、通電などのキー入力まで遅れる。
+  let scenePolling = false;
   async function pollScene() {
+    if (scenePolling) return;
+    scenePolling = true;
     try {
       const r = await fetch('scene');
+      if (!r.ok) return;
       sceneData = await r.json();
       const prevMode = lastSeenMode;
       lastSeenMode = sceneData.mode;
@@ -6288,7 +6282,8 @@
       renderEditor();
       renderAssets();
       renderNodeEditor();
-    } catch (e) { /* server busy or gone; try again next tick */ }
+    } catch (e) { /* 次の回で再試行 */ }
+    finally { scenePolling = false; }
   }
   // 後ろに読む terrain*.js（renderEditor / renderAssets が使う）の実行を
   // 待ってから回し始める。

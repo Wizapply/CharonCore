@@ -36,6 +36,7 @@ public:
     unsigned long findByTitle(const std::string& title);
     // 窓がまだあって、画面に出ている（map 済み）か。
     bool viewable(unsigned long win);
+    bool focused(unsigned long win);
     bool exists(unsigned long win);
     // 窓の中心がモニターの中にあるか。
     bool isOn(unsigned long win, const MonitorInfo& m);

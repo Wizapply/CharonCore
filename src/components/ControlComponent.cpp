@@ -244,7 +244,7 @@ void ControlComponent::onPhysicsStep(Scene& scene, double dt) {
         ++run_;
     }
     // 押されたキー（key:<名前> の回数）。制御器が無くても取り出す（溜めない）。
-    for (const auto& k : scene.takeKeyPresses()) keys_[k] += 1.0;
+    for (const auto& k : scene.takeKeyPresses(heldKeys_)) keys_[k] += 1.0;
     // 押された UI のボタン（前のステップでイベントが取り出したもの）。
     for (const auto& c : scene.takeUiClicks()) uiClicks_[c] += 1.0;
     // 表（CSV）。一覧かファイルが変わったら、制御器の結び付き（表と列の番号）を引き直す。
@@ -1100,6 +1100,7 @@ double ControlComponent::readSensor(Scene& scene, const Binding& b) {
         case ctl::Source::Shm:
             return shm_ && b.shm >= 0 ? shm_->read(b.shm) : 0.0;
         case ctl::Source::Key: {
+            if (r.sub == "down") return heldKeys_.count(r.target) ? 1.0 : 0.0;
             const auto it = keys_.find(r.target);
             return it == keys_.end() ? 0.0 : it->second;
         }
@@ -1785,6 +1786,19 @@ std::string ControlComponent::probeJson(const std::string& formula) {
     j["formula"] = formula;
     j["values"] = nlohmann::json::object();
     return wizengine::jsonDumpLenient(j);
+}
+
+bool ControlComponent::readsHeldKey(const std::string& name) const {
+    const std::string signal = "key:" + name + ".down";
+    std::lock_guard<std::mutex> lk(mutex_);
+    const auto list = status_.find("controllers");
+    if (list == status_.end()) return false;
+    for (const auto& c : *list) {
+        if (!c["enabled"].get<bool>() || !c["ok"].get<bool>()) continue;
+        const auto& inputs = c["inputs"];
+        if (std::find(inputs.begin(), inputs.end(), signal) != inputs.end()) return true;
+    }
+    return false;
 }
 
 nlohmann::json ControlComponent::statusJson() const {

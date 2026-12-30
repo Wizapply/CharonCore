@@ -247,6 +247,8 @@
   }
   function panelWire(w) {
     panel.win = w;
+    bindControlKeys(() => sceneData && sceneData.mode === 'simulate' &&
+      !w.document.activeElement?.matches('input, textarea, select, [contenteditable]'), w);
     panel.since = 0; panel.run = -1; panel.data = {};
     panel.paramsKey = panel.metersKey = panel.chartsKey = panel.ctlKey = panel.varsKey = '';
     panel.msgKey = panel.tablesKey = '';

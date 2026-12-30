@@ -325,6 +325,14 @@ void VideoStreamer::contentSize(int maxW, int maxH, int& w, int& h) const {
     h = std::max(1, h);
 }
 
+bool VideoStreamer::windowFocused() const {
+#ifdef _WIN32
+    return !hwnd_ || GetForegroundWindow() == static_cast<HWND>(hwnd_);
+#else
+    return !x11_ || !xwin_ || x11_->focused(xwin_);
+#endif
+}
+
 void VideoStreamer::maintainWindow() {
     if (!videosink_) return;
 #ifdef _WIN32

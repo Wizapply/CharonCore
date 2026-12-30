@@ -106,6 +106,8 @@ public:
     // （streaming/X11Window）。X11 につながらなければ（Wayland だけ）全画面の頼みを
     // シンクのプロパティで当てるだけ。
     void maintainWindow();
+    // 窓がフォーカスを失ったら長押しを解除する（描画スレッド）。
+    bool windowFocused() const;
     // 全画面の窓のマウスカーソルを、しばらく動かさなければ消す・動いたら出す
     // （WindowOptions::hideCursor。描画スレッドが毎フレーム、maintainWindow の後に呼ぶ）。
     void updateCursor();

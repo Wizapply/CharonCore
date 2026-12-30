@@ -33,12 +33,16 @@ Simulink の置き換えを目指す仕組みの第 1 段。**ノード式（�
   volume pitch`（下の「オーディオ」の章）、パラメータの書き換え
   `param:<名前>`・変数への書き込み `var:<名前>`（下記）、表の再生時刻 `table:<名前>.time`、空気の書き換え `air:<量>`、重力場の中心・強さの書き換え `gravity:cx cy cz strength`、記録だけの `scope:<ラベル>`。
   共有メモリのチャンネル `shm:<名前>` はセンサにもアクチュエータにもなる（下の「共有メモリ」の章）。
-  **キーボード**: センサ `key:<名前>` = シミュレートの開始・Reset からそのキーを押した回数（ブラウザ
-  （app.js・panel-host.js）と Window の窓（main.cpp）が押した瞬間に 1 回 `key {key}` を送る =
-  押しっぱなしの繰り返しは数えない。シミュレート中だけ・どのページからでも。綴りは
-  `core/KeyName.h` の `normalizeKeyName` = 小文字の英数字と _、space enter escape left …）。押した
-  瞬間は `key:space > delay(key:space)`。運転・XR の歩行と同じキーでも送る = 何に使うかは式が
-  決める。**`scene:reset`**（アクチュエータ）= 立ち上がりで Reset を頼む（`Scene::requestReset` →
+  **キーボード**: `key:<名前>` は開始・Reset から押した回数、`key:<名前>.down` は押している間 1、
+  離すと 0。短押しの検出には `key:space > delay(key:space)`、長押しの方向には
+  `key:d.down - key:a.down` を使える。名前は `core/KeyName.h` の `normalizeKeyName` で
+  小文字の英数字と _ にそろえる（space enter escape left …）。運転・XR の歩行と同じキーでも届く。
+  ブラウザ（`web/controlkeys.js`）と Window（`src/main.cpp`）は `key {key, down:true}` で押し、
+  `down:false` で離す。従来の `key {key}` は回数だけ増やす。長押し中は約 150 ms ごとに
+  `down:true, refresh:true` で有効期限だけ更新し、リピートを回数に含めない。状態はカメラごとに
+  保ち、いずれかで押していれば 1。通信が途絶えると実時間 800 ms で失効し、解放・Reset 後に
+  更新だけ届いても押下状態には戻らない。
+  **`scene:reset`**（アクチュエータ）= 立ち上がりで Reset を頼む（`Scene::requestReset` →
   物理のループが次のパスの始めに reset コマンドと同じ道で）。パラメータの値は残る。
   **`xr:recenter`**（アクチュエータ）= 立ち上がりで OpenXR の HMD の視点を合わせる（上の「XR カメラ」の
   章の位置合わせ。イベントのアクション XrRecenter と同じ）。

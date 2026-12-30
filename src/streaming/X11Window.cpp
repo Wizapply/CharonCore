@@ -181,6 +181,14 @@ bool Connection::exists(unsigned long win) {
     return XGetWindowAttributes(asDisplay(dpy_), Window(win), &a) != 0;
 }
 
+bool Connection::focused(unsigned long win) {
+    if (!dpy_ || !win) return false;
+    Window focus;
+    int revert;
+    XGetInputFocus(asDisplay(dpy_), &focus, &revert);
+    return focus == Window(win);
+}
+
 bool Connection::viewable(unsigned long win) {
     if (!dpy_ || !win) return false;
     XWindowAttributes a;
@@ -313,6 +321,7 @@ std::vector<MonitorInfo> Connection::monitors() { return {}; }
 unsigned long Connection::findByTitle(const std::string&) { return 0; }
 bool Connection::exists(unsigned long) { return false; }
 bool Connection::viewable(unsigned long) { return false; }
+bool Connection::focused(unsigned long) { return false; }
 bool Connection::isOn(unsigned long, const MonitorInfo&) { return false; }
 bool Connection::isSized(unsigned long, const MonitorInfo&, int, int) { return true; }
 void Connection::moveToCenter(unsigned long, const MonitorInfo&, int, int) {}

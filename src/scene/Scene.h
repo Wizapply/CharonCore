@@ -2,6 +2,7 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -476,12 +477,10 @@ public:
     // シミュレート中だけ受け付ける（エディタでは false）。PHYSICS の runEventGraph が次の
     // ステップで取り出す。モードをまたいだ・Reset をまたいだメッセージは捨てる。
     bool postMessage(const std::string& name);
-    // キーを押した（`key` コマンド = ブラウザ・Window の窓が押した瞬間に 1 回送る）。どの
-    // スレッドからでも。シミュレート中だけ受け付ける（エディタでは false）。PHYSICS の
-    // 制御器（ControlComponent）が takeKeyPresses で毎ステップ取り出し、センサ key:<名前> の
-    // 押した回数に足す。名前は normalizeKeyName で揃えた綴り。モードをまたいだ物は捨てる。
-    bool postKey(const std::string& name);
-    std::vector<std::string> takeKeyPresses();
+    // 押した回数と押下状態を同時に PHYSICS へ渡す。従来の Tap は回数だけを増やす。
+    enum class KeyAction { Tap, Down, Up, Refresh };
+    bool postKey(const std::string& name, std::size_t camera, KeyAction action);
+    std::vector<std::string> takeKeyPresses(std::set<std::string>& held);
     // シミュレートを最初から（Reset）にする頼み。制御器のアクチュエータ scene:reset が立てる。
     // 物理のループ（app/PhysicsLoop）が次のパスの始めに reset コマンドと同じ道で Reset する
     // （ステップの途中で置き直さない）。
@@ -1883,6 +1882,8 @@ private:
     };
     std::vector<PostedMessage> postedMessages_;
     std::vector<PostedMessage> postedKeys_;    // postKey（同じ形: 名前 + モードの世代）
+    std::map<std::pair<std::size_t, std::string>, std::chrono::steady_clock::time_point> heldKeys_;
+    std::uint64_t heldKeysEpoch_ = 0;
     std::atomic<bool> resetRequested_{false};  // requestReset
     std::atomic<bool> quitRequested_{false};   // requestQuit
     std::string tableDialogRequest_;           // requestTableDialog（空 = 無し。postMutex_ の下）

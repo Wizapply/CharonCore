@@ -343,11 +343,34 @@ bool Scene::postMessage(const std::string& name) {
     return true;
 }
 
-bool Scene::postKey(const std::string& name) {
+bool Scene::postKey(const std::string& name, std::size_t camera, KeyAction action) {
     if (name.empty() || editor_.isEditor()) return false;
     std::lock_guard<std::mutex> lk(postMutex_);
+    const auto epoch = editor_.modeEpoch();
+    if (heldKeysEpoch_ != epoch) {
+        heldKeys_.clear();
+        heldKeysEpoch_ = epoch;
+    }
+    if (action != KeyAction::Tap) {
+        const auto id = std::make_pair(camera, name);
+        if (action == KeyAction::Up) {
+            heldKeys_.erase(id);
+            return true;
+        }
+        // 切断して離した通知が来ない場合にも止める。Reset 後に更新だけで再発進させない。
+        const auto now = std::chrono::steady_clock::now();
+        const auto until = now + std::chrono::milliseconds(800);
+        auto it = heldKeys_.find(id);
+        if (action == KeyAction::Refresh) {
+            if (it != heldKeys_.end() && it->second > now) it->second = until;
+            return true;
+        }
+        if (it != heldKeys_.end() && it->second > now) return true;
+        if (heldKeys_.size() >= 64) return false;
+        heldKeys_[id] = until;
+    }
     if (postedKeys_.size() >= 64) postedKeys_.erase(postedKeys_.begin());
-    postedKeys_.push_back({name, editor_.modeEpoch()});
+    postedKeys_.push_back({name, epoch});
     return true;
 }
 
@@ -364,14 +387,26 @@ bool Scene::takeTableDialogRequest(std::string& table) {
     return true;
 }
 
-std::vector<std::string> Scene::takeKeyPresses() {
+std::vector<std::string> Scene::takeKeyPresses(std::set<std::string>& held) {
     std::vector<PostedMessage> taken;
+    const std::uint64_t epoch = editor_.modeEpoch();
+    held.clear();
     {
         std::lock_guard<std::mutex> lk(postMutex_);
         taken.swap(postedKeys_);
+        if (heldKeysEpoch_ != epoch) heldKeys_.clear();
+        if (!heldKeys_.empty()) {
+            const auto now = std::chrono::steady_clock::now();
+            for (auto it = heldKeys_.begin(); it != heldKeys_.end();) {
+                if (it->second <= now) it = heldKeys_.erase(it);
+                else {
+                    held.insert(it->first.second);
+                    ++it;
+                }
+            }
+        }
     }
     std::vector<std::string> out;
-    const std::uint64_t epoch = editor_.modeEpoch();
     for (auto& k : taken) {
         if (k.modeEpoch == epoch) out.push_back(std::move(k.name));
     }
@@ -901,6 +936,11 @@ void Scene::stepEditor(double dt) {
 // Put everything back where it was placed. Called from the browser (Reset) and
 // whenever the simulation is stopped.
 void Scene::reset() {
+    {
+        std::lock_guard<std::mutex> lk(postMutex_);
+        postedKeys_.clear();
+        heldKeys_.clear();
+    }
     // /scene の poseTime は「置き直してから何秒」で返す（/stats の simTime と同じ
     // 数え方。simClock_ 自体はフェードの予定に使うので戻さない）。
     poseTimeBase_ = simClock_;

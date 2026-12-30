@@ -54,7 +54,8 @@
   Alt+F = 全画面、Ctrl を離したらカメラのドラッグは終わる。修飾キーは navigation イベントの
   modifier state（GStreamer 1.22 以降、`NavEvent::ctrl / alt`）とキーの押し離しの両方で見る。
   **窓にはボタンが無いので、ブラウザのボタンに当たるものはキーにも置く**: ← → ↑ ↓ =
-  camera（stepOrbit）、P = pause、R = reset、- / + = 速さ、M = 音のミュート、F11 = 全画面の切替、
+  camera（stepOrbit。有効な制御器が `key:left.down` などを読む矢印は制御器を優先）、
+  P = pause、R = reset、- / + = 速さ、M = 音のミュート、F11 = 全画面の切替、
   O = 表（CSV。地震波形など）を読み込むファイル選択ダイアログ（下の「制御器」の章）。キー名は
   シンクで違う（d3d11 / d3d12 は GetKeyNameText の小文字 = "f11" "num +" "ctrl"。JIS 配列の
   + は ";"、US の = の位置は "^" と出る）ので別名をまとめて受ける。
