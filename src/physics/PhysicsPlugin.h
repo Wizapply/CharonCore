@@ -78,7 +78,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 37;
+constexpr int kApiVersion = 38;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -217,6 +217,13 @@ struct ShaftGearDesc {
     int a = -1, b = -1;
     double ratio = 1.0;
 };
+// 単純遊星（v38）: ω_sun + k ω_ring − (1 + k) ω_carrier = 0（k = 内歯車の歯数 / 太陽の歯数）。
+// k = 1 は差動（carrier = 入力、sun・ring = 左右の出力: 入力の速度 = 出力の平均、出力のトルクは等しい）。
+// 角速度の 1 行の拘束（3 本の軸）。
+struct ShaftPlanetaryDesc {
+    int carrier = -1, sun = -1, ring = -1;
+    double k = 1.0;
+};
 // 軸を Revolute のジョイント joint の相対回転（a が b に対して軸まわりに回る角速度、角度の向きは
 // jointAngle と同じ）に結ぶ: 軸の角速度 = ジョイントの相対角速度。軸に掛かるトルクはジョイントの
 // 2 体へ反対向きに返る。
@@ -260,6 +267,8 @@ struct ShaftNetworkDesc {
     std::size_t motorCount = 0;
     const ShaftEngineDesc* engines = nullptr;  // v36
     std::size_t engineCount = 0;
+    const ShaftPlanetaryDesc* planetaries = nullptr;  // v38
+    std::size_t planetaryCount = 0;
 };
 struct ShaftState {
     double angle = 0.0;  // 初めからの回転角 (rad)
