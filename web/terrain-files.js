@@ -193,14 +193,13 @@
     const name = await uiPrompt('新しいテレインの名前（英数字と _ -）',
                                 (sceneData && sceneData.sceneFile) || 'terrain',
                                 { title: '新しいテレイン' });
-    const clean = name === null ? '' : cleanAssetName(name);
-    if (name !== null && !clean) showAssetStatus(TERRAIN_NAME_RULE);
-    const extra = clean
-      ? await confirmReplaceTerrain('新しいテレイン「' + clean + '」を作ります') : null;
+    if (!validNewAssetName(name)) return;
+    const extra = await confirmReplaceTerrain('新しいテレイン「' + name + '」を作ります');
     if (!extra) return;
+    watchNewAsset('terrain', name);
     discardTerrain();
     // 作ったテレインはサーバーが選択にする（Inspector に欄が出る）。
-    send('edit.terrain', Object.assign({ new: clean }, extra));
+    send('edit.terrain', Object.assign({ new: name }, extra));
   }
   // シーンから外す（.terrain ファイルは残る）。保存していない変更があれば
   // 捨てる確認を出す（サーバーは外すときに未保存の変更を捨てる）。

@@ -132,6 +132,11 @@ public:
     int addJoint(const wizengine::editor::JointDesc& joint);
     bool removeJoint(int index);
     std::size_t jointCount() const;
+    // 毎フレーム読む係（描画）向け: 一覧が seen の版から変わっていれば out へ写して seen を
+    // 進める（変わっていなければ何もしない = 毎フレームの写しと確保を省く）。版の確かめと
+    // 写しは同じロックの中。seen は 0 から始める。一覧を書き換える口は上の 3 つだけで、
+    // どれも版を進める。
+    void jointsIfChanged(std::uint64_t& seen, std::vector<wizengine::editor::JointDesc>& out) const;
 
     // ---- ケーブル（FEA）--------------------------------------------------
     // ジョイントと同じ流儀（mutex_ の下、番号で参照、シミュレート開始で
@@ -142,6 +147,8 @@ public:
     int addCable(const wizengine::editor::CableDesc& cable);
     bool removeCable(int index);
     std::size_t cableCount() const;
+    // jointsIfChanged と同じ（変わったときだけ写す）。
+    void cablesIfChanged(std::uint64_t& seen, std::vector<wizengine::editor::CableDesc>& out) const;
 
     // ---- パーティクルのエミッタ（見た目だけ。<worldbody> の <emitter>）------
     // 書き換えるたびに emitterVersion が進む（EffectsComponent が粒子と光を
@@ -163,6 +170,8 @@ public:
     // 結び直しと、ブラウザが音源を組み直す合図）。hasAudioListener = false は
     // 「各ページのカメラが耳」。
     std::vector<wizengine::editor::AudioSourceDesc> audioSources() const;
+    // 個数だけ（一覧を写さない。毎ステップ呼ぶ側 = 制御器の音量の書き込みが使う）。
+    std::size_t audioSourceCount() const;
     void setAudioSources(std::vector<wizengine::editor::AudioSourceDesc> sources);
     wizengine::editor::AudioListenerDesc audioListener() const;
     bool hasAudioListener() const;
@@ -422,6 +431,8 @@ public:
     // 他の設定と同じ mutex で足りる。
     wizengine::editor::GizmoSettings gizmo() const;
     void setGizmo(const wizengine::editor::GizmoSettings& g);
+    // 画面の目印だけはシーンに保存する値（<visual> の <marks>）。読み込みのときに入れる。
+    void setViewMarks(const wizengine::editor::ViewMarks& marks);
 
     // ---- UI 向けの状態 ---------------------------------------------------
     // 直近の操作結果（「保存しました」「ジョイントを作成」など）。
@@ -491,6 +502,10 @@ private:
     std::atomic<int> pendingCount_{0};
     std::vector<wizengine::editor::JointDesc> joints_;
     std::vector<wizengine::editor::CableDesc> cables_;  // 同上（mutex_ の下）
+    // 一覧の版（mutex_ の下。一覧を書き換える口 = set / add / remove の中だけで進める。
+    // 1 から始める = 読む側の「まだ写していない」の 0 と重ならない）。
+    std::uint64_t jointsVersion_ = 1;
+    std::uint64_t cablesVersion_ = 1;
     std::vector<wizengine::editor::EmitterDesc> emitters_;  // 同上
     std::atomic<std::uint64_t> emitterVersion_{0};
     std::vector<wizengine::editor::ClothDesc> cloths_;  // mutex_ の下

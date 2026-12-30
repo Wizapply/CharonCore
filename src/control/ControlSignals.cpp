@@ -190,13 +190,13 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
     }
     if (sensor && kind == "key") {
         // キーの名前は 1 つの綴り（core/KeyName.h）で書く: key:space / key:s。
-        const std::string kname = name.substr(name.find(':') + 1);
-        if (kname.empty() || normalizeKeyName(kname) != kname) {
-            error = "\"" + name + "\": needs key:<name> in lower case letters, digits and _ "
+        if (target.empty() || normalizeKeyName(target) != target ||
+            (qty != "down" && name != "key:" + target)) {
+            error = "\"" + name + "\": needs key:<name> or key:<name>.down in lower case letters, digits and _ "
                     "(space enter escape left right up down a..z 0..9)";
             return false;
         }
-        out = SignalRef{Source::Key, kname, Quantity::None, ""};
+        out = SignalRef{Source::Key, target, Quantity::None, qty};
         return true;
     }
     if (kind == "ui") {

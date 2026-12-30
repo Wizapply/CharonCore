@@ -424,9 +424,9 @@ public:
     // 太線バッチを 1 つ足して番号を返す（色 1 つ・最大 maxSegments 本・レイヤ layer）。
     // configureLineBatches はこれをエディタ専用レイヤで色の数だけ呼ぶ。XR の手の印と
     // レイ（Scene::updateXrHands）はシーンのレイヤ（kLayerScene = HMD の目にも映る）で
-    // 足す。RENDER スレッド。
+    // 足す。onTop = 物に隠れない（重心のように物の中にある目印）。RENDER スレッド。
     std::size_t addLineBatch(const filament::math::float3& color, std::size_t maxSegments,
-                             uint8_t layer);
+                             uint8_t layer, bool onTop = false);
 
     // ---- 細線セット（グリッド用の軽量パス）-------------------------------
     // 1 ピクセルの LINES をひとつのレンダラブルに詰める。太線バッチは 1 本を
@@ -439,7 +439,8 @@ public:
     // だけ呼ぶ約束（グリッドなら間隔の変更時のみ）。本数が変わったら
     // レンダラブルごと作り直す - 実行中にプリミティブ数を変える API は版に
     // よって名前が違うので使わない。RENDER スレッド。
-    std::size_t addLineSet(const filament::math::float3& color);
+    // onTop = 物に隠れない（当たり判定の枠）。
+    std::size_t addLineSet(const filament::math::float3& color, bool onTop = false);
     // points は 2 個で 1 本。空にすると非表示。
     void setLineSet(std::size_t id,
                     const std::vector<filament::math::float3>& points);
@@ -820,7 +821,12 @@ private:
         // Buffers handed to the GPU and not yet delivered, oldest first.
         // A single "pending" slot is not enough: with two captures in flight
         // the older one would be forgotten and its buffer never released.
-        std::deque<int> pending;
+        // deque にしない: MSVC の std::deque はムーブが noexcept でなく、ViewSlot ごと
+        // 「ムーブで例外を出しうる型」になる。そうなると views_ が伸びるときに中身が
+        // コピーされ、captures の pixels が別の領域へ移って古い方が解放される =
+        // 読み戻しの最中（readPixels が書き込み中）のバッファが消えて落ちる
+        // （Renderer.cpp の static_assert が見張る）。高々 kCaptureBuffers 件。
+        std::vector<int> pending;
         // 直前に届けた絵の「描画を投げてから onFrame に渡すまで」(s)。
         double lastLatency = 0.0;
 
@@ -1033,6 +1039,12 @@ private:
         filament::IndexBuffer* ib = nullptr;
         filament::MaterialInstance* mi = nullptr;
         bool inScene = false;
+        // 前に送った端点と色（同じなら送り直さない。止まっているジョイント線を
+        // 毎フレーム確保して転送しない）。
+        bool sent = false;
+        float lastEnds[6] = {};
+        bool colorSent = false;
+        float lastColor[3] = {};
     };
     std::vector<LineEntity> grabLines_;
     std::vector<LineEntity> jointLines_;
@@ -1046,6 +1058,12 @@ private:
         filament::MaterialInstance* mi = nullptr;
         std::vector<BatchShape> current;  // 直近に送った内容
         std::size_t capacity = 0;         // 線分の席の数
+        // 頂点バッファのうち「面積 0 でない線分が入っているかもしれない」先頭の席の数。
+        // これより後ろの席は全部 1 点に潰してある（前に送った埋め草）ので、次の転送は
+        // max(今回の数, uploaded) 席ぶんだけでよい。filled = 最初の全席の転送を済ませたか
+        // （作った直後の頂点バッファは未初期化なので、1 回目は全席を送る）。
+        std::size_t uploaded = 0;
+        bool filled = false;
         bool inScene = false;
     };
     std::vector<LineBatch> lineBatches_;
@@ -1054,6 +1072,7 @@ private:
     // 細線セット（グリッド用）。バッファは今の本数ぶんだけ確保し、本数が
     // 変わったら作り直す（変わるのは設定変更のときだけ）。
     struct LineSet {
+        bool onTop = false;  // 物に隠れない（深度を見ず、最後に描く）
         utils::Entity entity;
         filament::VertexBuffer* vb = nullptr;
         filament::IndexBuffer* ib = nullptr;
