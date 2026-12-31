@@ -1,10 +1,12 @@
 // Charon Rocky（部品と機構の設計。別のポートで動く別のプログラム）への入口。
 // 映像ヘッダーの「⚙ Rocky」。相手が動いているかは Core のサーバーが確かめる
 // （GET rocky。ブラウザから直接つなぐと、よそのサーバーの許可の設定が要るため）。
-// Rocky の部品を選んでいれば、その設計を開く。
+// Rocky の部品を選んでいれば、その設計を開く。AI アシスタント（autogen.js）も、モデルが
+// 要るときの案内にここの openRocky と rockyState を使う。
 (function () {
   const btn = document.getElementById('vhRocky');
   let state = { url: '', online: false };
+  let known = false;  // 1 度でも答えを受け取ったか
 
   const loopback = (host) => /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/i.test(host);
 
@@ -20,6 +22,7 @@
       const r = await fetch('rocky');
       if (!r.ok) return;
       state = await r.json();
+      known = true;
     } catch (e) { return; }  // Core 自体が止まっている（他の表示が知らせる）
     btn.hidden = !state.url;  // rocky.url が空 = 使わない
     btn.classList.toggle('on', state.online);
@@ -28,8 +31,16 @@
       : 'Charon Rocky は起動していません（' + state.url + '）';
   }
 
+  // {url, online, version, known}。known が false の間は、まだ確かめていない。
+  window.rockyState = () => Object.assign({ known: known }, state);
+
   window.openRocky = async function () {
     if (!state.online) await refresh();
+    if (!state.url) {
+      uiAlert('Charon Rocky の接続先が設定されていません。\n' +
+              'config.json の rocky.url に書いて、Core を起動し直してください。');
+      return;
+    }
     if (!state.online) {
       uiAlert('Charon Rocky につながりません（' + state.url + '）。\n' +
               'Rocky を起動してから、もう一度押してください。\n' +

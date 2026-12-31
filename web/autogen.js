@@ -4,8 +4,9 @@
 // まま（index.html の onclick= が名前で呼ぶ）。
 //
 // やることは「依頼文を ai.generate で送る」と「/scene の ai を会話として描く」だけ。
-// LLM と Meshy を呼ぶのも、できた文書を検証して適用するのもサーバー
+// LLM を呼ぶのも、できた文書を検証して適用するのもサーバー
 // （src/autogen/ + AutoGenComponent）。API キーはブラウザに来ない。
+// 3D モデルや部品は Core では作らない。要るときは Charon Rocky を開くよう促す（rocky.js）。
 //
 // **AI はモードで 2 つに分かれる**（サーバーの AutoGenComponent と同じ）:
 //   エディタ … シーンを作る・直す（ai.generate。エディタカメラのページ）。下の会話。
@@ -24,7 +25,7 @@
   const AI_OPEN_KEY = 'wiz.ai.open';      // 右サイドバーを開いていたか
   const AI_MODE_KEY = 'wiz.ai.mode';      // 新規 / 編集 / 追加 の最後の選択
   const AI_STAGE_LABEL = {
-    llm: 'LLM に問い合わせ中', meshes: '3D モデルを生成中', layout: '配置を整えています',
+    llm: 'LLM に問い合わせ中', layout: '配置を整えています',
     review: '画面を撮って見た目を確認中',
     cancelling: 'キャンセル中', done: '完了', failed: '失敗'
   };
@@ -125,7 +126,6 @@
     send('ai.generate', {
       prompt: prompt,
       mode: mode,
-      meshes: document.getElementById('aiMeshes').checked,
       // 選択中の物を「これ」として渡すか（欄が出ていて、チェックが付いているとき）。
       useSelection: !document.getElementById('aiSelLbl').hidden &&
                     document.getElementById('aiUseSel').checked
@@ -194,29 +194,22 @@
 
     const editable = sceneData.mode === 'editor' && isEditorCam();
     const parts = [];
-    // 使えない理由はサーバーが言い分ける（llmIssue / meshyIssue）。古いサーバーは
+    // 使えない理由はサーバーが言い分ける（llmIssue）。古いサーバーは
     // 理由を返さないので、そのときは従来の「未設定」の文面に落とす。
     const why = (issue, host, unset) => {
       if (issue === 'https') return host + ' は https ですが、このビルドは OpenSSL 無し（https 不可）';
-      if (issue === 'url') return '接続先の URL が読めません（config.json の ai.llm.url / ai.meshy.url）';
+      if (issue === 'url') return '接続先の URL が読めません（config.json の ai.llm.url）';
       return unset;
     };
     parts.push(ai.llm ? ('LLM: ' + ai.llmModel + ' @ ' + ai.llmHost)
                       : 'LLM: ' + why(ai.llmIssue, (ai.llmModel ? ai.llmModel + ' @ ' : '') + ai.llmHost,
                                       '未設定（config.json の ai.llm.model）'));
-    parts.push(ai.meshy ? ('3D: ' + ai.meshyHost + (ai.meshyRefine ? '（テクスチャ付き）' : '（形のみ）'))
-                        : '3D: ' + why(ai.meshyIssue, ai.meshyHost, '未設定（config.json の ai.meshy.apiKey）'));
-    if (!ai.https && ai.llmIssue !== 'https' && ai.meshyIssue !== 'https') parts.push('https 不可のビルド');
+    if (!ai.https && ai.llmIssue !== 'https') parts.push('https 不可のビルド');
     if (!editable) parts.push('送信はエディタモードの Editor Camera のページで');
     conf.textContent = parts.join(' ／ ');
     conf.classList.toggle('bad', !ai.llm);
 
-    const meshes = document.getElementById('aiMeshes');
-    meshes.disabled = !ai.meshy;
-    if (!ai.meshy) meshes.checked = false;
-    document.getElementById('aiMeshesLbl').title = ai.meshy
-      ? ('1 回に新しく作るのは最大 ' + ai.maxMeshes + ' 個（同じ説明文はキャッシュ）')
-      : 'Meshy 互換の API キーが設定されていません';
+    renderAiRocky();
 
     go.disabled = ai.busy || !ai.llm || !editable;
     go.title = !editable ? 'エディタモードの Editor Camera のページで使えます' : '送信（Enter）';
@@ -232,6 +225,34 @@
     }
     renderAiPointing();
     renderAiChat(ai);
+  }
+
+  // ---- Charon Rocky への促し ----------------------------------------------------
+  // 入力欄の上の 1 行。Rocky が動いているかは rocky.js が確かめている。
+  function renderAiRocky() {
+    const st = typeof rockyState === 'function' ? rockyState() : { known: false };
+    let text = '3D モデルや部品は Charon Rocky で作ります';
+    if (st.known && !st.url) text += '（接続先が未設定: config.json の rocky.url）';
+    else if (st.known && !st.online) text += '（起動していません）';
+    const el = document.getElementById('aiRockyText');
+    if (el.textContent !== text) el.textContent = text;
+    document.getElementById('aiRockyOpen').hidden = st.known && !st.url;
+  }
+  // 会話の中のカード: 仮の箱で置いた物と、その形を Rocky で作る案内。lines は
+  // サーバーの「箱の名前: 説明」（LLM の文章なので textContent で入れる）。
+  function aiRockyCard(lines, withButton) {
+    const d = document.createElement('div');
+    d.className = 'aiRockyCard';
+    d.append('次の物は仮の箱で置きました。Charon Rocky で形を作り、Rocky の「📥 Core へ配置」で' +
+             'シーンに置いて、仮の箱を消してください。');
+    d.appendChild(aiChangesList(lines));
+    if (withButton) {
+      const b = document.createElement('button');
+      b.textContent = '⚙︎ Rocky を開く';
+      b.addEventListener('click', () => openRocky());
+      d.appendChild(b);
+    }
+    return d;
   }
 
   // ---- シミュレートの AI（操作）---------------------------------------------------
@@ -434,7 +455,9 @@
         '編集・追加では <b>@名前</b> でシーンの物を名指しでき、選択中の物は「これ」で通じます' +
         '（オブジェクトの右クリック「🤖 AI の依頼で名指し」でも入ります）。<br>' +
         '結果は今のシーンへ反映されます（ファイルには書きません。残すなら 💾 保存）。' +
-        'やり取りはシーンごとに記録され、次の依頼で LLM に渡ります。';
+        'やり取りはシーンごとに記録され、次の依頼で LLM に渡ります。<br>' +
+        '<b>3D モデルや部品</b>は Charon Rocky で作ります。形が要る物は仮の箱で置き、' +
+        'Rocky で作る物としてお知らせします。';
       chat.appendChild(w);
     }
 
@@ -455,6 +478,7 @@
       // 最後の 1 件はサーバーの一言（物体の数・失敗の理由）とログも付ける。
       if (isLast && !aiPending && !ai.busy && ai.message) b.append(aiMeta(ai.message));
       if (e.changes && e.changes.length) b.appendChild(aiChangesList(e.changes));
+      if (e.rocky && e.rocky.length) b.appendChild(aiRockyCard(e.rocky, isLast));
       if (isLast && !aiPending && !ai.busy && (ai.log || []).length) {
         b.appendChild(aiLogDetails(ai, openLog));
       }

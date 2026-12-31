@@ -18,7 +18,7 @@
 | `eventCommands` | Windows / Linux 本体の[登録コマンド](events.md#登録コマンドの実行)。シーン名 → コマンド名 → `[実行ファイルの絶対パス, 引数 ...]`。既定 `{}`（無効）。 |
 | `scene` | `startupScene`・`startMode`・`maxCameras`・`editorCamera`・`idleWhenUnwatched` |
 | `physics` | `backend`（core / multicore / plugin）・`plugin`（外部物理プラグインの DLL / .so）・`multicoreForSoftBodies`・`multicoreMinBodies`・`terrainForcesCore` |
-| `ai` | `llm`（url / model / apiKey / temperature / timeoutSec / repairs / maxSceneKB）・`meshy`（url / apiKey / refine / artStyle / aiModel / targetPolycount / pollSec / timeoutSec / maxDownloadMB）・`vision`（rounds / width / detail / quality）・`history`・`maxMeshes`・`caFile`・`generatedDir` |
+| `ai` | `llm`（url / model / apiKey / temperature / timeoutSec / repairs / maxSceneKB）・`vision`（rounds / width / detail / quality）・`history`・`caFile`・`generatedDir`（AI の記録の置き場）。`meshy` と `maxMeshes` は廃止（残っていても無視し、起動ログに unknown key と出る） |
 
 - **優先順位は「既定値 < config.json < exe 引数」**。既定値の定義はコードに
   1 か所ずつ（`AppConfig.h` の構造体・`scene/SceneSystemConfig.h`・

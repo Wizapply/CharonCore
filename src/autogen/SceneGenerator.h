@@ -20,12 +20,10 @@
 //          ──► LLM（OpenAI 互換）── シーン文書の XML
 //                │  壊れた XML・文書の警告は LLM に直させる（cfg.llmRepairs 回）
 //                ▼
-//   <mesh generate="..." height="..."> ──► Meshy 互換 Text to 3D ── .glb
-//                │  作成を全部先に投げてから並行して待つ / 同じ依頼は
-//                │  assets/generated/index.json のキャッシュから（再課金しない）
-//                │  失敗したモデルは箱の代役に差し替える（シーンは必ず完成させる）
+//   <mesh rocky="..." height="..."> ──► 仮の箱 + 「Charon Rocky で作る物」の一覧
+//                │  （モデルはここでは作らない。ブラウザが Rocky を開くよう促す）
 //                ▼
-//   倍率（頼んだ高さ ÷ モデルの高さ）── 重なりの後始末（SceneLayout）
+//   重なりの後始末（SceneLayout）
 //                ▼
 //   正規化した XML ──► apply（エンジン側: EditorState の Op で物理スレッドへ）
 //                ▼  （cfg.visionRounds 回。snapshot を渡したときだけ）
@@ -42,7 +40,6 @@ namespace autogen {
 struct GenRequest {
     GenMode mode = GenMode::New;
     std::string prompt;
-    bool allowMeshes = true;   // ブラウザのチェック（Meshy を使ってよいか）
     std::string currentXml;    // Edit / Append のとき今のシーン
     // ユーザーの指し示し（Edit / Append のとき、要約 SceneDigest に入る）。
     // focus = エディタで選んでいる物の名前（currentXml の中の名前）、
@@ -60,6 +57,15 @@ struct GenRequest {
     // （mode は Edit、currentXml は適用後のシーン全体）。reviewViews は画像の順の説明。
     std::vector<std::string> reviewImages;
     std::vector<std::string> reviewViews;
+    // 見直しのとき: Charon Rocky で作る物の代わりに置いた仮の箱の名前。
+    std::vector<std::string> placeholders;
+};
+
+// LLM が rocky= で申告した、Charon Rocky で作る物 1 つ（シーンには仮の箱を置いた）。
+struct RockyPart {
+    std::string name;                 // <mesh name>
+    std::string description;          // 何を作るか（ユーザーの言葉）
+    std::vector<std::string> bodies;  // 仮の箱にした body の名前
 };
 
 struct GenOutcome {
@@ -68,9 +74,7 @@ struct GenOutcome {
     std::string xml;            // 適用する文書（正規化済み）
     std::string error;          // 失敗の理由（日本語。ブラウザに出る）
     int bodies = 0;
-    int meshesGenerated = 0;
-    int meshesCached = 0;
-    int meshesFailed = 0;
+    std::vector<RockyPart> rockyParts;  // Charon Rocky で作る物
     int warnings = 0;
     bool unchanged = false;     // 見直しで「直す所なし」と答えた（xml は空）
 };
@@ -90,16 +94,13 @@ using SnapshotFn = std::function<bool(SnapshotSet& out, std::string& error)>;
 
 // パイプライン本体（同期）。テストはこれを直接呼ぶ。
 struct GenHooks {
-    // 段階と進み（0..1）。stage は "llm" / "meshes" / "layout"。
+    // 段階と進み（0..1）。stage は "llm" / "layout"。
     std::function<void(const std::string& stage, double progress)> stage;
     // ブラウザのログ欄に出す 1 行（日本語）。コンソールには別に英語で出す。
     std::function<void(const std::string& line)> note;
     const std::atomic<bool>* cancel = nullptr;
 };
 GenOutcome generateScene(const AiConfig& cfg, const GenRequest& req, const GenHooks& hooks);
-
-// FNV-1a 64bit の 16 進（キャッシュのキーとファイル名）。
-std::string hashHex(const std::string& text);
 
 // 1 件ずつ回す実行係。apply は**ワーカースレッドから**呼ばれる（成功時だけ）。
 class SceneGenerator {

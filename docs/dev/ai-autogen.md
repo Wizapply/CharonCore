@@ -1,17 +1,17 @@
 # AI によるシーン自動構築（`src/autogen/` + `components/AutoGenComponent`）
 
 依頼文（日本語でよい）から **OpenAI 互換の LLM** がシーン文書（XML）を書き、
-必要な物は **Meshy 互換の Text to 3D** で .glb を作って、今のシーンへ適用する。
+今のシーンへ適用する。**3D モデルや部品は作らない** = Charon Rocky で作るよう案内する。
 入口は**映像の右の開閉式サイドバー = AI アシスタント**（`#aiSidebar`、`web/autogen.js`。
 映像ヘッダー右端の 🤖 AI で開け閉めする。アセットパネルにあった 🤖 AI は廃止 =
 入口は 1 か所）、コマンドは
-`ai.generate {prompt, mode: new|edit|append, meshes}` / `ai.cancel`（エディタ
+`ai.generate {prompt, mode: new|edit|append}` / `ai.cancel`（エディタ
 モード × エディタカメラのページ専用、判定はサーバー）。状態は `/scene` の `ai`。
 **シミュレート中は同じサイドバーが「操作 AI」になる**（下の「エディタの AI と
 シミュレートの AI」の項）。
 
 - **AI アシスタント（右サイドバー）はチャットの形**: 上から接続先・会話・入力欄
-  （新規 / 編集 / 追加の切り替え・3D 生成と「これ」のチェック・依頼文・送信）。
+  （新規 / 編集 / 追加の切り替え・Rocky への案内・「これ」のチェック・依頼文・送信）。
   **会話の中身はサーバーの「これまでの流れ」**（下の履歴の項、シーンごと）をそのまま
   吹き出しにしたもの = AI の依頼（右・青）→ 結果（左。outcome の英文を日本語の一言に
   直し、変わった所の一覧）、手で変えた所は中央の注記、LLM に渡らない古いぶんは薄く。
@@ -53,7 +53,7 @@
   （busy・stage・seq・log・message・history）。`ai.cancel` は両方を止め、
   `ai.history.clear` はモードに応じた方を消す。LLM との往復は
   `assets/generated/last_operate.txt`。ブラウザはシミュレート中に `#aiSidebar.sim`
-  （見出し「🎮 AI（シミュレート）」・新規 / 編集 / 追加と 3D 生成・@ の補完を隠す、
+  （見出し「🎮 AI（シミュレート）」・新規 / 編集 / 追加と Rocky への案内・@ の補完を隠す、
   `renderOpGen` / `renderOpChat`。送った吹き出しは seq が進むまで「受け付け待ち」、
   走り出さずに 5 秒経てば下ろす = 断った理由はステータス）。手での操作（Inspector・
   制御盤・運転）は従来どおりで、分けたのは AI だけ。
@@ -62,9 +62,8 @@
 依頼文 ─► （編集 / 追加なら）今のシーンの XML + 要約（SceneDigest）+ 選択中の物・@名前
           + これまでの流れ（SceneHistory: AI の依頼と結果・その間にユーザーが手で変えた所）
        ─► LLM ─► XML（壊れていれば・文書の警告が出れば LLM に直させる = llmRepairs 回）
-          <mesh name generate="英語の説明" height="m">  ← 生成の依頼（WizEngine 内部の印）
-       ─► Meshy: 作成を全部先に投げて並行に待つ ─► assets/generated/*.glb
-          倍率 = 頼んだ高さ ÷ モデルの高さ（GlbBounds: POSITION の min/max × ノード変換）
+          <mesh name rocky="説明" height="m">  ← Rocky で作る物の申告（WizEngine 内部の印）
+       ─► 申告を取り出し、その geom を仮の箱にする（takeRockyParts）
        ─► SceneLayout: 動く物の重なり・床へのめり込みを真上へ載せ直す
        ─► toXmlText ─► EditorState の Op "xml"（置き換え）/ "xml.append"（appendDocument）
        ─► 見た目の見直し（ai.vision.rounds 回）: 適用後のシーンを低解像度で 4 枚撮り
@@ -86,10 +85,8 @@
 - **接続先は実行環境の設定 = config.json の `ai` 節**（下の「起動設定」の章。
   キーの一覧は `AiConfig.h` の冒頭）: `ai.llm.url`（既定
   https://api.openai.com/v1、Ollama なら http://127.0.0.1:11434/v1）・
-  `ai.llm.model`（必須。空 = 機能オフ）・`ai.meshy.url`・`ai.meshy.refine`・
-  `ai.maxMeshes` など。**API キー**は `ai.llm.apiKey` / `ai.meshy.apiKey`、空なら
-  環境変数（`WIZ_LLM_API_KEY` → `OPENAI_API_KEY`、`WIZ_MESHY_API_KEY` →
-  `MESHY_API_KEY`。`fillAiKeysFromEnvironment`）。AI 専用の exe 引数は無い。
+  `ai.llm.model`（必須。空 = 機能オフ）など。**API キー**は `ai.llm.apiKey`、空なら
+  環境変数（`WIZ_LLM_API_KEY` → `OPENAI_API_KEY`。`fillAiKeysFromEnvironment`）。AI 専用の exe 引数は無い。
   ブラウザへは「設定済みか」とホスト名しか出さない。
 - **HTTPS は OpenSSL 付きのビルドだけ**（CMake が OpenSSL 3 を見つけたら
   `CPPHTTPLIB_OPENSSL_SUPPORT` を**ターゲット全体**に立てる。httplib はこの
@@ -114,7 +111,7 @@
   `max_tokens` / `response_format` は提供元とモデルの世代で可否が違うので
   送らない）。
 - **LLM に教えるのは文書の部分集合**（`ScenePrompt.cpp` の指示文、英語）: 箱・
-  球・生成モデルの剛体、ライト、カメラ、地面、描画、基本のジョイント。車両・
+  球・既存のモデルの剛体、ライト、カメラ、地面、描画、基本のジョイント。車両・
   テレイン・ソフトボディ・ケーブル・プレハブ・イベントのノードは書かせない
   （数値の整合を LLM が取れず、黙って動かないシーンになるため）。編集モードは
   今のシーンの XML を渡して「触らない物はそのまま返せ」と言う（96 KB を超える
@@ -131,22 +128,17 @@
   点検表。**見本の文書は警告 0 件で読めること**（以前の見本は存在しない body
   "door" を参照していて、真似た LLM が毎回修正の往復になっていた）。文書の
   書式を変えたら見本も `fromXml` に通して確かめる。
-- **手元の Text to 3D（`samples/meshgen/`、Python）**: Meshy を使わずに .glb を作る
-  第 1 段。LLM（接続先は同じ `ai.llm`）が `cad.py` の API（box / cylinder /
-  revolve / extrude / tube / hull と + - &、材質）で `build(m)` を書き、別プロセスで
-  制限付きに回して .glb と確認用 PNG にする。例外・規則違反（import など）・
-  **浮いた部品**（全部品の和を `decompose` して 2 個以上）は LLM に返して直させる。
-  スクリプトは .glb の隣に残る = 手で直して `--script` で作り直せる（v6_engine と
-  同じ「コードが正」）。出力は既定で `assets/generated/local/`（.gitignore 済み）で、
-  シーンからは `<mesh file="generated/local/x.glb">` で使える。**動く所のある物は
-  部品（`m.part`）と関節（`m.joint` = hinge / slide / ball / weld、range / motor）で
-  書く**と、V6 の見本と同じく部品ごとの .glb（原点 = その部品の凸包の体積重心 =
-  エンジンが凸包の剛体の原点を寄せる先。文書の pos がそのまま置き場所になる）と、
-  剛体 + `<equality>` のシーン文書（質量 = 体積 × 材質の密度、部品どうしは
-  `layer="7" nocollide="7"` で当たらない）を出す。`--scene` で `assets/scenes/` にも置く。
-  確認用 PNG の右は関節を range の 70% まで動かした姿勢（開く向き = range の符号の確認）。
-  文書は `fromXml` で警告 0 件まで確認済み、Chrono での動きは実機待ち。**まだエンジンの
-  生成経路（`<mesh generate>`）にはつながっていない**。
+- **モデルは Charon Rocky で作る**（[rocky-link.md](rocky-link.md)）: Core には 3D モデルを作る
+  機能も、その API への接続も無い（以前の Meshy 接続と `samples/meshgen/` は廃止）。指示文は
+  LLM に「ふつうの物は箱と球で組む。モデルや部品を作ってと頼まれたとき・形そのものが要る
+  とき（歯車・軸・ブラケットなど）だけ `<mesh name rocky="説明" height>` で申告する」と教える。
+  `takeRockyParts` が宣言を消し、それを使う geom を**仮の箱**（高さ = height、幅 = size の 2 倍。
+  body の名前・位置・質量はそのまま）に替える = 適用する文書に `rocky=` は残らない。申告は
+  `GenOutcome::rockyParts` → 履歴の 1 件の `rocky`（「箱の名前: 説明」）に入り、ブラウザが会話の
+  カードと「⚙ Rocky を開く」で促す（`aiRockyCard`。入力欄の上にも常に 1 行 = `renderAiRocky`）。
+  次の依頼では履歴として LLM にも渡る。見直しの往復には仮の箱の名前を渡し、箱に見えても
+  直させない。LLM が `generate=` を書いたら検査で直させ、残れば同じく仮の箱にする。
+  Rocky が置いた部品（`models/rocky_*.glb`）は、指示文のモデル一覧（最大 40 件）の先頭に載せる。
 - **今のシーンの要約と名指し**（`src/autogen/SceneDigest.{h,cpp}`、編集 / 追加 /
   見直しの往復）: XML だけでは「左の赤い箱」「テーブルの上のコップ」「これ」がどれかを
   LLM が座標から推理しきれないので、エンジンが文書から決まった計算で出せることを
@@ -222,12 +214,6 @@
 - **LLM との往復は `assets/generated/last_chat.txt` に残る**（system / user /
   assistant の全文と、エンジンの検査で見つかった問題。返答のたびに上書き、
   キーは入らない）。「なぜこのシーンになったか」はまずこれを見る。
-- **生成モデルのキャッシュ**は `assets/generated/index.json`（キー = 説明文 +
-  画風 + refine + モデルの FNV-1a）。同じ説明文は再生成しない（再課金しない）
-  ので、指示文にも過去の説明文を最大 40 件載せて再利用を促す。モデルはでき
-  た順に目録へ書く（後で全体が失敗しても払った分は残る）。失敗・時間切れ・
-  上限超えのモデルは**箱の代役**（頼んだ高さ × geom の半径）に差し替え、
-  シーンは必ず完成させる。
 - **重なりの後始末**（`SceneLayout`）は決定的な計算: 動く物（固定でもジョイント
   でもない物）だけを、低い物から順に、重なった相手の上面（外接箱）へ載せ
   直す。床の下は床の上へ。横へはずらさない。編集モードは「動かした / 新しい
@@ -235,22 +221,19 @@
 - **生成物は `/scene.xml` と同じ文書**なので、気に入らなければ 📄 XML で直す、
   💾 で保存する、がそのまま使える。適用はファイルに書かない。
 - **できないこと / 効率の悪いこと**（実装しない判断）: 生成中の LLM 通信の
-  中断（キャンセルは今の通信が終わってから効く。Meshy 側で走り始めたタスクは
-  止まらず課金される）、生成モデルの凹形状の当たり判定（凸包のまま。器の中に
-  物は入らない）、物理的に妥当な配置の保証（外接箱での後始末まで）。操作 AI は
+  中断（キャンセルは今の通信が終わってから効く）、物理的に妥当な配置の保証
+  （外接箱での後始末まで）。操作 AI は
   計測値を見ながらの閉ループ（「100 km/h になったら離す」）はできない: 計画は
   依頼のときに 1 回作り、待つ時間で書く。
-- **確認**: 文書層とパイプラインはモックの OpenAI / Meshy サーバーで結合テスト
-  済み（修正の往復・生成・リダイレクト付きダウンロード・倍率・重なり・
-  キャッシュ・追加モードの改名・Meshy 無しの代役・スレッド経由の適用）。
+- **確認**: 文書層とパイプラインはモックの OpenAI サーバーで結合テスト済み（修正の往復・
+  重なり・スレッド経由の適用）。Rocky への案内は Windows の実機のエンジン + モックの LLM +
+  実物の Rocky で確認済み（`generate=` を直させる・`rocky=` が仮の箱になる・会話のカード・
+  Rocky の起動前 / 起動後の表示・見直しと次の依頼に仮の箱が伝わる・4 枚の撮影）。
   履歴は単体テスト（差の行・保存と読み直し・50 件で切る・消す・文章）とモック（履歴が
   user メッセージに入る、エディタカメラ 2 番で cam2 / 名前なし / cam0 を返したときの
   スロットの並べ直し、終わりの知らせ）で確認済み。要約と名指しは単体テスト（載っている・浮いている・めり込み・選択・名指しの印、
   @ の照合 = 日本語名 + 助詞・box1 / box10・メール・無い名前）と、モックで編集モードの
   user メッセージに要約・選択・名指しが入ることを確認済み（ブラウザの照合は Node で
   サーバーと同じ結果）。見た目の見直しも同じモックで確認済み（画像 4 枚が data URL + detail で届く・
-  直した全文の適用 → 次の往復で NO_CHANGES・1 回目で NO_CHANGES）。撮影
-  （RendererSnapshot.cpp / AutoGenComponent の onRenderUnlocked）は Filament 1.74 の
-  ヘッダで構文検査まで = 実機で絵が撮れるかは未確認。エンジン側（AutoGenComponent / main / SceneEdit の `xml.append`）は Chrono /
-  Filament の無い環境で書いたので実機でのビルド確認待ち。本物の OpenAI /
-  Meshy への接続も未確認。
+  直した全文の適用 → 次の往復で NO_CHANGES・1 回目で NO_CHANGES）。本物の
+  OpenAI への接続と、本物の LLM が `rocky=` を適切に使い分けるかは未確認。

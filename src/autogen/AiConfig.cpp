@@ -21,7 +21,6 @@ std::string envFirst(const char* a, const char* b) {
 
 void fillAiKeysFromEnvironment(AiConfig& cfg) {
     if (cfg.llmKey.empty()) cfg.llmKey = envFirst("WIZ_LLM_API_KEY", "OPENAI_API_KEY");
-    if (cfg.meshyKey.empty()) cfg.meshyKey = envFirst("WIZ_MESHY_API_KEY", "MESHY_API_KEY");
 }
 
 }  // namespace autogen

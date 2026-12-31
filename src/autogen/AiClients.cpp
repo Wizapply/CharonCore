@@ -16,22 +16,11 @@ net::HttpOptions llmOptions(const AiConfig& cfg) {
     return o;
 }
 
-net::HttpOptions meshyOptions(const AiConfig& cfg) {
-    net::HttpOptions o;
-    o.readTimeoutSec = 60;
-    o.caFile = cfg.caFile;
-    return o;
-}
-
 net::Headers bearer(const std::string& key) {
     net::Headers h;
     if (!key.empty()) h.emplace_back("Authorization", "Bearer " + key);
     h.emplace_back("Accept", "application/json");
     return h;
-}
-
-std::string meshyEndpoint(const AiConfig& cfg) {
-    return net::joinUrl(cfg.meshyUrl, "/openapi/v2/text-to-3d");
 }
 
 // content は文字列か、部品の配列（[{type:"text", text}]）で返る実装がある。
@@ -46,29 +35,6 @@ std::string contentText(const nlohmann::json& content) {
         }
     }
     return out;
-}
-
-std::string createTask(const AiConfig& cfg, const nlohmann::json& body,
-                       std::string& error) {
-    const auto res = net::request("POST", meshyEndpoint(cfg), bearer(cfg.meshyKey),
-                                  body.dump(), "application/json", meshyOptions(cfg));
-    if (!res.error.empty()) {
-        error = res.error;
-        return {};
-    }
-    if (!res.ok()) {
-        error = apiErrorText(res.status, res.body);
-        return {};
-    }
-    const auto j = nlohmann::json::parse(res.body, nullptr, false);
-    // v2 は {"result": "<id>"}。互換サーバーが {"id"} を返しても受ける。
-    for (const char* key : {"result", "id"}) {
-        if (j.is_object() && j.contains(key) && j[key].is_string()) {
-            return j[key].get<std::string>();
-        }
-    }
-    error = "unexpected response from text-to-3d: " + res.body.substr(0, 200);
-    return {};
 }
 
 }  // namespace
@@ -154,64 +120,6 @@ ChatResult chatComplete(const AiConfig& cfg, const std::vector<ChatMessage>& mes
     }
     out.ok = true;
     return out;
-}
-
-std::string meshyCreatePreview(const AiConfig& cfg, const std::string& prompt,
-                               std::string& error) {
-    nlohmann::json body;
-    body["mode"] = "preview";
-    // Meshy の prompt は 600 文字まで。超えると 400 になるので切る。
-    body["prompt"] = prompt.size() > 600 ? prompt.substr(0, 600) : prompt;
-    if (!cfg.meshyArtStyle.empty()) body["art_style"] = cfg.meshyArtStyle;
-    if (!cfg.meshyAiModel.empty()) body["ai_model"] = cfg.meshyAiModel;
-    if (cfg.meshyTargetPolycount > 0) {
-        body["should_remesh"] = true;
-        body["target_polycount"] = cfg.meshyTargetPolycount;
-    }
-    return createTask(cfg, body, error);
-}
-
-std::string meshyCreateRefine(const AiConfig& cfg, const std::string& previewTaskId,
-                              std::string& error) {
-    nlohmann::json body;
-    body["mode"] = "refine";
-    body["preview_task_id"] = previewTaskId;
-    body["enable_pbr"] = true;
-    return createTask(cfg, body, error);
-}
-
-MeshyTask meshyGetTask(const AiConfig& cfg, const std::string& id) {
-    MeshyTask t;
-    t.id = id;
-    const auto res = net::request("GET", meshyEndpoint(cfg) + "/" + id,
-                                  bearer(cfg.meshyKey), {}, {}, meshyOptions(cfg));
-    if (!res.error.empty()) {
-        t.error = res.error;
-        return t;
-    }
-    if (!res.ok()) {
-        t.error = apiErrorText(res.status, res.body);
-        return t;
-    }
-    const auto j = nlohmann::json::parse(res.body, nullptr, false);
-    if (!j.is_object()) {
-        t.error = "unexpected task response: " + res.body.substr(0, 200);
-        return t;
-    }
-    if (j.contains("status") && j["status"].is_string()) t.status = j["status"].get<std::string>();
-    if (j.contains("progress") && j["progress"].is_number())
-        t.progress = int(j["progress"].get<double>());
-    if (j.contains("model_urls") && j["model_urls"].is_object()) {
-        const auto& u = j["model_urls"];
-        if (u.contains("glb") && u["glb"].is_string()) t.glbUrl = u["glb"].get<std::string>();
-    }
-    if (j.contains("task_error") && j["task_error"].is_object()) {
-        const auto& e = j["task_error"];
-        if (e.contains("message") && e["message"].is_string())
-            t.error = e["message"].get<std::string>();
-    }
-    if (t.status.empty()) t.error = "task response has no status";
-    return t;
 }
 
 }  // namespace autogen

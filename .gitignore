@@ -18,7 +18,7 @@ Thumbs.db
 assets/*.hdr
 assets/*.glb
 assets/*.gltf
-# AI のシーン生成が Meshy 互換 API から落としたモデル（とキャッシュの目録）。
+# AI のシーン生成の記録（履歴・LLM との往復・見直しの画像）。
 assets/generated/
 
 # Local dependency installs (Chrono, a local Filament copy, ...)

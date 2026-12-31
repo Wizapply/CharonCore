@@ -1,12 +1,11 @@
 #pragma once
 
-#include <atomic>
 #include <cstddef>
 #include <string>
 #include <utility>
 #include <vector>
 
-// 外へ出ていく HTTP(S) の最小の口（AI のシーン生成が LLM / Meshy を呼ぶ）。
+// 外へ出ていく HTTP(S) の最小の口（AI が LLM を呼ぶ・Charon Rocky の起動を確かめる）。
 //
 // 中身は cpp-httplib のクライアント（サーバーと同じライブラリ = 依存を
 // 増やさない）。**HTTPS は OpenSSL 付きのビルドでだけ使える**
@@ -47,7 +46,6 @@ struct HttpOptions {
     std::string caFile;  // 空 = OpenSSL / OS の既定の CA
     // request の応答の本文の上限（展開後のバイト数）。超えたら打ち切って失敗にする
     // （相手が際限なく送ってきてもメモリを食い尽くさない。JSON の応答には十分大きい）。
-    // download は引数の maxBytes を使う。
     std::size_t maxResponseBytes = 32u * 1024u * 1024u;
 };
 
@@ -61,17 +59,10 @@ struct HttpResponse {
 using Headers = std::vector<std::pair<std::string, std::string>>;
 
 // method は "GET" / "POST"。body が空でなければ contentType で送る。
-// リダイレクトは辿る（Meshy の成果物の URL は署名付きの別ホストへ飛ぶ）。
+// リダイレクトは辿る。
 HttpResponse request(const std::string& method, const std::string& url,
                      const Headers& headers, const std::string& body,
                      const std::string& contentType, const HttpOptions& opt);
-
-// url の中身を path へ書く（一時ファイルに書いてから置き換える = 途中で
-// 落ちても壊れたファイルを残さない）。maxBytes を超えたら打ち切って失敗。
-// cancel が立ったら打ち切る。成功で ok() = true、body は空。
-HttpResponse download(const std::string& url, const std::string& path,
-                      std::size_t maxBytes, const HttpOptions& opt,
-                      const std::atomic<bool>* cancel);
 
 }  // namespace net
 }  // namespace wizengine
