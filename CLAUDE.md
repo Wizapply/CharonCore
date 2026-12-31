@@ -20,6 +20,12 @@ Claude Code 向けのプロジェクト前提メモ。作業開始時にまず�
 
 ## これは何か
 
+Charon プロジェクトでは、天体の中心から表層へ向かう順に
+**Core → Rocky → Mantle → Crust → Surface** と各層を呼ぶ。
+最も外側の **Charon Surface**（表層）は、ユーザーが作る最終成果物を表す。
+このリポジトリの **Charon Core** は、プロジェクト全体を支える技術基盤にあたるため、
+Core（核）と名付けた。詳細は [README.md](README.md) の「Charon プロジェクトについて」を参照。
+
 **Charon Core**（内部コードネーム **WizEngine** = 名前空間 `wizengine`・シーン文書の
 ルート要素 `<wizengine>`。表示名は `src/core/Versions.h` の `kProductName`、実行ファイルは
 `CharonCore.exe`）は、サーバー側で **Chrono**（物理）＋ **Filament**（描画）を回し、

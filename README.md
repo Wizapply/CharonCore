@@ -19,6 +19,26 @@ Also runs in local windows and on OpenXR headsets. Internal codename
 名前空間 `wizengine`・シーン文書のルート要素 `<wizengine>` もこの名前です。
 製品名と版は `src/core/Versions.h` が唯一の定義）。
 
+## Charon プロジェクトについて
+
+Charon プロジェクトでは、技術基盤からユーザーが作る最終成果物までを、
+天体の中心から表層へと広がる 5 つの層にたとえています。
+
+**Core → Rocky → Mantle → Crust → Surface**
+
+| 名称 | 意味 | 概要 |
+|---|---|---|
+| **Charon Core** | 核 | 仮想空間システムを支える技術基盤およびLLMを用いたシーン設計 |
+| Charon Rocky | 岩石層 | 仮想空間で実験を行うためのアセットの生成・設計・配置を行うシステム |
+| Charon Mantle | マントル | 仮想空間の実行に必要な装置およびクラウドサービスの計算資源 |
+| Charon Crust | 地殻 | 専門分野に特化した実験・学習・最適化を行うツールおよびアプリケーション |
+| Charon Surface | 表層 | Charonを用いて制作されたアプリケーションやサービス |
+
+このリポジトリの **Charon Core** は、物理シミュレーション、3D 描画、映像の
+リアルタイム配信を担います。Charon 全体を支える技術基盤としてプロジェクトの
+中心に位置することから、Core（核）と名付けました。
+これらは全てを通す必要はなく、CoreからSurfaceだけも可能です。
+
 ## スクリーンショット
 
 <table>
