@@ -25,6 +25,11 @@
     "rtspUrl": "rtsp://127.0.0.1:8554/wiz"  // mode = rtsp の送り先
   },
 
+  // Charon Rocky（部品と機構の設計。別のプログラム）。画面の「⚙ Rocky」で開く。
+  "rocky": {
+    "url": "http://127.0.0.1:8100"  // "" = 使わない（ボタンを出さない）
+  },
+
   "window": {
     "fullscreen": false,         // mode = window の窓を全画面で始める（F11 / Alt+Enter で切替）
     "hideCursor": true,          // 全画面の間、マウスを 5 秒動かさなければカーソルを消す（10 px 以上動いたら出す）

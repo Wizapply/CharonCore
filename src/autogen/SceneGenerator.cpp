@@ -26,6 +26,7 @@
 #include "core/Json.h"
 #include "core/Log.h"
 #include "core/SafeName.h"
+#include "core/TextHash.h"
 #include "core/Utf8.h"
 #include "core/Xml.h"
 #include "document/SceneDocument.h"
@@ -574,14 +575,7 @@ MeshExtent extentOf(const Bounds& b, double scale) {
 }  // namespace
 
 std::string hashHex(const std::string& text) {
-    std::uint64_t h = 1469598103934665603ull;
-    for (const unsigned char c : text) {
-        h ^= c;
-        h *= 1099511628211ull;
-    }
-    char buf[17];
-    std::snprintf(buf, sizeof buf, "%016llx", (unsigned long long)h);
-    return buf;
+    return fnv1aHex(text);
 }
 
 // 文書の <camera> を名前 camK でスロット K へ並べ直す（文書の並び順 = スロット番号）。

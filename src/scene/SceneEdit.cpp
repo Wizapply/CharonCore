@@ -4,7 +4,9 @@
 #include "scene/SceneInternal.h"
 
 #include "control/ControlTemplates.h"
+#include "core/TextHash.h"
 #include "formula/FormulaText.h"
+#include "scene/LinkedEdit.h"
 #include "scene/UiOps.h"
 
 #include <filesystem>
@@ -1873,6 +1875,32 @@ void Scene::applyEditorOp(const EditorState::Op& op) {
         if (isAiOp(a)) editor_.setAiBaseline(documentXml());
         editor_.setStatus("AI: " + std::to_string(doc.bodies.size()) + " 個を追加しました" +
                           warningCountCaveat("警告", warnings.size()));
+        return;
+    }
+
+    // Charon Rocky からの配置（app/RockyLink）。AI の「追加」と同じ appendDocument で、
+    // 違いは相手が見ていた版と今が同じときだけ入れることと、結果を返すこと。
+    if (op.kind == "linked.append") {
+        if (!op.linked || !op.linked->take(LinkedEdit::Running)) return;  // 待つのをやめた
+        LinkedEdit& edit = *op.linked;
+        LinkedEdit::Result r;
+        r.revision = wizengine::fnv1aHex(documentXml());
+        if (!editor_.isEditor()) {
+            r.status = 409;
+            r.error = "シミュレート中は配置できません。Core をエディタに切り替えてください";
+        } else if (editor_.prefabEditObject() >= 0 || editor_.nodeBeamEditObject() >= 0) {
+            r.status = 409;
+            r.error = "プレハブ・構造の編集中は配置できません。Core でシーンへ戻ってください";
+        } else if (r.revision != edit.baseRevision) {
+            r.status = 412;
+            r.error = "Core のシーンが変わっています。もう一度確かめてから配置してください";
+        } else {
+            r.added = int(edit.doc.bodies.size());
+            const std::string caveat = appendDocument(edit.doc);
+            r.revision = wizengine::fnv1aHex(documentXml());
+            editor_.setStatus("Rocky: " + std::to_string(r.added) + " 個を配置しました" + caveat);
+        }
+        edit.done.set_value(std::move(r));
         return;
     }
 

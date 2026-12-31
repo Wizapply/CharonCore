@@ -1,0 +1,51 @@
+# Charon Rocky との接続（`src/app/RockyLink.{h,cpp}`・`web/rocky.js`）
+
+[Charon Rocky](https://github.com/Wizapply/CharonRocky) は部品と機構を設計する別のプログラムで、
+別のポート（既定 8100）で動く。Core は Rocky が無くてもそのまま動き、Rocky のために依存を足さない。
+
+| 向き | 入口 | 中身 |
+|---|---|---|
+| Core → Rocky | 映像ヘッダーの「⚙ Rocky」 | Rocky の画面を開く。Rocky の部品（メッシュ名 `rocky_<設計>_v<版>_<中身の印>`）を選んでいれば、その設計の版を開く |
+| Rocky → Core | 下の口 | 部品のモデルとシーンを置き、開いているシーンへ足す |
+
+設定は config.json の `rocky.url`（空 = ボタンを出さない）。Core は動いているかを見に行くだけで、起動はしない。
+ボタンの緑の点は 15 秒ごとに確かめた結果。
+
+## 口（`<prefix>` = `/camN`）
+
+| 口 | 中身 |
+|---|---|
+| `GET <prefix>/link` | `app`（"CharonCore"）・`api`（口の版）・`version`・`sceneVersion`・`scene`・`mode`・`editorPage`（エディタカメラか）・`assetEdit`（プレハブ / 構造の編集中か） |
+| `GET <prefix>/rocky` | `rocky.url` の先が Rocky を名乗るか（`url`・`online`・`version`）。HTTP のスレッドが 1 回つなぎ、1 秒ほどで諦める |
+| `GET <prefix>/scene.xml` | 今までどおり。**`ETag` = 中身の版**（`core/TextHash.h` の FNV-1a） |
+| `POST <prefix>/append` | 本文 = 足す物だけのシーン文書。`If-Match` = 見ていた `/scene.xml` の ETag。**適用し終えてから**答える |
+| `POST <prefix>/upload` | 今までどおり（[assets-panel.md](assets-panel.md)） |
+
+`append` は AI の「追加」と同じ `appendDocument` で、設定・ライト・カメラ・地面は足さない。
+答えは JSON（`ok`・`error`・`revision` = 適用後の版・`added`・`warnings`）。
+
+| 状態 | 意味（どれもシーンは変わらない） |
+|---|---|
+| 400 / 413 | XML が読めない・足す物が無い / 1 MB を超える |
+| 403 | エディタカメラの口ではない、エディタの無い起動 |
+| 409 | シミュレート中、プレハブ・構造の編集中 |
+| 412 | 版が違う（読んでから誰かが編集した） |
+| 428 | `If-Match` が無い |
+| 503 | 10 秒待っても順番が来なかった（後から入ることもない） |
+
+500 だけは、適用の途中で例外が出たもので、一部が入っていることがある。
+
+## 作りの要点
+
+- `/input` は積むだけで、いつも `ok` を返す。別のプログラムは結果を知る必要があるので、`Op` に
+  `LinkedEdit`（`scene/LinkedEdit.h`）を載せ、物理スレッドが答えを入れる。キューは 1 本のまま。
+- 適用する側と待つ側は `LinkedEdit::state` を取り合う。先に取った方だけが進むので、「時間切れと
+  答えたのに後から入った」は起きない。
+- 待っている間は、視聴者がいなくて休んでいるエンジンも動く（`EditorState::hasLinkedWait`）。
+- 版の照合と適用は、物理スレッドの同じ Op の中で続けて行う。間に別の編集は入らない。
+- `If-Match` は必須。よそのサイトを開いたブラウザが勝手に送るのを防ぐ役目もある（独自のヘッダは
+  CORS の許可が無いと付けられない）。**ログインの仕組みではない**ので、LAN の他の機器からは送れる。
+  それも断つなら `server.httpLocalOnly` を true にする。
+
+口の形を、相手が読めなくなる形で変えるときは `RockyLink.cpp` の `kApiVersion` を上げ、Rocky の
+`rocky/core_link.py` も合わせて直す。

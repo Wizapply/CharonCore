@@ -113,6 +113,7 @@ PhysicsWorld.step(dt)
 | `xr-camera.md` | XR カメラ（一人称のリグ）、OpenXR モード、手、コントローラのモデル |
 | `xr-viewer.md` | XR ビューア（Steam Frame / Linux ARM64、Quest / Pico / Android、画面モード） |
 | `config.md` | 起動設定（config.json）、Window モード、物理プラグイン |
+| `rocky-link.md` | Charon Rocky（部品の設計。別のプログラム）との接続（`/link`・`/append`・ETag、結果を待つ編集） |
 | `shared-memory.md` | 共有メモリ（チャンネル、スナップショット、フレーム） |
 | `ai-autogen.md` | AI によるシーン自動構築と、シミュレート中の操作 AI |
 | `double-wishbone.md` `rz34.md` `model3.md` `hexapod.md` `simvr-massive.md` `earthquake.md` | 見本シーン（サスペンション試験台・RZ34・Model 3・ヘキサポッド・SIMVR MASSIVE・地震体験） |

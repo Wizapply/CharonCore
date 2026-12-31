@@ -105,6 +105,16 @@ public:
                                                    const std::string& body, int& status)>;
     void setTableHandler(TableHandler handler);
 
+    // Charon Rocky との接続（中身は app/RockyLink、仕様は docs/dev/rocky-link.md）:
+    //   GET  "<prefix>/link"   … この Core の素性（JSON）
+    //   GET  "<prefix>/rocky"  … 設定した Rocky が動いているか（JSON）
+    //   POST "<prefix>/append" … 本文 = 足す物の XML。If-Match に /scene.xml の ETag。
+    //                            適用し終えてから結果（JSON）を返す
+    using AppendHandler = std::function<std::string(const std::string& ifMatch,
+                                                    const std::string& xml, int& status)>;
+    void setRockyLink(std::function<std::string()> link, std::function<std::string()> rocky,
+                      AppendHandler append);
+
     // The page served at "<prefix>/" (default index.html). Window mode serves the
     // control panel (panel.html) there instead - it has no video to show.
     // Call before HttpListener::mount.
@@ -145,6 +155,9 @@ private:
     std::function<bool(const std::string&)> clipAllowed_;
     UploadHandler uploadHandler_;
     TableHandler tableHandler_;
+    std::function<std::string()> linkProvider_;
+    std::function<std::string()> rockyProvider_;
+    AppendHandler appendHandler_;
 
     // Single-viewer session state.
     static constexpr std::chrono::seconds kViewerTimeout{6};

@@ -70,6 +70,7 @@
 #include "app/EventCommands.h"
 #include "app/FileDialog.h"
 #include "app/PhysicsLoop.h"
+#include "app/RockyLink.h"
 #include "app/XrControllerModels.h"
 #include "autogen/AiConfig.h"
 #include "autogen/HttpClient.h"
@@ -1022,6 +1023,17 @@ int run(int argc, char** argv) {
             // シーン文書そのもの（保存されるのと同じ XML）。ブラウザの
             // アセットパネルの「📄 XML」から開く。
             ep->http->setSceneXmlProvider([&scene] { return scene.documentXml(); });
+            // Charon Rocky（別のプログラム）との接続。
+            ep->http->setRockyLink(
+                [&scene, camIndex] {
+                    return wizengine::rockylink::linkJson(scene, camIndex == scene.editorCamera());
+                },
+                [url = cfg.rocky.url] { return wizengine::rockylink::rockyStatusJson(url); },
+                [&scene, camIndex](const std::string& ifMatch, const std::string& xml,
+                                   int& status) {
+                    return wizengine::rockylink::append(scene, camIndex == scene.editorCamera(),
+                                                        ifMatch, xml, status);
+                });
             ep->http->setAssetPreviewProvider([&scene, camIndex](const std::string& path, std::string& reply) {
                 namespace ed = wizengine::editor;
                 std::string text, error, kind;
@@ -1675,14 +1687,15 @@ int run(int argc, char** argv) {
 
     while (g_run) {
         if (gateOnViewer) {
-            bool active = false;
+            bool viewer = false;
             for (auto& ep : endpoints) {
-                if (ep->http->hasViewer()) active = true;  // check all: each
+                if (ep->http->hasViewer()) viewer = true;  // check all: each
             }                                             // expires its own
+            // Rocky が配置の結果を待っている間は、見ている人がいなくても動く。
+            const bool active = viewer || scene.editor().hasLinkedWait();
             if (active != wasActive) {
-                LOGI("app", "engine %s (viewer %s)",
-                     active ? "resumed" : "idle",
-                     active ? "connected" : "gone");
+                LOGI("app", "engine %s (%s)", active ? "resumed" : "idle",
+                     viewer ? "viewer connected" : active ? "linked edit" : "viewer gone");
                 wasActive = active;
                 if (!active) {
                     stats.physicsHz.store(0.0);
