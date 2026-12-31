@@ -1463,6 +1463,19 @@
   }
   #vhAi:hover { background: #30333a; }
   #vhAi.on { background: #2f5ea8; border-color: #3d6fc0; color: #fff; }
+  /* Charon Rocky への入口。動いていれば緑の点（rocky.js）。 */
+  #vhRocky {
+    position: relative; font-size: 13px; padding: 5px 11px; margin: 0; cursor: pointer;
+    background: #24262c; color: #9aa0aa; border: 1px solid #3a3d45; border-radius: 5px;
+    flex: 0 0 auto;
+  }
+  #vhRocky:hover { background: #30333a; }
+  #vhRocky.on { color: #ddd; }
+  #vhRocky.on::after {
+    content: ''; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px;
+    border-radius: 50%; background: #5fb37a; box-shadow: 0 0 0 2px #17181c;
+  }
+  #vhRocky[hidden], body.popup #vhRocky { display: none; }
   #vhAi.busy::after {
     content: ''; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px;
     border-radius: 50%; background: #4a8ae0; box-shadow: 0 0 0 2px #17181c;

@@ -55,6 +55,8 @@ server reads it from at runtime (everything the program loads lives under
 - `audio.js` — the audio source / listener sections and the mute button
 - `xr.js` — XR camera pages: walking keys / gamepad, the camera add menu and
   the XR fields of the camera Inspector
+- `rocky.js` — the `⚙ Rocky` button (opens Charon Rocky, a separate program;
+  see `docs/dev/rocky-link.md`)
 - `panel.html` + `panel-host.js` — the stand-alone control panel page (the
   only page of the Window mode). `panel-host.js` provides what `app.js`
   provides to `panel.js` on the main page (`sceneData` polling, `send`,
@@ -64,7 +66,7 @@ server reads it from at runtime (everything the program loads lives under
   `ui-inspector.js` → `terrain.js` → `terrain-rows.js` → `terrain-layers.js` →
   `terrain-tools.js` → `terrain-files.js` → `terrain-brush.js` →
   `terrain-scatter.js` → `autogen.js` → `controlcore.js` → `control.js` →
-  `panel.js` → `audio.js` → `xr.js`. `panel.html` loads `panel-host.js` →
+  `panel.js` → `audio.js` → `xr.js` → `rocky.js`. `panel.html` loads `panel-host.js` →
   `controlcore.js` → `panel.js`. Statements that run at load time must not
   touch a later file (its `const` / `let` is not defined yet), and a top-level
   `const` / `let` name must not appear in two files.

@@ -96,6 +96,12 @@ struct AppConfig {
         int physicsThreads = 0;            // 0 = 物理コアの数（無指定ならコア数）
     } cpu;
 
+    // Charon Rocky（部品と機構の設計。別のプログラム）の住所。空 = 使わない（ブラウザの
+    // 「⚙ Rocky」を出さない）。Core は動いているかを見に行くだけで、起動はしない。
+    struct Rocky {
+        std::string url = "http://127.0.0.1:8100";
+    } rocky;
+
     std::string logLevel = "info";         // debug / info / warn / error
 
     // 共有メモリ（Windows / Linux。src/shm/）: 外のプログラムとチャンネル（名前付きの値 =

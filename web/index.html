@@ -2129,6 +2129,8 @@
     <button id="vhMode" class="modeSwitch" role="switch" aria-checked="false"
             onclick="toggleMode()"><span class="msOpt msEdit">✎ エディタ</span><span
             class="msOpt msSim">▶ シミュレート</span></button>
+    <!-- Charon Rocky（部品の設計。別のポートの別のプログラム）を開く。rocky.js。 -->
+    <button id="vhRocky" onclick="openRocky()" hidden>⚙&#xFE0E; Rocky</button>
     <!-- 右サイドバー（AI アシスタント）の表示 / 非表示。生成中は印が付く。 -->
     <button id="vhAi" onclick="toggleAiGen()"
             title="AI アシスタント（右サイドバー）の表示 / 非表示">🤖&#xFE0E; AI</button>
@@ -2564,5 +2566,6 @@
 <script src="panel.js"></script>
 <script src="audio.js"></script>
 <script src="xr.js"></script>
+<script src="rocky.js"></script>
 </body>
 </html>

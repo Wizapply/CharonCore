@@ -1,0 +1,49 @@
+// Charon Rocky（部品と機構の設計。別のポートで動く別のプログラム）への入口。
+// 映像ヘッダーの「⚙ Rocky」。相手が動いているかは Core のサーバーが確かめる
+// （GET rocky。ブラウザから直接つなぐと、よそのサーバーの許可の設定が要るため）。
+// Rocky の部品を選んでいれば、その設計を開く。
+(function () {
+  const btn = document.getElementById('vhRocky');
+  let state = { url: '', online: false };
+
+  const loopback = (host) => /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/i.test(host);
+
+  // Rocky が置いたモデルの名前は rocky_<設計>_v<版>_<中身の印>。
+  function selectedDesign() {
+    const s = sceneData && sceneData.selected;
+    const m = /^rocky_([a-z0-9_-]+)_v(\d+)_[0-9a-f]{8}$/.exec((s && s.mesh) || '');
+    return m ? '#design=' + encodeURIComponent(m[1]) + '&v=' + m[2] : '';
+  }
+
+  async function refresh() {
+    try {
+      const r = await fetch('rocky');
+      if (!r.ok) return;
+      state = await r.json();
+    } catch (e) { return; }  // Core 自体が止まっている（他の表示が知らせる）
+    btn.hidden = !state.url;  // rocky.url が空 = 使わない
+    btn.classList.toggle('on', state.online);
+    btn.title = state.online
+      ? 'Charon Rocky ' + (state.version || '') + ' を開く（Rocky の部品を選んでいればその設計）'
+      : 'Charon Rocky は起動していません（' + state.url + '）';
+  }
+
+  window.openRocky = async function () {
+    if (!state.online) await refresh();
+    if (!state.online) {
+      uiAlert('Charon Rocky につながりません（' + state.url + '）。\n' +
+              'Rocky を起動してから、もう一度押してください。\n' +
+              '接続先は config.json の rocky.url で変えられます。');
+      return;
+    }
+    // rocky.url は Core の PC から見た住所。別の PC のブラウザからは開けない。
+    if (loopback(new URL(state.url).hostname) && !loopback(location.hostname)) {
+      uiAlert('Rocky は Core と同じ PC のブラウザからだけ開けます（' + state.url + '）。');
+      return;
+    }
+    window.open(state.url.replace(/\/+$/, '') + '/' + selectedDesign(), 'charonRocky');
+  };
+
+  refresh();
+  setInterval(() => { if (!document.hidden) refresh(); }, 15000);
+})();

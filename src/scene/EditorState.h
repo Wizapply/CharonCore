@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -17,6 +18,8 @@
 #include "document/FluidTypes.h"
 #include "document/AudioTypes.h"
 #include "transmission/AtTypes.h"
+
+struct LinkedEdit;
 
 // エディタ／シミュレートの切り替えと、まだ適用されていない編集操作を持つ入れ物。
 //
@@ -46,6 +49,8 @@ public:
         std::string kind;
         nlohmann::json args;
         std::size_t camera = 0;  // どのカメラのページから来たか
+        // 結果を待っている外のプログラムからの頼み（scene/LinkedEdit.h。普段は空）。
+        std::shared_ptr<LinkedEdit> linked;
     };
 
     // ---- モード ---------------------------------------------------------
@@ -80,6 +85,11 @@ public:
     std::vector<Op> drain();
     // 積み残しの有無（物理スレッドが毎パス見る）。
     bool hasPending() const { return pendingCount_.load() > 0; }
+    // LinkedEdit の結果を待っている間（HTTP スレッド）。視聴者がいなくて休んでいる
+    // エンジンも、この間は動かす（main の描画ループが見る）。
+    void beginLinkedWait() { linkedWaits_.fetch_add(1); }
+    void endLinkedWait() { linkedWaits_.fetch_sub(1); }
+    bool hasLinkedWait() const { return linkedWaits_.load() > 0; }
 
     // ---- エディタ選択（ライト / カメラ）-----------------------------------
     // オブジェクトの選択は従来どおり BoxController（カメラ毎）が持つ。ここに
@@ -500,6 +510,7 @@ private:
     mutable std::mutex mutex_;
     std::vector<Op> pending_;
     std::atomic<int> pendingCount_{0};
+    std::atomic<int> linkedWaits_{0};
     std::vector<wizengine::editor::JointDesc> joints_;
     std::vector<wizengine::editor::CableDesc> cables_;  // 同上（mutex_ の下）
     // 一覧の版（mutex_ の下。一覧を書き換える口 = set / add / remove の中だけで進める。

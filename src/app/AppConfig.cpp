@@ -11,6 +11,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "autogen/HttpClient.h"
 #include "core/Ascii.h"
 #include "core/SafeName.h"
 #include "core/SceneLimits.h"
@@ -269,6 +270,13 @@ bool parseAppConfig(const std::string& text, AppConfig& cfg,
     r.str("server.streamHost", sv.streamHost);
     r.integer("server.streamPort", sv.streamPort, 1, 65535);
     r.str("server.rtspUrl", sv.rtspUrl);
+
+    // ---- rocky ----
+    r.str("rocky.url", cfg.rocky.url);
+    if (!cfg.rocky.url.empty() && !net::parseUrl(cfg.rocky.url).valid) {
+        warnings.push_back("rocky.url: not an http(s) URL - Rocky link disabled");
+        cfg.rocky.url.clear();
+    }
 
     // ---- window ----
     r.boolean("window.fullscreen", cfg.window.fullscreen);

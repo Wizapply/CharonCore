@@ -2,6 +2,7 @@
 
 #include "core/Ascii.h"
 #include "core/Log.h"
+#include "core/TextHash.h"
 
 #include <httplib.h>
 
@@ -294,8 +295,55 @@ void HttpServer::registerRoutes(httplib::Server& srv,
             return;
         }
         res.set_header("Cache-Control", "no-store");
+        const std::string xml = provider();
+        // 中身の版。POST <prefix>/append の If-Match に渡す。
+        res.set_header("ETag", "\"" + wizengine::fnv1aHex(xml) + "\"");
         // text/xml にしておくとブラウザがそのまま整形して見せる。
-        res.set_content(provider(), "text/xml; charset=utf-8");
+        res.set_content(xml, "text/xml; charset=utf-8");
+    });
+
+    // Charon Rocky との接続（app/RockyLink）。
+    srv.Get(prefix + "/link", [this](const httplib::Request&, httplib::Response& res) {
+        std::function<std::string()> provider;
+        {
+            std::lock_guard<std::mutex> lock(offerMutex_);
+            provider = linkProvider_;
+        }
+        if (!provider) {
+            res.status = 503;
+            return;
+        }
+        res.set_header("Cache-Control", "no-store");
+        res.set_content(provider(), "application/json");
+    });
+    srv.Get(prefix + "/rocky", [this](const httplib::Request&, httplib::Response& res) {
+        std::function<std::string()> provider;
+        {
+            std::lock_guard<std::mutex> lock(offerMutex_);
+            provider = rockyProvider_;
+        }
+        if (!provider) {
+            res.status = 503;
+            return;
+        }
+        res.set_header("Cache-Control", "no-store");
+        res.set_content(provider(), "application/json");
+    });
+    srv.Post(prefix + "/append", [this](const httplib::Request& req, httplib::Response& res) {
+        AppendHandler handler;
+        {
+            std::lock_guard<std::mutex> lock(offerMutex_);
+            handler = appendHandler_;
+        }
+        if (!handler) {
+            res.status = 503;
+            return;
+        }
+        int status = 200;
+        const std::string reply = handler(req.get_header_value("If-Match"), req.body, status);
+        res.status = status;
+        res.set_header("Cache-Control", "no-store");
+        res.set_content(reply, "application/json");
     });
 
     // 制御器の記録（スコープ）。since より後の行だけ返す = ブラウザは差分を
@@ -551,6 +599,14 @@ void HttpServer::setViewerGoneHandler(std::function<void()> handler) {
 void HttpServer::setStatsProvider(std::function<std::string()> provider) {
     std::lock_guard<std::mutex> lock(offerMutex_);
     statsProvider_ = std::move(provider);
+}
+
+void HttpServer::setRockyLink(std::function<std::string()> link,
+                              std::function<std::string()> rocky, AppendHandler append) {
+    std::lock_guard<std::mutex> lock(offerMutex_);
+    linkProvider_ = std::move(link);
+    rockyProvider_ = std::move(rocky);
+    appendHandler_ = std::move(append);
 }
 
 void HttpServer::setSceneProvider(std::function<std::string()> provider) {
