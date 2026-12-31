@@ -340,7 +340,12 @@ void HttpServer::registerRoutes(httplib::Server& srv,
             return;
         }
         int status = 200;
-        const std::string reply = handler(req.get_header_value("If-Match"), req.body, status);
+        std::vector<std::string> replace;
+        for (std::size_t i = 0; i < req.get_param_value_count("replace"); ++i) {
+            replace.push_back(req.get_param_value("replace", i));
+        }
+        const std::string reply =
+            handler(req.get_header_value("If-Match"), replace, req.body, status);
         res.status = status;
         res.set_header("Cache-Control", "no-store");
         res.set_content(reply, "application/json");

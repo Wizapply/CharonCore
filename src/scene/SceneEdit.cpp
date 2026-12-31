@@ -428,6 +428,84 @@ void Scene::rebuildBody(std::size_t index) {
     obj.renderDirty = true;  // メッシュも作り直す（球↔箱が変わりうる）
 }
 
+std::string Scene::replacePlaceholders(const ed::SceneDocument& doc,
+                                       const std::vector<std::string>& names) {
+    if (doc.bodies.size() != 1) return "入れ替える部品は 1 個にしてください";
+    // 先に全部の箱を確かめる（途中まで入れ替わった状態を残さない）。
+    std::vector<std::size_t> targets;
+    for (const std::string& name : names) {
+        std::size_t found = boxes_.size();
+        int count = 0;
+        for (std::size_t i = 0; i < boxes_.size(); ++i) {
+            if (!boxes_[i].alive || boxes_[i].desc.name != name) continue;
+            found = i;
+            ++count;
+        }
+        if (count == 0) return "Core のシーンに「" + name + "」がありません";
+        if (count > 1) return "Core のシーンに「" + name + "」という名前の物が複数あります";
+        const ed::BodyDesc& d = boxes_[found].desc;
+        if (d.shape != ed::ShapeKind::Box || d.collision != ed::ShapeKind::Box || d.hasSoft ||
+            d.hasVehicle || !d.prefab.empty() || !d.nodebeam.empty()) {
+            return "「" + name + "」は普通の箱ではないので、入れ替えません";
+        }
+        targets.push_back(found);
+    }
+
+    ed::SceneDocument meshes;
+    meshes.meshes = doc.meshes;
+    appendDocument(meshes);  // メッシュの宣言だけを足す
+
+    const ed::BodyDesc& part = doc.bodies[0];
+    const auto joints = editor_.joints();
+    const auto cables = editor_.cables();
+    for (const std::size_t index : targets) {
+        const int idx = int(index);
+        // ジョイントとケーブルの端はワールド座標なので、つながった箱は中心を保つ。
+        const auto uses = [idx](const auto& link) {
+            return link.bodyA == idx || link.bodyB == idx;
+        };
+        const bool linked = std::any_of(joints.begin(), joints.end(), uses) ||
+                            std::any_of(cables.begin(), cables.end(), uses);
+        const ed::BodyDesc& box = boxes_[index].desc;
+        ed::BodyDesc next = box;
+        next.shape = part.shape;
+        next.mesh = part.mesh;
+        next.size = part.size;
+        next.mass = part.mass;
+        next.color = part.color;
+        next.material = part.material;
+        // 箱に合わせた質量の分布は使えない。形から出し直す。
+        next.inertia = part.inertia;
+        next.com = part.com;
+        // 固定した物は穴やくぼみまで当てる。動く物は凸包（三角形のままは重く不安定）。
+        next.collision = box.fixed && !box.kinematic ? ed::ShapeKind::Trimesh : part.collision;
+        if (!linked) {
+            // part.position は「箱の底の中心から見た部品の原点」。箱の向きに回して底を揃える。
+            const ChVector3d off = quatFromEuler(box.rotation)
+                                       .Rotate(ChVector3d(part.position.x,
+                                                          part.position.y - box.size.y * 0.5,
+                                                          part.position.z));
+            next.position = {box.position.x + off.x(), box.position.y + off.y(),
+                             box.position.z + off.z()};
+        }
+        next = ed::clampBody(next);
+        const int meshIndex = meshIndexFor(next.mesh);
+        {
+            std::lock_guard<std::mutex> lk(objectsMutex_);
+            GameObject& obj = boxes_[index];
+            obj.desc = next;
+            obj.meshIndex = meshIndex;
+            obj.colorDirty = true;
+            obj.physDirty = true;
+            if (solid_.index == idx) solid_ = {};  // 箱の断面で見ていた強度は使えない
+        }
+        rebuildBody(index);
+    }
+    syncBackend();
+    snapshot();
+    return "";
+}
+
 // ---- ライトの編集（PHYSICS スレッド）---------------------------------------
 
 std::size_t Scene::createLight(const ed::LightDesc& descIn) {
@@ -1894,6 +1972,16 @@ void Scene::applyEditorOp(const EditorState::Op& op) {
         } else if (r.revision != edit.baseRevision) {
             r.status = 412;
             r.error = "Core のシーンが変わっています。もう一度確かめてから配置してください";
+        } else if (!edit.replace.empty()) {
+            r.error = replacePlaceholders(edit.doc, edit.replace);
+            if (r.error.empty()) {
+                r.added = int(edit.replace.size());
+                r.revision = wizengine::fnv1aHex(documentXml());
+                editor_.setStatus("Rocky: 仮の箱 " + std::to_string(r.added) +
+                                  " 個を部品に入れ替えました");
+            } else {
+                r.status = 409;
+            }
         } else {
             r.added = int(edit.doc.bodies.size());
             const std::string caveat = appendDocument(edit.doc);

@@ -109,9 +109,11 @@ public:
     //   GET  "<prefix>/link"   … この Core の素性（JSON）
     //   GET  "<prefix>/rocky"  … 設定した Rocky が動いているか（JSON）
     //   POST "<prefix>/append" … 本文 = 足す物の XML。If-Match に /scene.xml の ETag。
-    //                            適用し終えてから結果（JSON）を返す
-    using AppendHandler = std::function<std::string(const std::string& ifMatch,
-                                                    const std::string& xml, int& status)>;
+    //                            適用し終えてから結果（JSON）を返す。
+    //                            ?replace=<名前>（繰り返せる）= その仮の箱と入れ替える
+    using AppendHandler = std::function<std::string(
+        const std::string& ifMatch, const std::vector<std::string>& replace,
+        const std::string& xml, int& status)>;
     void setRockyLink(std::function<std::string()> link, std::function<std::string()> rocky,
                       AppendHandler append);
 

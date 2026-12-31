@@ -1427,7 +1427,8 @@
   .aiRocky button[hidden] { display: none; }
   .aiRockyCard { margin-top: 6px; padding: 6px 8px; border: 1px solid #6b5a35; border-radius: 6px;
                  background: #2a261d; color: #e0c98f; font-size: 11px; white-space: normal; }
-  .aiMsg .aiRockyCard ul { color: #e0d5b8; margin-bottom: 6px; }
+  .aiRockyItem { display: flex; align-items: center; gap: 6px; margin-top: 5px; color: #e0d5b8; }
+  .aiRockyItem span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
   #aiPrompt {
     width: 100%; box-sizing: border-box; resize: vertical; min-height: 64px; max-height: 40vh;
     padding: 7px 9px; border: 1px solid #3a3d45; border-radius: 6px; outline: none;

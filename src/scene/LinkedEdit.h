@@ -3,6 +3,7 @@
 #include <atomic>
 #include <future>
 #include <string>
+#include <vector>
 
 #include "document/SceneDocument.h"
 
@@ -21,11 +22,13 @@ struct LinkedEdit {
         int status = 200;      // HTTP の状態コード
         std::string error;     // 断った理由（日本語。相手の画面に出る）
         std::string revision;  // 適用した後（断ったときは今）のシーンの版
-        int added = 0;         // 足したボディの数
+        int added = 0;         // 足した（入れ替えた）ボディの数
     };
 
     wizengine::editor::SceneDocument doc;  // 足す物（読み取り済み）
     std::string baseRevision;              // 相手が見ていた版。今と違えば断る
+    // 空 = 足すだけ。名前があれば、その仮の箱の形を doc の唯一のボディに入れ替える。
+    std::vector<std::string> replace;
     std::atomic<int> state{Waiting};
     std::promise<Result> done;
 

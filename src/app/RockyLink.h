@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 class Scene;
 
@@ -18,8 +19,9 @@ std::string rockyStatusJson(const std::string& url);
 
 // POST <prefix>/append: 本文 = 足す物だけのシーン文書（XML）、ifMatch = 見ていた
 // /scene.xml の ETag。物理スレッドが適用し終えるまで待ち、結果を返す（JSON）。
+// replace（?replace=<名前>、繰り返せる）があれば、足さずに、その名前の仮の箱の形を替える。
 std::string append(Scene& scene, bool editorPage, const std::string& ifMatch,
-                   const std::string& xml, int& status);
+                   const std::vector<std::string>& replace, const std::string& xml, int& status);
 
 }  // namespace rockylink
 }  // namespace wizengine

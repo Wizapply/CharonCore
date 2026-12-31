@@ -135,7 +135,9 @@
   `takeRockyParts` が宣言を消し、それを使う geom を**仮の箱**（高さ = height、幅 = size の 2 倍。
   body の名前・位置・質量はそのまま）に替える = 適用する文書に `rocky=` は残らない。申告は
   `GenOutcome::rockyParts` → 履歴の 1 件の `rocky`（「箱の名前: 説明」）に入り、ブラウザが会話の
-  カードと「⚙ Rocky を開く」で促す（`aiRockyCard`。入力欄の上にも常に 1 行 = `renderAiRocky`）。
+  カードの 1 件ごとの「⚙ Rocky で作る」で促す（`aiRockyCard`。入力欄の上にも常に 1 行 =
+  `renderAiRocky`）。ボタンは説明と箱の名前を Rocky へ渡し、Rocky の配置で箱と入れ替わる。箱が
+  シーンに無くなった物にはボタンを出さない（`aiRockyWant` が今の物の一覧と突き合わせる）。
   次の依頼では履歴として LLM にも渡る。見直しの往復には仮の箱の名前を渡し、箱に見えても
   直させない。LLM が `generate=` を書いたら検査で直させ、残れば同じく仮の箱にする。
   Rocky が置いた部品（`models/rocky_*.glb`）は、指示文のモデル一覧（最大 40 件）の先頭に載せる。

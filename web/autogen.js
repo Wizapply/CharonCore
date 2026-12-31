@@ -238,20 +238,37 @@
     if (el.textContent !== text) el.textContent = text;
     document.getElementById('aiRockyOpen').hidden = st.known && !st.url;
   }
-  // 会話の中のカード: 仮の箱で置いた物と、その形を Rocky で作る案内。lines は
-  // サーバーの「箱の名前: 説明」（LLM の文章なので textContent で入れる）。
-  function aiRockyCard(lines, withButton) {
+  // サーバーの 1 行「箱の名前, 箱の名前: 説明」→ { text: 説明, boxes: まだシーンにある箱 }。
+  function aiRockyWant(line) {
+    const at = line.indexOf(': ');
+    const names = at < 0 ? [] : line.slice(0, at).split(', ');
+    const plain = new Set(((sceneData && sceneData.objects) || [])
+      .filter((o) => o.shape === 'box' && !o.prefab && !o.vehicle && !o.soft).map((o) => o.name));
+    return { text: at < 0 ? line : line.slice(at + 2), boxes: names.filter((n) => plain.has(n)) };
+  }
+  // 会話の中のカード: 仮の箱で置いた物と、その形を Rocky で作る案内（LLM の文章なので
+  // textContent で入れる）。箱がもう無い物（入れ替えた・消した）には、ボタンを出さない。
+  function aiRockyCard(lines) {
     const d = document.createElement('div');
     d.className = 'aiRockyCard';
-    d.append('次の物は仮の箱で置きました。Charon Rocky で形を作り、Rocky の「📥 Core へ配置」で' +
-             'シーンに置いて、仮の箱を消してください。');
-    d.appendChild(aiChangesList(lines));
-    if (withButton) {
-      const b = document.createElement('button');
-      b.textContent = '⚙︎ Rocky を開く';
-      b.addEventListener('click', () => openRocky());
-      d.appendChild(b);
-    }
+    const wants = lines.map(aiRockyWant);
+    d.append(wants.some((w) => w.boxes.length)
+      ? '次の物は仮の箱で置きました。「⚙︎ Rocky で作る」で形を作り、Rocky の「📥 Core へ配置」で箱と入れ替えてください。'
+      : '次の物は仮の箱で置きました（箱はもうシーンにありません）。');
+    lines.forEach((line, i) => {
+      const r = document.createElement('div');
+      r.className = 'aiRockyItem';
+      const s = document.createElement('span');
+      s.textContent = line;
+      r.appendChild(s);
+      if (wants[i].boxes.length) {
+        const b = document.createElement('button');
+        b.textContent = '⚙︎ Rocky で作る';
+        b.addEventListener('click', () => openRocky(aiRockyWant(line)));
+        r.appendChild(b);
+      }
+      d.appendChild(r);
+    });
     return d;
   }
 
@@ -435,7 +452,9 @@
     // 載ったら（最後の項目が変わったら）送ったぶんの吹き出しは記録のほうに任せる。
     if (aiPending && !ai.busy && aiHistSig(list) !== aiPending.last) aiPending = null;
     const key = JSON.stringify([list, limit, aiPending, ai.busy, ai.stage,
-                                Math.round((ai.progress || 0) * 20), ai.seq, ai.message]);
+                                Math.round((ai.progress || 0) * 20), ai.seq, ai.message,
+                                // 仮の箱を入れ替えた・消したら、案内のボタンも変える。
+                                list.map((e) => (e.rocky || []).map((r) => aiRockyWant(r).boxes))]);
     if (key === aiChatKey) return;
     aiChatKey = key;
     document.getElementById('aiHistClear').disabled = list.length === 0;
@@ -478,7 +497,7 @@
       // 最後の 1 件はサーバーの一言（物体の数・失敗の理由）とログも付ける。
       if (isLast && !aiPending && !ai.busy && ai.message) b.append(aiMeta(ai.message));
       if (e.changes && e.changes.length) b.appendChild(aiChangesList(e.changes));
-      if (e.rocky && e.rocky.length) b.appendChild(aiRockyCard(e.rocky, isLast));
+      if (e.rocky && e.rocky.length) b.appendChild(aiRockyCard(e.rocky));
       if (isLast && !aiPending && !ai.busy && (ai.log || []).length) {
         b.appendChild(aiLogDetails(ai, openLog));
       }
