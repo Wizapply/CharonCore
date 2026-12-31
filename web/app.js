@@ -919,6 +919,9 @@
   let curIter = 0;
   function bumpIter(delta) {
     const next = Math.max(10, Math.min(2000, curIter + delta));
+    // 次の /stats（0.5 秒ごと）を待たずに進める。続けて押したぶんが全部効く。
+    curIter = next;
+    document.getElementById('iterVal').textContent = next;
     send('solver', { iterations: next });
   }
 

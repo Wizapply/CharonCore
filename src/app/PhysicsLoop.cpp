@@ -123,6 +123,48 @@ void runPhysicsLoop(const PhysicsLoopContext& ctx) {
         // のはこのスレッドだけ、という約束はここで守られる。
         if (!guarded("edit / mode switch", [&] { scene.applyPendingEdits(); })) continue;
 
+        // 調整値の反映と表示用の写しは、エディタの折り返しより前で行う（どちらのモードでも）。
+        // 以前はシミュレート中だけだったので、エディタで値を変えても画面の数字が変わらず、
+        // 変えてから別のシーンを読むと、残っていた保留の値がそのシーンの値を上書きした。
+        // 当てる値はシーン設定（SimSettings）から読む = 保留は「変わった」の合図だけ
+        // （edit.sim と読込は applySimSettings も当てる）。
+        if (tuning.pendingIterations.exchange(0) > 0) {
+            physics.setSolverIterations(scene.solverIterations());
+        }
+        if (tuning.pendingRecovery.exchange(0.0) > 0.0) {
+            // How fast existing overlap is pushed out (m/s).
+            physics.setContactRecoverySpeed(scene.contactRecovery());
+        }
+        if (tuning.pendingEnvelope.exchange(0.0) > 0.0) {
+            // Speculative contacts: a bigger envelope starts resolving the
+            // contact before the shapes actually overlap.
+            scene.applyCollisionEnvelope();
+            if (scene.mode() == wizengine::editor::AppMode::Simulate) {
+                scene.editor().setStatus("envelope を変更しました（今ある物にはリセットか"
+                                         "次のシミュレート開始から効きます）");
+            }
+        }
+        // レートとサブステップはシーン設定（SimSettings）が正: System タブ
+        // （PhysicsControlComponent）も Physics タブ（edit.sim）も同じ値を
+        // ミラーしているし、シーンの読込（<option rate substeps>）はそこに
+        // しか書かない。以前は起動時に 1 回だけ tuning へ写していたので、
+        // rate="120" のシーンを読んでも 30 Hz のまま回っていた（ケーブルの
+        // ような硬い系が暴れる原因）。tuning にも写して /stats の目標値を揃える。
+        // windows.h の max マクロと衝突するので std::max は使わない。
+        int substeps = scene.substeps();
+        if (substeps < 1) substeps = 1;
+        int hz = scene.physicsHz();
+        if (hz < 1) hz = 1;
+        tuning.substeps.store(substeps);
+        tuning.physicsHz.store(hz);
+        const double stepDt = 1.0 / hz;  // physics timestep, not the frame time
+        const double subDt = stepDt / substeps;
+        stats.substeps.store(substeps);
+        // 残りの 3 つも読込（applySimSettings）で変わるので毎パス写す。
+        stats.iterations.store(scene.solverIterations());
+        tuning.envelope.store(scene.collisionEnvelope());
+        tuning.recovery.store(scene.contactRecovery());
+
         if (scene.mode() == wizengine::editor::AppMode::Editor) {
             tuning.stepRequests.store(0);  // 1 ステップ実行はシミュレート中だけ
             // エディタモード: 物理は進めない。掴んだ物の置き直しと姿勢の
@@ -166,41 +208,6 @@ void runPhysicsLoop(const PhysicsLoopContext& ctx) {
             accumulator += elapsed * timeScale;
             scaledWall += elapsed * timeScale;
         }
-
-        if (const int iters = tuning.pendingIterations.exchange(0);
-            iters > 0) {
-            physics.setSolverIterations(iters);
-            stats.iterations.store(iters);
-        }
-        if (const double rec = tuning.pendingRecovery.exchange(0.0);
-            rec > 0.0) {
-            // How fast existing overlap is pushed out (m/s).
-            physics.setContactRecoverySpeed(rec);
-            tuning.recovery.store(rec);
-        }
-        if (const double env = tuning.pendingEnvelope.exchange(0.0);
-            env > 0.0) {
-            // Speculative contacts: a bigger envelope starts resolving the
-            // contact before the shapes actually overlap.
-            physics.setCollisionTolerances(env, env);
-            tuning.envelope.store(env);
-        }
-        // レートとサブステップはシーン設定（SimSettings）が正: System タブ
-        // （PhysicsControlComponent）も Physics タブ（edit.sim）も同じ値を
-        // ミラーしているし、シーンの読込（<option rate substeps>）はそこに
-        // しか書かない。以前は起動時に 1 回だけ tuning へ写していたので、
-        // rate="120" のシーンを読んでも 30 Hz のまま回っていた（ケーブルの
-        // ような硬い系が暴れる原因）。tuning にも写して /stats の目標値を揃える。
-        // windows.h の max マクロと衝突するので std::max は使わない。
-        int substeps = scene.substeps();
-        if (substeps < 1) substeps = 1;
-        int hz = scene.physicsHz();
-        if (hz < 1) hz = 1;
-        tuning.substeps.store(substeps);
-        tuning.physicsHz.store(hz);
-        const double stepDt = 1.0 / hz;  // physics timestep, not the frame time
-        const double subDt = stepDt / substeps;
-        stats.substeps.store(substeps);
 
         // Reset の頼みは 2 つの口: ブラウザ / 窓の reset コマンド（tuning）と、制御器の
         // scene:reset（Scene::requestReset）。両方を下ろす（| は短絡しない）。

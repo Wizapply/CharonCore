@@ -888,6 +888,9 @@ void Scene::loadDocument(const ed::SceneDocument& doc, bool keepSameTerrain) {
     for (std::size_t i = 0; i < boxes_.size(); ++i) destroyObject(i);
     for (auto& c : controllers_) c->setSelected(BoxController::kNone);
     editor_.clearSel();
+    // シミュレート設定は、すぐ下の系の作り直しより先に入れる: 接触エンベロープは形を作る
+    // ときの値が残るので、後から入れると地面だけ前のシーンの値のままになる。
+    if (doc.hasSim) editor_.setSim(ed::clampSim(doc.sim));
     // 消えた席を一覧と物理の名簿から外す（番号はここで 0 から振り直しになる）。
     compactObjects();
 
@@ -952,10 +955,7 @@ void Scene::loadDocument(const ed::SceneDocument& doc, bool keepSameTerrain) {
         resetCamerasToDefaults();
     }
 
-    if (doc.hasSim) {
-        editor_.setSim(ed::clampSim(doc.sim));
-        applySimSettings();
-    }
+    if (doc.hasSim) applySimSettings();  // 値は上（compactObjects の前）で入れた
 
     const std::size_t base = boxes_.size();  // 追加ぶんの先頭番号
     {

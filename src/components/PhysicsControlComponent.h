@@ -102,28 +102,28 @@ public:
         } else if (cmd == "solver") {
             const int iters = msg.value("iterations", 0);
             if (iters > 0 && iters <= 2000) {
-                tuning_.pendingIterations.store(iters);
                 mirror([iters](wizengine::editor::SimSettings& s) {
                     s.iterations = iters;
                 });
+                tuning_.pendingIterations.store(iters);  // 値を書いた後に合図
                 LOGI("physics", "solver iterations -> %d", iters);
             }
         } else if (cmd == "envelope") {
             const double env = msg.value("m", 0.0);
             if (env > 0.0 && env <= 0.2) {
-                tuning_.pendingEnvelope.store(env);
                 mirror([env](wizengine::editor::SimSettings& s) {
                     s.envelope = env;
                 });
+                tuning_.pendingEnvelope.store(env);
                 LOGI("physics", "collision envelope -> %.4f m", env);
             }
         } else if (cmd == "recovery") {
             const double rec = msg.value("v", 0.0);
             if (rec > 0.0 && rec <= 10.0) {
-                tuning_.pendingRecovery.store(rec);
                 mirror([rec](wizengine::editor::SimSettings& s) {
                     s.recovery = rec;
                 });
+                tuning_.pendingRecovery.store(rec);
                 LOGI("physics", "contact recovery speed -> %.2f m/s", rec);
             }
         } else if (cmd == "rate") {

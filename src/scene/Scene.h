@@ -787,6 +787,11 @@ public:
     // Physics updates per second - independent of the render frame rate.
     int physicsHz() const;
     double collisionEnvelope() const;
+    // PHYSICS スレッド: シーン設定のエンベロープを PhysicsWorld へ渡す（applySimSettings と、
+    // ブラウザで変えたときの物理ループから）。Chrono は形を作るときの値を物ごとに覚えるので、
+    // 前と違う値なら「今ある物は古い」と印を付け、次のシミュレート開始か Reset で系ごと
+    // 作り直す（走っている途中では形を差し替えない）。
+    void applyCollisionEnvelope();
     double contactRecovery() const;
     // Stop stepping and rendering while no browser is watching (web mode only).
     bool idleWhenUnwatched() const;
@@ -946,6 +951,8 @@ private:
     // 許容差・接触設定・転がり摩擦（SceneConfig の定数）を PhysicsWorld へ。
     // build と rebuildPhysicsWorld から。
     void configurePhysicsDefaults();
+    double envelopeApplied_ = 0.0;  // 最後に PhysicsWorld へ渡したエンベロープ (m)
+    bool envelopeStale_ = false;    // 前のエンベロープで作った物が残っている
     // 文書のケーブルを Chrono の FEA に作り直す / 捨てる（ジョイントと同じ
     // タイミング: シミュレート開始と停止）。
     void buildCables();

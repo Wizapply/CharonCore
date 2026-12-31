@@ -13,8 +13,10 @@
 //     ので、ここへ直接書いても次のパスで上書きされる（変えるなら SimSettings）。
 //   - 保留の値（pendingIterations, pendingEnvelope, pendingRecovery）:
 //     当てるには Chrono を呼ぶ必要があり、それは物理スレッドでステップの間に
-//     行う - ループが exchange() で取り出す。0 は「当てるものが無い」。
-//     envelope/recovery は最後に当てた値も持ち、計測の表示に出せるようにする。
+//     行う - ループが exchange() で取り出す（エディタ中も）。0 は「当てるものが
+//     無い」。当てる値はシーン設定から読み直すので、書く側は SimSettings を先に
+//     書いてからここに合図を立てる。envelope / recovery はシーン設定の写しも持つ
+//     （計測の表示用）。
 struct PhysicsTuning {
     std::atomic<bool> reset{false};       // 1 回だけ: 置いた姿勢（設計値）へ戻す
     std::atomic<bool> paused{false};
@@ -33,7 +35,7 @@ struct PhysicsTuning {
     std::atomic<int> physicsHz{60};
     std::atomic<int> pendingIterations{0};   // 0 = 当てるものが無い
     std::atomic<double> pendingEnvelope{0.0};
-    std::atomic<double> envelope{0.0};       // 最後に当てた値（表示用）
+    std::atomic<double> envelope{0.0};       // シーン設定の写し（表示用）
     std::atomic<double> pendingRecovery{0.0};
-    std::atomic<double> recovery{0.0};       // 最後に当てた値（表示用）
+    std::atomic<double> recovery{0.0};       // シーン設定の写し（表示用）
 };

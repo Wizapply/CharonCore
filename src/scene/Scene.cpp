@@ -714,6 +714,7 @@ void Scene::build() {
     // Must precede body creation.
     configurePhysicsDefaults();
     applySimSettings();  // 重力・摩擦・減衰・スリープ・反復回数
+    envelopeStale_ = false;  // まだ何も作っていない
     // Ground: 物理の床はここで作る（物理は最初のステップから要る）。見える
     // 地面と環境光は desc + dirty で持ち、最初の applyToRenderer（RENDER
     // スレッド）が作る - シーン読込による実行時の差し替えと同じ経路に揃える。
@@ -966,6 +967,11 @@ void Scene::reset() {
     // 流体粒子も最初の並びへ（設計が変わっていれば系ごと作り直す = 下の置き直し・
     // wakeAll・snapshot もそこで済んでいる）。
     if (resetFluid()) return;
+    // エンベロープを変えていたら、形を新しい値で作り直す（同じく、下の置き直しまで済む）。
+    if (envelopeStale_) {
+        rebuildPhysicsWorld(physics_.backend(), physics_.contactMethod());
+        return;
+    }
     // シミュレート中はジョイントとケーブルも開始と同じく張り直す: 置き直しただけでは、
     // イベントが書き換えたモータの目標値・切れたジョイント・速度モータが積分している
     // 角度が前の走行のまま残り、置き直した姿勢と食い違って暴れた（Chrono の Core で
@@ -1064,9 +1070,19 @@ void Scene::applySimSettings() {
     // ソルバを替えると反復回数の器も替わるので、その後に入れる。
     physics_.setSolverIterations(s.iterations);
     physics_.setContactRecoverySpeed(s.recovery);
+    applyCollisionEnvelope();
     physics_.setMaterialCombine(s.combine == "average" ? CombineMode::Average
                                 : s.combine == "max"   ? CombineMode::Max
                                                        : CombineMode::Min);
+}
+
+void Scene::applyCollisionEnvelope() {
+    const double env = editor_.sim().envelope;
+    if (env != envelopeApplied_) {
+        envelopeApplied_ = env;
+        envelopeStale_ = true;
+    }
+    physics_.setCollisionTolerances(env, env);
 }
 
 void Scene::setGravityOverride(const double v[4]) {
@@ -1192,11 +1208,13 @@ void Scene::beginSimulationRun() {
     //  * 捨てたボディが Multicore の系に残っている（外せないので退避しただけ。
     //    イベントでシーンを切り替える・やり直すたびに前のシーンのぶんが溜まり、衝突系と
     //    ソルバが毎ステップ見続けて重くなる）
+    //  * エンベロープを変えた後（形が古い値で作られている。applyCollisionEnvelope）
     // エディタから始めるときは作り直しがジョイントを張らない。シミュレート中のまま
     // 始め直すとき（イベントのシーンの切り替え・Reset で戻すとき）は、作り直しが
     // ジョイント・ケーブル・流体粒子まで作る（下の build* が張り直す / 粒子は二重に
     // 足さない）。
-    if (!rebuilt && (physics_.hasFluid() || physics_.retiredBodiesInSystem() > 0)) {
+    if (!rebuilt &&
+        (physics_.hasFluid() || physics_.retiredBodiesInSystem() > 0 || envelopeStale_)) {
         rebuildPhysicsWorld(physics_.backend(), physics_.contactMethod());
     }
     // エディタ中に形や大きさを変えたぶんを、ここでまとめて実体に反映する。
@@ -1792,6 +1810,7 @@ void Scene::rebuildPhysicsWorld(PhysicsBackend backend, ContactMethod contact,
     physics_.recreate(backend, contact);
     configurePhysicsDefaults();
     applySimSettings();
+    envelopeStale_ = false;  // この先で作る物は全部いまのエンベロープ
     groundPhysId_ = GameObject::kInvalidId;
     rebuildGroundBody();
     // テレインも地面と同じく組み直す（古い系の番号は捨てる。高さ格子は
