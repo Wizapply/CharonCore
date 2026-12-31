@@ -136,10 +136,39 @@ SteamOS 上で動く Linux ARM64 の実行ファイル `CharonXrViewer` を作�
 
 ### ビルド
 
+#### Windows から（クロスビルド）
+
+WSL も Linux も要らない。リポジトリのルートの PowerShell で実行する。
+
+```powershell
+git submodule update --init --recursive
+.\xrviewer\build-steam-frame.ps1 -Download   # 2 回目からは -Download なしでよい
+```
+
+必要なものは Android SDK の NDK 30.0.16248370 と CMake 3.22.1（Ninja）、Python 3、
+`third_parties/filament-v1.81.2-windows`（`matc.exe`）。`-Download` は Filament の公式 ARM64 版が
+無いときに取ってくる（約 74 MB）。順に次を行い、`build-steam-frame/` に出す。
+
+- `steam_frame_files.py` が Debian 11（Sniper と同じ glibc 2.31）と LLVM 19 の libc++ の `.deb` を
+  取り、SHA-256 を確かめて `sysroot/` に組む。版とハッシュはこのファイルの `PACKAGES`。
+  Debian の物は配布元から消えても snapshot.debian.org から取る（LLVM の物に予備は無い）。
+- NDK の Clang と `steam-frame-toolchain.cmake` で Chrono とビューアをビルドする。
+- `package/`（転送するフォルダ）と、実行権限を付けた同じ中身の `steam-frame.tar.gz` を作る。
+  Windows のフォルダは実行権限を持てないので、`package/` から移して起動できないときは
+  実機で `chmod +x CharonXrViewer` するか `tar.gz` を使う。
+
+GStreamer は入れていないので**音は出ない**。実行ファイルは Windows では動かせず、スクリプトが
+確かめるのは ARM64 用にリンクできたことと同梱物まで。
+
+**確認**（2026-12-31、Chrono 10.0.0）: 何も無い状態から 205 秒、変更なしの 2 回目は 21 秒で完了。
+必要な共有ライブラリと glibc の版（2.30 以上）は 12/29 の配布物と同じ。**実機での起動は未**。
+
+#### Linux ARM64 で
+
 ビルド用の **Linux ARM64 環境**で、リポジトリのルートから実行する。
 実機と互換性のある glibc とシステムライブラリを使うこと。対象は
 [Steam Linux Runtime 3.0 ARM64 (Sniper)](https://partner.steamgames.com/doc/steamhardware/steamframe/loadgames)。
-Windows や Linux x86_64 で直接スクリプトを実行すると、別の CPU 用の成果物を作らずに終了する。
+`build-steam-frame.sh` を Windows や Linux x86_64 で実行すると、別の CPU 用の成果物を作らずに終了する。
 
 必要なものは Bash、Git、CMake 3.22.1 以上、Ninja、Python 3、binutils、Clang と libc++ /
 libc++abi（静的ライブラリを含む、17 以上）、X11 / XCB の開発用ヘッダー。
@@ -189,7 +218,8 @@ GStreamer を使うときは `PKG_CONFIG_LIBDIR` もターゲット用に設定�
 
 ### 転送と確認
 
-1. 最後に `Local Folder:` と表示された `build-steam-frame/package.XXXXXXXX/`（直接構成なら `dist/steam-frame/`）を使う。
+1. 最後に `Local Folder:` と表示されたフォルダ（Windows では `build-steam-frame/package/`、Linux では
+   `build-steam-frame/package.XXXXXXXX/`、直接構成なら `dist/steam-frame/`）を使う。
    ELF64 AArch64 の実行ファイル、その隣の `assets/`（シーン・モデル・`.filamat` 等）と
    `THIRD_PARTY_NOTICES.md` が入る。`assets/confidential/`、`generated/`、`earthquake.xml`、
    マテリアルのソースは除く。ほかのローカル素材も入るので、転送前に中身を確認する。
