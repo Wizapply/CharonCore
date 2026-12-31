@@ -6,8 +6,8 @@
 | 向き | 入口 | 中身 |
 |---|---|---|
 | Core → Rocky | 映像ヘッダーの「⚙ Rocky」 | Rocky の画面を開く。Rocky の部品（メッシュ名 `rocky_<設計>_v<版>_<中身の印>`）を選んでいれば、その設計の版を開く |
-| Core → Rocky | AI アシスタントの「⚙ Rocky を開く」 | Core の AI は 3D モデルや部品を作らない。要る物は仮の箱で置き、Rocky で作るよう案内する（[ai-autogen.md](ai-autogen.md) の「モデルは Charon Rocky で作る」） |
-| Rocky → Core | 下の口 | 部品のモデルとシーンを置き、開いているシーンへ足す |
+| Core → Rocky | AI アシスタントの「⚙ Rocky で作る」（仮の箱 1 件ごと） | Core の AI は 3D モデルや部品を作らない。要る物は仮の箱で置き（[ai-autogen.md](ai-autogen.md) の「モデルは Charon Rocky で作る」）、作ってほしい物の説明と箱の名前を `<rocky.url>/#request=<説明>&box=<名前>&box=<名前>` で渡す |
+| Rocky → Core | 下の口 | 部品のモデルとシーンを置き、開いているシーンへ足す。または仮の箱と入れ替える |
 
 設定は config.json の `rocky.url`（空 = ボタンを出さない）。Core は動いているかを見に行くだけで、起動はしない。
 ボタンの緑の点は 15 秒ごとに確かめた結果。
@@ -16,10 +16,10 @@
 
 | 口 | 中身 |
 |---|---|
-| `GET <prefix>/link` | `app`（"CharonCore"）・`api`（口の版）・`version`・`sceneVersion`・`scene`・`mode`・`editorPage`（エディタカメラか）・`assetEdit`（プレハブ / 構造の編集中か） |
+| `GET <prefix>/link` | `app`（"CharonCore"）・`api`（口の版）・`version`・`sceneVersion`・`scene`・`mode`・`editorPage`（エディタカメラか）・`assetEdit`（プレハブ / 構造の編集中か）・`replace`（true = `append` の `replace` が使える） |
 | `GET <prefix>/rocky` | `rocky.url` の先が Rocky を名乗るか（`url`・`online`・`version`）。HTTP のスレッドが 1 回つなぎ、1 秒ほどで諦める |
 | `GET <prefix>/scene.xml` | 今までどおり。**`ETag` = 中身の版**（`core/TextHash.h` の FNV-1a） |
-| `POST <prefix>/append` | 本文 = 足す物だけのシーン文書。`If-Match` = 見ていた `/scene.xml` の ETag。**適用し終えてから**答える |
+| `POST <prefix>/append` | 本文 = 足す物だけのシーン文書。`If-Match` = 見ていた `/scene.xml` の ETag。**適用し終えてから**答える。`?replace=<名前>`（繰り返せる）を付けると、足さずにその仮の箱と入れ替える |
 | `POST <prefix>/upload` | 今までどおり（[assets-panel.md](assets-panel.md)） |
 
 `append` は AI の「追加」と同じ `appendDocument` で、設定・ライト・カメラ・地面は足さない。
@@ -29,12 +29,23 @@
 |---|---|
 | 400 / 413 | XML が読めない・足す物が無い / 1 MB を超える |
 | 403 | エディタカメラの口ではない、エディタの無い起動 |
-| 409 | シミュレート中、プレハブ・構造の編集中 |
+| 409 | シミュレート中、プレハブ・構造の編集中。`replace` の名前の物が無い・複数ある・普通の箱ではない |
 | 412 | 版が違う（読んでから誰かが編集した） |
 | 428 | `If-Match` が無い |
 | 503 | 10 秒待っても順番が来なかった（後から入ることもない） |
 
 500 だけは、適用の途中で例外が出たもので、一部が入っていることがある。
+
+## 仮の箱との入れ替え（`Scene::replacePlaceholders`）
+
+本文のボディはモデルの部品 1 個だけ。`pos` は**箱の底の中心から見た部品の原点**（向きは箱に従う）。
+
+- 替えるのは形・大きさ・質量・色と材質・慣性と重心。**名前・向き・固定・初速・レイヤ・イベント・
+  ジョイントは箱のまま**で、番号も変わらない。
+- 置く場所は底を揃える。ジョイントかケーブルがつながった箱だけは、端がワールド座標なので中心を保つ。
+- 固定した箱は三角形のままの当たり（穴にも当たる）、動く箱は本文の当たり（凸包）になる。
+- 全部の箱を確かめてから替える。1 つでも駄目なら 409 で、何も変わらない。
+- `replace` を知らない版の Core は黙って部品を足すので、Rocky は `/link` の `replace` を見てから送る。
 
 ## 作りの要点
 

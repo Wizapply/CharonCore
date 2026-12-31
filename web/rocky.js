@@ -2,7 +2,8 @@
 // 映像ヘッダーの「⚙ Rocky」。相手が動いているかは Core のサーバーが確かめる
 // （GET rocky。ブラウザから直接つなぐと、よそのサーバーの許可の設定が要るため）。
 // Rocky の部品を選んでいれば、その設計を開く。AI アシスタント（autogen.js）も、モデルが
-// 要るときの案内にここの openRocky と rockyState を使う。
+// 要るときの案内にここの openRocky と rockyState を使う。仮の箱から開くときは、作ってほしい物の
+// 説明と箱の名前を渡す（Rocky が寸法を読み取り、できた部品を箱と入れ替える）。
 (function () {
   const btn = document.getElementById('vhRocky');
   let state = { url: '', online: false };
@@ -34,7 +35,8 @@
   // {url, online, version, known}。known が false の間は、まだ確かめていない。
   window.rockyState = () => Object.assign({ known: known }, state);
 
-  window.openRocky = async function () {
+  // want = { text: 作ってほしい物の説明, boxes: 仮の箱の名前の配列 }。無ければ画面を開くだけ。
+  window.openRocky = async function (want) {
     if (!state.online) await refresh();
     if (!state.url) {
       uiAlert('Charon Rocky の接続先が設定されていません。\n' +
@@ -52,7 +54,12 @@
       uiAlert('Rocky は Core と同じ PC のブラウザからだけ開けます（' + state.url + '）。');
       return;
     }
-    window.open(state.url.replace(/\/+$/, '') + '/' + selectedDesign(), 'charonRocky');
+    let hash = selectedDesign();
+    if (want) {
+      const q = new URLSearchParams([['request', want.text]].concat(want.boxes.map((b) => ['box', b])));
+      hash = '#' + q.toString();
+    }
+    window.open(state.url.replace(/\/+$/, '') + '/' + hash, 'charonRocky');
   };
 
   refresh();

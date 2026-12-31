@@ -1,5 +1,6 @@
 #include "app/RockyLink.h"
 
+#include <algorithm>
 #include <chrono>
 #include <exception>
 #include <memory>
@@ -24,6 +25,8 @@ namespace {
 constexpr int kApiVersion = 1;
 // 適用を待つ長さ。始まってしまえば最後まで待つので、これは「順番待ち」の上限。
 constexpr std::chrono::seconds kQueueWait{10};
+// 1 回に入れ替えられる仮の箱の数。
+constexpr std::size_t kMaxReplace = 64;
 
 // 待っている間だけ、視聴者がいなくてもエンジンを動かす。
 struct WaitScope {
@@ -63,6 +66,8 @@ std::string linkJson(Scene& scene, bool editorPage) {
     j["mode"] = editor::modeName(scene.mode());
     j["editorPage"] = editorPage && scene.editorEnabled();
     j["assetEdit"] = ed.prefabEditObject() >= 0 || ed.nodeBeamEditObject() >= 0;
+    // append の replace が使えるか（無い版の Core は replace を読まずに足してしまう）。
+    j["replace"] = true;
     return jsonDumpLenient(j);
 }
 
@@ -88,7 +93,7 @@ std::string rockyStatusJson(const std::string& url) {
 }
 
 std::string append(Scene& scene, bool editorPage, const std::string& ifMatch,
-                   const std::string& xml, int& status) {
+                   const std::vector<std::string>& replace, const std::string& xml, int& status) {
     if (!scene.editorEnabled() || !editorPage) {
         return failure(403, "配置はエディタカメラのページの口からだけできます", status);
     }
@@ -108,6 +113,18 @@ std::string append(Scene& scene, bool editorPage, const std::string& ifMatch,
         return failure(400, "XML が読めません: " + error, status);
     }
     if (edit->doc.bodies.empty()) return failure(400, "足す物がありません", status);
+    if (!replace.empty()) {
+        if (replace.size() > kMaxReplace) return failure(400, "入れ替える箱が多すぎます", status);
+        if (edit->doc.bodies.size() != 1 || edit->doc.bodies[0].shape != editor::ShapeKind::Model) {
+            return failure(400, "箱と入れ替えられるのは、モデルの部品 1 個だけです", status);
+        }
+        for (const auto& name : replace) {
+            if (name.empty()) return failure(400, "入れ替える箱の名前が空です", status);
+            if (std::find(edit->replace.begin(), edit->replace.end(), name) == edit->replace.end()) {
+                edit->replace.push_back(name);
+            }
+        }
+    }
     for (const auto& w : warnings) LOGW("rocky", "append: %s", w.c_str());
     edit->baseRevision = base;
     auto future = edit->done.get_future();

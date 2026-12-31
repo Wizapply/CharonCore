@@ -1029,10 +1029,11 @@ int run(int argc, char** argv) {
                     return wizengine::rockylink::linkJson(scene, camIndex == scene.editorCamera());
                 },
                 [url = cfg.rocky.url] { return wizengine::rockylink::rockyStatusJson(url); },
-                [&scene, camIndex](const std::string& ifMatch, const std::string& xml,
-                                   int& status) {
+                [&scene, camIndex](const std::string& ifMatch,
+                                   const std::vector<std::string>& replace,
+                                   const std::string& xml, int& status) {
                     return wizengine::rockylink::append(scene, camIndex == scene.editorCamera(),
-                                                        ifMatch, xml, status);
+                                                        ifMatch, replace, xml, status);
                 });
             ep->http->setAssetPreviewProvider([&scene, camIndex](const std::string& path, std::string& reply) {
                 namespace ed = wizengine::editor;

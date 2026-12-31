@@ -983,6 +983,11 @@ private:
     // 戻り値 = 取込の注意（ステータスの末尾に足す日本語。読めない共用 UI の件数など。
     // 無ければ空）。
     std::string appendDocument(const wizengine::editor::SceneDocument& doc);
+    // names の仮の箱（AI が置いた普通の箱）の形を doc の唯一のボディに入れ替える。名前・
+    // 向き・固定・ジョイントなどは箱のまま。どれか 1 つでも入れ替えられなければ何も
+    // 変えず、理由（日本語）を返す。空 = できた。
+    std::string replacePlaceholders(const wizengine::editor::SceneDocument& doc,
+                                    const std::vector<std::string>& names);
 
     // ---- イベントグラフの実行（PHYSICS スレッド）--------------------------
     // シミュレートの 1 サブステップごとに、**付いているイベントアセット**の
