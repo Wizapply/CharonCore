@@ -21,7 +21,7 @@
 // **AI はモードで 2 つに分かれる**:
 //
 //   エディタの AI（SceneGenerator）… シーンを作る・直す。エディタモード × エディタカメラ
-//       ai.generate {prompt, mode: "new"|"edit"|"append", meshes: bool}
+//       ai.generate {prompt, mode: "new"|"edit"|"append"}
 //   シミュレートの AI（SceneOperator）… 走っているシミュレーションを操作する（制御盤の
 //       パラメータ・運転・メッセージ・UI のボタン・一時停止など）。シーンは書き換えない。
 //       シミュレート中・どのカメラのページからでも

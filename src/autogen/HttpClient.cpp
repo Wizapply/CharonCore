@@ -6,8 +6,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <filesystem>
-#include <fstream>
 #include <memory>
 
 #include <httplib.h>
@@ -212,82 +210,6 @@ HttpResponse request(const std::string& method, const std::string& url,
     }
     out.status = res->status;
     out.body = std::move(received);
-    return out;
-}
-
-HttpResponse download(const std::string& url, const std::string& path,
-                      std::size_t maxBytes, const HttpOptions& opt,
-                      const std::atomic<bool>* cancel) {
-    HttpResponse out;
-    const Url u = parseUrl(url);
-    out.error = unusable(u, url);
-    if (!out.error.empty()) return out;
-
-    namespace fs = std::filesystem;
-    std::error_code ec;
-    fs::create_directories(fs::path(path).parent_path(), ec);
-    const std::string tmp = path + ".part";
-    std::ofstream file(tmp, std::ios::binary | std::ios::trunc);
-    if (!file) {
-        out.error = "cannot write '" + tmp + "'";
-        return out;
-    }
-
-    auto cli = makeClient(u, opt);
-    std::size_t received = 0;
-    bool tooLarge = false;
-    int status = 0;
-    httplib::Result res = cli->Get(
-        u.path, httplib::Headers{},
-        [&](const httplib::Response& r) {
-            status = r.status;
-            // リダイレクトの途中（3xx）は httplib が辿る。最後の応答が
-            // 2xx でなければ中身を受けない（エラーページを .glb にしない）。
-            return r.status >= 200 && r.status < 300;
-        },
-        [&](const char* data, std::size_t len) {
-            if (cancel && cancel->load()) return false;
-            received += len;
-            if (received > maxBytes) {
-                tooLarge = true;
-                return false;
-            }
-            file.write(data, std::streamsize(len));
-            return bool(file);
-        });
-    file.close();
-
-    auto fail = [&](std::string why) {
-        fs::remove(tmp, ec);
-        out.error = std::move(why);
-        return out;
-    };
-    if (cancel && cancel->load()) return fail("download cancelled");
-    if (tooLarge) {
-        return fail("download exceeds " + std::to_string(maxBytes / (1024 * 1024)) +
-                    " MB");
-    }
-    if (!res) {
-        if (status != 0 && (status < 200 || status >= 300)) {
-            out.status = status;
-            return fail("download from " + u.host + " returned HTTP " +
-                        std::to_string(status));
-        }
-        return fail("download from " + u.host + " failed: " +
-                    httplib::to_string(res.error()));
-    }
-    out.status = res->status;
-    if (out.status < 200 || out.status >= 300) {
-        return fail("download returned HTTP " + std::to_string(out.status));
-    }
-    if (received == 0) return fail("download returned an empty body");
-    fs::rename(tmp, path, ec);
-    if (ec) {
-        // Windows は既存ファイルへの rename が失敗する版があるので消してから。
-        fs::remove(path, ec);
-        fs::rename(tmp, path, ec);
-        if (ec) return fail("cannot move download to '" + path + "': " + ec.message());
-    }
     return out;
 }
 

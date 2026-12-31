@@ -1326,7 +1326,7 @@
     height: 100vh; overflow: hidden;
   }
   #aiSidebar[hidden], #aiResize[hidden] { display: none; }
-  /* シミュレートの AI（操作）には、生成のしかた・3D 生成・名指しの欄は無い。 */
+  /* シミュレートの AI（操作）には、生成のしかた・Rocky への案内・名指しの欄は無い。 */
   #aiSidebar.sim .aiModes, #aiSidebar.sim .aiOpts, #aiSidebar.sim #aiMentions { display: none; }
   #aiSidebar.sim .aiTitle { color: #9fe0b0; }
   .ndRow .ndMini { flex: 0 0 auto; margin: 0; padding: 1px 7px; font-size: 11px;
@@ -1416,6 +1416,18 @@
   .aiOpts { display: flex; flex-direction: column; gap: 3px; color: #b4bac4; font-size: 11px; }
   .aiOpts label { display: flex; align-items: center; gap: 5px; }
   .aiOpts label[hidden] { display: none; }
+  /* Charon Rocky への促し（入力欄の上の 1 行と、会話の中のカード）。 */
+  .aiRocky { display: flex; align-items: center; gap: 6px; }
+  .aiRocky span { flex: 1 1 auto; min-width: 0; }
+  .aiRocky button, .aiRockyCard button {
+    flex: 0 0 auto; margin: 0; padding: 2px 8px; font-size: 11px; cursor: pointer;
+    background: #24262c; color: #dfe2e7; border: 1px solid #3a3d45; border-radius: 5px;
+  }
+  .aiRocky button:hover, .aiRockyCard button:hover { background: #30333a; }
+  .aiRocky button[hidden] { display: none; }
+  .aiRockyCard { margin-top: 6px; padding: 6px 8px; border: 1px solid #6b5a35; border-radius: 6px;
+                 background: #2a261d; color: #e0c98f; font-size: 11px; white-space: normal; }
+  .aiMsg .aiRockyCard ul { color: #e0d5b8; margin-bottom: 6px; }
   #aiPrompt {
     width: 100%; box-sizing: border-box; resize: vertical; min-height: 64px; max-height: 40vh;
     padding: 7px 9px; border: 1px solid #3a3d45; border-radius: 6px; outline: none;

@@ -71,7 +71,7 @@ src/
                  UiRenderComponent / UiSelectionFrame（Canvas と選択枠の描画）
   app/           起動設定（config.json の読み込み = AppConfig）、OS のファイル選択ダイアログ（FileDialog）、物理のスレッドのループ（PhysicsLoop）と
                  エンジンの係の登録（EngineComponents。どちらも本体の main と XR ビューアが共用）
-  autogen/       AI によるシーン自動構築（LLM / Meshy の HTTP クライアント・指示文・
+  autogen/       AI によるシーン自動構築（LLM の HTTP クライアント・指示文・
                  配置の後始末と、シミュレート中の操作 AI = SceneOperator。Chrono も
                  Filament も知らない）
   vehicle/       車両モデル（純粋な数値ライブラリ。tests/vehicle が使う）
@@ -111,9 +111,6 @@ samples/         見本シーンの素材を作るもの（エンジンのビル
                  xr_gallery/ = XR の見本（xr_gallery.xml）の床のテクスチャを作る Python
                  xr_controller/ = XR の手に描く汎用のコントローラの .glb を作る Python（標準ライブラリだけ）
                  splat/ = ガウシアンスプラッティングの見本の合成データ（assets/models/splat/*.ply）を作る Python
-                 meshgen/ = 手元の Text to 3D（LLM が cad.py の API で CSG のスクリプトを書き、
-                 ここで回して .glb にする。動く物は部品ごとの .glb + ジョイントのシーン文書。
-                 Meshy の代わりの第 1 段。README.md）
 web/             ブラウザ UI（ビルド時に assets/web/ へコピー）
 assets/          実行時に読むもの（materials / textures / scenes）
 third_parties/   サブモジュール（Chrono, Eigen, Blaze, Thrust, LuaJIT, json, httplib, cgltf, stb,

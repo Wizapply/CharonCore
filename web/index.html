@@ -2513,8 +2513,9 @@
         <label title="今のシーンに足す"><input type="radio" name="aiMode" value="append"><span>追加</span></label>
       </div>
       <div class="aiOpts">
-        <label id="aiMeshesLbl"><input type="checkbox" id="aiMeshes" checked>
-          3D モデルを生成（Meshy 互換・有料）</label>
+        <!-- モデルは Core では作らない。Charon Rocky へ促す（renderAiRocky）。 -->
+        <div id="aiRocky" class="aiRocky"><span id="aiRockyText"></span>
+          <button id="aiRockyOpen" onclick="openRocky()">⚙&#xFE0E; Rocky を開く</button></div>
         <label id="aiSelLbl" hidden><input type="checkbox" id="aiUseSel" checked>
           選択中の <b id="aiSelName"></b> を「これ」として渡す</label>
       </div>

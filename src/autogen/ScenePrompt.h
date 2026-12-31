@@ -10,7 +10,7 @@
 // カメラ）」→ 座標と単位の約束 → 見本の文書（systemPromptExample）→ 要素ごとの
 // 注意（読込が警告にする組み合わせを先に言う）→ 使えるファイルの一覧 →
 // 書かない物 → 出す前の点検表、の順。教えるのはシーン文書（SceneDocument.h 冒頭）の**部分集合**だけ:
-// 箱・球・生成モデルの剛体、ライト、カメラ、地面、環境光、描画、基本の
+// 箱・球・既存のモデルの剛体、ライト、カメラ、地面、環境光、描画、基本の
 // ジョイント。車両・テレイン・ソフトボディ・FEA・イベントのノードは
 // 教えない - 書かせても数値の整合（パワートレイン・格子ファイル・ノード id）
 // を LLM が取れず、黙って動かないシーンになりやすいため（編集モードでは
@@ -26,12 +26,6 @@ enum class GenMode {
 
 const char* genModeName(GenMode m);
 GenMode genModeFromName(const std::string& s, GenMode fallback);
-
-// 以前に生成したモデル（キャッシュ）。同じ prompt を書けば再生成しない。
-struct LibraryEntry {
-    std::string prompt;
-    std::string file;
-};
 
 // assets/ に今あるファイルのうち、LLM が文書から参照してよいもの。
 // 一覧に無いファイル名を LLM が作り上げると、文書としては正しいのに
@@ -49,9 +43,6 @@ struct AssetInventory {
 };
 
 struct PromptOptions {
-    bool meshGeneration = false;  // <mesh generate> を使ってよいか
-    int maxMeshes = 4;
-    std::vector<LibraryEntry> library;  // 最近のものから最大 40 件
     AssetInventory assets;
     // エディタカメラ（ユーザーが見る視点）のスロット番号 = 文書の camN の N
     // （config.json の scene.editorCamera）。<camera> は並び順がスロット番号だが、
@@ -76,11 +67,13 @@ std::string buildUserPrompt(GenMode mode, const std::string& request,
 
 // 見た目の見直し（適用したシーンの画像を添える user メッセージ）。currentXml は
 // 適用後のシーン全体、views は添えた画像の順に「どこから見た絵か」の説明。
-// 直す所が無ければ kNoChanges だけを返させる。
+// 直す所が無ければ kNoChanges だけを返させる。placeholders は Charon Rocky で作る物の
+// 代わりに置いた仮の箱の名前（箱に見えるのは正しいので、直させない）。
 extern const char* const kNoChanges;  // "NO_CHANGES"
 std::string buildReviewPrompt(const std::string& request, const std::string& currentXml,
                               const std::vector<std::string>& views,
-                              const std::string& digest = {});
+                              const std::string& digest = {},
+                              const std::vector<std::string>& placeholders = {});
 // 応答が「直す所なし」か（文書を含まず kNoChanges を含む）。
 bool replySaysNoChanges(const std::string& reply);
 

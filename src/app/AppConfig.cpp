@@ -382,28 +382,15 @@ bool parseAppConfig(const std::string& text, AppConfig& cfg,
     r.integer("ai.llm.maxSceneKB", sceneKB, 1, 1024);
     ai.llmMaxSceneBytes = std::size_t(sceneKB) * 1024;
 
-    r.str("ai.meshy.url", ai.meshyUrl);
-    r.str("ai.meshy.apiKey", ai.meshyKey);
-    r.boolean("ai.meshy.refine", ai.meshyRefine);
-    r.str("ai.meshy.artStyle", ai.meshyArtStyle);
-    r.str("ai.meshy.aiModel", ai.meshyAiModel);
-    r.integer("ai.meshy.targetPolycount", ai.meshyTargetPolycount, 0, 300000);
-    r.integer("ai.meshy.pollSec", ai.meshyPollSec, 1, 60);
-    r.integer("ai.meshy.timeoutSec", ai.meshyTimeoutSec, 30, 7200);
-    int downloadMB = int(ai.meshyMaxDownloadBytes / (1024 * 1024));
-    r.integer("ai.meshy.maxDownloadMB", downloadMB, 1, 2048);
-    ai.meshyMaxDownloadBytes = std::size_t(downloadMB) * 1024 * 1024;
-
     r.integer("ai.vision.rounds", ai.visionRounds, 0, 3);
     r.integer("ai.vision.width", ai.visionWidth, 128, 1024);
     r.str("ai.vision.detail", ai.visionDetail, {"low", "high", "auto"});
     r.integer("ai.vision.quality", ai.visionQuality, 10, 95);
     r.integer("ai.history", ai.historyEntries, 0, 50);
 
-    r.integer("ai.maxMeshes", ai.maxMeshes, 0, 16);
     r.str("ai.caFile", ai.caFile);
     r.str("ai.generatedDir", ai.generatedDir);
-    // 生成物の置き場は assets/ の中だけ（シーン文書の <mesh file> の関所と同じ）。
+    // AI の記録の置き場は assets/ の中だけ（シーン文書の <mesh file> の関所と同じ）。
     if (ai.generatedDir.empty() || ai.generatedDir[0] == '/' || ai.generatedDir[0] == '\\' ||
         (ai.generatedDir.size() > 1 && ai.generatedDir[1] == ':') ||
         ai.generatedDir.find("..") != std::string::npos) {

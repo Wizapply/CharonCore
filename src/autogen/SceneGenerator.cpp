@@ -7,7 +7,6 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
-#include <ctime>
 #include <deque>
 #include <filesystem>
 #include <fstream>
@@ -25,8 +24,6 @@
 #include "core/Ascii.h"
 #include "core/Json.h"
 #include "core/Log.h"
-#include "core/SafeName.h"
-#include "core/TextHash.h"
 #include "core/Utf8.h"
 #include "core/Xml.h"
 #include "document/SceneDocument.h"
@@ -57,94 +54,10 @@ void note(const GenHooks& h, const std::string& line) {
     if (h.note) h.note(line);
 }
 
-// 待ち（cancel を 0.2 秒ごとに見る）。
-void sleepFor(int seconds, const GenHooks& h) {
-    const auto until = Clock::now() + std::chrono::seconds(std::max(1, seconds));
-    while (Clock::now() < until && !cancelled(h)) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(200));
-    }
-}
-
 std::string fmt(double v, const char* f = "%.3g") {
     char buf[64];
     std::snprintf(buf, sizeof buf, f, v);
     return buf;
-}
-
-// ---- 生成モデルのキャッシュ（assets/<generatedDir>/index.json）---------------
-// {"models":[{"key","prompt","file","created"}]}。file は assets/ 相対。
-// 同じ依頼（prompt + 画風 + refine + モデル）は同じキー = 再生成しない。
-
-struct Library {
-    std::string path;  // index.json の実パス
-    nlohmann::json models = nlohmann::json::array();
-};
-
-Library loadLibrary(const AiConfig& cfg) {
-    Library lib;
-    lib.path = joinPath(cfg.assetRoot, cfg.generatedDir + "/index.json");
-    std::ifstream f(lib.path, std::ios::binary);
-    if (!f) return lib;
-    const std::string text((std::istreambuf_iterator<char>(f)),
-                           std::istreambuf_iterator<char>());
-    const auto j = nlohmann::json::parse(text, nullptr, false);
-    if (j.is_object() && j.contains("models") && j["models"].is_array()) {
-        lib.models = j["models"];
-    } else if (!text.empty()) {
-        LOGW("ai", "%s is not a model index - starting a new one", lib.path.c_str());
-    }
-    return lib;
-}
-
-void saveLibrary(const Library& lib) {
-    std::error_code ec;
-    fs::create_directories(fs::path(lib.path).parent_path(), ec);
-    const std::string tmp = lib.path + ".tmp";
-    {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        if (!f) {
-            LOGW("ai", "cannot write %s", tmp.c_str());
-            return;
-        }
-        nlohmann::json j;
-        j["models"] = lib.models;
-        f << jsonDumpLenient(j, 2);
-    }
-    fs::remove(lib.path, ec);
-    fs::rename(tmp, lib.path, ec);
-    if (ec) LOGW("ai", "cannot update %s: %s", lib.path.c_str(), ec.message().c_str());
-}
-
-// キャッシュにあって、ファイルも残っているもの。
-std::string libraryFile(const Library& lib, const AiConfig& cfg, const std::string& key) {
-    for (const auto& m : lib.models) {
-        // 目録は手で触れるファイル。型違いの項目は飛ばす（value() は型違いで投げる）。
-        if (!m.is_object() || wizengine::jsonString(m, "key", "") != key) continue;
-        const std::string file = wizengine::jsonString(m, "file", "");
-        std::error_code ec;
-        if (!file.empty() && fs::exists(joinPath(cfg.assetRoot, file), ec)) return file;
-    }
-    return {};
-}
-
-std::vector<LibraryEntry> libraryForPrompt(const Library& lib, const AiConfig& cfg) {
-    std::vector<LibraryEntry> out;
-    std::set<std::string> seen;
-    for (auto it = lib.models.rbegin(); it != lib.models.rend() && out.size() < 40; ++it) {
-        if (!it->is_object()) continue;
-        const std::string prompt = wizengine::jsonString(*it, "prompt", "");
-        const std::string file = wizengine::jsonString(*it, "file", "");
-        std::error_code ec;
-        if (prompt.empty() || seen.count(prompt) ||
-            !fs::exists(joinPath(cfg.assetRoot, file), ec)) {
-            continue;
-        }
-        // 指示文の中で引用符を壊さない。
-        if (prompt.find('"') != std::string::npos) continue;
-        seen.insert(prompt);
-        out.push_back({prompt, file});
-    }
-    return out;
 }
 
 // ---- 指示文に載せる「実在するファイル」の一覧 ---------------------------------
@@ -152,8 +65,8 @@ std::vector<LibraryEntry> libraryForPrompt(const Library& lib, const AiConfig& c
 // 文書としては正しいので検査を通り、読込で初めて「見つからない」になる（環境光は
 // 前のまま・モデルは球で描く）。指示文に実在するものだけを並べて、それを防ぐ。
 // 見ないフォルダはアセットパネルのモデル一覧と同じ（web / scenes / events /
-// formulas / prefabs / terrains / materials）に、生成モデルの置き場（そちらは
-// 「再利用できる生成モデル」として説明文つきで別に載せる）を足したもの。
+// formulas / prefabs / terrains / materials）。Charon Rocky が置いた部品
+// （models/rocky_*）は、上限で切られないよう先に載せる。
 AssetInventory scanAssetInventory(const AiConfig& cfg) {
     constexpr std::size_t kMaxFiles = 2000;  // 歩くファイル数の上限
     constexpr std::size_t kMaxModels = 40;   // 指示文に載せるモデルの上限
@@ -165,7 +78,7 @@ AssetInventory scanAssetInventory(const AiConfig& cfg) {
 
     const std::set<std::string> skipDirs = {"web",      "scenes",   "events",
                                             "formulas", "prefabs",  "terrains",
-                                            "materials", cfg.generatedDir};
+                                            "materials"};
     std::vector<std::string> models;
     std::size_t walked = 0;
     fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec);
@@ -198,7 +111,11 @@ AssetInventory scanAssetInventory(const AiConfig& cfg) {
     };
     trim(inv.hdrs, kMaxOthers);
     trim(inv.textures, kMaxOthers);
-    trim(models, kMaxModels);
+    std::sort(models.begin(), models.end());
+    std::stable_partition(models.begin(), models.end(), [](const std::string& m) {
+        return m.rfind("models/rocky_", 0) == 0;
+    });
+    if (models.size() > kMaxModels) models.resize(kMaxModels);
     for (const auto& m : models) {
         // 外接箱が読めないモデルは倍率を決められないので載せない。
         const Bounds b = gltfBounds(joinPath(cfg.assetRoot, m));
@@ -257,69 +174,15 @@ void saveShots(const AiConfig& cfg, const std::vector<std::vector<uint8_t>>& jpe
     }
 }
 
-std::string cacheKey(const AiConfig& cfg, const std::string& prompt) {
-    return hashHex(prompt + "|" + cfg.meshyArtStyle + "|" + cfg.meshyAiModel + "|" +
-                   (cfg.meshyRefine ? "refine" : "preview") + "|" +
-                   std::to_string(cfg.meshyTargetPolycount));
-}
-
-// ファイル名: 依頼文の頭を英数字に寄せたもの + キーの先頭 8 桁。
-std::string cacheFileName(const AiConfig& cfg, const std::string& prompt,
-                          const std::string& key) {
-    std::string slug;
-    for (const char c : prompt) {
-        if (slug.size() >= 32) break;
-        slug.push_back(c == ' ' ? '_' : c);
-    }
-    slug = sanitizeSafeName(slug);
-    if (slug.empty()) slug = "model";
-    return cfg.generatedDir + "/" + slug + "_" + key.substr(0, 8) + ".glb";
-}
-
 // ---- 文書（DOM）の手入れ -----------------------------------------------------
 
-struct MeshReq {
-    std::size_t assetIndex = 0;  // root.children() の <asset>
-    std::size_t meshIndex = 0;   // その中の <mesh>
-    std::string name;
-    std::string prompt;
-    double height = 1.0;
-    std::string key;
-    std::string file;  // assets/ 相対（成功したら）
-    enum class State { Pending, Preview, Refine, Done, Failed } state = State::Pending;
-    std::string taskId;
-    std::string error;
-    int progress = 0;
-    bool cached = false;
-    Clock::time_point started{};
-};
-
-std::vector<MeshReq> collectMeshRequests(xml::Element& root) {
-    std::vector<MeshReq> out;
-    auto& kids = root.children();
-    for (std::size_t a = 0; a < kids.size(); ++a) {
-        if (kids[a].name() != "asset") continue;
-        auto& meshes = kids[a].children();
-        for (std::size_t m = 0; m < meshes.size(); ++m) {
-            if (meshes[m].name() != "mesh" || !meshes[m].has("generate")) continue;
-            MeshReq r;
-            r.assetIndex = a;
-            r.meshIndex = m;
-            r.name = meshes[m].attr("name");
-            r.prompt = meshes[m].attr("generate");
-            r.height = meshes[m].number("height", 1.0);
-            if (!(r.height > 0.01) || r.height > 200.0) r.height = 1.0;
-            out.push_back(std::move(r));
-        }
-    }
-    return out;
+// <mesh rocky="説明" height="m">（Charon Rocky で作る物の申告）か。前の書き方の
+// generate= も同じに扱う（検査で直させても残ったとき、モデルの無い geom にしない）。
+bool isRockyMesh(const xml::Element& e) {
+    return e.name() == "mesh" && (e.has("rocky") || e.has("generate"));
 }
 
-xml::Element& meshElement(xml::Element& root, const MeshReq& r) {
-    return root.children()[r.assetIndex].children()[r.meshIndex];
-}
-
-// <worldbody> 直下の <body> の <geom type="mesh" mesh=name> 全部に f を当てる。
+// <worldbody> 直下の <body> の <geom type="mesh" mesh=name> 全部に f(body, geom) を当てる。
 template <typename Fn>
 void forEachMeshGeom(xml::Element& root, const std::string& name, Fn&& f) {
     for (auto& wb : root.children()) {
@@ -329,7 +192,7 @@ void forEachMeshGeom(xml::Element& root, const std::string& name, Fn&& f) {
             for (auto& g : body.children()) {
                 if (g.name() == "geom" && g.attr("type") == "mesh" &&
                     g.attr("mesh") == name) {
-                    f(g);
+                    f(body, g);
                 }
             }
         }
@@ -377,60 +240,33 @@ void injectExistingMeshes(xml::Element& root, const std::vector<ed::MeshAssetDes
     }
 }
 
-// 追加モード: 既存と同じ名前の新しいメッシュを改名する（appendDocument は
-// 同名を足さないので、新しい物が古いモデルで描かれてしまう）。
-void renameCollidingMeshes(xml::Element& root, std::vector<MeshReq>& reqs,
-                           const std::vector<ed::MeshAssetDesc>& have) {
-    std::set<std::string> taken;
-    for (const auto& m : have) taken.insert(m.name);
-    for (auto& r : reqs) {
-        if (!taken.count(r.name)) {
-            taken.insert(r.name);
-            continue;
-        }
-        std::string fresh;
-        for (int n = 2; n < 1000; ++n) {
-            fresh = r.name + "_" + std::to_string(n);
-            if (!taken.count(fresh)) break;
-        }
-        forEachMeshGeom(root, r.name, [&](xml::Element& g) { g.set("mesh", fresh); });
-        meshElement(root, r).set("name", fresh);
-        r.name = fresh;
-        taken.insert(fresh);
-    }
-}
-
-// 検査（LLM に直させる材料）。生成待ちのメッシュに仮のファイル名を入れた
+// 検査（LLM に直させる材料）。Rocky で作る物の申告に仮のファイル名を入れた
 // 写しを文書として読み、警告と自前の決まりを集める（英語 = LLM 向け）。
-std::vector<std::string> validate(const xml::Element& root, bool meshAllowed, int maxMeshes) {
+std::vector<std::string> validate(const xml::Element& root) {
     std::vector<std::string> problems;
     if (root.name() != "wizengine") {
         problems.push_back("the root element must be <wizengine>, not <" + root.name() + ">");
         return problems;
     }
     xml::Element copy = root;
-    int generated = 0;
     for (auto& c : copy.children()) {
         if (c.name() != "asset") continue;
         for (auto& m : c.children()) {
-            if (m.name() != "mesh" || !m.has("generate")) continue;
+            if (!isRockyMesh(m)) continue;
             const std::string name = m.attr("name");
-            if (!meshAllowed) {
+            if (m.has("generate")) {
                 problems.push_back("mesh '" + name +
-                                   "' uses generate= but model generation is not available; "
-                                   "build it from boxes and spheres instead");
-            } else if (m.attr("generate").empty()) {
-                problems.push_back("mesh '" + name + "' has an empty generate= description");
+                                   "' uses generate=, but Charon Core does not create models; build "
+                                   "the object from boxes and spheres, or declare rocky=\"...\" if "
+                                   "its exact shape matters");
+            } else if (m.attr("rocky").empty()) {
+                problems.push_back("mesh '" + name + "' has an empty rocky= description");
             }
-            ++generated;
             m.erase("generate");
+            m.erase("rocky");
             m.erase("height");
-            m.set("file", "generated/pending.glb");
+            m.set("file", "models/rocky_pending.glb");
         }
-    }
-    if (meshAllowed && generated > maxMeshes) {
-        problems.push_back("the document asks for " + std::to_string(generated) +
-                           " generated meshes; the limit is " + std::to_string(maxMeshes));
     }
     std::vector<std::string> warnings;
     (void)ed::fromXml(copy, &warnings);
@@ -438,132 +274,46 @@ std::vector<std::string> validate(const xml::Element& root, bool meshAllowed, in
     return problems;
 }
 
-// ---- Meshy の待ち合わせ -------------------------------------------------------
-
-// 全部の作成を先に投げ、まとめて待つ（1 個ずつ待つと N 倍かかる）。
-void runMeshJobs(const AiConfig& cfg, std::vector<MeshReq*>& jobs, Library& lib,
-                 const GenHooks& hooks) {
-    using S = MeshReq::State;
-    for (auto* r : jobs) {
-        if (cancelled(hooks)) return;
-        std::string err;
-        r->taskId = meshyCreatePreview(cfg, r->prompt, err);
-        r->started = Clock::now();
-        if (r->taskId.empty()) {
-            r->state = S::Failed;
-            r->error = err;
-            LOGW("ai", "mesh '%s': cannot start text-to-3d: %s", r->name.c_str(), err.c_str());
-            note(hooks, "モデル「" + r->name + "」: 生成を開始できません（" + err + "）");
-        } else {
-            r->state = S::Preview;
-            LOGI("ai", "mesh '%s': text-to-3d task %s", r->name.c_str(), r->taskId.c_str());
-            note(hooks, "モデル「" + r->name + "」: 生成を開始しました");
+// Rocky で作る物の申告を取り出し、宣言を消して、その geom を仮の箱にする
+// （箱 = 頼んだ高さ × geom の半径。body の名前・位置・質量はそのまま）。
+std::vector<RockyPart> takeRockyParts(xml::Element& root) {
+    constexpr std::size_t kMaxDescription = 300;  // バイト（画面と履歴に載せる長さ）
+    std::vector<RockyPart> out;
+    std::vector<double> heights;
+    for (auto& a : root.children()) {
+        if (a.name() != "asset") continue;
+        auto& kids = a.children();
+        for (auto it = kids.begin(); it != kids.end();) {
+            if (!isRockyMesh(*it)) {
+                ++it;
+                continue;
+            }
+            RockyPart p;
+            p.name = it->attr("name");
+            p.description = it->has("rocky") ? it->attr("rocky") : it->attr("generate");
+            p.description.resize(utf8PrefixLength(p.description, kMaxDescription));
+            const double h = it->number("height", 1.0);
+            heights.push_back(h > 0.0005 && h <= 200.0 ? h : 1.0);
+            out.push_back(std::move(p));
+            it = kids.erase(it);
         }
     }
-
-    const double weightPreview = cfg.meshyRefine ? 0.5 : 1.0;
-    for (;;) {
-        bool pending = false;
-        double sum = 0.0;
-        for (auto* r : jobs) {
-            if (r->state == S::Preview || r->state == S::Refine) pending = true;
-            if (r->state == S::Done || r->state == S::Failed) {
-                sum += 1.0;
-            } else if (r->state == S::Preview) {
-                sum += weightPreview * r->progress / 100.0;
-            } else if (r->state == S::Refine) {
-                sum += weightPreview + (1.0 - weightPreview) * r->progress / 100.0;
-            }
-        }
-        stage(hooks, "meshes", jobs.empty() ? 1.0 : sum / double(jobs.size()));
-        if (!pending || cancelled(hooks)) return;
-        sleepFor(cfg.meshyPollSec, hooks);
-        if (cancelled(hooks)) return;
-
-        for (auto* r : jobs) {
-            if (r->state != S::Preview && r->state != S::Refine) continue;
-            if (Clock::now() - r->started > std::chrono::seconds(cfg.meshyTimeoutSec)) {
-                r->state = S::Failed;
-                r->error = "timed out after " + std::to_string(cfg.meshyTimeoutSec) + " s";
-                note(hooks, "モデル「" + r->name + "」: 時間切れ");
-                continue;
-            }
-            const MeshyTask t = meshyGetTask(cfg, r->taskId);
-            if (t.status.empty()) {
-                // 一時的な通信の失敗はもう一度待つ（時間切れが上限）。
-                LOGW("ai", "mesh '%s': poll failed: %s", r->name.c_str(), t.error.c_str());
-                continue;
-            }
-            r->progress = std::clamp(t.progress, 0, 100);
-            if (!t.done()) continue;
-            if (t.status != "SUCCEEDED") {
-                r->state = S::Failed;
-                r->error = t.status + (t.error.empty() ? "" : ": " + t.error);
-                LOGW("ai", "mesh '%s': %s", r->name.c_str(), r->error.c_str());
-                note(hooks, "モデル「" + r->name + "」: 失敗（" + r->error + "）");
-                continue;
-            }
-            if (r->state == S::Preview && cfg.meshyRefine) {
-                std::string err;
-                const std::string refineId = meshyCreateRefine(cfg, r->taskId, err);
-                if (!refineId.empty()) {
-                    r->taskId = refineId;
-                    r->state = S::Refine;
-                    r->progress = 0;
-                    note(hooks, "モデル「" + r->name + "」: 形ができました。テクスチャ付けへ");
-                    continue;
-                }
-                // テクスチャ付けに入れなければ、形だけ（preview）で使う。
-                LOGW("ai", "mesh '%s': refine failed (%s) - using the preview mesh",
-                     r->name.c_str(), err.c_str());
-                note(hooks, "モデル「" + r->name + "」: テクスチャ付けに入れないので形だけ使います");
-            }
-            if (t.glbUrl.empty()) {
-                r->state = S::Failed;
-                r->error = "the task has no glb url";
-                continue;
-            }
-            net::HttpOptions opt;
-            opt.readTimeoutSec = 120;
-            opt.caFile = cfg.caFile;
-            const std::string file = cacheFileName(cfg, r->prompt, r->key);
-            const auto dl = net::download(t.glbUrl, joinPath(cfg.assetRoot, file),
-                                          cfg.meshyMaxDownloadBytes, opt, hooks.cancel);
-            if (!dl.ok()) {
-                r->state = S::Failed;
-                r->error = dl.error.empty() ? "HTTP " + std::to_string(dl.status) : dl.error;
-                LOGW("ai", "mesh '%s': download failed: %s", r->name.c_str(), r->error.c_str());
-                note(hooks, "モデル「" + r->name + "」: ダウンロード失敗（" + r->error + "）");
-                continue;
-            }
-            r->file = file;
-            r->state = S::Done;
-            // できた順にキャッシュへ（後で全体が失敗しても、払った分は残す）。
-            nlohmann::json entry;
-            entry["key"] = r->key;
-            entry["prompt"] = r->prompt;
-            entry["file"] = file;
-            entry["created"] = (long long)std::time(nullptr);
-            lib.models.push_back(entry);
-            while (lib.models.size() > 500) lib.models.erase(lib.models.begin());
-            saveLibrary(lib);
-            LOGI("ai", "mesh '%s': saved %s", r->name.c_str(), file.c_str());
-            note(hooks, "モデル「" + r->name + "」: できました（" + file + "）");
-        }
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        RockyPart& p = out[i];
+        const double height = heights[i];
+        forEachMeshGeom(root, p.name, [&](xml::Element& body, xml::Element& g) {
+            const double radius = std::max(0.0005, g.number("size", height * 0.3));
+            const double half[3] = {radius, height * 0.5, radius};
+            g.set("type", "box");
+            g.erase("mesh");
+            g.erase("collision");
+            g.erase("parts");
+            g.setNumbers("size", half, 3, 6);
+            if (!g.has("rgba")) g.set("rgba", "0.6 0.6 0.62 1");
+            if (!body.attr("name").empty()) p.bodies.push_back(body.attr("name"));
+        });
     }
-}
-
-// 失敗したモデルの代役: その geom を箱にする（頼んだ高さ × geom の半径）。
-void replaceWithBox(xml::Element& root, const MeshReq& r) {
-    forEachMeshGeom(root, r.name, [&](xml::Element& g) {
-        const double radius = std::max(0.02, g.number("size", r.height * 0.3));
-        const double half[3] = {radius, r.height * 0.5, radius};
-        g.set("type", "box");
-        g.erase("mesh");
-        g.erase("collision");
-        g.setNumbers("size", half, 3, 6);
-        if (!g.has("rgba")) g.set("rgba", "0.6 0.6 0.62 1");
-    });
+    return out;
 }
 
 MeshExtent extentOf(const Bounds& b, double scale) {
@@ -573,10 +323,6 @@ MeshExtent extentOf(const Bounds& b, double scale) {
 }
 
 }  // namespace
-
-std::string hashHex(const std::string& text) {
-    return fnv1aHex(text);
-}
 
 // 文書の <camera> を名前 camK でスロット K へ並べ直す（文書の並び順 = スロット番号）。
 //   * 名前が camK の物はスロット K（K は 0..15。同じ K が 2 つなら先の物）
@@ -666,13 +412,7 @@ GenOutcome generateScene(const AiConfig& cfg, const GenRequest& req, const GenHo
         }
     }
 
-    const bool meshAllowed = req.allowMeshes && cfg.meshyConfigured() && cfg.maxMeshes > 0;
-    Library lib = loadLibrary(cfg);
-
     PromptOptions po;
-    po.meshGeneration = meshAllowed;
-    po.maxMeshes = cfg.maxMeshes;
-    if (meshAllowed) po.library = libraryForPrompt(lib, cfg);
     po.assets = scanAssetInventory(cfg);
     po.editorCamera = req.editorCamera;
     LOGI("ai", "prompt inventory: %zu hdr, %zu textures, %zu models",
@@ -696,7 +436,8 @@ GenOutcome generateScene(const AiConfig& cfg, const GenRequest& req, const GenHo
     messages.push_back({"system", buildSystemPrompt(po)});
     if (review) {
         ChatMessage m{"user",
-                      buildReviewPrompt(req.prompt, req.currentXml, req.reviewViews, digest)};
+                      buildReviewPrompt(req.prompt, req.currentXml, req.reviewViews, digest,
+                                        req.placeholders)};
         m.images = req.reviewImages;
         messages.push_back(std::move(m));
     } else {
@@ -748,7 +489,7 @@ GenOutcome generateScene(const AiConfig& cfg, const GenRequest& req, const GenHo
             lastProblems.push_back("XML syntax error: " + err);
         } else {
             if (req.mode == GenMode::Append) injectExistingMeshes(root, current.meshes);
-            lastProblems = validate(root, meshAllowed, cfg.maxMeshes);
+            lastProblems = validate(root);
             if (lastProblems.empty()) accepted = true;
         }
         for (const auto& p : lastProblems) LOGW("ai", "reply problem: %s", p.c_str());
@@ -777,89 +518,14 @@ GenOutcome generateScene(const AiConfig& cfg, const GenRequest& req, const GenHo
     }
     LOGI("ai", "LLM total tokens in %lld / out %lld", tokensIn, tokensOut);
 
-    // ---- 2. モデルの生成 -------------------------------------------------
-    std::vector<MeshReq> reqs = collectMeshRequests(root);
-    if (req.mode == GenMode::Append) renameCollidingMeshes(root, reqs, current.meshes);
-    if (!meshAllowed) {
-        // 検査で直させたが残っていた（直しきれずに受け入れた）ぶん。
-        for (auto& r : reqs) {
-            r.state = MeshReq::State::Failed;
-            r.error = "model generation is disabled";
-        }
+    // ---- 2. Charon Rocky で作る物 -----------------------------------------
+    // モデルはここでは作らない。仮の箱を置いて一覧を返し、ブラウザが Rocky へ促す。
+    out.rockyParts = takeRockyParts(root);
+    for (const auto& p : out.rockyParts) {
+        LOGI("ai", "mesh '%s': box placeholder, to be designed in Charon Rocky", p.name.c_str());
+        note(hooks, "「" + p.name + "」は仮の箱で置きます。形は Charon Rocky で作ってください（" +
+                        p.description + "）");
     }
-    std::vector<MeshReq*> jobs;
-    int newCount = 0;
-    for (auto& r : reqs) {
-        if (r.state == MeshReq::State::Failed) continue;
-        r.key = cacheKey(cfg, r.prompt);
-        const std::string hit = libraryFile(lib, cfg, r.key);
-        if (!hit.empty()) {
-            r.file = hit;
-            r.cached = true;
-            r.state = MeshReq::State::Done;
-            note(hooks, "モデル「" + r.name + "」: キャッシュを使います（" + hit + "）");
-            continue;
-        }
-        if (newCount >= cfg.maxMeshes) {
-            r.state = MeshReq::State::Failed;
-            r.error = "over the per-run limit";
-            continue;
-        }
-        ++newCount;
-        jobs.push_back(&r);
-    }
-    if (!jobs.empty()) {
-        stage(hooks, "meshes", 0.0);
-        note(hooks, std::to_string(jobs.size()) +
-                        " 個のモデルを生成します（数分かかります）");
-        runMeshJobs(cfg, jobs, lib, hooks);
-        if (cancelled(hooks)) {
-            return fail("キャンセルしました（Meshy 側で走り始めたタスクは止まりません）");
-        }
-    }
-
-    // 結果を文書へ: 成功 = file と倍率、失敗 = 宣言を消して geom を箱に。
-    MeshExtents extents;
-    std::vector<const MeshReq*> failed;
-    for (auto& r : reqs) {
-        if (r.state != MeshReq::State::Done) {
-            failed.push_back(&r);
-            if (!r.error.empty()) {
-                note(hooks, "モデル「" + r.name + "」は箱で代用します（" + r.error + "）");
-            }
-            continue;
-        }
-        std::string err;
-        const Bounds b = gltfBounds(joinPath(cfg.assetRoot, r.file), &err);
-        double scale = 1.0;
-        if (b.valid) {
-            const double h = b.size(1) > 1e-6
-                                 ? b.size(1)
-                                 : std::max({b.size(0), b.size(1), b.size(2), 1e-6});
-            scale = r.height / h;
-            extents[r.name] = extentOf(b, scale);
-        } else {
-            LOGW("ai", "mesh '%s': cannot measure %s (%s) - scale 1", r.name.c_str(),
-                 r.file.c_str(), err.c_str());
-        }
-        xml::Element& m = meshElement(root, r);
-        m.erase("generate");
-        m.erase("height");
-        m.set("file", r.file);
-        m.setNumber("scale", scale, 6);
-        if (r.cached) ++out.meshesCached; else ++out.meshesGenerated;
-    }
-    for (const auto* r : failed) replaceWithBox(root, *r);
-    // 宣言の削除は番号がずれるので後ろから。
-    std::sort(failed.begin(), failed.end(), [](const MeshReq* a, const MeshReq* b) {
-        return a->assetIndex != b->assetIndex ? a->assetIndex > b->assetIndex
-                                              : a->meshIndex > b->meshIndex;
-    });
-    for (const auto* r : failed) {
-        auto& kids = root.children()[r->assetIndex].children();
-        kids.erase(kids.begin() + std::ptrdiff_t(r->meshIndex));
-    }
-    out.meshesFailed = int(failed.size());
 
     // ---- 3. 文書に直して配置の後始末 -------------------------------------
     stage(hooks, "layout", 0.5);
@@ -873,7 +539,8 @@ GenOutcome generateScene(const AiConfig& cfg, const GenRequest& req, const GenHo
                        req.mode == GenMode::Edit ? current.cameras : req.currentCameras);
     }
 
-    // 既存のモデル（生成したもの以外）も、ファイルが読めれば大きさを測る。
+    // モデルは、ファイルが読めれば大きさを測る（重なりの後始末に使う）。
+    MeshExtents extents;
     auto measure = [&](const std::vector<ed::MeshAssetDesc>& list) {
         for (const auto& m : list) {
             if (extents.count(m.name) || m.file.empty()) continue;
@@ -1021,16 +688,15 @@ bool SceneGenerator::start(GenRequest req, ApplyFn apply, std::string& whyNot,
             std::lock_guard<std::mutex> lk(st->m);
             if (st->stage == "cancelling") return;
             // 見直しの往復の間は段の名前を "review" に寄せ、進みは 95〜100% の中で動かす
-            // （LLM の段の 0〜30% へ戻って見えないように）。
+            // （LLM の段の初めへ戻って見えないように）。
             if (st->reviewing) {
                 st->stage = "review";
                 st->progress = std::max(st->progress, 0.95 + 0.05 * p);
                 return;
             }
             st->stage = s;
-            // 段ごとの区間を全体の進みへ（LLM 0〜30%、モデル 30〜95%、後始末 95〜100%）。
-            if (s == "llm") st->progress = 0.3 * p;
-            else if (s == "meshes") st->progress = 0.3 + 0.65 * p;
+            // 段ごとの区間を全体の進みへ（LLM 0〜95%、後始末 95〜100%）。
+            if (s == "llm") st->progress = 0.95 * p;
             else st->progress = 0.95 + 0.05 * p;
         };
         hooks.note = [st](const std::string& line) { st->addLog(line); };
@@ -1078,7 +744,9 @@ bool SceneGenerator::start(GenRequest req, ApplyFn apply, std::string& whyNot,
             GenRequest r2;
             r2.mode = GenMode::Edit;
             r2.prompt = req.prompt;
-            r2.allowMeshes = req.allowMeshes;
+            for (const auto& p : res.rockyParts) {
+                r2.placeholders.insert(r2.placeholders.end(), p.bodies.begin(), p.bodies.end());
+            }
             r2.currentXml = set.sceneXml;
             r2.focus = req.focus;  // 要約の「選択中の物」も同じ物を指し続ける
             r2.editorCamera = req.editorCamera;
@@ -1117,9 +785,13 @@ bool SceneGenerator::start(GenRequest req, ApplyFn apply, std::string& whyNot,
             if (!applyLocked(r)) break;
             ++revisions;
             res.bodies = r.bodies;
-            res.meshesGenerated += r.meshesGenerated;
-            res.meshesCached += r.meshesCached;
-            res.meshesFailed = r.meshesFailed;
+            // 前の往復の申告は残す（適用済みの文書では、もうただの箱になっている）。
+            for (auto& p : r.rockyParts) {
+                const bool known =
+                    std::any_of(res.rockyParts.begin(), res.rockyParts.end(),
+                                [&](const RockyPart& q) { return q.name == p.name; });
+                if (!known) res.rockyParts.push_back(std::move(p));
+            }
             res.warnings = r.warnings;
             hooks.note("見た目の確認で直したシーンを適用しました（" +
                        std::to_string(round + 1) + " 回目）");
@@ -1147,9 +819,9 @@ bool SceneGenerator::start(GenRequest req, ApplyFn apply, std::string& whyNot,
         if (applied && st->alive) {
             st->lastOk = true;
             st->lastMessage = "AI シーンを適用しました（物体 " + std::to_string(res.bodies) +
-                              "、生成 " + std::to_string(res.meshesGenerated) +
-                              "、キャッシュ " + std::to_string(res.meshesCached) +
-                              "、代役 " + std::to_string(res.meshesFailed) +
+                              (res.rockyParts.empty()
+                                   ? ""
+                                   : "、Rocky で作る物 " + std::to_string(res.rockyParts.size())) +
                               (res.warnings ? "、警告 " + std::to_string(res.warnings) : "") +
                               (revisions ? "、見た目で修正 " + std::to_string(revisions) + " 回"
                                          : "") +
@@ -1187,11 +859,8 @@ bool SceneGenerator::start(GenRequest req, ApplyFn apply, std::string& whyNot,
 nlohmann::json SceneGenerator::statusJson() const {
     nlohmann::json j;
     const auto llm = net::parseUrl(cfg_.llmUrl);
-    const auto meshy = net::parseUrl(cfg_.meshyUrl);
     const bool https = net::httpsSupported();
     const bool llmOk = cfg_.llmConfigured() && llm.valid && (llm.scheme == "http" || https);
-    const bool meshyOk =
-        cfg_.meshyConfigured() && meshy.valid && (meshy.scheme == "http" || https);
     // 使えないときの理由（ブラウザが言い分ける）。以前は理由を問わず「未設定」と
     // 出していたので、モデル名を書いても https 不可のビルドでは「model が未設定」に
     // 見えた。"model" = 空、"url" = 読めない URL、"https" = https の接続先なのに
@@ -1206,11 +875,6 @@ nlohmann::json SceneGenerator::statusJson() const {
     j["llmIssue"] = cfg_.llmModel.empty() ? "model" : issue(cfg_.llmConfigured(), llm);
     j["llmModel"] = cfg_.llmModel;
     j["llmHost"] = llm.valid ? llm.host : std::string();
-    j["meshy"] = meshyOk;
-    j["meshyIssue"] = cfg_.meshyKey.empty() ? "key" : issue(cfg_.meshyConfigured(), meshy);
-    j["meshyHost"] = meshy.valid ? meshy.host : std::string();
-    j["meshyRefine"] = cfg_.meshyRefine;
-    j["maxMeshes"] = cfg_.maxMeshes;
     j["https"] = https;
     std::lock_guard<std::mutex> lk(st_->m);
     j["busy"] = st_->busy;

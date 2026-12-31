@@ -17,15 +17,15 @@
 //                                                ... 適用したシーンの画像で見直す往復
 //                                                   （OpenAI / Ollama / LM Studio /
 //                                                   vLLM / llama.cpp server など）
-//     "meshy": { "url", "apiKey", "refine", "artStyle", "aiModel",
-//                "targetPolycount", "pollSec", "timeoutSec", "maxDownloadMB" },
-//     "maxMeshes", "caFile", "generatedDir"
+//     "caFile", "generatedDir"
 //   }
 //
+// 3D モデルを作る API の設定は無い（モデルや部品は Charon Rocky で作る。
+// 接続先は "rocky" 節 = docs/dev/rocky-link.md）。
+//
 // **API キー**は config.json の apiKey に書くか、空のままにして環境変数で
-// 渡す（WIZ_LLM_API_KEY → OPENAI_API_KEY、WIZ_MESHY_API_KEY → MESHY_API_KEY の
-// 順。config.json に書いた値が優先）。キーを書いた config.json はリポジトリに
-// 入れないこと。ブラウザには送らない（/scene に出すのは「設定済みか」だけ）。
+// 渡す（WIZ_LLM_API_KEY → OPENAI_API_KEY の順。config.json に書いた値が優先）。
+// キーを書いた config.json はリポジトリに入れないこと。ブラウザには送らない（/scene に出すのは「設定済みか」だけ）。
 namespace wizengine {
 namespace autogen {
 
@@ -44,17 +44,6 @@ struct AiConfig {
     // 「大きすぎる」と断る（途中で切った XML を渡すと、壊れた文書が返ってくる）。
     std::size_t llmMaxSceneBytes = 96 * 1024;
 
-    // ---- Meshy 互換（Text to 3D）----
-    std::string meshyUrl = "https://api.meshy.ai";
-    std::string meshyKey;
-    bool meshyRefine = false;       // true = テクスチャ付けまで（時間と費用が倍以上）
-    std::string meshyArtStyle = "realistic";  // 空 = 送らない
-    std::string meshyAiModel;        // 空 = 送らない（提供元の既定）
-    int meshyTargetPolycount = 0;    // 0 = 送らない
-    int meshyPollSec = 5;
-    int meshyTimeoutSec = 900;       // 1 モデルの待ち時間の上限（preview + refine）
-    std::size_t meshyMaxDownloadBytes = 128u * 1024u * 1024u;
-
     // ---- 見た目の確認（vision）----
     // 適用したシーンを低解像度で何枚か撮り（エディタカメラ・正面・横・上）、画像付きで
     // LLM に「依頼どおりに見えるか」を聞いて直させる往復の回数。0 = しない。
@@ -70,17 +59,14 @@ struct AiConfig {
     int historyEntries = 10;
 
     // ---- 共通 ----
-    int maxMeshes = 4;               // 1 回の生成で新しく作るモデルの上限
     std::string caFile;              // 空 = OS / OpenSSL の既定
     // 実行時ファイルのルート（core/AssetError.h の kAssetRoot。テストが
     // 一時フォルダへ向ける）。
     std::string assetRoot = "assets";
-    // 生成したモデルの置き場（assets/ 相対）。シーン文書の <mesh file> が
-    // assets/ 相対しか受けないので、必ずその中。
+    // AI の記録の置き場（assets/ 相対。履歴・LLM との往復・見直しの画像）。
     std::string generatedDir = "generated";
 
     bool llmConfigured() const { return !llmUrl.empty() && !llmModel.empty(); }
-    bool meshyConfigured() const { return !meshyUrl.empty() && !meshyKey.empty(); }
 };
 
 // config.json に API キーが無いとき、環境変数から補う（上の順）。

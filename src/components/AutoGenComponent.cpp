@@ -111,9 +111,7 @@ AutoGenComponent::AutoGenComponent(ag::AiConfig cfg)
           (std::filesystem::path(cfg.assetRoot) / cfg.generatedDir / "history").string())) {
     const auto& c = generator_.config();
     if (c.llmConfigured()) {
-        LOGI("ai", "scene generation: LLM %s (%s), text-to-3d %s",
-             c.llmModel.c_str(), c.llmUrl.c_str(),
-             c.meshyConfigured() ? c.meshyUrl.c_str() : "off (no MESHY key)");
+        LOGI("ai", "scene generation: LLM %s (%s)", c.llmModel.c_str(), c.llmUrl.c_str());
     } else {
         LOGI("ai", "scene generation: off (set ai.llm.model in config.json to enable)");
     }
@@ -166,8 +164,6 @@ bool AutoGenComponent::onCommand(Scene& scene, std::size_t camIndex,
         (msg.contains("mode") && msg["mode"].is_string()) ? msg["mode"].get<std::string>()
                                                           : std::string(),
         ag::GenMode::New);
-    req.allowMeshes = !(msg.contains("meshes") && msg["meshes"].is_boolean() &&
-                        !msg["meshes"].get<bool>());
     if (req.prompt.empty()) {
         state.setStatus("AI: 依頼文が空です");
         return true;
@@ -334,6 +330,11 @@ bool AutoGenComponent::onCommand(Scene& scene, std::size_t camIndex,
         if (revisions > 0) {
             e.outcome += "; revised " + std::to_string(revisions) +
                          "x after looking at screenshots";
+        }
+        for (const auto& p : res.rockyParts) {
+            std::string who;
+            for (const auto& b : p.bodies) who += (who.empty() ? "" : ", ") + b;
+            e.rocky.push_back((who.empty() ? p.name : who) + ": " + p.description);
         }
         ed::SceneDocument post;
         std::string err;

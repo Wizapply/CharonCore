@@ -341,7 +341,7 @@ endif()
 #   transmission/ 遊星歯車式 AT の構造・変速制御・信号・XML（純粋。動力学は Chrono のシャフト）
 #   terrain/    テレインの高さ格子（純粋な計算。tests/terrain が使う）
 #   app/        起動設定（config.json）の読み込み
-#   autogen/    AI によるシーン自動構築（OpenAI 互換 LLM + Meshy 互換 Text to 3D。
+#   autogen/    AI によるシーン自動構築（OpenAI 互換 LLM。
 #               Chrono も Filament も知らない）
 #   ui/         UI の性質・矩形・文書の形（純粋な計算。tests/ui が使う）
 #   xr/         XR カメラ（一人称のリグ）と移動の計算（純粋）
@@ -648,7 +648,7 @@ target_link_libraries(CharonCore PRIVATE
 find_package(Threads REQUIRED)
 target_link_libraries(CharonCore PRIVATE Threads::Threads)
 
-# HTTPS（AI のシーン自動構築が OpenAI / Meshy を呼ぶ）。cpp-httplib は
+# HTTPS（AI のシーン自動構築が OpenAI などの LLM を呼ぶ）。cpp-httplib は
 # OpenSSL 3.x 以降（4.x も可）があれば HTTPS クライアントになる。CPPHTTPLIB_OPENSSL_SUPPORT は
 # httplib の class の中身を変えるので、**ターゲット全体に**立てる（TU ごとに
 # 立て分けると ODR 違反）。見つからなければ http:// の接続先（ローカルの

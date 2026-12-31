@@ -256,6 +256,7 @@ nlohmann::json toJson(const HistoryEntry& e) {
     if (!e.request.empty()) j["request"] = e.request;
     if (!e.outcome.empty()) j["outcome"] = e.outcome;
     j["changes"] = e.changes;
+    if (!e.rocky.empty()) j["rocky"] = e.rocky;
     return j;
 }
 
@@ -269,11 +270,14 @@ HistoryEntry historyEntryFromJson(const nlohmann::json& j) {
     e.mode = str("mode");
     e.request = str("request");
     e.outcome = str("outcome");
-    if (j.contains("changes") && j["changes"].is_array()) {
-        for (const auto& c : j["changes"]) {
-            if (c.is_string()) e.changes.push_back(c.get<std::string>());
+    auto lines = [&](const char* k, std::vector<std::string>& out) {
+        if (!j.contains(k) || !j[k].is_array()) return;
+        for (const auto& c : j[k]) {
+            if (c.is_string()) out.push_back(c.get<std::string>());
         }
-    }
+    };
+    lines("changes", e.changes);
+    lines("rocky", e.rocky);
     return e;
 }
 
@@ -395,6 +399,9 @@ std::string formatHistory(const std::vector<HistoryEntry>& entries) {
         for (std::size_t k = 0; k < n; ++k) s += "   - " + e.changes[k] + "\n";
         if (e.changes.size() > n) {
             s += "   - ... and " + std::to_string(e.changes.size() - n) + " more\n";
+        }
+        for (const auto& r : e.rocky) {
+            s += "   - box placeholder for a part to be designed in Charon Rocky: " + r + "\n";
         }
     }
     if (entries.back().source == "user") {

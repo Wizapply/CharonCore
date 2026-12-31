@@ -13,8 +13,8 @@
 // など）はここより優先される（従来の起動スクリプトがそのまま効く）。
 //
 // ※ API キーを書いたファイルはリポジトリに入れないこと。空のままにして
-//    環境変数（WIZ_LLM_API_KEY / OPENAI_API_KEY、WIZ_MESHY_API_KEY /
-//    MESHY_API_KEY）で渡してもよい（ここに書いた値が優先）。
+//    環境変数（WIZ_LLM_API_KEY / OPENAI_API_KEY）で渡してもよい
+//    （ここに書いた値が優先）。
 {
   "server": {
     "mode": "web",               // web | window | stream | rtsp | xr（HMD。OpenXR）
@@ -26,6 +26,7 @@
   },
 
   // Charon Rocky（部品と機構の設計。別のプログラム）。画面の「⚙ Rocky」で開く。
+  // 3D モデルや部品は Core では作らないので、AI もモデルが要るときは Rocky を案内する。
   "rocky": {
     "url": "http://127.0.0.1:8100"  // "" = 使わない（ボタンを出さない）
   },
@@ -119,17 +120,6 @@
       "repairs": 2,              // 壊れた XML・警告を LLM に直させる回数
       "maxSceneKB": 96           // 編集 / 追加で LLM に渡す今のシーンの上限
     },
-    "meshy": {                   // Meshy 互換 Text to 3D（apiKey が空なら使わない）
-      "url": "https://api.meshy.ai",
-      "apiKey": "",
-      "refine": false,           // true = テクスチャ付けまで（時間と費用が倍以上）
-      "artStyle": "realistic",   // 空 = 送らない
-      "aiModel": "",             // 空 = 提供元の既定
-      "targetPolycount": 0,      // 0 = 送らない
-      "pollSec": 5,
-      "timeoutSec": 900,         // 1 モデルを待つ上限
-      "maxDownloadMB": 128
-    },
     "vision": {                  // 適用したシーンを撮って、画像付きで LLM に見直させる
       "rounds": 1,               // 見直しの往復（0 = しない、最大 3）。画像を受けないモデルは自動で止める
       "width": 512,              // 1 枚の幅（画素、16:9）。低いほど安い
@@ -138,8 +128,7 @@
     },
     "history": 10,               // LLM に渡す「これまでの流れ」の件数（AI の依頼と、その間にユーザーが
                                  // 手で変えた所。シーンごとに assets/generated/history/ に保存。0 = 渡さない）
-    "maxMeshes": 4,              // 1 回の生成で新しく作るモデルの上限（0〜16）
     "caFile": "",                // HTTPS の検証に使う CA 束（社内プロキシ等）。空 = OS の既定
-    "generatedDir": "generated"  // 生成したモデルの置き場（assets/ の中）
+    "generatedDir": "generated"  // AI の記録（履歴・往復・画像）の置き場（assets/ の中）
   }
 }

@@ -175,46 +175,33 @@ ELEMENT NOTES (omitted attributes take engine defaults, so write only what matte
         s += "\n";
     }
 
-    if (opt.meshGeneration) {
-        s += R"(
-MODELS (text-to-3D generation is AVAILABLE)
-- For an object that boxes and spheres cannot represent well (furniture, animals, props, statues, vehicles as
-  static props), declare a model to be generated and use it from a geom:
-    <asset>
-      <mesh name="chair" generate="a simple wooden dining chair, four legs, no background" height="0.9"/>
-    </asset>
-    <body name="chair1" pos="1 0.46 0" euler="0 90 0">
-      <geom type="mesh" mesh="chair" size="0.35" mass="6"/>
-    </body>
-- generate = an English description of ONE isolated object (shape, material, style). No scene, no ground.
-- height = the real-world height in meters; the engine scales the model so that its height matches exactly.
-  The body's pos y for an object on the floor is therefore height/2 (+0.01). geom size = a rough radius.
-- One <mesh> can be used by many bodies. Use at most )" +
-             std::to_string(opt.maxMeshes) + R"( NEW generated meshes; build the rest from boxes and spheres.
-  Generation is slow and costs money: prefer primitives for walls, floors, table tops, shelves, simple blocks.
-- Collision of a model is its CONVEX HULL: nothing can sit inside a hollow model (cups, boxes, cars, shelves).
-  Large models (houses, trees, statues) should be fixed="true".
-- Do not write file= or scale= on a mesh that has generate=; the engine fills them in.
-)";
-        if (!opt.library.empty()) {
-            s += R"(- These models were generated before and are FREE to reuse. Copy the generate text EXACTLY to reuse one:
-)";
-            for (const auto& e : opt.library) {
-                s += "    * \"" + e.prompt + "\"\n";
-            }
-        }
-    } else {
-        s += R"(
+    // モデルはこのエンジンでは作らない。形が要る物は rocky= で申告させ、エンジンが仮の箱を
+    // 置いて、ユーザーに Charon Rocky で作るよう促す（SceneGenerator）。
+    s += R"(
 MODELS
-- Text-to-3D generation is NOT available. Do not write generate=. Build everything from boxes and spheres
-  (combine several bodies, optionally fixed or welded, to suggest complex shapes).
-- You may reuse <mesh> elements that already exist in the current scene, unchanged.
+- Charon Core CANNOT create 3D models or parts. They are designed in Charon Rocky, a separate program, and
+  placed into the scene from there. Never write generate=, and never invent a model file.
+- Build ordinary objects (furniture, crates, buildings, simple props) from boxes and spheres: combine several
+  bodies, fixed or welded, to suggest the shape. You may reuse <mesh> elements that already exist in the
+  current scene, unchanged, and the model files listed below.
+- Only when the user explicitly asks for a 3D model or part to be made, or when the exact shape is the point
+  (gears, shafts, brackets, bearings, bolts, custom parts) and no existing model matches, ask for it with rocky=:
+    <asset>
+      <mesh name="gear_model" rocky="spur gear, module 2, 20 teeth, 10 mm wide, steel" height="0.044"/>
+    </asset>
+    <body name="gear" pos="1 0.032 0">
+      <geom type="mesh" mesh="gear_model" size="0.022" mass="0.12"/>
+    </body>
+  The engine puts a plain BOX there as a placeholder (height = the height in meters, geom size = half its
+  width) and tells the user to design the part in Charon Rocky.
+- rocky = a short description of ONE object, in the language of the request: shape, key dimensions, material.
+  Do not write file= or scale= on that mesh. Body pos y for an object on the floor is height/2 (+0.01).
 )";
-    }
     if (!inv.models.empty()) {
         s += R"(- Existing model files you may declare with <mesh name="..." file="..." scale="..."/> and use from
   <geom type="mesh" mesh="...">. Size is the bounding box at scale 1 (x y z, model units);
   choose scale = wanted height / listed y size. Use them only when they match the request.
+  Files named rocky_... are parts designed in Charon Rocky in real size (scale 1).
 )";
         for (const auto& m : inv.models) {
             s += "    * " + m.file + "  size " + num3(m.size[0]) + " " + num3(m.size[1]) + " " +
@@ -282,13 +269,20 @@ std::string buildUserPrompt(GenMode mode, const std::string& request,
 const char* const kNoChanges = "NO_CHANGES";
 
 std::string buildReviewPrompt(const std::string& request, const std::string& currentXml,
-                              const std::vector<std::string>& views, const std::string& digest) {
+                              const std::vector<std::string>& views, const std::string& digest,
+                              const std::vector<std::string>& placeholders) {
     std::string s =
         "VISUAL CHECK. Your document has been applied to the engine. The attached images are "
         "LOW-RESOLUTION renders of the scene as it is now (editor mode: nothing has moved yet, "
         "physics has not started). Images, in order:\n";
     for (std::size_t i = 0; i < views.size(); ++i) {
         s += "  " + std::to_string(i + 1) + ". " + views[i] + "\n";
+    }
+    if (!placeholders.empty()) {
+        s += "\nThese bodies are intentional plain-box placeholders for parts the user will design in "
+             "Charon Rocky:";
+        for (const auto& p : placeholders) s += " " + p;
+        s += "\nLeave their shape as it is and do not declare rocky= for them again.\n";
     }
     s += "\nThe original request was:\n" + request +
          "\n\nThe complete current scene document is:\n\n" + currentXml +

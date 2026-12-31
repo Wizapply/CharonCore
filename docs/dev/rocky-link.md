@@ -6,6 +6,7 @@
 | 向き | 入口 | 中身 |
 |---|---|---|
 | Core → Rocky | 映像ヘッダーの「⚙ Rocky」 | Rocky の画面を開く。Rocky の部品（メッシュ名 `rocky_<設計>_v<版>_<中身の印>`）を選んでいれば、その設計の版を開く |
+| Core → Rocky | AI アシスタントの「⚙ Rocky を開く」 | Core の AI は 3D モデルや部品を作らない。要る物は仮の箱で置き、Rocky で作るよう案内する（[ai-autogen.md](ai-autogen.md) の「モデルは Charon Rocky で作る」） |
 | Rocky → Core | 下の口 | 部品のモデルとシーンを置き、開いているシーンへ足す |
 
 設定は config.json の `rocky.url`（空 = ボタンを出さない）。Core は動いているかを見に行くだけで、起動はしない。

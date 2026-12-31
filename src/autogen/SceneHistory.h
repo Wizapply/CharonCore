@@ -41,6 +41,8 @@ struct HistoryEntry {
     std::string request;  // 依頼文（ai のみ。長ければ切る）
     std::string outcome;  // ai: "applied" / "applied; revised 1x after the visual check" / "failed: ..."
     std::vector<std::string> changes;  // 英語の行（diffScenes）
+    // Charon Rocky で作る物（ai のみ。「仮の箱の名前: 説明」）。ブラウザが Rocky へ促す。
+    std::vector<std::string> rocky;
 };
 
 nlohmann::json toJson(const HistoryEntry& e);

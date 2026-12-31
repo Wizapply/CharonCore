@@ -44,7 +44,8 @@ server reads it from at runtime (everything the program loads lives under
   `terrain-brush.js`, and uses the helpers of `app.js`, `terrain.js` and
   `terrain-rows.js`; same classic-script rules)
 - `autogen.js` — the AI assistant sidebar (`#aiSidebar`): scene generation in
-  editor mode and the operator AI in simulate mode
+  editor mode and the operator AI in simulate mode. Models are not made here;
+  it points the user to Charon Rocky (`openRocky` / `rockyState` of `rocky.js`)
 - `controlcore.js` — the parts of the controllers UI that do not touch the
   DOM of `index.html` (controller list, parameter input, number formatting).
   Shared by `index.html` and `panel.html`
