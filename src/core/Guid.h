@@ -28,7 +28,13 @@ inline bool guidBytesFromHex(const std::string& hex, GuidBytes& out) {
 }
 
 // 全部 0 = 空（背番号を持たない）。
-inline bool guidBytesEmpty(const GuidBytes& bytes) { return bytes == GuidBytes{}; }
+// `bytes == GuidBytes{}` とは書かない: MSVC 14.52 は /arch:AVX2（Chrono 10 が渡す）で
+// これを整列済みの読み込み（vmovaps）に畳み、整列していない置き場所で落ちる。
+inline bool guidBytesEmpty(const GuidBytes& bytes) {
+    for (const std::uint8_t b : bytes)
+        if (b != 0) return false;
+    return true;
+}
 
 // 32 桁の小文字 hex。
 inline std::string guidBytesToHex(const GuidBytes& bytes) {

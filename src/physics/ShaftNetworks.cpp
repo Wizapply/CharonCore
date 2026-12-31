@@ -194,7 +194,7 @@ std::size_t ShaftNetworks::add(const ShaftNetworkSpec& spec) {
         addItem(link);
     }
     for (const auto& g : spec.angledGears) {
-        // Chrono 9.0.0 の ChShaftsGearboxAngled は剛体の項の符号が逆: 拘束が
+        // Chrono 9.0.0〜10.0.0 の ChShaftsGearboxAngled は剛体の項の符号が逆: 拘束が
         // t0 ω1 − ω2 + (t0 d1 − d2)·ω_body = 0 で、ケースごと全体が剛体回転する動き
         // （ω1 = ω2 = d·Ω）を満たさず、剛体へ返す反トルクも軸と同じ向きになる（全体の角運動量が
         // 保たれない。同軸の ChShaftsGearbox は (1 − t0) で正しい）。軸の向きを反転して渡すと

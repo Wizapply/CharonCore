@@ -135,7 +135,7 @@ template <typename B>
 auto boxLengths(const B* b, long) -> decltype(b->GetHalflengths() * 2.0) {
     return b->GetHalflengths() * 2.0;
 }
-// 衝突モデルの形状一覧（Chrono 9: GetShapeInstances = (形状, 座標系) の組）。
+// 衝突モデルの形状一覧（Chrono 10: ChCollisionShapeInstance の shape / frame）。
 template <typename M>
 auto shapeInstances(const M* m, int) -> decltype(m->GetShapeInstances()) {
     return m->GetShapeInstances();
@@ -260,7 +260,7 @@ void systemToDocument(ChSystem& sys, const std::string& stem, ed::SceneDocument&
             for (const auto& inst : shapeInstances(model.get(), 0)) {
                 ed::PartDesc part;
                 std::string note;
-                if (!shapeToPart(inst.first, inst.second, part, note)) {
+                if (!shapeToPart(inst.shape, inst.frame, part, note)) {
                     warnings.push_back("body '" + d.name + "': a collision shape of an "
                                        "unsupported type was dropped");
                     continue;

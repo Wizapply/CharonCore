@@ -80,7 +80,7 @@ Charon プロジェクトでは、技術基盤からユーザーが作る最終�
 | 領域 | 内容 |
 |---|---|
 | エディタ | ブラウザ上で箱・球・glTF モデル・ガウシアンスプラッティング（3DGS の .ply）・ライト・カメラ・地面・テレインを置き、Unity 風のギズモで移動 / 回転 / 拡縮。物理を止めた「エディタ」と走らせる「シミュレート」を切り替え、止めれば配置は元に戻る |
-| 物理 | Project Chrono 9。15 種のジョイント（可動範囲・モータ・ばね・破断・遊び・柔らかさ）、ボディごとの材質・衝突レイヤ・初速・定常荷重、FEA ケーブル、ソフトボディ（質点ばね）、BeamNG 風のノード＆ビーム構造（汎用の資産。へこむ・ちぎれる、エディタで節点・ビームを編集）、布（FEA シェル）、URDF / OpenSim / ADAMS の取込。Core / Multicore をシーンの中身で自動選択、外部物理プラグイン（DLL / .so）にも差し替え可 |
+| 物理 | Project Chrono 10。15 種のジョイント（可動範囲・モータ・ばね・破断・遊び・柔らかさ）、ボディごとの材質・衝突レイヤ・初速・定常荷重、FEA ケーブル、ソフトボディ（質点ばね）、BeamNG 風のノード＆ビーム構造（汎用の資産。へこむ・ちぎれる、エディタで節点・ビームを編集）、布（FEA シェル）、URDF / OpenSim / ADAMS の取込。Core / Multicore をシーンの中身で自動選択、外部物理プラグイン（DLL / .so）にも差し替え可 |
 | 車両 | 車輪の部品（`<wheel>` を何本でも + `<powertrain>` / `<antiroll>` / `<steering>`。レイキャスト式のサス・グラフ型パワートレイン・ソフトタイヤ）、ソフトボディ車（ノード＆ビーム構造の雛形資産 `assets/nodebeams/softcar.xml`）、遊星歯車式 AT（JATCO JR913E 相当、Chrono の 1D シャフト） |
 | 流体 | 水面（浮力・抗力・Gerstner 波の海）と流体粒子（Chrono::Multicore） |
 | 制御 | ノード式 / 数式テキストの計算式（LuaJIT で実行）をブロック線図として回す制御器、PID などの制御ブロック、スコープ・CSV、制御盤（パラメータのスライダーとグラフ）、CSV の時系列（地震波形など） |
@@ -147,7 +147,7 @@ Steam Frame 単体で動く XR ビューアは別ターゲットです。
 | 依存 | 入手 |
 |---|---|
 | C++17 コンパイラ、CMake 3.21 以上 | Windows は Visual Studio 2022 / 2026（x64）、Linux は GCC / Clang + Ninja |
-| Project Chrono 9.0 | ソースからビルドしてインストール（下記）。ソースは `third_parties/chrono` |
+| Project Chrono 10.0 | ソースからビルドしてインストール（下記）。ソースは `third_parties/chrono` |
 | Eigen 3.4 / Blaze / Thrust | `third_parties/` のサブモジュール（Blaze と Thrust は Multicore を使うときだけ） |
 | Google Filament 1.81 | CMake が公式プレビルドを自動ダウンロード（`-DFILAMENT_ROOT=` でローカル品） |
 | GStreamer 1.x（1.22 以上推奨） | Windows: 公式 MSVC 64-bit の runtime と development の両方。Linux: `libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev` と plugins-base / good / bad / ugly、`gstreamer1.0-nice` |
@@ -168,19 +168,27 @@ git submodule update --init --recursive
 合わせます（2022 = `"Visual Studio 17 2022"`、2026 = `"Visual Studio 18 2026"`）。
 
 ```powershell
-cmake -S third_parties/chrono -B chrono_build -G "Visual Studio 17 2022" -A x64 `
-  -DEIGEN3_INCLUDE_DIR="$PWD/third_parties/eigen" `
+$env:CXXFLAGS = "/utf-8"   # 日本語の Windows で Chrono のソースを正しく読ませる
+$root = "$PWD".Replace('\', '/')   # \ のままだと Chrono の設定ファイルが読めなくなる
+cmake -S third_parties/chrono -B build-chrono -G "Visual Studio 17 2022" -A x64 `
+  -DEIGEN3_INCLUDE_DIR="$root/third_parties/eigen" `
+  -DBUILD_DEMOS=OFF `
   -DCH_ENABLE_MODULE_MULTICORE=ON `
-  -DBlaze_ROOT_DIR="$PWD/third_parties/blaze" `
-  -DThrust_DIR="$PWD/third_parties/thrust/thrust/cmake" `
-  -DCMAKE_INSTALL_PREFIX="$PWD/third_parties/chrono-install"
-cmake --build chrono_build --config Release -j
-cmake --install chrono_build --config Release
+  -Dblaze_INCLUDE_DIR="$root/third_parties/blaze" `
+  -DThrust_ROOT="$root/third_parties/thrust" `
+  -DCMAKE_INSTALL_PREFIX="$root/third_parties/chrono-install"
+$env:CXXFLAGS = ""
+cmake --build build-chrono --config Release -j
+cmake --install build-chrono --config Release
 ```
 
+**Chrono 9 から上げるとき**は、先に古い `third_parties/chrono-install` と Chrono の
+ビルドフォルダを消してください（ライブラリ名と CMake の設定ファイル名が変わったので、
+上書きすると古い設定が残ります）。Charon Core は Chrono 10 以降が必要です。
+
 Multicore（大量の剛体・ソフトボディ・流体粒子の並列化）が要らなければ
-`MULTICORE` / `Blaze` / `Thrust` の 3 行を外します。Chrono 側の
-`USE_MSVC_STATIC_RUNTIME` は **OFF（/MD）** のままにしてください。Filament と
+`MULTICORE` / `blaze` / `Thrust` の 3 行を外します。Chrono 側の
+`CH_USE_MSVC_STATIC_RUNTIME` は **OFF（/MD）** のままにしてください。Filament と
 GStreamer が /MD 前提なので、食い違うとリンクエラーになります。
 
 ### Charon Core のビルド
@@ -203,8 +211,7 @@ cmake --build build -j
 Visual Studio 2022 では「フォルダーを開く」で `CMakePresets.json`
 （`windows-vs2022` / `linux-default`）が読まれます。VS 2026 はプリセットの
 ジェネレータ名が違うので、上のコマンドで configure してください。
-Chrono の DLL がビルド先に無いと起動できないので、`chrono-install/bin` の
-`ChronoEngine*.dll` を `build/Release/` に置きます。
+Chrono の DLL（`Chrono_core.dll` など）は、ビルドのたびに exe の隣へ自動でコピーされます。
 
 CMake オプション:
 

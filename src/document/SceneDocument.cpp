@@ -429,10 +429,15 @@ SimSettings optionFromXml(const xml::Element& o, SimSettings base, Warn& warn) {
              "newmark) - reading as euler");
     }
     base.integrator = integ;
-    const std::string solver = o.attr("solver", base.solver.c_str());
+    const std::string solverAttr = o.attr("solver", base.solver.c_str());
+    const std::string solver = currentSolverName(solverAttr);
+    if (solver != solverAttr) {
+        warn("<option solver=\"" + solverAttr + "\"> was removed in Chrono 10 - reading as " +
+             solver);
+    }
     if (!solverNameValid(solver)) {
         warn("<option solver=\"" + solver +
-             "\"> is unknown (bb / apgd / psor / jacobi / admm / pminres / minres / "
+             "\"> is unknown (bb / apgd / psor / jacobi / admm / minres / "
              "sparselu / sparseqr / pardiso / mumps) - reading as bb");
     }
     base.solver = solver;

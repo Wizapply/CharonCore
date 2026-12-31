@@ -15,8 +15,8 @@
 5. **映像の上下** — `readPixels` の向きはバックエンド依存。Vulkan はトップダウン
    なので `VideoStreamer` で反転しない。OpenGL バックエンドに切替えると上下が逆に
    なるので、その場合は `videoflip method=vertical-flip` を戻す。
-6. **Chrono の API 名は 9.0 以降前提**（`ChVector3d`, `ChContactMaterialNSC`,
-   `SetGravitationalAcceleration` など）。古い版なら旧名に読み替え。物理は
+6. **Chrono は 10.0 以降前提**（CMake のターゲット `CHRONO_TARGETS` をつなぐ。API 名は
+   9.0 以降の `ChVector3d`, `ChContactMaterialNSC`, `SetGravitationalAcceleration` など）。物理は
    `ChSystemNSC`（相補性ソルバ）を使用。硬い拘束として接触を扱うので 1/60 秒の
    タイムステップでも床を貫通しない。SMC（ペナルティ法）は同条件ですり抜けたため
    NSC に戻した。コリジョン系は既定で Bullet（明示設定不要）。
@@ -70,3 +70,9 @@
    モードの切り替えを続けると、画面の表示・統計は新しいシーンなのに映像が前のシーンで止まる。ページを
    読み直すと直る。同じ内蔵ブラウザでも `--encoder x264enc` では 6 回とも起きなかった。自動の画面確認で
    映像が古いと思ったら、描画や編集を疑う前に `--encoder x264enc` で比べる。
+12. **16 バイトの `std::array` を空の一時値と `==` で比べない**（`a == std::array<uint8_t, 16>{}`）—
+   MSVC 14.52（VS 2026）は `/arch:AVX2` でこれを整列済みの読み込み（`vmovaps`）に畳み、
+   置き場所が 16 の倍数でないと `0xC0000005` で落ちる（コンパイラの不具合。最小のコードで再現し、
+   14.44 と `/arch:AVX` では起きない）。Chrono 10 が AVX2 を渡すようになって、テレインのある
+   シーンの開始直後の異常終了として出た（`core/Guid.h` の `guidBytesEmpty`）。要素を回して比べる。
+   似た落ち方をしたら、イベントログの Fault offset を `/MAP` の表と逆アセンブルで引くと早い。

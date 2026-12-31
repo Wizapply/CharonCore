@@ -43,7 +43,7 @@ CONFIG = {
 
 # 名前 -> 条文のファイル（third_parties/ からの相対。GStreamer と Python は別に入れる）
 LICENSES = {
-    "Chrono": "chrono-src-9.0.0/LICENSE", "Filament": "filament-v*-windows/LICENSE", "Eigen": "eigen/COPYING.MPL2",
+    "Chrono": "chrono/LICENSE", "Filament": "filament-v*-windows/LICENSE", "Eigen": "eigen/COPYING.MPL2",
     "Eigen-BSD": "eigen/COPYING.BSD", "Blaze": "blaze/LICENSE", "Thrust": "thrust/LICENSE", "LuaJIT": "luajit/COPYRIGHT",
     "nlohmann-json": "json/LICENSE.MIT", "cpp-httplib": "cpp-httplib/LICENSE", "cgltf": "cgltf/LICENSE",
     "OpenXR-SDK": "openxr/LICENSE",

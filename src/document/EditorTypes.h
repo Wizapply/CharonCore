@@ -1983,20 +1983,27 @@ inline bool integratorNeedsCore(const std::string& s) {
 // ソルバ（Core バックエンドのみ。Multicore は APGD 固定）:
 //   反復（VI）: bb … Barzilai-Borwein（既定）、apgd、psor、jacobi。
 //               FEA の剛性行列は扱えない（bb は例外を投げ、他は無視する）
-//   剛性 + 接触の VI: admm（内側に直接法。FEA のケーブルがある系の既定）、
-//               pminres（KKT を射影 MINRES で解く。Chrono 9 では非推奨扱い）
+//   剛性 + 接触の VI: admm（内側に直接法。FEA のケーブルがある系の既定）。
+//               以前あった pminres は Chrono 10 で無くなった（currentSolverName が
+//               admm に読み替える）
 //   線形（LS）: minres（反復）、直接法の sparselu / sparseqr（Eigen、Core
 //               組み込み）、pardiso（Chrono::PardisoMKL）、mumps（Chrono::MUMPS）
 //   線形ソルバは片側拘束（NSC の接触・可動範囲）を解けないので contact="smc"
 //   か接触の無い系で使う。NSC のまま頼まれたら bb に戻して警告する。
 inline bool solverNameValid(const std::string& s) {
     return s == "bb" || s == "apgd" || s == "psor" || s == "jacobi" || s == "minres" ||
-           s == "admm" || s == "pminres" ||
+           s == "admm" ||
            s == "sparselu" || s == "sparseqr" || s == "pardiso" || s == "mumps";
+}
+// 無くなった名前を今の名前に読み替える。pminres は Chrono 10 で消え、Chrono に渡すと
+// 黙って minres（片側拘束を解けない線形ソルバ）になるので、同じく剛性と接触を同時に
+// 解ける admm にする。
+inline std::string currentSolverName(const std::string& s) {
+    return s == "pminres" ? "admm" : s;
 }
 // FEA の剛性行列を扱える VI ソルバ（ケーブルのある NSC の系で使えるもの）。
 inline bool solverHandlesStiffness(const std::string& s) {
-    return s == "admm" || s == "pminres" || s == "minres" || s == "sparselu" ||
+    return s == "admm" || s == "minres" || s == "sparselu" ||
            s == "sparseqr" || s == "pardiso" || s == "mumps";
 }
 inline bool solverIsDirect(const std::string& s) {
@@ -2009,7 +2016,7 @@ inline bool solverIsLinear(const std::string& s) {
 // Multicore が持たないソルバ（= 頼まれたら Core へ切り替える）。反復の
 // bb / apgd / psor / jacobi は Multicore では APGD で代用する（切替不要）。
 inline bool solverNeedsCore(const std::string& s) {
-    return s == "minres" || s == "admm" || s == "pminres" || solverIsDirect(s);
+    return s == "minres" || s == "admm" || solverIsDirect(s);
 }
 // 接触の解き方: nsc（相補性 = 硬い接触。既定）/ smc（ペナルティ法 =
 // ヤング率で決まる柔らかい接触。粒状体・FEA 向け。Core / Multicore とも可）。
@@ -3672,6 +3679,7 @@ inline SimSettings clampSim(SimSettings s) {
     s.airAltitude = cl(s.airAltitude, -500.0, 11000.0, d.airAltitude);
     // 名前の打ち間違いは既定へ（読み込み側が警告を出す。ここは最後の関所）。
     if (!integratorNameValid(s.integrator)) s.integrator = "euler";
+    s.solver = currentSolverName(s.solver);
     if (!solverNameValid(s.solver)) s.solver = "bb";
     if (!combineNameValid(s.combine)) s.combine = "min";
     if (!contactNameValid(s.contact)) s.contact = "nsc";

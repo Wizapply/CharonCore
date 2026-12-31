@@ -176,7 +176,7 @@ set(XRVIEWER_SOURCES
 # ON = ViewerScene（物理なし）の代わりに本体の Scene を使う（src/xrviewer/EngineApp.cpp）。
 # Chrono（Core + FEA。Multicore・Parsers は使わない）が CHARON_CHRONO_ROOT に要る:
 #   Android … android/build-chrono-android.ps1 が作る静的ライブラリ（third_parties/chrono-android-install）
-#   PC      … 本体と同じインストール（third_parties/chrono-install。chrono-config.cmake で読む）
+#   PC      … 本体と同じインストール（third_parties/chrono-install。ChronoConfig.cmake で読む）
 if(ANDROID)
     set(_wiz_chrono_default "${THIRD_PARTIES_DIR}/chrono-android-install")
 elseif(CHARON_STEAM_FRAME)
@@ -191,8 +191,8 @@ if(CHARON_STEAM_FRAME)
     set(_wiz_engine_default ON)
 elseif(ANDROID AND EXISTS "${CHARON_CHRONO_ROOT}/include/chrono/ChConfig.h")
     set(_wiz_engine_default ON)
-elseif(NOT ANDROID AND (EXISTS "${CHARON_CHRONO_ROOT}/cmake/chrono-config.cmake" OR
-                        EXISTS "${CHARON_CHRONO_ROOT}/lib/cmake/Chrono/chrono-config.cmake"))
+elseif(NOT ANDROID AND (EXISTS "${CHARON_CHRONO_ROOT}/cmake/ChronoConfig.cmake" OR
+                        EXISTS "${CHARON_CHRONO_ROOT}/lib/cmake/Chrono/ChronoConfig.cmake"))
     set(_wiz_engine_default ON)
 else()
     set(_wiz_engine_default OFF)
@@ -201,7 +201,7 @@ option(CHARON_XRVIEWER_ENGINE "Run the full engine (Scene + Chrono) instead of t
        ${_wiz_engine_default})
 if(CHARON_STEAM_FRAME AND (NOT CHARON_XRVIEWER_ENGINE OR
         NOT EXISTS "${CHARON_CHRONO_ROOT}/include/chrono/ChConfig.h" OR
-        NOT EXISTS "${CHARON_CHRONO_ROOT}/lib/libChronoEngine.a"))
+        NOT EXISTS "${CHARON_CHRONO_ROOT}/lib/libChrono_core.a"))
     message(FATAL_ERROR "Steam Frame requires the engine and static Linux ARM64 Chrono. Set CHARON_CHRONO_ROOT.")
 endif()
 if(CHARON_XRVIEWER_ENGINE)
@@ -458,7 +458,7 @@ else()
 endif()
 
 if(CHARON_XRVIEWER_ENGINE AND (ANDROID OR CHARON_STEAM_FRAME))
-    # Chrono の chrono-config.cmake はクロスビルドのライブラリの場所を返さない（ホストの
+    # Chrono の ChronoConfig.cmake はクロスビルドのライブラリの場所を返さない（ホストの
     # find_library で探すため）ので、インストール先から直接つなぐ。
     target_include_directories(${XRVIEWER_TARGET} PRIVATE
         ${CHARON_CHRONO_ROOT}/include
@@ -468,7 +468,7 @@ if(CHARON_XRVIEWER_ENGINE AND (ANDROID OR CHARON_STEAM_FRAME))
         ${CHARON_CHRONO_ROOT}/include/chrono_thirdparty/HACD
         ${CHARON_CHRONO_ROOT}/include/chrono_thirdparty/HACDv2)
     target_compile_definitions(${XRVIEWER_TARGET} PRIVATE EIGEN_DONT_PARALLELIZE)
-    set(_wiz_chrono_lib "${CHARON_CHRONO_ROOT}/lib/libChronoEngine.a")
+    set(_wiz_chrono_lib "${CHARON_CHRONO_ROOT}/lib/libChrono_core.a")
     if(NOT EXISTS "${_wiz_chrono_lib}")
         message(FATAL_ERROR "XR viewer: Chrono library not found: ${_wiz_chrono_lib}")
     endif()
@@ -477,38 +477,15 @@ if(CHARON_XRVIEWER_ENGINE AND (ANDROID OR CHARON_STEAM_FRAME))
         target_link_libraries(${XRVIEWER_TARGET} PRIVATE aaudio)
     endif()
 elseif(CHARON_XRVIEWER_ENGINE)
-    # PC: 本体と同じく chrono-config.cmake の変数（include・ライブラリ・Chrono が求める
-    # コンパイラ / リンカのフラグ）を使う。CRT のフラグ（/MT /MD）は外す = 上で /MD に揃えてある。
+    # PC: 本体と同じく ChronoConfig.cmake のターゲット（include・ライブラリ・Chrono が求める
+    # コンパイラ / リンカのフラグを持つ）をつなぐ。CRT は上で /MD に揃えてある。
     find_package(Chrono CONFIG REQUIRED
         PATHS "${CHARON_CHRONO_ROOT}/cmake" "${CHARON_CHRONO_ROOT}/lib/cmake/Chrono"
         NO_DEFAULT_PATH)
-    target_include_directories(${XRVIEWER_TARGET} PRIVATE ${CHRONO_INCLUDE_DIRS})
-    target_link_libraries(${XRVIEWER_TARGET} PRIVATE ${CHRONO_LIBRARIES})
-    if(CHRONO_CXX_FLAGS)
-        string(REGEX REPLACE "/M[TD]d?" " " _wiz_chrono_cxx "${CHRONO_CXX_FLAGS}")
-        separate_arguments(_wiz_chrono_cxx NATIVE_COMMAND "${_wiz_chrono_cxx}")
-        target_compile_options(${XRVIEWER_TARGET} PRIVATE ${_wiz_chrono_cxx})
-    endif()
-    if(CHRONO_LINKER_FLAGS)
-        separate_arguments(_wiz_chrono_link NATIVE_COMMAND "${CHRONO_LINKER_FLAGS}")
-        target_link_options(${XRVIEWER_TARGET} PRIVATE ${_wiz_chrono_link})
-    endif()
-    # Chrono が共有ライブラリ（Windows の DLL）なら exe の隣へ写す。
-    if(WIN32)
-        # 写すのはこのビルドがつなぐライブラリの DLL（chrono-config.cmake の CHRONO_DLL_NAMES）。
-        set(_wiz_chrono_dlls "")
-        foreach(_dll IN LISTS CHRONO_DLL_NAMES)
-            if(EXISTS "${CHARON_CHRONO_ROOT}/bin/${_dll}")
-                list(APPEND _wiz_chrono_dlls "${CHARON_CHRONO_ROOT}/bin/${_dll}")
-            endif()
-        endforeach()
-        if(_wiz_chrono_dlls)
-            add_custom_command(TARGET ${XRVIEWER_TARGET} POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_wiz_chrono_dlls}
-                        $<TARGET_FILE_DIR:${XRVIEWER_TARGET}>
-                COMMENT "Copying the Chrono DLLs next to the XR viewer")
-        endif()
-    endif()
+    include(${CHARON_ROOT}/cmake/ChronoTargets.cmake)
+    wiz_check_chrono_targets()
+    target_link_libraries(${XRVIEWER_TARGET} PRIVATE ${CHRONO_TARGETS})
+    wiz_copy_chrono_dlls(${XRVIEWER_TARGET})
 endif()
 if(XRVIEWER_GST)
     target_link_libraries(${XRVIEWER_TARGET} PRIVATE PkgConfig::XRVIEWER_GSTREAMER)

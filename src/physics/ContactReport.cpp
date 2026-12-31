@@ -32,10 +32,10 @@ public:
         : bodies_(bodies), out_(out) {}
 
     bool OnReportContact(const ChVector3d& pointA, const ChVector3d& pointB,
-                         const ChMatrix33<>& plane, const double& distance,
-                         const double&, const ChVector3d& reactForce,
+                         const ChMatrix33<>& plane, double distance,
+                         double, const ChVector3d& reactForce,
                          const ChVector3d&, ChContactable* objA,
-                         ChContactable* objB) override {
+                         ChContactable* objB, int) override {
         const auto* bodyA = dynamic_cast<const ChBody*>(objA);
         const auto* bodyB = dynamic_cast<const ChBody*>(objB);
         if (!bodyA || !bodyB) return true;  // ボディ以外（FEA 等）は対象外

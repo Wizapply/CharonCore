@@ -67,8 +67,10 @@ endif()
 
 # ---------------------------------------------------------------------------
 # Chrono (built from source and installed)
-# This Chrono uses the variable-based CMake interface (no Chrono::main target):
-# CHRONO_INCLUDE_DIRS / CHRONO_LIBRARIES / CHRONO_CXX_FLAGS / CHRONO_LINKER_FLAGS.
+# Chrono 10 or later: the package exports CMake targets (CHRONO_TARGETS =
+# Chrono::Chrono_core, Chrono::Chrono_multicore, ...) that carry the include
+# folders and the compile/link flags. Chrono 9 and older only set variables
+# (CHRONO_INCLUDE_DIRS / CHRONO_LIBRARIES) and are not supported any more.
 #
 # Easiest setup: set CHRONO_ROOT to the install prefix (the folder you passed to
 # CMAKE_INSTALL_PREFIX when installing Chrono). It shows up in cmake-gui and we
@@ -146,6 +148,8 @@ if(WIZ_USE_MULTICORE)
 else()
     message(STATUS "WizEngine: physics engine = Chrono core (serial)")
 endif()
+include(cmake/ChronoTargets.cmake)
+wiz_check_chrono_targets()
 
 # ---------------------------------------------------------------------------
 # GStreamer (via pkg-config)
@@ -472,27 +476,24 @@ endif()
 
 target_include_directories(CharonCore PRIVATE
     ${FILAMENT_ROOT}/include
-    ${CHRONO_INCLUDE_DIRS}
     ${WIZ_DEP_INCLUDE_DIRS}
     ${DEPS_INC}
     ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
-# Chrono requires its own compile/link flags (AVX, EH handling) - and it also
-# reports the CRT it was built against (/MT or /MD). Mixing CRTs across object
+# Chrono's targets carry the compile/link flags it needs (AVX2, EH handling),
+# but not the CRT it was built against (/MT or /MD). Mixing CRTs across object
 # files gives duplicate STL symbols (LNK2005 on std::ios_base::good and
 # friends) or missing ones (unresolved type_info::`vftable'), so the CRT is set
 # once, for the whole target, via MSVC_RUNTIME_LIBRARY.
 #
-# The default is auto-detected from Chrono's flags; if Chrono's flags do not
-# mention it, override explicitly:
+# The default is auto-detected from the Chrono package
+# (CHRONO_MSVC_RUNTIME_LIBRARY); override it explicitly if needed:
 #   cmake -B build -DWIZ_MSVC_STATIC_RUNTIME=ON     (Chrono built with /MT)
 #   cmake -B build -DWIZ_MSVC_STATIC_RUNTIME=OFF    (Chrono built with /MD)
 if(MSVC)
-    message(STATUS "WizEngine: CHRONO_CXX_FLAGS    = ${CHRONO_CXX_FLAGS}")
-    message(STATUS "WizEngine: CHRONO_LINKER_FLAGS = ${CHRONO_LINKER_FLAGS}")
+    message(STATUS "WizEngine: Chrono CRT = ${CHRONO_MSVC_RUNTIME_LIBRARY}")
 
-    string(FIND "${CHRONO_CXX_FLAGS}" "/MT" _chrono_static_crt)
-    if(_chrono_static_crt GREATER -1)
+    if(CHRONO_MSVC_RUNTIME_LIBRARY AND NOT CHRONO_MSVC_RUNTIME_LIBRARY MATCHES "DLL$")
         set(_wiz_static_default ON)
     else()
         set(_wiz_static_default OFF)
@@ -523,26 +524,15 @@ if(WIN32)
 
     # GStreamer's official Windows builds use the dynamic CRT, so /MD is the
     # combination that works with every dependency here. If Chrono was built
-    # with /MT, rebuild it with USE_MSVC_STATIC_RUNTIME=OFF rather than forcing
+    # with /MT, rebuild it with CH_USE_MSVC_STATIC_RUNTIME=OFF rather than forcing
     # /MT on this target.
     if(WIZ_MSVC_STATIC_RUNTIME)
         message(WARNING
             "Building against the STATIC MSVC runtime (/MT). GStreamer expects "
             "/MD; if the link fails with duplicate or unresolved CRT symbols, "
-            "rebuild Chrono with USE_MSVC_STATIC_RUNTIME=OFF and configure with "
+            "rebuild Chrono with CH_USE_MSVC_STATIC_RUNTIME=OFF and configure with "
             "-DWIZ_MSVC_STATIC_RUNTIME=OFF.")
     endif()
-endif()
-
-if(CHRONO_CXX_FLAGS)
-    # Drop /MT, /MTd, /MD, /MDd - handled by MSVC_RUNTIME_LIBRARY above.
-    string(REGEX REPLACE "/M[TD]d?" " " _chrono_cxx_flags "${CHRONO_CXX_FLAGS}")
-    separate_arguments(_chrono_cxx_flags NATIVE_COMMAND "${_chrono_cxx_flags}")
-    target_compile_options(CharonCore PRIVATE ${_chrono_cxx_flags})
-endif()
-if(CHRONO_LINKER_FLAGS)
-    separate_arguments(_chrono_link_flags NATIVE_COMMAND "${CHRONO_LINKER_FLAGS}")
-    target_link_options(CharonCore PRIVATE ${_chrono_link_flags})
 endif()
 
 target_link_directories(CharonCore PRIVATE ${FILAMENT_LIBDIR})
@@ -641,8 +631,9 @@ endif()
 
 target_link_libraries(CharonCore PRIVATE
     ${FILAMENT_LIBS}
-    ${CHRONO_LIBRARIES}
+    ${CHRONO_TARGETS}
     PkgConfig::GST)
+wiz_copy_chrono_dlls(CharonCore)
 
 # cpp-httplib needs a thread library on every platform (header-only).
 find_package(Threads REQUIRED)

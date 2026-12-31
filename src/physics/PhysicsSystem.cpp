@@ -58,8 +58,8 @@ bool timestepperFromName(const std::string& name, chrono::ChTimestepper::Type& o
     if (name == "newmark") { out = T::NEWMARK; return true; }
     return false;
 }
-// SetSolverType で作れるソルバ。反復の VI（bb / apgd / psor / jacobi と、
-// 剛性行列も扱える pminres）と、線形ソルバの minres（Chrono 9 では
+// SetSolverType で作れるソルバ。反復の VI（bb / apgd / psor / jacobi）と、
+// 線形ソルバの minres（
 // ChIterativeSolverLS 側 = 片側拘束を解けない。専用ヘッダは無いので種類名で
 // 作る）。admm と直接法（sparselu / sparseqr / pardiso / mumps）は setSolver が
 // オブジェクトを作って渡す。
@@ -67,14 +67,15 @@ bool timestepperFromName(const std::string& name, chrono::ChTimestepper::Type& o
 // **FEA（ケーブル）があるときの注意**: bb は剛性行列があると例外を投げる
 // （"Do NOT use Barzilai-Borwein solver if there are stiffness matrices"、
 // 実機で確認）。apgd / psor / jacobi は Schur 補元で解くので剛性を黙って
-// 無視する。剛性と NSC の接触を同時に解けるのは admm と pminres だけ。
+// 無視する。剛性と NSC の接触を同時に解けるのは admm だけ（pminres は Chrono 10 で
+// 無くなり、Type::PMINRES を渡すと黙って MINRES になる。名前の読み替えは
+// editor::currentSolverName）。
 bool solverFromName(const std::string& name, chrono::ChSolver::Type& out) {
     using T = chrono::ChSolver::Type;
     if (name == "bb") { out = T::BARZILAIBORWEIN; return true; }
     if (name == "apgd") { out = T::APGD; return true; }
     if (name == "psor") { out = T::PSOR; return true; }
     if (name == "jacobi") { out = T::PJACOBI; return true; }
-    if (name == "pminres") { out = T::PMINRES; return true; }
     if (name == "minres") { out = T::MINRES; return true; }
     return false;
 }
@@ -326,8 +327,8 @@ bool PhysicsSystem::setSolver(const std::string& name) {
         solver = chrono_types::make_shared<ChSolverADMM>();
 #endif
 #else
-        LOGW("physics", "this Chrono has no ChSolverADMM - using pminres");
-        used = "pminres";
+        LOGW("physics", "this Chrono has no ChSolverADMM - using bb");
+        used = "bb";
 #endif
     } else if (solverNameIsLinear(name)) {
         if (contact_ != ContactMethod::SMC) {

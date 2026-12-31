@@ -1041,10 +1041,10 @@ void Scene::applySimSettings() {
         LOGW("editor", "integrator '%s' is not available on the %s backend - "
                        "keeping the default", s.integrator.c_str(), physics_.backendName());
     }
-    // ケーブル（FEA）は剛性行列を扱えるソルバが要る。Chrono 9 の bb は剛性
+    // ケーブル（FEA）は剛性行列を扱えるソルバが要る。Chrono の bb は剛性
     // 行列があると例外を投げ（実機で確認）、apgd / psor / jacobi は Schur 補元
     // で解くので剛性を黙って無視する。剛性と NSC の接触を同時に解けるのは
-    // admm と pminres なので、ケーブルのある系では admm に置き換える（minres と
+    // admm だけなので、ケーブルのある系では admm に置き換える（minres と
     // 直接法は線形ソルバ = contact="smc" のときだけ PhysicsWorld がそのまま使う）。
     std::string solver = s.solver;
     if (physics_.backend() == PhysicsBackend::Core && editor_.cableCount() > 0 &&

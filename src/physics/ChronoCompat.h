@@ -63,8 +63,9 @@
 #if __has_include(<chrono/fea/ChBuilderBeam.h>) && __has_include(<chrono/fea/ChMesh.h>)
 #define WIZ_HAVE_FEA 1
 #endif
-// モーダル解析（Chrono::Modal。CMake の WIZ_WITH_CHRONO_MODAL）。
-#if defined(WIZ_WITH_CHRONO_MODAL) && __has_include(<chrono_modal/ChEigenvalueSolver.h>)
+// モーダル解析（Chrono::Modal。CMake の WIZ_WITH_CHRONO_MODAL）。Chrono 10 で固有値
+// ソルバの API が作り直された（9 までは ChEigenvalueSolver.h）。
+#if defined(WIZ_WITH_CHRONO_MODAL) && __has_include(<chrono_modal/ChModalSolverUndamped.h>)
 #include <chrono/core/ChMatrix.h>  // systemMatrices の ChSparseMatrix
 #define WIZ_HAVE_MODAL 1
 #endif

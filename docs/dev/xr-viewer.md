@@ -37,9 +37,9 @@ PC 無しで HMD の上で動かすための殻。2 つの版がある:
   エンジン版は本体のソースの一覧 `cmake/CharonSources.cmake` を include して、配信・AI・起動設定を
   除いた一覧をそのまま使う = ファイルを足したら CharonSources.cmake に 1 行で両方に入る。Chrono は
   `CHARON_CHRONO_ROOT`（既定 `third_parties/chrono-android-install`）の include と
-  `libChronoEngine.a` を直接つなぐ = Chrono の chrono-config.cmake はクロスビルドでライブラリの
-  場所を返さない。PC は本体と同じ `third_parties/chrono-install` を chrono-config.cmake で読み
-  （CHRONO_CXX_FLAGS / LINKER_FLAGS も本体と同じく当て、CHRONO_DLL_NAMES の DLL を exe の隣へ写す）。
+  `libChrono_core.a` を直接つなぐ = Chrono の ChronoConfig.cmake はクロスビルドでライブラリの
+  場所を返さない。PC は本体と同じ `third_parties/chrono-install` を ChronoConfig.cmake で読み
+  （`CHRONO_TARGETS` をつなぎ、DLL を exe の隣へ写す。本体と共用の `cmake/ChronoTargets.cmake`）。
   `CHARON_XRVIEWER_ENGINE` の既定は「Chrono がある」）を PC と Android で共用: PC は `CharonXrViewer.exe [シーン] [--check]`（PC の OpenXR
   ランタイム = Air Link などで同じ描画を確かめる。`--check` = OpenXR 無しでシーンを読むだけ）、
   Android は `libcharonxr.so`（NativeActivity、`android/app/src/main/cpp/android_main.cpp`、
@@ -54,8 +54,8 @@ PC 無しで HMD の上で動かすための殻。2 つの版がある:
   上げたら合わせる）。Filament 1.81.2 の Android 版の配布物は `utils/api_level.h` が抜けているので
   `xrviewer/CMakeLists.txt` がビルドフォルダに作る。Filament は RTTI 無しで作られているので、
   `VulkanPlatformAndroid` を継ぐ `OpenXrSession.cpp` だけ Android では `-fno-rtti`。
-- **Android 用の Chrono 9.0.0**は `android/build-chrono-android.ps1`（`-Download` でソースのアーカイブを
-  取る）が `third_parties/chrono-src-9.0.0/` → `chrono-android-install/` へ作る（どれも .gitignore）。
+- **Android 用の Chrono 10.0.0**は `android/build-chrono-android.ps1`（`-Download` でソースのアーカイブを
+  取る）が `third_parties/chrono-src-10.0.0/` → `chrono-android-install/` へ作る（どれも .gitignore）。
   静的・Ninja・NDK の toolchain・arm64-v8a・android-29・c++_shared、OpenMP / SIMD / MPI / TBB /
   デモ無し = Core + FEA だけ（Multicore が無い = 流体粒子は作れない）。ソースへの手直し 3 つ:
   空の `data/`（Chrono の CMake が必ず写す）、HACD の `hacdMicroAllocator.h` に `__ANDROID__`、
@@ -157,7 +157,7 @@ bash xrviewer/build-steam-frame.sh
 
 `CC=clang-18 CXX=clang++-18` のようにコンパイラを指定できる。並列数は
 `CMAKE_BUILD_PARALLEL_LEVEL`（既定 4）。ソースの場所は `FILAMENT_SRC` と `CHRONO_SRC`
-（既定は上記の Filament と `third_parties/chrono` の 9.0.0）で変更できる。
+（既定は上記の Filament と `third_parties/chrono` の 10.0.0）で変更できる。
 スクリプトは `build-steam-frame/` に Filament（Vulkan・matc）、Chrono（静的・
 `CH_NO_PROFILE=1`・OpenMP なし）、ビューアと OpenXR ローダーの順に Release でビルドする。
 既存の Windows / Android 用のライブラリは使わない。
@@ -182,7 +182,7 @@ cmake --build build-steam-frame/viewer --target CharonXrViewer
 cmake --install build-steam-frame/viewer --prefix dist/steam-frame
 ```
 
-Filament の `lib/aarch64` または `lib/arm64` と Chrono の `lib/libChronoEngine.a` が必要。
+Filament の `lib/aarch64` または `lib/arm64` と Chrono の `lib/libChrono_core.a` が必要。
 C++ 標準ライブラリとリンク設定は依存と揃える（スクリプトの末尾を参照）。クロスビルドでは
 Linux ARM64 用の `CMAKE_TOOLCHAIN_FILE` とホストで動く同じ版の `-DMATC=<matc のパス>` を指定する。
 GStreamer を使うときは `PKG_CONFIG_LIBDIR` もターゲット用に設定する。

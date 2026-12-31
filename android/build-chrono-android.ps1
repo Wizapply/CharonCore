@@ -1,9 +1,9 @@
-﻿# Android（arm64-v8a）用の Chrono 9.0.0 を作る（XR ビューアのエンジン版が使う。android/README.md の「2.」）。
+﻿# Android（arm64-v8a）用の Chrono 10.0.0 を作る（XR ビューアのエンジン版が使う。android/README.md の「2.」）。
 #
-#   .\android\build-chrono-android.ps1            # ソースが third_parties/chrono-src-9.0.0 にあるとき
+#   .\android\build-chrono-android.ps1            # ソースが third_parties/chrono-src-10.0.0 にあるとき
 #   .\android\build-chrono-android.ps1 -Download  # ソースのアーカイブ（約 500 MB）を GitHub から取ってくる
 #
-# 出力: third_parties/chrono-android-install（include/ と lib/libChronoEngine.a。.gitignore 済み）。
+# 出力: third_parties/chrono-android-install（include/ と lib/libChrono_core.a。.gitignore 済み）。
 # 作るのは Chrono 本体（Core + FEA）だけ: Multicore（OpenMP / Thrust）・Parsers・MPI・TBB・デモは無し。
 #
 # ソースに当てる手直し（何度流しても同じ結果になる）:
@@ -23,7 +23,7 @@ $ErrorActionPreference = "Stop"
 
 $root = Split-Path -Parent $PSScriptRoot
 $tp = Join-Path $root "third_parties"
-$src = Join-Path $tp "chrono-src-9.0.0"
+$src = Join-Path $tp "chrono-src-10.0.0"
 $build = Join-Path $tp "chrono-android-build"
 $install = Join-Path $tp "chrono-android-install"
 $sdk = Join-Path $env:LOCALAPPDATA "Android\Sdk"
@@ -38,16 +38,16 @@ if ($Jobs -lt 1) { $Jobs = [Environment]::ProcessorCount }
 # ---- ソース ------------------------------------------------------------------------------
 if (-not (Test-Path (Join-Path $src "CMakeLists.txt"))) {
     if (-not $Download) {
-        throw "Chrono source not found at $src. Run with -Download, or extract chrono-9.0.0.tar.gz there."
+        throw "Chrono source not found at $src. Run with -Download, or extract chrono-10.0.0.tar.gz there."
     }
     $tmp = Join-Path $tp "chrono-dl"
     New-Item -ItemType Directory -Force $tmp | Out-Null
-    $archive = Join-Path $tmp "chrono-9.0.0.tar.gz"
-    Write-Host "downloading Chrono 9.0.0 source ..."
-    Invoke-WebRequest -Uri "https://codeload.github.com/projectchrono/chrono/tar.gz/refs/tags/9.0.0" -OutFile $archive
+    $archive = Join-Path $tmp "chrono-10.0.0.tar.gz"
+    Write-Host "downloading Chrono 10.0.0 source ..."
+    Invoke-WebRequest -Uri "https://codeload.github.com/projectchrono/chrono/tar.gz/refs/tags/10.0.0" -OutFile $archive
     Write-Host "extracting (without data/ and doxygen/) ..."
-    tar -xzf $archive -C $tp --exclude "chrono-9.0.0/data" --exclude "chrono-9.0.0/doxygen"
-    Rename-Item (Join-Path $tp "chrono-9.0.0") $src
+    tar -xzf $archive -C $tp --exclude "chrono-10.0.0/data" --exclude "chrono-10.0.0/doxygen"
+    Rename-Item (Join-Path $tp "chrono-10.0.0") $src
     Remove-Item -Recurse -Force $tmp
 }
 
@@ -81,7 +81,7 @@ $ErrorActionPreference = "Continue"
     -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 -DANDROID_STL=c++_shared `
     -DCMAKE_BUILD_TYPE=Release "-DCMAKE_INSTALL_PREFIX=$install" `
     -DBUILD_SHARED_LIBS=OFF -DBUILD_DEMOS=OFF -DBUILD_TESTING=OFF -DBUILD_BENCHMARKING=OFF `
-    -DENABLE_OPENMP=OFF -DUSE_SIMD=OFF `
+    -DCH_ENABLE_OPENMP=OFF -DCH_USE_SIMD=OFF `
     "-DEIGEN3_INCLUDE_DIR=$(Join-Path $tp 'eigen')" `
     -DCMAKE_DISABLE_FIND_PACKAGE_MPI=ON -DCMAKE_DISABLE_FIND_PACKAGE_TBB=ON `
     -DCMAKE_DISABLE_FIND_PACKAGE_OpenMP=ON

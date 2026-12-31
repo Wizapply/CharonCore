@@ -6,12 +6,12 @@
 
 #include <chrono/physics/ChSystem.h>
 #ifdef WIZ_HAVE_MODAL
-#include <chrono_modal/ChEigenvalueSolver.h>
+#include <chrono_modal/ChModalSolverUndamped.h>
+#include <chrono_modal/ChSymGenEigenvalueSolver.h>
 #endif
 
 #include <algorithm>
 #include <cmath>
-#include <complex>
 #include <exception>
 #include <string>
 #include <vector>
@@ -53,12 +53,15 @@ bool modalFrequencies(PhysicsSystem& system, int count, std::vector<double>& hz,
             why = "the system is empty";
             return false;
         }
-        modal::ChModalSolveUndamped solver(count, 1e-5, 500, 1e-10, false,
-                                           modal::ChGeneralizedEigenvalueSolverLanczos());
-        ChMatrixDynamic<std::complex<double>> V;
-        ChVectorDynamic<std::complex<double>> eig;
+        auto lanczos = chrono_types::make_shared<modal::ChSymGenEigenvalueSolverLanczos>();
+        lanczos->max_iterations = 500;
+        lanczos->tolerance = 1e-10;
+        modal::ChModalSolverUndamped<modal::ChSymGenEigenvalueSolverLanczos> solver(
+            count, 1e-5, true, false, lanczos);
+        ChMatrixDynamic<double> V;
+        ChVectorDynamic<double> eig;
         ChVectorDynamic<double> freq;
-        solver.Solve(M, K, Cq, V, eig, freq);
+        solver.Solve(K, M, Cq, V, eig, freq);  // Chrono 10 は K が先
         for (int i = 0; i < freq.size(); ++i) {
             if (std::isfinite(freq(i))) hz.push_back(freq(i));
         }

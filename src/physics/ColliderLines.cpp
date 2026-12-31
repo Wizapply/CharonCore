@@ -190,14 +190,14 @@ void ColliderLines::collect(std::vector<ColliderBody>& out) {
         const auto& shapes = model->GetShapeInstances();
         bool same = entry.lines && entry.shapes.size() == shapes.size();
         for (std::size_t i = 0; same && i < shapes.size(); ++i) {
-            same = entry.shapes[i] == shapes[i].first;
+            same = entry.shapes[i] == shapes[i].shape;
         }
         if (!same) {
             entry.shapes.clear();
             auto lines = std::make_shared<std::vector<float>>();
             for (const auto& s : shapes) {
-                entry.shapes.push_back(s.first);
-                addShape(*s.first, s.second, *lines);
+                entry.shapes.push_back(s.shape);
+                addShape(*s.shape, s.frame, *lines);
             }
             entry.lines = std::move(lines);
         }

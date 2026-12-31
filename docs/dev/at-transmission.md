@@ -124,7 +124,7 @@ JATCO **JR913E**（FR 9 速。VR30DDTT と組む日産 Z / Q50 系）で、`asse
   抵抗・ブレーキはシーンの側（剛体・タイヤ・制御器）。センサに `wheel_l_rpm wheel_r_rpm
   axle_l_torque axle_r_torque lsd_torque`。つなぐ剛体は名前で引き（ControlComponent の
   `rebuildTransmissions`）、どれかが作り直されたら網も作り直す（`TransRuntime::linked`）。
-  **Chrono 9.0.0 の `ChShaftsGearboxAngled` は剛体の項の符号が逆**（拘束が t0 ω1 − ω2 + (t0 d1 − d2)·ω
+  **Chrono 9.0.0〜10.0.0 の `ChShaftsGearboxAngled` は剛体の項の符号が逆**（拘束が t0 ω1 − ω2 + (t0 d1 − d2)·ω
   = 0 で、ケースごと剛体回転する動きを満たさず、剛体へ返す反トルクが軸と同じ向き = 角運動量が
   保たれない。同軸の `ChShaftsGearbox` は正しい）。`ShaftNetworks::add` が軸の向きを反転して渡して
   補正している（補正前は停止中にクリープのトルクで車体が余計にピッチ・ロールした）。Chrono の版を

@@ -53,13 +53,16 @@ Chrono の「中規模」の機能（新モジュールのリンクか設計変�
   開始で作り停止で捨てる**（`Scene::buildCables` / `removeAllCables`、
   `cablePhysIds_`）。節点位置は `snapshot()` が `latestCables_` に積み、
   RENDER の `Scene::syncCables` が **円柱（ShapeMesh::Cylinder）の連なり**で
-  描く（エディタ中は設計値の直線）。**ソルバは admm か pminres が要る**:
-  Chrono 9 の bb は剛性行列があると例外を投げ（実機で確認: "Do NOT use
+  描く（エディタ中は設計値の直線）。**ソルバは admm が要る**:
+  Chrono の bb は剛性行列があると例外を投げ（実機で確認: "Do NOT use
   Barzilai-Borwein solver if there are stiffness matrices"）、apgd / psor /
   jacobi は Schur 補元で解くので剛性を黙って無視する。ケーブルのある系では
   `applySimSettings` が **admm に置き換える**（`ed::solverHandlesStiffness`。
   admm の内側の直接法は Pardiso / MUMPS があればそれ、無ければ SparseQR）。
-  minres と直接法は線形ソルバなので `contact="smc"` のときだけ使える。編集は
+  minres と直接法は線形ソルバなので `contact="smc"` のときだけ使える。以前あった
+  `pminres` は **Chrono 10 で無くなった**（`Type::PMINRES` を渡すと黙って MINRES =
+  接触を解けないソルバになる）ので、文書の `solver="pminres"` は読み込みで admm に
+  読み替えて警告する（`ed::currentSolverName`）。編集は
   Inspector の「🧵 ケーブル」節（コンポーネント = 関わるケーブルがある物と、「＋ コンポーネントを追加」で開いた物にだけ出る。edit.cable.add / remove / set、EditorState の
   `cables()`）。オブジェクトを消すと端は固定点（-1）に付け替わる。
 - **直接法ソルバと HHT / Newmark（16）**: `<option solver="sparselu|sparseqr|
@@ -85,10 +88,11 @@ Chrono の「中規模」の機能（新モジュールのリンクか設計変�
   ブッシュの反力は `GetForce / GetTorque`、破断は付かない。
 - **モーダル解析（20）**: `<option modal="N">`。シミュレート開始時に
   `PhysicsWorld::modalFrequencies` が M / K / Cq を取り出して
-  `ChModalSolveUndamped`（Lanczos）で N 本の固有振動数を求め、ログ・
+  `ChModalSolverUndamped`（Lanczos）で N 本の固有振動数を求め、ログ・
   ステータス・`/scene` の `modal`（World タブに一覧）に出す。CMake の
-  `WIZ_WITH_CHRONO_MODAL`（`chrono_modal/ChEigenvalueSolver.h`、Chrono 9.0.0
-  の API）。接触は入らないので、ケーブルのある系で意味を持つ。
+  `WIZ_WITH_CHRONO_MODAL`（`chrono_modal/ChModalSolverUndamped.h`、Chrono 10
+  の API。Chrono 側は `CH_ENABLE_MODULE_MODAL=ON` と Spectra の
+  `spectra_INCLUDE_DIR` が要る）。接触は入らないので、ケーブルのある系で意味を持つ。
 - **取込（21）**: `src/physics/ModelImport.{h,cpp}`。`edit.import {file}`
   （assets/ 相対。.urdf / .osim / .adm）を物理スレッドが受け、一時的な
   `ChSystemNSC` に Chrono::Parsers で読ませてから歩いて `SceneDocument` に

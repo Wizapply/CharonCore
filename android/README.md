@@ -104,15 +104,15 @@ build-xrviewer\Release\CharonXrViewer.exe xr_gallery --check
    その直下か、`filament/` の下にある形。どちらでも読める）。`.gitignore` 済み。
 4. サブモジュール（`third_parties/openxr`・`filament-bluevk`・`eigen`・`stb`・`cgltf`・`json`）が
    取れていること。
-5. **Android 用の Chrono 9.0.0** を作る（エンジン版に要る。無ければ物理なしの版でビルドされる）:
+5. **Android 用の Chrono 10.0.0** を作る（エンジン版に要る。無ければ物理なしの版でビルドされる）:
 
    ```powershell
    .\android\build-chrono-android.ps1 -Download
    ```
 
-   ソースのアーカイブ（GitHub の projectchrono/chrono のタグ 9.0.0、約 500 MB）を取って
-   `third_parties/chrono-src-9.0.0/` に展開し（data/ と doxygen/ は外す）、NDK で
-   `third_parties/chrono-android-install/`（`lib/libChronoEngine.a`）へ作る。ソースが既にあれば
+   ソースのアーカイブ（GitHub の projectchrono/chrono のタグ 10.0.0、約 500 MB）を取って
+   `third_parties/chrono-src-10.0.0/` に展開し（data/ と doxygen/ は外す）、NDK で
+   `third_parties/chrono-android-install/`（`lib/libChrono_core.a`）へ作る。ソースが既にあれば
    `-Download` は要らない。作るのは本体（Core + FEA）だけで、Multicore（OpenMP）・Parsers は無い
    = Android のエンジンはいつも Core（流体粒子は作れない）。スクリプトはソースに 3 つ手直しを
    当てる（空の `data/`、HACD の `__ANDROID__`、内蔵のプロファイラを切る `CH_NO_PROFILE` =
