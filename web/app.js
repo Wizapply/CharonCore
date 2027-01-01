@@ -4432,6 +4432,8 @@
     // glTF のアニメーション（対象に付いたプレハブの glTF の部品）。
     playAnim:       { icon: '🏃', label: 'モーションを流す', trigger: false, target: 'object' },
     onAnimEnd:      { icon: '🏁', label: 'モーションが終わったら', trigger: true, target: 'object' },
+    // 手・カーソル・指が触れた（掴みとは別。固定の物でも発火する）。
+    onTouch:        { icon: '✋', label: '触れたら', trigger: true, target: 'object' },
     // メッセージ（シミュレートの AI と event.send が名前で送る合図）。
     onMessage:      { icon: '📨', label: 'メッセージを受けたら', trigger: true, target: 'none' },
     // マウスの入力（シミュレート中。入力が届いたその場で評価 = 一時停止中も効く）と、
@@ -5003,7 +5005,7 @@
   window.addEventListener('blur', hideContextMenu);
 
   // ノード追加メニューの並び（NODE_DEF から見出しとラベルを作る）。
-  const NODE_MENU_TRIGGERS = ['onCollision', 'onStart', 'onUpdate', 'onTimer', 'onGrab',
+  const NODE_MENU_TRIGGERS = ['onCollision', 'onStart', 'onUpdate', 'onTimer', 'onGrab', 'onTouch',
                               'onJointBreak', 'onAnimEnd', 'onUiClick', 'onMessage', 'onMouseDrag',
                               'onWheel'];
   const NODE_MENU_ACTIONS = ['setColor', 'impulse', 'setVelocity', 'setFixed', 'grabPull',
@@ -5873,15 +5875,29 @@
                               'onclick="sendEventMessage(&quot;' + ndEsc(n.element) +
                               '&quot;)">▶</button>' : ''));
     }
-    if (n.kind === 'onGrab') {
+    if (n.kind === 'onTouch') {
+      const opt = (v, t) => '<option value="' + v + '"' + (n.prop === v ? ' selected' : '') +
+                            '>' + t + '</option>';
+      h += ndRow('動き', '<select class="strSel" onchange="ndPatch(' + n.id +
+                 ',{prop:this.value})">' + opt('enter', '触れた瞬間') + opt('leave', '離れた瞬間') +
+                 opt('stroke', 'なでるごと') + '</select>');
+      if (n.prop === 'stroke') {
+        h += ndRow('長さ m', '<input class="num" type="number" step="0.05" min="0.02" max="5" value="' +
+                   n.value + '" title="触れたままこの長さを動かすごとに発火する" ' +
+                   'onchange="ndPatch(' + n.id + ',{value:parseFloat(this.value)||0.15})">');
+      }
+    }
+    if (n.kind === 'onGrab' || n.kind === 'onTouch') {
       // 受ける入力の種類（全部 = どれでも）。既定の pickup はマウスと XR の手、
       // pickup_touch はタッチ（ブラウザの指・スマホの画面モード）。
       const srcs = n.text ? n.text.split('|') : ['mouse', 'touch', 'hand'];
       const src = (k, t) => '<label class="ndChk"><input type="checkbox" data-src="' + k + '"' +
                             (srcs.includes(k) ? ' checked' : '') + ' onchange="ndSourceChange(' +
                             n.id + ',this)">' + t + '</label>';
-      h += ndRow('入力', '<span title="この入力で掴んだときだけ発火する（全部 = どれでも）。' +
-                 '手 = XR のコントローラの握りボタン">' +
+      h += ndRow('入力', '<span title="' + (n.kind === 'onGrab'
+                   ? 'この入力で掴んだときだけ発火する（全部 = どれでも）。手 = XR のコントローラの握りボタン'
+                   : 'この入力が触れたときだけ発火する（全部 = どれでも）。マウス・タッチ = 押している間、' +
+                     '手 = XR のコントローラを近づけている間') + '">' +
                  src('mouse', 'マウス') + src('touch', 'タッチ') + src('hand', '手') + '</span>');
     }
     if (n.kind === 'onMouseDrag' || n.kind === 'onWheel') {

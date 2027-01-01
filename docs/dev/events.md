@@ -233,6 +233,32 @@ CameraRotate / CameraPan / CameraZoom**（入力の量でカメラを動かす�
     （`core/GltfClips`。シミュレートの最初のステップで 1 回、PlayAnim を使うシーンだけ）ので、描画の fps やバッチ
     実行で発火するステップは変わらない。描画へは切り替えの並び `GameObject::motions` を渡し、つなぎは描画が作る
     （`prefab.md`）。開始・停止・Reset・読み込みで捨てる（`resetGraphRuntime`）。
+- **触れたトリガー（OnTouch ✋「触れたら」。`scene/SceneTouch.cpp`）**: 手・マウス・タッチが物に触れた、離れた、
+  なでた。掴み（OnGrab）とは別で、**固定の物と `grabbable="false"` の物にも、手では反応する**。
+
+  ```xml
+  <event name="stroked">
+    <node id="1" type="onTouch" gesture="stroke" distance="0.15"/>
+    <node id="2" type="playAnim" clip="Nod" mode="once"/>
+    <wire from="1" to="2"/>
+  </event>
+  ```
+
+  - `gesture` = `enter`（触れた瞬間。既定）/ `leave`（離れた瞬間）/ `stroke`（触れたまま `distance` m 動かすごと。
+    0.02〜5、既定 0.15）。`source` は OnGrab と同じ（`mouse` / `touch` / `hand`、空 = どれでも）。NodeDesc では
+    prop / value / text。知らない `gesture` は warnings に出して `enter`。
+  - **手**: 握りの中心から表面まで 0.06 m で触れ、0.09 m で離れる（境目で繰り返さない）。握りボタンは要らない。物を
+    掴んでいる手と、追跡を失った手は触れていない。複数の物に同時に触れうる（台の上の物をなでる手は台にも触れる）。
+  - **マウス・タッチ**: 左ボタン・指で押して選んだ物（選び方はクリックと同じ = `grabbable="false"` には効かない）に、
+    カーソルのレイが当たっている間。外れたら `leave`、押したまま戻れば `enter`。HMD が無くても試せる。
+  - `stroke` の長さは物のローカルで見た移動を 5 mm ごとに足す（手の震えで溜まらない）。離れたら 0 に戻り、手・カメラ
+    ごとに別々に数える。文脈の物は触れた物。
+  - **当たりの形は箱・球・円柱だけ**（クリック・掴みと同じ `pickVolumes`）。glTF の形には当たらないので、見えない
+    部品（`<part type="sphere" visible="false"/>`）を重ねる。ノード＆ビーム構造の物には効かない。
+  - INPUT と RENDER は指している所の標本を積むだけ（`pushTouchSample`）で、判定は PHYSICS（`collectTouches`）が標本を
+    1 つずつ見て行う = 物理の 1 ステップより短い「触れて離れた」も両方発火する。触れた・離れたは 1 ステップに 1 回
+    までにして、残りを次のステップへ回す（同じステップに両方あると、アクションの順が起きた順にならない）。一時停止
+    などで 0.5 秒より古くなった標本と、前の走行の標本は捨てる。このトリガーを使うシーンだけで、見る物だけを調べる。
 - **シーンの切り替え（アクション LoadScene、🎬「シーンを切り替える」。Unity の
   SceneManager.LoadScene + Play モード。`scene/SceneSwitch.cpp`）**: 文書は `<node
   type="loadScene" scene="名前">`（`NodeDesc::element`、assets/scenes/<名前>.xml。**空 = 今の

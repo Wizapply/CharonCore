@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <limits>
 #include <map>
@@ -158,6 +159,9 @@ public:
     // camera = HMD で見ている XR カメラ、headWorld = 頭（目の中点）のワールドの位置。
     void updateXrHands(std::size_t camera, const wizengine::xr::HandInput hands[2],
                        const wizengine::xr::Vec3& headWorld);
+    // INPUT: カーソル / 指の押下の標本を OnTouch へ積む（SceneTouch.cpp）。BoxController を書き換えた
+    // 後に呼ぶ（物理の側は「積んだ標本 → BoxController の今の値」の順に読む）。
+    void pushPointerTouch(std::size_t camera, bool down, double ndcX, double ndcY, bool touch);
     // 引っぱり線（カメラごと）。物理スレッドが書き、描画スレッドが読む。
     // シーンの中の線として描くので、どのカメラから見ても同じフレームに乗る。
     void setGrabLine(std::size_t cameraIndex, bool on, double ax, double ay,
@@ -1987,6 +1991,31 @@ private:
     double gravityApplied_[4] = {0.0, 0.0, 0.0, 0.0};
     bool gravityOverrideWarned_ = false;  // 一様な重力のシーンで書かれた（1 度だけ警告）
 
+    // ---- 触れたトリガー（OnTouch。SceneTouch.cpp）--------------------------------
+    // INPUT（カーソル・指）/ RENDER（手）→ PHYSICS: 指している所の標本を、起きた順に渡す。
+    struct TouchSample {
+        bool down = false;       // 押している / 触れられる手（掴んでいない・見失っていない）
+        bool touch = false;      // 指（カーソルだけ）
+        std::size_t object = BoxController::kNone;  // 押して選んだ物（カーソルだけ）
+        double x = 0.0, y = 0.0;                    // カーソル（ndc）
+        double hand[3] = {0.0, 0.0, 0.0};           // 握りの中心（ワールド。手だけ）
+        std::size_t camera = 0;                     // 手を見ているカメラ（手だけ）
+        double time = 0.0;                          // 積んだ時刻と世代（古い物は捨てる）
+        std::uint64_t generation = 0;
+    };
+    struct TouchQueue {
+        std::deque<TouchSample> samples;
+        bool dropped = false;  // 溢れて捨てた
+    };
+    std::atomic<bool> touchWanted_{false};  // OnTouch を使う間だけ積む
+    std::mutex touchMutex_;                 // 末端のロック
+    std::vector<TouchQueue> touchQueue_;    // カメラごとのカーソル、その後ろに両手（長さは固定）
+    void pushTouchSample(std::size_t pointer, TouchSample s);
+    void collectTouches();  // PHYSICS: このステップに起きたことを graphRt_.touchEvents へ
+    bool advanceTouch(std::size_t pointer, const TouchSample& s);
+    void clearTouches();
+    const std::vector<wizengine::editor::PrefabDesc>& graphPrefabs();
+
     // ---- イベントグラフの実行状態（PHYSICS スレッド専用）------------------
     // グラフ本体は EditorState が持ち、ここにあるのは実行のためのキャッシュと
     // 走らせている最中にだけ意味を持つ値。resetGraphRuntime が全部捨てる。
@@ -2011,6 +2040,10 @@ private:
         // 一覧を作り直したときに数える。接触の走査と掴みの計算はこれが立つときだけ）。
         bool wantContacts = false;
         bool wantGrabs = false;
+        // OnTouch を使っているか・どの物でも見るか・見る物の番号（同じく rebuildGraphInstances）。
+        bool wantTouches = false;
+        bool touchAny = false;
+        std::set<int> touchTargets;
         // 実体ごとの実行状態。キーは（アセット名, owner）で、一覧を作り
         // 直しても残る - 編集のたびにタイマーが振り出しに戻らないように、
         // 位置ではなく名前で引く（ノードを id で引くのと同じ理由）。
@@ -2060,7 +2093,30 @@ private:
         std::vector<std::pair<int, std::string>> motionEnds;
         // 「そのクリップが無い」と警告済みの組（プレハブ名 + クリップ名）。
         std::set<std::pair<std::string, std::string>> motionWarned;
-        // プレハブの写し（版が変わったときだけ取り直す）。
+        // OnTouch の状態（SceneTouch.cpp）。指すもの = カメラごとのカーソル、その後ろに両手。
+        struct TouchState {
+            scenemath::Vec3 anchor;  // 最後に長さへ足したときの点（物のローカル）
+            double length = 0.0;     // 触れてから動かした長さ (m)
+        };
+        struct TouchPointer {
+            std::deque<TouchSample> pending;     // まだ見ていない標本
+            std::map<int, TouchState> touching;  // 触れている物
+            double lastTime = 0.0;               // 最後に見た標本の時刻
+            std::size_t camera = 0;
+            bool touch = false;                  // 押しているのは指
+            bool rebase = false;                 // 標本を捨てた = 次の 1 つは長さに数えない
+        };
+        std::vector<TouchPointer> touchPointers;
+        // このステップに起きたこと（起きた順。OnTouch が見る）。
+        struct TouchEvent {
+            int object = -1;
+            std::size_t camera = 0;
+            wizengine::editor::GrabSource source = wizengine::editor::GrabSource::Mouse;
+            wizengine::editor::TouchGesture gesture = wizengine::editor::TouchGesture::Enter;
+            double before = 0.0, after = 0.0;  // stroke: 足す前と後の長さ
+        };
+        std::vector<TouchEvent> touchEvents;
+        // プレハブの写し（版が変わったときだけ取り直す。Scene::graphPrefabs）。
         std::uint64_t prefabVersion = ~std::uint64_t(0);
         std::vector<wizengine::editor::PrefabDesc> prefabs;
         // UI のノードの実行状態（SceneUiEvents.cpp）。

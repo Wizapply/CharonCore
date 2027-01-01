@@ -378,6 +378,11 @@ inline bool samePose(const BodyTransform& a, const BodyTransform& b) {
 }
 
 // ---- 選択・掴みの当たりの形 -------------------------------------------------------
+// 手の近くとみなす距離（握りの中心から物の表面まで。掴む・触れる）と、手の知らせが古い（RENDER が
+// 止まった = HMD を外した等）とみなす秒。
+constexpr double kHandNearDistance = 0.06;
+constexpr double kHandStaleSeconds = 0.5;
+
 // オブジェクト 1 個の「当たりの形」を箱か球の並びにする（本体の形・ノード＆ビーム構造の
 // 外形・プレハブの車体に固定の部品）。マウスのクリック（Scene::pickBoxAt）と XR の手
 // （Scene::updateXrHands）が同じ形に当てるための 1 か所（Scene.cpp）。
@@ -394,6 +399,8 @@ using NodeBeamBoundsFn =
 void pickVolumes(const ed::BodyDesc& d, const BodyTransform& t,
                  const std::vector<ed::PrefabDesc>& prefabs, std::vector<PickVolume>& out,
                  const NodeBeamBoundsFn* nodeBeamBounds = nullptr);
+// 点から形の表面までの距離（中なら 0）。
+double distanceToVolume(const PickVolume& v, const scenemath::Vec3& p);
 
 // ---- テレイン -----------------------------------------------------------------
 // 文書の値 → 高さ格子の生成パラメータ（src/terrain は文書の型を知らない）。

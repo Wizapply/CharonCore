@@ -2096,8 +2096,15 @@ xml::Element nodeElement(const NodeDesc& n) {
             setColor(e, "fadergba", n.color);
         }
     }
-    // 掴みのトリガー: 受ける入力の種類（空 = どれでも = 書かない）。
-    if (n.kind == NodeKind::OnGrab && !n.text.empty()) e.set("source", n.text);
+    // 掴み・触れたトリガー: 受ける入力の種類（空 = どれでも = 書かない）。
+    if (nodeHasGrabSource(n.kind) && !n.text.empty()) e.set("source", n.text);
+    // 触れたトリガー: 動きと、なでる長さ（使わない動きでも既定値でなければ残す）。
+    if (n.kind == NodeKind::OnTouch) {
+        e.set("gesture", n.prop);
+        if (n.prop == touchGestureName(TouchGesture::Stroke) || n.value != kTouchStrokeMeters) {
+            e.setNumber("distance", n.value);
+        }
+    }
     // glTF のアニメーション: クリップの名前（空 = 設計のモーションへ戻す / どれでも）と流し方。
     if (nodeIsAnim(n.kind) && !n.text.empty()) e.set("clip", n.text);
     if (n.kind == NodeKind::PlayAnim) {
@@ -2204,14 +2211,22 @@ NodeDesc nodeFromXml(const xml::Element& e, Warn& warn) {
             warn("<node> keys=\"" + n.text +
                  "\" names no known key (ctrl / shift / alt) - reading as none");
         }
-    } else if (n.kind == NodeKind::OnGrab) {
+    } else if (nodeHasGrabSource(n.kind)) {
         n.text = e.attr("source");
         const std::string low = toLowerAscii(n.text);
         if (!n.text.empty() && low.find("mouse") == std::string::npos &&
             low.find("touch") == std::string::npos && low.find("hand") == std::string::npos) {
             // 知っている名前が 1 つも無い（3 つ全部書いたときの空 = どれでも、とは別）。
-            warn("<node type=\"onGrab\"> source=\"" + n.text +
+            warn("<node type=\"" + std::string(nodeKindName(n.kind)) + "\"> source=\"" + n.text +
                  "\" names no known input (mouse / touch / hand) - reading as any");
+        }
+        if (n.kind == NodeKind::OnTouch) {
+            n.prop = e.attr("gesture", "enter");
+            if (normalizeTouchGesture(n.prop) != toLowerAscii(n.prop)) {
+                warn("<node type=\"onTouch\"> gesture=\"" + n.prop +
+                     "\" is unknown (enter / leave / stroke) - reading as enter");
+            }
+            n.value = e.number("distance", kTouchStrokeMeters);
         }
     } else if (nodeIsAnim(n.kind)) {
         n.text = e.attr("clip");

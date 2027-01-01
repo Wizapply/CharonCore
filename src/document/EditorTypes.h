@@ -1572,7 +1572,32 @@ enum class NodeKind {
                 // 流している最中でも最初からやり直す（XML では clip / mode / fade / restart）
     OnAnimEnd,  // once / hold のクリップが最後まで流れた（text 空 = どれでも。割り込まれた物と
                 // loop では発火しない）。同じステップで次の PlayAnim を流せる
+    // 手・カーソル・指が物に触れた（掴みとは別。固定の物・掴めない物にも手で触れられる。
+    // Scene::collectTouches）。text = 受ける入力の種類（OnGrab と同じ）、prop = どの動きで発火
+    // するか（normalizeTouchGesture）、value = stroke の 1 回ぶんの長さ (m)
+    // （XML では source / gesture / distance）
+    OnTouch,
 };
+
+// OnTouch の動き: enter = 触れた瞬間 / leave = 離れた瞬間 / stroke = 触れたまま一定の長さを
+// 動かすごと。知らない名前は enter。
+enum class TouchGesture { Enter, Leave, Stroke };
+inline const char* touchGestureName(TouchGesture g) {
+    switch (g) {
+        case TouchGesture::Enter: return "enter";
+        case TouchGesture::Leave: return "leave";
+        case TouchGesture::Stroke: return "stroke";
+    }
+    return "";
+}
+inline std::string normalizeTouchGesture(const std::string& s) {
+    const std::string low = toLowerAscii(s);
+    return low == "leave" || low == "stroke" ? low : std::string("enter");
+}
+// stroke の 1 回ぶんの長さの既定値と範囲（ブラウザの追加と XML の読み込みが同じ値から始まる）。
+constexpr double kTouchStrokeMeters = 0.15;
+constexpr double kMinTouchStrokeMeters = 0.02;
+constexpr double kMaxTouchStrokeMeters = 5.0;
 
 // PlayAnim の流し方: once = 1 回流して設計のモーションへ戻る / loop = 流し続ける / hold = 1 回
 // 流して最後の姿勢で止まる。知らない名前は once。
@@ -1717,6 +1742,7 @@ inline const char* nodeKindName(NodeKind k) {
         case NodeKind::XrRecenter: return "xrRecenter";
         case NodeKind::PlayAnim: return "playAnim";
         case NodeKind::OnAnimEnd: return "onAnimEnd";
+        case NodeKind::OnTouch: return "onTouch";
         case NodeKind::OnCollision: break;
     }
     return "onCollision";
@@ -1754,6 +1780,7 @@ inline NodeKind nodeKindFromName(const std::string& s, NodeKind fallback) {
     if (s == "xrRecenter" || s == "recenter") return NodeKind::XrRecenter;
     if (s == "playAnim") return NodeKind::PlayAnim;
     if (s == "onAnimEnd" || s == "animEnd") return NodeKind::OnAnimEnd;
+    if (s == "onTouch") return NodeKind::OnTouch;
     return fallback;
 }
 
@@ -1763,7 +1790,7 @@ inline bool nodeIsTrigger(NodeKind k) {
            k == NodeKind::OnTimer || k == NodeKind::OnGrab ||
            k == NodeKind::OnJointBreak || k == NodeKind::OnUpdate ||
            k == NodeKind::OnUiClick || k == NodeKind::OnMessage ||
-           k == NodeKind::OnAnimEnd || nodeIsInput(k);
+           k == NodeKind::OnAnimEnd || k == NodeKind::OnTouch || nodeIsInput(k);
 }
 
 // ノードの target 欄が指す種別。番号の検証・削除時の掃除・保存時の詰め替えは
@@ -1792,7 +1819,8 @@ inline NodeTargetKind nodeTargetKind(NodeKind k) {
         case NodeKind::PlayAudio:
         case NodeKind::StopAudio:
         case NodeKind::PlayAnim:
-        case NodeKind::OnAnimEnd: return NodeTargetKind::Object;
+        case NodeKind::OnAnimEnd:
+        case NodeKind::OnTouch: return NodeTargetKind::Object;
         case NodeKind::OnJointBreak:
         case NodeKind::SetMotor: return NodeTargetKind::Joint;
         case NodeKind::OnUiClick:
@@ -1813,6 +1841,8 @@ inline NodeTargetKind nodeTargetKind(NodeKind k) {
 // UI のノードか（Canvas を番号で指す種類。element / prop / text の欄を使う。XML の読み書きの
 // 分岐はこれで判定する = UI のノードを足しても分岐を直さない）。
 inline bool nodeIsUi(NodeKind k) { return nodeTargetKind(k) == NodeTargetKind::Canvas; }
+// 受ける入力の種類（text = mouse|touch|hand）を持つトリガーか。XML では source 属性。
+inline bool nodeHasGrabSource(NodeKind k) { return k == NodeKind::OnGrab || k == NodeKind::OnTouch; }
 // オーディオのノードか（element = 音源の名前を使う）。
 inline bool nodeIsAudio(NodeKind k) { return k == NodeKind::PlayAudio || k == NodeKind::StopAudio; }
 // メッセージのトリガーか（element = 受けるメッセージの名前を使う。XML では message 属性）。
@@ -1855,7 +1885,7 @@ struct NodeDesc {
     // 種類ごとの数値: SetFixed(0/1) / SetLightIntensity / GrabPull(倍率) /
     // OnCollision(最小接触力 N、0 = 何でも) / SetVelocity(0 = 上書き, 1 = 加算) /
     // SetMotor(モータの目標値。単位はジョイントの motor と同じ) /
-    // SetUiProp(数・整数・真偽の性質の値)。
+    // SetUiProp(数・整数・真偽の性質の値) / OnTouch(stroke の 1 回ぶんの長さ m)。
     double value = 0.0;
     // ---- UI のノード（nodeIsUi）。性質の名前は文字列のまま持つ（この型のヘッダは ui/ の
     // 性質の表を読まない）。名前と値の確かめは ui::nodePropValue（読込の警告 = SceneDocument と
@@ -4033,8 +4063,9 @@ inline NodeDesc clampNode(NodeDesc n) {
                         : std::string();
         n.text = normalizeInputKeys(n.text);
     }
-    // 掴みのトリガー: 受ける入力の種類（正規化した並び、空 = どれでも）。
-    if (n.kind == NodeKind::OnGrab) n.text = normalizeGrabSource(n.text);
+    // 掴み・触れたトリガー: 受ける入力の種類（正規化した並び、空 = どれでも）。
+    if (nodeHasGrabSource(n.kind)) n.text = normalizeGrabSource(n.text);
+    if (n.kind == NodeKind::OnTouch) n.prop = normalizeTouchGesture(n.prop);
     // アニメーションのノード: クリップの名前は <part anim> と同じ長さで切る。
     if (nodeIsAnim(n.kind)) n.text.resize(utf8PrefixLength(n.text, kMaxPartAnimBytes));
     if (n.kind == NodeKind::PlayAnim) n.prop = normalizeAnimMode(n.prop);
@@ -4059,6 +4090,8 @@ inline NodeDesc clampNode(NodeDesc n) {
     } else if (n.kind == NodeKind::GrabPull) {
         // 有限でない値は「0 以下」と同じ既定の 1 倍。
         n.value = n.value <= 0.0 ? 1.0 : cl(n.value, 0.1, 10.0, 1.0);
+    } else if (n.kind == NodeKind::OnTouch) {
+        n.value = cl(n.value, kMinTouchStrokeMeters, kMaxTouchStrokeMeters, kTouchStrokeMeters);
     } else if (n.kind == NodeKind::CameraLookAt) {
         n.value = cl(n.value, -10.0, 10.0, d.value);  // 注視点の高さのずれ (m)
     } else if (n.kind == NodeKind::CameraBehind) {

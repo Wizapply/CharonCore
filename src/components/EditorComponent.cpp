@@ -688,6 +688,9 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
         if (kind == ed::NodeKind::PlayAnim && !msg.contains("seconds")) {
             args["seconds"] = ed::kAnimFadeSeconds;
         }
+        if (kind == ed::NodeKind::OnTouch && !msg.contains("value")) {
+            args["value"] = ed::kTouchStrokeMeters;
+        }
         if (kind == ed::NodeKind::CameraOrbit && !msg.contains("vec")) {
             args["vec"] = {{"x", ed::kOrbitDistance},
                            {"y", ed::kOrbitElevation},

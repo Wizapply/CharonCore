@@ -315,6 +315,8 @@
 //     モーションの切り替え: <node type="playAnim" clip="名前" mode="once|loop|hold"
 //     fade="0.25" restart="false"/>（clip が空 = <part anim> へ戻す）と、終わりの
 //     トリガー <node type="onAnimEnd" clip="名前"/>（空 = どれでも）。
+//     触れたトリガー: <node type="onTouch" source="mouse|touch|hand"
+//     gesture="enter|leave|stroke" distance="0.15"/>（distance は stroke の 1 回ぶん）。
 //
 // ---- 拡張の手順（新しい値を足すとき）---------------------------------------
 // この文書は今後も節・属性が増えていく前提。足すときの決まりはこれだけ:

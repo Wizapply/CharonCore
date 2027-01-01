@@ -124,6 +124,7 @@ set(WIZ_SCENE_SOURCES
     ${CHARON_ROOT}/src/scene/SceneSolid.cpp
     ${CHARON_ROOT}/src/scene/SceneEvents.cpp
     ${CHARON_ROOT}/src/scene/SceneAnimation.cpp
+    ${CHARON_ROOT}/src/scene/SceneTouch.cpp
     ${CHARON_ROOT}/src/scene/SceneFluid.cpp
     ${CHARON_ROOT}/src/scene/SceneAudio.cpp
     ${CHARON_ROOT}/src/scene/SceneSwitch.cpp

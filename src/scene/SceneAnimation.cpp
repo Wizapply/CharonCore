@@ -24,11 +24,7 @@ bool Scene::motionClip(int object, const std::string& name, std::string& clip, d
     duration = 0.0;
     const std::string& prefabName = boxes_[std::size_t(object)].desc.prefab;
     if (prefabName.empty() || name.empty()) return false;
-    if (graphRt_.prefabVersion != editor_.prefabVersion()) {
-        graphRt_.prefabVersion = editor_.prefabVersion();
-        graphRt_.prefabs = editor_.prefabAssets();
-    }
-    for (const ed::PrefabDesc& prefab : graphRt_.prefabs) {
+    for (const ed::PrefabDesc& prefab : graphPrefabs()) {
         if (prefab.name != prefabName) continue;
         for (const ed::PartDesc& p : prefab.parts) {
             const int mesh = p.kind == ed::PartKind::Mesh && p.visible ? meshIndexFor(p.mesh) : -1;

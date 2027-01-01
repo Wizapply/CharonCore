@@ -217,12 +217,24 @@ void Scene::rebuildGraphInstances() {
     // （runEventGraph が毎ステップ全ノードを数え直さない）。
     graphRt_.wantContacts = false;
     graphRt_.wantGrabs = false;
+    graphRt_.wantTouches = false;
+    graphRt_.touchAny = false;
+    graphRt_.touchTargets.clear();
     for (const auto& inst : graphRt_.instances) {
         for (const auto& n : graphRt_.assets[inst.asset].nodes) {
             if (n.kind == ed::NodeKind::OnCollision) graphRt_.wantContacts = true;
             if (n.kind == ed::NodeKind::OnGrab) graphRt_.wantGrabs = true;
+            if (n.kind == ed::NodeKind::OnTouch) {
+                // 見る物だけを調べる（ワールドに付けて番号も無ければ全部）。
+                const int want = n.target >= 0 ? n.target : inst.owner;
+                graphRt_.wantTouches = true;
+                if (want < 0) graphRt_.touchAny = true;
+                else graphRt_.touchTargets.insert(want);
+            }
         }
     }
+    touchWanted_.store(graphRt_.wantTouches);
+    if (!graphRt_.wantTouches) clearTouches();
     prepareMotions();
 }
 
@@ -372,6 +384,7 @@ void Scene::runEventGraph(double dt) {
         // XR の手（OpenXR のコントローラ。Scene::updateXrHands が目標を書く）。
         collectXrGrabs(grabs);
     }
+    collectTouches();  // 触れた・離れた・なでた（SceneTouch.cpp）
 
     // ペア (a, b) がノードに合うか。対象は「番号を書いてあればそれ、無ければ
     // 付いている相手」。どちらも無い（ワールド付け）なら「どのオブジェクト
@@ -506,6 +519,23 @@ void Scene::runEventGraph(double dt) {
                     for (const std::string& m : graphRt_.messages) {
                         if (!n.element.empty() && n.element != m) continue;
                         fires.push_back(base);
+                    }
+                    break;
+                case ed::NodeKind::OnTouch:
+                    for (const GraphRuntime::TouchEvent& t : graphRt_.touchEvents) {
+                        const int want = n.target >= 0 ? n.target : inst.owner;
+                        if (want >= 0 && t.object != want) continue;
+                        if (n.prop != ed::touchGestureName(t.gesture)) continue;
+                        if (!ed::grabSourceMatches(n.text, t.source)) continue;
+                        // なでた長さが、ノードの長さの倍数をまたいだとき。
+                        if (t.gesture == ed::TouchGesture::Stroke &&
+                            std::floor(t.after / n.value) <= std::floor(t.before / n.value)) {
+                            continue;
+                        }
+                        GraphContext c = base;
+                        c.object = t.object;
+                        c.camera = t.camera;
+                        fires.push_back(c);
                     }
                     break;
                 case ed::NodeKind::OnAnimEnd:
@@ -872,6 +902,9 @@ void Scene::resetGraphRuntime() {
     graphRt_.instances.clear();  // 実体が覚えている state の先もここで消える
     graphRt_.wantContacts = false;
     graphRt_.wantGrabs = false;
+    graphRt_.wantTouches = false;
+    touchWanted_.store(false);
+    clearTouches();
     graphRt_.state.clear();
     graphRt_.startFired = false;
     graphRt_.contacts.clear();

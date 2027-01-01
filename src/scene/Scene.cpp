@@ -181,7 +181,11 @@ public:
             BoxController& ctl = scene.boxController(cam);
             if (ctl.selected() != BoxController::kNone) {
                 // holding something: pull it（選んだだけの押下は離すまで動かさない）
-                if (!ctl.dragLocked()) ctl.setPointer(x, y, ed::jsonBool(msg, "touch", false));
+                if (!ctl.dragLocked()) {
+                    const bool touch = ed::jsonBool(msg, "touch", false);
+                    ctl.setPointer(x, y, touch);
+                    scene.pushPointerTouch(cam, true, x, y, touch);  // 触れたトリガー（OnTouch）
+                }
             } else if (ed::jsonBool(msg, "touch", false) &&
                        lastPointer_.size() > cam && lastPointer_[cam].valid) {
                 // Touch only: a finger that grabbed nothing orbits instead.
@@ -213,6 +217,7 @@ public:
                 scene.boxController(cam).setSelected(BoxController::kNone);
             }
             scene.boxController(cam).clearPointer();
+            scene.pushPointerTouch(cam, false, 0.0, 0.0, false);
             scene.boxController(cam).setDragLocked(false);
             if (lastPointer_.size() > cam) lastPointer_[cam].valid = false;
             return true;
@@ -450,6 +455,7 @@ Scene::Scene(PhysicsWorld& physics, wizengine::Renderer& renderer,
     // 固定プールなので後から増えない = 描画スレッドが読んでいる最中に
     // 配列が伸びる、が起きない。
     ensureGrabState();
+    touchQueue_.resize(cameras_.size() + 2);  // カメラごとのカーソルと、両手
     // UI の入力が最初（選んでいる UI の枠・つまみを押したら、後ろのハンドルや物を
     // 掴まない。当たらなければ pick を素通し）。select.ui・edit.ui.*・pick / drag /
     // release を取る。シミュレート中はボタンの押下も取る（クリックの優先順位はボタンが

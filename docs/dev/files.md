@@ -48,6 +48,7 @@ src/
                  SceneXrUi.cpp（手のレイで UI の板を押す）/ SceneUiPlane.cpp（板の置き方）/
                  SceneSwitch.cpp（イベントでのシーンの切り替え）/
                  SceneAnimation.cpp（イベントでのモーションの切り替えと終わり）/
+                 SceneTouch.cpp（触れたトリガーの判定）/
                  SceneLibrary.cpp / SceneTerrain*.cpp / SceneUi*.cpp + 私的ヘッダ
                  SceneInternal.h）, SceneConfig,
                  EditorState, GameObject, CameraObject, BoxController,

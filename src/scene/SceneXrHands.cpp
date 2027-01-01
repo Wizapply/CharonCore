@@ -5,6 +5,7 @@
 //   * RENDER（updateXrHands）… 手の姿勢から「何を掴むか」を決め（当たりは描画用の最新の
 //     姿勢 latestPoses_ と pickVolumes = マウスのクリックと同じ形）、掴んでいる間の目標
 //     （手 × 掴んだときの位置関係）を xrGrabs_ へ書く。テレポートと印の描画もここ。
+//     触れたトリガー（OnTouch）へは手の位置を積むだけで、判定は PHYSICS（SceneTouch.cpp）。
 //     UI の板（camera / world の Canvas）のボタンも手のレイで押す（SceneXrUi.cpp の
 //     updateXrUi。板を指して引いたトリガーは UI が取り、テレポートにしない）。
 //   * PHYSICS（collectXrGrabs）… その目標を OnGrab の候補にする。物を動かすのは
@@ -22,13 +23,10 @@ namespace {
 namespace veh = wizengine::vehicle;
 namespace wxr = wizengine::xr;
 
-// 手の近くとみなす距離（握りの中心から物の表面まで）と、レイで掴める遠さ。
-constexpr double kNearDistance = 0.06;
+// レイで掴める遠さ。
 constexpr double kRayLength = 10.0;
 // 何も指していないときに見せるレイの長さ。
 constexpr double kIdleRay = 1.5;
-// 目標が古い（RENDER が止まった = HMD を外した等）ときは掴みをやめる秒。
-constexpr double kGrabStale = 0.5;
 
 // 印の色（線形の RGB）とバッチの番号（xrHandBatches_ の並び）。
 enum Batch : std::size_t { kHand, kIdle, kHover, kHeld, kTeleOk, kTeleBad, kBatchCount };
@@ -48,7 +46,10 @@ void addSeg(std::vector<wizengine::BatchShape>& out, const wxr::Vec3& a, const w
     out.push_back(s);
 }
 
-// 点 p から箱 / 球の表面までの距離（中なら 0）。
+}  // namespace
+
+namespace scene_detail {
+
 double distanceToVolume(const PickVolume& v, const scenemath::Vec3& p) {
     const scenemath::Vec3 c(v.pose.px, v.pose.py, v.pose.pz);
     if (v.sphere) return std::max(0.0, (p - c).norm() - v.radius);
@@ -59,7 +60,7 @@ double distanceToVolume(const PickVolume& v, const scenemath::Vec3& p) {
     return out.norm();
 }
 
-}  // namespace
+}  // namespace scene_detail
 
 void Scene::updateXrHands(std::size_t camera, const wxr::HandInput hands[2],
                           const wxr::Vec3& headWorld) {
@@ -139,7 +140,7 @@ void Scene::updateXrHands(std::size_t camera, const wxr::HandInput hands[2],
         double candidateRay = 0.0;
         if (!st.held && simulating && in.tracked) {
             const scenemath::Vec3 grip = toEigen(in.gripPos);
-            double bestNear = kNearDistance;
+            double bestNear = kHandNearDistance;
             double bestCenter = 0.0;
             const scenemath::Vec3 ro = toEigen(aimPos);
             const scenemath::Vec3 rd = toEigen(aimDir).normalized();
@@ -213,6 +214,16 @@ void Scene::updateXrHands(std::size_t camera, const wxr::HandInput hands[2],
             g.angVel[2] = in.angVel.z;
             g.time = now;
         }
+
+        // ---- 触れる（OnTouch。掴める物かどうかは見ない）--------------------------------
+        // 物を掴んでいる手と見失った手は、何にも触れていない。
+        TouchSample touch;
+        touch.down = simulating && in.tracked && !st.held;
+        touch.camera = camera;
+        touch.hand[0] = in.gripPos.x;
+        touch.hand[1] = in.gripPos.y;
+        touch.hand[2] = in.gripPos.z;
+        pushTouchSample(cameras_.size() + std::size_t(h), touch);
 
         // ---- テレポート（トリガーで狙い、離したら跳ぶ）---------------------------------
         // 板を指して引いたトリガーは UI のもの（離すまで狙わない・跳ばない）。
@@ -385,7 +396,7 @@ void Scene::collectXrGrabs(std::vector<PointerGrab>& out) {
     }
     const double now = wizengine::steadyNowSeconds();
     for (const XrGrabTarget& t : targets) {
-        if (!t.valid || now - t.time > kGrabStale) continue;
+        if (!t.valid || now - t.time > kHandStaleSeconds) continue;
         if (t.index >= boxes_.size() || !boxes_[t.index].alive) continue;
         const GameObject& o = boxes_[t.index];
         if (o.physId == GameObject::kInvalidId) continue;
