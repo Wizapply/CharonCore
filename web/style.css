@@ -484,6 +484,8 @@
   #paneScene .item .sub:not(.busy) { color:#abb5c4; }
   #paneScene .item > span:not(.dot) { overflow:hidden; text-overflow:ellipsis; }
   #playback { padding:6px; }
+  #playback.editing > :not(.panelRow) { display:none; }
+  #sidebar .panelRow button.wide { text-align:center; padding:6px 8px; }
   #playback #simTime { margin:0; color:#d0e5ff; }
   #playback #btnPlay:enabled { background:#315582; border-color:#4e77aa; color:white; }
   #playback #btnPlay:hover:enabled { background:#3d679a; }

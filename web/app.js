@@ -3435,7 +3435,9 @@
 
     // エディタ中は時間が進まないので、Play / Reset ボタンとタイムスタンプは
     // 使わない。無効化ではなく行ごと非表示にする。
-    document.getElementById('playback').hidden = editing;
+    const playback = document.getElementById('playback');
+    playback.hidden = false;
+    playback.classList.toggle('editing', editing);  // 制御盤のボタンだけ残す
     document.getElementById('btnPlay').disabled = editing || !owner;
 
     // ギズモ。モード切替は映像左上のツールバー（Unity のシーンビューと同じ

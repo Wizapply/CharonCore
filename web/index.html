@@ -38,6 +38,14 @@
     </div>
 
     <div id="paneScene" class="sbPane">
+    <div id="sceneActions" role="group" aria-label="シーン操作" hidden>
+      <button onclick="newScene()" aria-label="新規シーン作成"
+              title="新規シーン作成（今のシーンを閉じて空のシーンを開始）"><span>✨</span>新規</button>
+      <button id="asSave" onclick="saveScene()" aria-label="シーン保存"
+              title="シーンを保存"><span>💾</span>保存</button>
+      <button onclick="toggleXmlEditor()" aria-label="シーンXML"
+              title="シーンのXMLを表示・編集"><span>📄</span>XML</button>
+    </div>
     <section class="sbSec" id="playback" aria-label="シミュレーション操作" hidden>
     <div class="sbRow playRow">
       <button id="btnPlay" class="wide" onclick="togglePause()">⏸&#xFE0E; ポーズ</button>
@@ -66,16 +74,13 @@
         <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8.5" r="5.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 5.4v3.3l2.2 1.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><rect x="6.4" y=".6" width="3.2" height="1.5" rx=".6"/></svg>
         <span class="lbl">時刻まで</span></button>
     </div>
-
-    </section>
-    <div id="sceneActions" role="group" aria-label="シーン操作" hidden>
-      <button onclick="newScene()" aria-label="新規シーン作成"
-              title="新規シーン作成（今のシーンを閉じて空のシーンを開始）"><span>✨</span>新規</button>
-      <button id="asSave" onclick="saveScene()" aria-label="シーン保存"
-              title="シーンを保存"><span>💾</span>保存</button>
-      <button onclick="toggleXmlEditor()" aria-label="シーンXML"
-              title="シーンのXMLを表示・編集"><span>📄</span>XML</button>
+    <!-- 制御盤（panel.js）: 制御器のパラメータ・メーター・グラフを別ウィンドウで。エディタモードでも
+         出す（制御盤の編集はエディタモードだけなので。ほかの行は隠れる = #playback.editing）。 -->
+    <div class="sbRow panelRow">
+      <button class="wide" onclick="openControlPanel()"
+              title="制御盤を別ウィンドウで開く（パラメータのスライダー・現在値・グラフ）">🎛 制御盤（コントローラ）</button>
     </div>
+    </section>
     <section class="sbSec" data-sec="cameras">
       <!-- カメラの一覧。エディタモード中はクリック = 選択（ギズモで移動 /
            回転）・ダブルクリック = ページ移動・目アイコン = 小窓プレビュー、
@@ -130,11 +135,6 @@
       </div>
     </section>
     <div class="rowResize" data-resize="events" title="Drag to resize"></div>
-    <!-- 制御盤（panel.js）: 制御器のパラメータ・メーター・グラフを別ウィンドウで。 -->
-    <div class="sbRow">
-      <button class="wide" onclick="openControlPanel()"
-              title="制御盤を別ウィンドウで開く（パラメータのスライダー・現在値・グラフ）">🎛 制御盤（コントローラ）</button>
-    </div>
 
     </div><!-- /paneScene -->
 
