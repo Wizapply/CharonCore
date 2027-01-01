@@ -60,7 +60,8 @@ namespace physics {
 
 void ContactMaterials::applySurface(ChContactMaterial& m, const BodyOptions& o) const {
     m.SetFriction(o.friction >= 0.0f ? o.friction : friction_);
-    m.SetRestitution(o.restitution >= 0.0f ? o.restitution : restitution_);
+    // 文書の反発係数は 4 まで通す（外部の物理プラグイン向け）。組み込みの物理は今までどおり 1 で頭打ち
+    m.SetRestitution(o.restitution >= 0.0f ? std::min(o.restitution, 1.0f) : restitution_);
     if (auto* n = dynamic_cast<ChContactMaterialNSC*>(&m)) {
         n->SetRollingFriction(o.rolling >= 0.0f ? o.rolling : rolling_);
         n->SetSpinningFriction(o.rolling >= 0.0f ? o.rolling : spinning_);
