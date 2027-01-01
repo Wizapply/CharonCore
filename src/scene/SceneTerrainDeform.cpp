@@ -5,6 +5,7 @@
 // 張ったときの格子は deformBase_ に持ち、作り直し（Reset・物理の切り替え）ではそこから張り直す
 // （掘られた後の格子から張り直さない）。
 #include "scene/SceneInternal.h"
+#include "fluid/FluidSeed.h"  // 粒の玉の形（particleMeshIndices / kParticleVerts）
 
 using namespace scene_detail;
 
@@ -22,6 +23,12 @@ bool Scene::startDeformableTerrain(
     deformLive_ = false;
     deformLiveField_.reset();
     deformTools_.clear();
+    {
+        // 前の粒は描かない（張り直し・Reset で消す）。
+        std::lock_guard<std::mutex> lk(objectsMutex_);
+        deformParticles_.clear();
+        deformParticlesDirty_ = true;
+    }
     if (!field || !field->valid()) return false;
     BodyTransform pose;
     copyTerrainFieldAndPose(pose);
@@ -84,6 +91,11 @@ void Scene::pullDeformableTerrain() {
         st.body = t.first;
         if (physics_.diggingToolState(t.second, st.stats)) stats.push_back(st);
     }
+    // 離れた粒（v55）。描く数には上限を置く（1 粒 = 6 頂点）。
+    constexpr std::size_t kMaxDrawnParticles = 200000;
+    std::vector<double> loose;
+    const std::size_t looseTotal = physics_.looseParticles(loose, kMaxDrawnParticles);
+    std::vector<float> particles(loose.begin(), loose.end());
     // 描画の格子（動く土を含めた高さ）。変わっていなければ差し替えない。
     std::shared_ptr<const wizengine::terrain::HeightField> cur = terrainField();
     bool changed = !cur || cur->verticesPerSide() != n;
@@ -102,7 +114,12 @@ void Scene::pullDeformableTerrain() {
         for (std::size_t k = 0; k < count && k < s.size(); ++k) s[k] = float(shown[k] - base);
     }
     std::lock_guard<std::mutex> lk(objectsMutex_);
+    if (!particles.empty() || !deformParticles_.empty()) {
+        deformParticles_.swap(particles);
+        deformParticlesDirty_ = true;
+    }
     std::lock_guard<std::mutex> fl(terrainFieldMutex_);
+    deformParticleTotal_ = looseTotal;
     deformHeights_.swap(solid);
     deformStats_.swap(stats);
     deformTime_ = simClock_;
@@ -140,5 +157,49 @@ nlohmann::json Scene::deformTerrainJson() const {
     j["tools"] = tools;
     j["looseMass"] = looseMass;
     j["looseCount"] = looseCount;
+    j["particles"] = deformParticleTotal_;  // 地面から離れた粒の数（v55。持たない物理は 0）
     return j;
+}
+
+void Scene::drawLooseParticles(const std::vector<float>& xyzr) {
+    namespace fl = wizengine::fluid;
+    constexpr std::size_t kNoShape = static_cast<std::size_t>(-1);
+    const std::size_t count = xyzr.size() / 4;
+    // 数が変われば作り直す（流体の玉と同じ描き方: 1 粒 = 正八面体）。
+    if (count != deformParticleShapeCount_ && deformParticleShape_ != kNoShape) {
+        renderer_.removeShape(deformParticleShape_);
+        deformParticleShape_ = kNoShape;
+        deformParticleShapeCount_ = 0;
+    }
+    if (count == 0) return;
+    if (deformParticleShape_ == kNoShape) {
+        const std::vector<unsigned> idx = fl::particleMeshIndices(count);
+        deformParticleShape_ = renderer_.addSoftShape(
+            count * fl::kParticleVerts, std::vector<uint32_t>(idx.begin(), idx.end()));
+        deformParticleShapeCount_ = count;
+        renderer_.setShapeColor(deformParticleShape_, {0.42f, 0.33f, 0.24f});
+        wizengine::ShapeMaterial m;
+        m.roughness = 0.9f;
+        m.reflectance = 0.3f;
+        renderer_.setShapeMaterial(deformParticleShape_, m);
+    }
+    // 粒ごとの半径で頂点を置く（particleMeshVertices は半径 1 つなので、向きだけ借りる）。
+    static const float kDir[fl::kParticleVerts][3] = {
+        {1, 0, 0}, {0, 1, 0}, {-1, 0, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1},
+    };
+    deformParticlePos_.resize(count * fl::kParticleVerts * 3);
+    deformParticleNrm_.resize(count * fl::kParticleVerts * 3);
+    std::size_t o = 0;
+    for (std::size_t p = 0; p < count; ++p) {
+        const float* q = &xyzr[p * 4];
+        for (const auto& d : kDir) {
+            for (int a = 0; a < 3; ++a) {
+                deformParticlePos_[o + a] = q[a] + d[a] * q[3];
+                deformParticleNrm_[o + a] = d[a];
+            }
+            o += 3;
+        }
+    }
+    renderer_.setSoftShapeVertices(deformParticleShape_, deformParticlePos_.data(),
+                                   deformParticleNrm_.data(), count * fl::kParticleVerts);
 }

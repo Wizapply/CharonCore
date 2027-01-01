@@ -150,6 +150,7 @@ public:
     std::size_t terrainHeights(std::vector<double>& out, bool includeLoose);
     bool setDiggingTool(std::size_t body, const DiggingToolSpec& tool);
     bool diggingToolState(std::size_t body, DiggingToolStats& out);
+    std::size_t looseParticles(std::vector<double>& out, std::size_t max);  // v55
 
     // 1 次元のシャフト網（約束 v35）。軸・歯車・ジョイントへの接続・電気モータだけを渡す
     // （遊星・クラッチなど Core の部品が入っていれば張らずに false）。

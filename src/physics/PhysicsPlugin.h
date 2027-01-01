@@ -86,7 +86,10 @@
 //           52 = シャフト網の部品へ実行中に値を書く（ShaftInput と World::setShaftInput。制御器の
 //                shaft:<部品>.ratio / torque / throttle と、軸のセンサ shaft:<軸>.w / angle）、
 //           53 = 向きで違う円錐の摩擦（kind が Cone で secondaryFriction があるとき、1 本目 μ・2 本目
-//                secondaryFriction の楕円の円錐。任意の機能 Feature::AnisotropicCone。持たないエンジンは箱へ倒す）。
+//                secondaryFriction の楕円の円錐。任意の機能 Feature::AnisotropicCone。持たないエンジンは箱へ倒す）、
+//           54 = ねじ（Screw）の範囲と速度モータ（range = 軸方向の位置 m、motor="speed" = 回転の速さ rad/s と
+//                トルクの上限 N·m。下の約束。持たないエンジンは log で知らせて無視してよい）、
+//           55 = 掘れる地面から離れた粒の位置（World::looseParticles。見せる用。持たないエンジンは 0）。
 
 #include <cstddef>
 
@@ -100,7 +103,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 53;
+constexpr int kApiVersion = 55;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -531,6 +534,13 @@ enum class MotorKind : int { None = 0, Speed = 1, Position = 2, Force = 3 };
 //   十字軸はジョイントのフレーム（Z を axis へ最短の回転で向けたもの。張ったときの姿勢）の
 //   X（1 本目、a に付く）と Y（2 本目、b に付く）。角度・速度の符号は上と同じ「b から見た a」。
 //   モータと range は併用しない（Charon が range を落として渡す）。
+// - Screw の範囲とモータ（v54）: ねじは回転と並進が pitch で結ばれた 1 自由度なので、range（limited）は
+//   軸方向の位置 (m) の幅で書く（Prismatic と同じ「b から見た a の変位」を axis へ写した長さ、
+//   0 = 張った姿勢、capture なら戻したときの姿勢）。モータは Speed だけで、motorTarget は axis まわりの
+//   回転の速さ（rad/s、符号は上と同じ）、motorMaxForce はその回転のトルクの上限 (N·m)。速さ 0・小さな
+//   上限で「決まった大きさの摩擦」の代わりになる（並進の摩擦 F は、ねじで結ばれていれば仕事が同じ
+//   F x pitch / 2π のトルクに直して足せる）。範囲とモータは併用できる。持たないエンジンは log で知らせて
+//   無視してよい。
 // - SlideUniversal（v18）: axis に沿った並進 1 つと、axis に直交する 2 つの回転が自由。axis に
 //   直交する並進 2 つと axis まわりの回転（ねじれ）を止める。並進の軸は a と一緒に回した axis で、
 //   b の anchor の点が「a の anchor を通る a の軸の線」の上を滑る。並進の位置は「b から見た a の
@@ -918,6 +928,10 @@ public:
     virtual bool setDiggingTool(std::size_t body, const DiggingToolDesc& tool) = 0;
     // 道具の状態（直前の step の値）。道具でなければ false。
     virtual bool diggingToolState(std::size_t body, DiggingToolState& out) = 0;
+    // 掘れる地面から離れて粒になった土（v55。見せる用）。粒 1 個 = ワールドの位置 x, y, z と半径 r
+    // （m）の 4 個で、xyzr に max 個まで書く。粒の全部の数を返す（max より多ければ書いたのは先頭の
+    // max 個）。粒を持たない・地面が無いなら 0。呼ばれるのは step と step の間。
+    virtual std::size_t looseParticles(double* xyzr, std::size_t max) = 0;
 
     // ---- 1 次元のシャフト網（v35。任意の機能 Feature::ShaftNetwork）----
     // 文書の <shafts> の網を張る（前のがあれば置き換える。shaftCount・hydraulicNodeCount・pipeCount がどれも 0 なら外すだけ）。ボディと

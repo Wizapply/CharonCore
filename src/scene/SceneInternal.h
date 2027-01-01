@@ -152,7 +152,8 @@ inline JointSpec toJointSpec(const ed::JointDesc& j) {
     s.motor = toMotorType(j.motor);
     // 回転モータの速度と角度は度で書かれている（力 / トルクはそのまま）。
     const bool motorAngular =
-        (j.kind == ed::JointKind::Revolute || j.kind == ed::JointKind::Universal) &&
+        (j.kind == ed::JointKind::Revolute || j.kind == ed::JointKind::Universal ||
+         j.kind == ed::JointKind::Screw) &&  // ねじの速度モータは回転の速さ（約束 v54）
         j.motor != ed::MotorMode::Force;
     s.motorTarget = motorAngular ? j.motorTarget * toRad : j.motorTarget;
     s.motorTarget2 = motorAngular ? j.motorTarget2 * toRad : j.motorTarget2;
@@ -228,7 +229,8 @@ inline CableSpec toCableSpec(const ed::CableDesc& c) {
 // イベントの setMotor が書く目標値も同じ換算（度 → rad）。
 inline double motorTargetToPhysics(const ed::JointDesc& j, double value) {
     const bool motorAngular =
-        (j.kind == ed::JointKind::Revolute || j.kind == ed::JointKind::Universal) &&
+        (j.kind == ed::JointKind::Revolute || j.kind == ed::JointKind::Universal ||
+         j.kind == ed::JointKind::Screw) &&  // ねじの速度モータは回転の速さ（約束 v54）
         j.motor != ed::MotorMode::Force;
     return motorAngular ? value * scenemath::kPi / 180.0 : value;
 }

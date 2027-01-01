@@ -386,6 +386,9 @@ public:
     std::size_t terrainHeights(std::vector<double>& out, bool includeLoose);
     bool setDiggingTool(std::size_t body, const DiggingToolSpec& tool);
     bool diggingToolState(std::size_t body, DiggingToolStats& out);
+    // 地面から離れた粒（約束 v55。4 個で 1 粒 = ワールドの x, y, z, 半径）。out を書いた数ぶんに
+    // 縮め、粒の全部の数を返す（max 個まで書く）。持たない物理は 0。
+    std::size_t looseParticles(std::vector<double>& out, std::size_t max);
 
     // ---- ジョイント -------------------------------------------------------
     // anchor / axis はワールド座標。axis は Revolute の回転軸、Prismatic の
@@ -415,6 +418,8 @@ public:
     // 破断も見ない。戻すと張ったときのつなぎ方のまま効く。破断とは別の状態（jointBroken は false）。
     // プラグインはそのまま中継する。組み込みは Chrono のリンクの無効化（荷重の Bushing は変えない）。
     void setJointEnabled(std::size_t joint, bool enabled);
+    // setJointEnabled で外したままか（線の表示などに使う。removeAllJoints で全部戻る）。
+    bool jointEnabled(std::size_t joint) const;
 
     // ---- ケーブル（FEA）----------------------------------------------------
     // 戻り値はケーブル番号（作れなければ kInvalidId: FEA の無いビルド・
@@ -539,6 +544,8 @@ private:
     // backend == Plugin のときの外部プラグインの世界（ボディの操作は全部こちらへ中継する）。
     // Chrono の系（p_）は Core で作ったまま空で残る。
     std::unique_ptr<wizengine::physics::PluginWorld> plugin_;
+    // setJointEnabled(false) で外したジョイントの印（番号で引く。removeAllJoints で空にする）。
+    std::vector<unsigned char> jointOff_;
     // backend == Plugin ならプラグインの世界を作り直し、Chrono に渡す種類（Core）を返す。
     // プラグインを作れなければ LOGW を出して Core のまま（plugin_ は空）。
     PhysicsBackend attachPlugin(PhysicsBackend backend);
