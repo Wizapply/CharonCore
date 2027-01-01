@@ -162,6 +162,10 @@ private:
     std::atomic<double> azim_;
     std::atomic<double> elev_;
     std::atomic<double> radius_;
+    // 引ける距離の上限。最初は cfg_.maxRadius で、setPose が上限より遠い距離を
+    // 受けたら（シーン文書の <camera radius> で広い場面を映すとき）その距離まで上げる。
+    // ホイールで寄った後に同じ所まで引き戻せるように、下げはしない。
+    std::atomic<double> maxRadius_;
     std::atomic<double> tx_, ty_, tz_;
     // applyTo（const）が書く。書くのも読むのも RENDER スレッドだが、ほかの
     // フィールドと同じく atomic にしておく（別のスレッドが読んでも壊れない）。

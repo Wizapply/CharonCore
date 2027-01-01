@@ -89,7 +89,10 @@
 //                secondaryFriction の楕円の円錐。任意の機能 Feature::AnisotropicCone。持たないエンジンは箱へ倒す）、
 //           54 = ねじ（Screw）の範囲と速度モータ（range = 軸方向の位置 m、motor="speed" = 回転の速さ rad/s と
 //                トルクの上限 N·m。下の約束。持たないエンジンは log で知らせて無視してよい）、
-//           55 = 掘れる地面から離れた粒の位置（World::looseParticles。見せる用。持たないエンジンは 0）。
+//           55 = 掘れる地面から離れた粒の位置（World::looseParticles。見せる用。持たないエンジンは 0）、
+//           56 = 制御器の body:<名前>.kinematic（実行中に速度 0 のキネマティックに固める。中継は
+//                setBodyVelocity(0) + setBodyKinematic）と接触の粘り（setBodyCohesion。任意の機能
+//                Feature::Cohesion。文書の <geom cohesion cohesiondist>）。
 
 #include <cstddef>
 
@@ -103,7 +106,7 @@ namespace wizengine {
 namespace physics {
 namespace plugin {
 
-constexpr int kApiVersion = 55;
+constexpr int kApiVersion = 56;
 
 // 接触する 2 体の材質の値の合わせ方（v7。Charon の <option combine> と同じ。既定は Min）。
 enum SurfaceCombine : int { CombineMin = 0, CombineAverage = 1, CombineMax = 2 };
@@ -152,7 +155,13 @@ struct FrictionModel {
 // - AnisotropicFriction: FrictionModel の secondaryFriction / slipViscosity / slipViscosity2。
 // - DeformableTerrain（v34）: 掘れる地面（World::setDeformableTerrain ほか）。
 // - AnisotropicCone（v53）: kind Cone + secondaryFriction を向きで違う円錐として解ける（false = Box へ倒す）。
-enum class Feature : int { AnisotropicFriction = 1, DeformableTerrain = 2, ShaftNetwork = 3, AnisotropicCone = 4 };
+enum class Feature : int {
+    AnisotropicFriction = 1,
+    DeformableTerrain = 2,
+    ShaftNetwork = 3,
+    AnisotropicCone = 4,
+    Cohesion = 5,  // v56: setBodyCohesion（接触の粘り）
+};
 
 // 重力場（v6）。Uniform は setGravity の一様な重力（場が無い = 既定）。
 // Point: 重心から center へ向かう大きさ strength（m/s^2）の加速度。距離によらず一定。
@@ -886,6 +895,16 @@ public:
     // 0 でないときだけ追加の直後（step の前）に 1 度呼ばれ、実行中の物性の変更では毎回呼ばれる
     // （0 = 元に戻す）。持たないエンジンは log で知らせて無視してよい。
     virtual void setBodyContactReduction(std::size_t id, int bins) = 0;
+
+    // ---- 接触の粘り（v56。任意の機能 Feature::Cohesion）----
+    // このボディが関わる接触に、離れようとする向きへ引き付ける力 force (N、接触 1 組あたり) を許す
+    // （くっつく粉・湿った粒）。distance (m) はその力が効く重なりの距離（重なりがこれより浅いあいだ
+    // 引き付けを許す）、0 = エンジンの既定。2 体の値の合わせ方は、片方だけなら その値、両方なら
+    // 大きいほう（force・distance それぞれ）を勧める。力から接触の式への入れ方はエンジンに任せる。
+    // 文書の <geom cohesion="N" cohesiondist="m">。force > 0 のときだけ追加の直後（step の前）に
+    // 1 度呼ばれ、実行中の物性の変更では毎回呼ばれる（0 = 粘り無しに戻す）。持たないエンジンは
+    // supports(Feature::Cohesion) に false を返して無視してよい（Charon が 1 度警告する）。
+    virtual void setBodyCohesion(std::size_t id, double force, double distance) = 0;
 
     // ---- ジョイントを外す / 戻す（v25）----
     // enabled = false: ジョイントを一時的に外す（拘束もばね・モータの力も掛けない。2 体は自由に動く）。

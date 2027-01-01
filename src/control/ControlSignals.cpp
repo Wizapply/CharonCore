@@ -51,6 +51,7 @@ const std::vector<Entry>& bodyActuators() {
         {"wx", Quantity::Wx},   {"wy", Quantity::Wy},   {"wz", Quantity::Wz},
         {"enabled", Quantity::Enabled},
         {"meshscale", Quantity::MeshScale},
+        {"kinematic", Quantity::Kinematic},
     };
     return t;
 }
