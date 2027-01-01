@@ -1595,6 +1595,8 @@ void Scene::snapshot(bool cut) {
     hidden.assign(boxes_.size(), 0);
     std::vector<BodyStat>& stats = snapStats_;
     stats.assign(boxes_.size(), BodyStat{});
+    // 今キネマティックの物の印（物理の世界の印を読むだけ。/scene の kinematicNow）。
+    std::vector<std::uint8_t> kin(boxes_.size(), 0);
     for (std::size_t i = 0; i < boxes_.size(); ++i) {
         const GameObject& obj = boxes_[i];
         // 消えたオブジェクトの physId は読まない: 系を作り直したあと
@@ -1610,6 +1612,7 @@ void Scene::snapshot(bool cut) {
         stats[i].mass = physics_.bodyMass(obj.physId);
         stats[i].speed = physics_.bodyVelocity(obj.physId).Length();
         if (simulatingNow && !physics_.bodyEnabled(obj.physId)) hidden[i] = 1;
+        if (simulatingNow && physics_.bodyKinematic(obj.physId)) kin[i] = 1;
         if (obj.alive && obj.lattice) {
             // 中身は softParticlePositions が空にしてから詰める。
             physics_.softParticlePositions(obj.physId, soft[i]);
@@ -1646,6 +1649,7 @@ void Scene::snapshot(bool cut) {
     std::lock_guard<std::mutex> lk(poseMutex_);
     latestPoses_.swap(poses);
     latestHidden_.swap(hidden);
+    latestKinematic_.swap(kin);
     latestStats_.swap(stats);
     latestPoseTime_ = simClock_ - poseTimeBase_;
     latestSoft_.swap(soft);

@@ -1848,6 +1848,9 @@ private:
     std::vector<BodyTransform> latestPoses_;  // one per box, in box order
     // 休ませた物（約束 v22、シミュレート中だけ）= 描かない。latestPoses_ と同じ並び（1 = 隠す）。
     std::vector<std::uint8_t> latestHidden_;
+    // 実行中にキネマティックにした物（制御器の body:<名前>.kinematic など、約束 v56）。
+    // latestPoses_ と同じ並び（1 = 今キネマティック）。/scene の objects の kinematicNow に出す。
+    std::vector<std::uint8_t> latestKinematic_;
     // 階層一覧に出す今の重さ (kg) と速さ (m/s)。latestPoses_ と同じ並び。
     struct BodyStat {
         double mass = 0.0;
