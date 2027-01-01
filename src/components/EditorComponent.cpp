@@ -1035,7 +1035,7 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
         }
         args["part"] = ed::jsonInt(msg, "part", -1);
         for (const char* key : {"name", "type", "mesh", "position", "rotation", "size",
-                                "color", "socket", "collide", "anim"}) {
+                                "color", "socket", "collide", "visible", "anim"}) {
             if (msg.contains(key)) args[key] = msg[key];
         }
         EditorState::Op op;
