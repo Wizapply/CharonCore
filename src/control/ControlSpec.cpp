@@ -38,6 +38,8 @@ std::string controlSignalSpecText() {
         {"air:<量>", Source::Air, "空気（書いている間だけ文書の値より勝つ）"},
         {"gravity:<量>", Source::Gravity, "重力場の中心・強さ"},
         {"ray:<名前>.<量>", Source::Ray, "線分の当たり（始点・向き・長さを書いて、当たりを読む）"},
+        {"view:<viewer|camN>.<量>", Source::View, "見ている人の目（viewer = HMD の頭か、見ているカメラ。camN = スロット N のカメラ）。前 = ローカルの -Z、hmd は HMD の頭なら 1"},
+        {"hand:<left|right>.<量>", Source::Hand, "XR の手の握り（見失っている間・HMD が無いときは tracked = 0 でほかも 0）。grab は握りボタン"},
         {"emitter:<名前>.<量>", Source::Emitter, "パーティクルの量（粒子 / 秒）"},
         {"audio:<名前>.<量>", Source::Audio, "音源（play は 0.5 をまたいで再生 / 停止、trigger は立ち上がりで一発）"},
         {"contact:<名前>:<名前>.<量>", Source::Contact, "2 体の接触を切る / 戻す・触れているか（world = 地面、touching は名前の頭が同じ物の組も）"},
@@ -63,6 +65,7 @@ std::string controlSignalSpecText() {
          "| `ui:<Canvas>:<要素>.<性質>` | UI の要素の性質（visible alpha enabled …、書く） |\n"
          "| `scene:reset` `scene:freeze` `xr:recenter` | 立ち上がりで Reset / 0.5 より大きい間止める / HMD の視点合わせ（書く） |\n"
          "| `scene:pause` `scene:stop` | 立ち上がりで一時停止 / シミュレートを止めてエディタへ（エディタの無い起動では一時停止）（書く） |\n"
+         "| `message:<名前>` | 立ち上がりでイベントのトリガー onMessage へ合図を送る（書く） |\n"
          "| `assert:<ラベル>` `check:<ラベル>` | 真であるべき条件（書く）。偽になった瞬間にログとステータスへ知らせ、assert は一時停止もする |\n";
     return o.str();
 }

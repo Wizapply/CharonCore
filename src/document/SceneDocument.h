@@ -317,6 +317,8 @@
 //     トリガー <node type="onAnimEnd" clip="名前"/>（空 = どれでも）。
 //     触れたトリガー: <node type="onTouch" source="mouse|touch|hand"
 //     gesture="enter|leave|stroke" distance="0.15"/>（distance は stroke の 1 回ぶん）。
+//     見ている人との距離: <node type="onNear" when="enter|leave" distance="1.5"/>。
+//     制御器の変数へ書く: <node type="setVar" var="名前" value="1" add="false"/>。
 //
 // ---- 拡張の手順（新しい値を足すとき）---------------------------------------
 // この文書は今後も節・属性が増えていく前提。足すときの決まりはこれだけ:

@@ -6,6 +6,7 @@
 //     姿勢 latestPoses_ と pickVolumes = マウスのクリックと同じ形）、掴んでいる間の目標
 //     （手 × 掴んだときの位置関係）を xrGrabs_ へ書く。テレポートと印の描画もここ。
 //     触れたトリガー（OnTouch）へは手の位置を積むだけで、判定は PHYSICS（SceneTouch.cpp）。
+//     受け取った両手は handSnapshot_ にも 1 組だけ控える（制御器の hand: が handPoses で読む）。
 //     UI の板（camera / world の Canvas）のボタンも手のレイで押す（SceneXrUi.cpp の
 //     updateXrUi。板を指して引いたトリガーは UI が取り、テレポートにしない）。
 //   * PHYSICS（collectXrGrabs）… その目標を OnGrab の候補にする。物を動かすのは
@@ -91,6 +92,23 @@ void Scene::updateXrHands(std::size_t camera, const wxr::HandInput hands[2],
         poses = latestPoses_;
     }
     const double now = wizengine::steadyNowSeconds();
+    {
+        HandSnapshot snap;
+        snap.time = now;
+        snap.generation = generation;
+        for (int h = 0; h < 2; ++h) {
+            const wxr::HandInput& in = hands[h];
+            if (!in.tracked) continue;
+            HandPose& p = snap.hands[h];
+            p = HandPose{true,
+                         {in.gripPos.x, in.gripPos.y, in.gripPos.z},
+                         {in.gripRot.w, in.gripRot.x, in.gripRot.y, in.gripRot.z},
+                         {in.vel.x, in.vel.y, in.vel.z},
+                         in.grab};
+        }
+        std::lock_guard<std::mutex> hl(handMutex_);
+        handSnapshot_ = snap;
+    }
 
     std::vector<wizengine::BatchShape> shapes[kBatchCount];
     XrGrabTarget targets[2];
@@ -306,6 +324,18 @@ void Scene::updateXrHands(std::size_t camera, const wxr::HandInput hands[2],
     }
     for (std::size_t b = 0; b < kBatchCount; ++b) r.setLineBatch(xrHandBatches_[b], shapes[b]);
     if (teleported) LOGI("xr", "teleported (camera %zu)", camera);
+}
+
+void Scene::handPoses(HandPose out[2]) {
+    HandSnapshot snap;
+    {
+        std::lock_guard<std::mutex> hl(handMutex_);
+        snap = handSnapshot_;
+    }
+    // 途絶えた（HMD を外した）・前の走行の手は使わない。
+    const bool fresh = snap.generation == runGeneration() &&
+                       wizengine::steadyNowSeconds() - snap.time <= kHandStaleSeconds;
+    for (int h = 0; h < 2; ++h) out[h] = fresh ? snap.hands[h] : HandPose{};
 }
 
 bool Scene::xrTeleportArc(const wxr::Vec3& origin, const wxr::Vec3& dir,

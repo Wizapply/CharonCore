@@ -1583,7 +1583,25 @@ enum class NodeKind {
     // するか（normalizeTouchGesture）、value = stroke の 1 回ぶんの長さ (m)
     // （XML では source / gesture / distance）
     OnTouch,
+    // 見ている人（Scene::viewerCamera の目。HMD なら頭）が、物から value (m) より近くへ来た /
+    // 離れた（prop = enter / leave。normalizeNearWhen）。距離は水平だけ = 目の高さや物の背丈で
+    // 変わらない。XML では distance / when。
+    OnNear,
+    // 制御器の変数 var:<element> に value を書く（prop = "add" なら足す）。計算式はこれで
+    // イベント（触れた・押した）を知る。次のステップから読める。XML では var / value / add。
+    SetVar,
 };
+
+// OnNear の向き。知らない名前は enter。
+inline std::string normalizeNearWhen(const std::string& s) {
+    return toLowerAscii(s) == "leave" ? std::string("leave") : std::string("enter");
+}
+// 近いとみなす距離の既定値と範囲。離れたとするのは、この距離の kNearLeaveRatio 倍より遠く
+// （境目で近づいた・離れたを繰り返さない）。
+constexpr double kNearMeters = 1.5;
+constexpr double kMinNearMeters = 0.1;
+constexpr double kMaxNearMeters = 1000.0;
+constexpr double kNearLeaveRatio = 1.1;
 
 // OnTouch の動き: enter = 触れた瞬間 / leave = 離れた瞬間 / stroke = 触れたまま一定の長さを
 // 動かすごと。知らない名前は enter。
@@ -1749,6 +1767,8 @@ inline const char* nodeKindName(NodeKind k) {
         case NodeKind::PlayAnim: return "playAnim";
         case NodeKind::OnAnimEnd: return "onAnimEnd";
         case NodeKind::OnTouch: return "onTouch";
+        case NodeKind::OnNear: return "onNear";
+        case NodeKind::SetVar: return "setVar";
         case NodeKind::OnCollision: break;
     }
     return "onCollision";
@@ -1787,6 +1807,8 @@ inline NodeKind nodeKindFromName(const std::string& s, NodeKind fallback) {
     if (s == "playAnim") return NodeKind::PlayAnim;
     if (s == "onAnimEnd" || s == "animEnd") return NodeKind::OnAnimEnd;
     if (s == "onTouch") return NodeKind::OnTouch;
+    if (s == "onNear") return NodeKind::OnNear;
+    if (s == "setVar") return NodeKind::SetVar;
     return fallback;
 }
 
@@ -1796,7 +1818,8 @@ inline bool nodeIsTrigger(NodeKind k) {
            k == NodeKind::OnTimer || k == NodeKind::OnGrab ||
            k == NodeKind::OnJointBreak || k == NodeKind::OnUpdate ||
            k == NodeKind::OnUiClick || k == NodeKind::OnMessage ||
-           k == NodeKind::OnAnimEnd || k == NodeKind::OnTouch || nodeIsInput(k);
+           k == NodeKind::OnAnimEnd || k == NodeKind::OnTouch || k == NodeKind::OnNear ||
+           nodeIsInput(k);
 }
 
 // ノードの target 欄が指す種別。番号の検証・削除時の掃除・保存時の詰め替えは
@@ -1826,7 +1849,8 @@ inline NodeTargetKind nodeTargetKind(NodeKind k) {
         case NodeKind::StopAudio:
         case NodeKind::PlayAnim:
         case NodeKind::OnAnimEnd:
-        case NodeKind::OnTouch: return NodeTargetKind::Object;
+        case NodeKind::OnTouch:
+        case NodeKind::OnNear: return NodeTargetKind::Object;
         case NodeKind::OnJointBreak:
         case NodeKind::SetMotor: return NodeTargetKind::Joint;
         case NodeKind::OnUiClick:
@@ -1839,6 +1863,7 @@ inline NodeTargetKind nodeTargetKind(NodeKind k) {
         case NodeKind::OnWheel:
         case NodeKind::LoadScene:
         case NodeKind::RunCommand:
+        case NodeKind::SetVar:
         case NodeKind::XrRecenter: break;
     }
     return NodeTargetKind::None;
@@ -1891,7 +1916,8 @@ struct NodeDesc {
     // 種類ごとの数値: SetFixed(0/1) / SetLightIntensity / GrabPull(倍率) /
     // OnCollision(最小接触力 N、0 = 何でも) / SetVelocity(0 = 上書き, 1 = 加算) /
     // SetMotor(モータの目標値。単位はジョイントの motor と同じ) /
-    // SetUiProp(数・整数・真偽の性質の値) / OnTouch(stroke の 1 回ぶんの長さ m)。
+    // SetUiProp(数・整数・真偽の性質の値) / OnTouch(stroke の 1 回ぶんの長さ m) /
+    // OnNear(距離 m) / SetVar(書く値)。
     double value = 0.0;
     // ---- UI のノード（nodeIsUi）。性質の名前は文字列のまま持つ（この型のヘッダは ui/ の
     // 性質の表を読まない）。名前と値の確かめは ui::nodePropValue（読込の警告 = SceneDocument と
@@ -4089,6 +4115,8 @@ inline NodeDesc clampNode(NodeDesc n) {
     // 掴み・触れたトリガー: 受ける入力の種類（正規化した並び、空 = どれでも）。
     if (nodeHasGrabSource(n.kind)) n.text = normalizeGrabSource(n.text);
     if (n.kind == NodeKind::OnTouch) n.prop = normalizeTouchGesture(n.prop);
+    if (n.kind == NodeKind::OnNear) n.prop = normalizeNearWhen(n.prop);
+    if (n.kind == NodeKind::SetVar) n.prop = n.prop == "add" ? "add" : "";
     // アニメーションのノード: クリップの名前は <part anim> と同じ長さで切る。
     if (nodeIsAnim(n.kind)) n.text.resize(utf8PrefixLength(n.text, kMaxPartAnimBytes));
     if (n.kind == NodeKind::PlayAnim) n.prop = normalizeAnimMode(n.prop);
@@ -4115,6 +4143,10 @@ inline NodeDesc clampNode(NodeDesc n) {
         n.value = n.value <= 0.0 ? 1.0 : cl(n.value, 0.1, 10.0, 1.0);
     } else if (n.kind == NodeKind::OnTouch) {
         n.value = cl(n.value, kMinTouchStrokeMeters, kMaxTouchStrokeMeters, kTouchStrokeMeters);
+    } else if (n.kind == NodeKind::OnNear) {
+        n.value = cl(n.value, kMinNearMeters, kMaxNearMeters, kNearMeters);
+    } else if (n.kind == NodeKind::SetVar) {
+        n.value = cl(n.value, -1.0e9, 1.0e9, d.value);
     } else if (n.kind == NodeKind::CameraLookAt) {
         n.value = cl(n.value, -10.0, 10.0, d.value);  // 注視点の高さのずれ (m)
     } else if (n.kind == NodeKind::CameraBehind) {

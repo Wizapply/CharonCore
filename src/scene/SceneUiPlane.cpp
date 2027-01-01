@@ -112,7 +112,8 @@ bool Scene::canvasPlane(const ui::CanvasDesc& desc, std::size_t cameraIndex,
     return planeFrom(*this, desc, basis, out);
 }
 
-scenemath::Basis Scene::viewBasis(std::size_t cameraIndex) const {
+scenemath::Basis Scene::viewBasis(std::size_t cameraIndex, bool* fromHead) const {
+    if (fromHead) *fromHead = false;
     if (cameraIndex >= cameras_.size()) return {};
     HmdHead head;
     {
@@ -123,6 +124,7 @@ scenemath::Basis Scene::viewBasis(std::size_t cameraIndex) const {
                        wizengine::steadyNowSeconds() - head.time < kHmdHeadStale;
     const CameraObject& cam = *cameras_[cameraIndex];
     if (!fresh || !cam.isXr()) return scenemath::cameraBasis(cam);
+    if (fromHead) *fromHead = true;
     // トラッキング空間の置き場所（リグの足元と向き = 目を描くのと同じ CameraObject::xrStage）に
     // 頭の姿勢を掛ける。
     namespace veh = wizengine::vehicle;
@@ -142,6 +144,26 @@ scenemath::Basis Scene::viewBasis(std::size_t cameraIndex) const {
     b.up = axis(0.0, 1.0, 0.0);
     b.valid = true;
     return b;
+}
+
+bool Scene::viewPose(std::size_t cameraIndex, ViewPose& out) const {
+    out = ViewPose{};
+    if (cameraIndex >= cameras_.size()) return false;
+    const scenemath::Basis b = viewBasis(cameraIndex, &out.hmd);
+    for (int k = 0; k < 3; ++k) out.pos[k] = b.eye[k];
+    if (!b.valid) return true;
+    // 列 = ローカルの +X（右）・+Y（上）・+Z（後ろ）がワールドのどこを向くか。
+    Eigen::Matrix3d m;
+    m.col(0) = b.right;
+    m.col(1) = b.up;
+    m.col(2) = -b.forward;
+    const scenemath::Quat q = scenemath::Quat(m).normalized();
+    out.rot[0] = q.w();
+    out.rot[1] = q.x();
+    out.rot[2] = q.y();
+    out.rot[3] = q.z();
+    out.rotValid = true;
+    return true;
 }
 
 void Scene::setHmdHead(std::size_t camera, const double pos[3], const double rot[4],

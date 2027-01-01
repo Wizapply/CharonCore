@@ -426,6 +426,31 @@ public:
     // 使わない（HMD を外した等 = リグの目へ戻る）。
     void setHmdHead(std::size_t camera, const double pos[3], const double rot[4],
                     bool floorLevel);
+    // ---- 見ている人の目と手（制御器の view: / hand: と、イベントの OnNear が読む）-----------
+    // カメラ cameraIndex の目（ワールド）。HMD で見ているカメラで頭の姿勢が新しければ頭（hmd）。
+    // rot = w x y z、前 = ローカルの -Z・上 = +Y。向きが決まらない（真上・真下を向いた）ときは
+    // rotValid = false で位置だけ。番号が範囲外なら false。末端のロックだけ = どのスレッドからでも。
+    struct ViewPose {
+        double pos[3] = {0.0, 0.0, 0.0};
+        double rot[4] = {1.0, 0.0, 0.0, 0.0};
+        bool rotValid = false;
+        bool hmd = false;
+    };
+    bool viewPose(std::size_t cameraIndex, ViewPose& out) const;
+    // 「見ている人」のカメラ（HMD のカメラか、最後に操作した窓のカメラ。web とバッチは 0）。
+    // 描画のループが毎フレーム伝える。音の耳と違って <audiolistener camera> では変わらない。
+    void setViewerCamera(std::size_t camera) { viewerCamera_.store(camera); }
+    std::size_t viewerCamera() const { return viewerCamera_.load(); }
+    // 両手（0 = 左、1 = 右）の握り。見失った・0.5 秒より古い・前の走行の値は tracked = false
+    // （ほかは既定値のまま）。どのスレッドからでも。
+    struct HandPose {
+        bool tracked = false;
+        double pos[3] = {0.0, 0.0, 0.0};
+        double rot[4] = {1.0, 0.0, 0.0, 0.0};  // w x y z
+        double vel[3] = {0.0, 0.0, 0.0};
+        bool grab = false;
+    };
+    void handPoses(HandPose out[2]);
     // カメラ cameraIndex の画面の点（NDC）を通るレイが板の Canvas の面に当たる所の、
     // Canvas の設計の座標 (px, py) とレイの距離 distance（m。手前の板を選ぶのに使う）。
     // 板の外でも面に当たれば true（矩形の判定は呼び手）。面と平行・後ろ・板でなければ false。
@@ -2067,6 +2092,8 @@ private:
             // OnCollision が鳴らし済みの接触（ノード id → 接触の通し番号）。1 回の
             // 接触（触れてから離れるまで）で 1 回だけ発火させるため。離れた接触は消す。
             std::map<int, std::set<std::uint64_t>> firedContacts;
+            // OnNear で、見ている人が近くにいる物（ノード id とオブジェクト番号）。
+            std::set<std::pair<int, int>> near;
         };
         std::map<std::pair<std::string, int>, InstanceState> state;
         bool startFired = false;  // OnSimStart は最初のステップで 1 回だけ
@@ -2269,6 +2296,15 @@ private:
         double time = 0.0;             // 書いた時刻（古い目標は使わない）
     };
     std::mutex xrGrabMutex_;
+    // RENDER → PHYSICS: 最後に受け取った両手（handPoses。handMutex_ = 末端のロック）。
+    struct HandSnapshot {
+        HandPose hands[2];
+        double time = -1.0e9;          // 受け取った時刻（steadyNowSeconds）と世代
+        std::uint64_t generation = 0;
+    };
+    mutable std::mutex handMutex_;
+    HandSnapshot handSnapshot_;
+    std::atomic<std::size_t> viewerCamera_{0};
     std::array<XrGrabTarget, 2> xrGrabs_{};
     // PHYSICS: 手の掴みを OnGrab の候補に足す（runEventGraph）。
     void collectXrGrabs(std::vector<PointerGrab>& out);
@@ -2295,7 +2331,8 @@ private:
     void refreshCanvasAnchors();
     // カメラ cameraIndex の「見る人」の基底（camera の板とビルボードの向きに使う）: HMD で
     // 見ているカメラで頭の姿勢が新しければ頭（setHmdHead）、それ以外はカメラの基底。
-    scenemath::Basis viewBasis(std::size_t cameraIndex) const;
+    // fromHead = 頭の姿勢を使ったか。
+    scenemath::Basis viewBasis(std::size_t cameraIndex, bool* fromHead = nullptr) const;
     struct HmdHead {
         bool valid = false;
         std::size_t camera = 0;

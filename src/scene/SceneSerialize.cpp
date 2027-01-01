@@ -254,7 +254,11 @@ std::string Scene::hierarchyJson(std::size_t cameraIndex,
             q["shaft"] = ctl::sensorQuantities(ctl::Source::Shaft);
             q["air"] = ctl::sensorQuantities(ctl::Source::Air);
             q["gravity"] = ctl::sensorQuantities(ctl::Source::Gravity);
+            q["view"] = ctl::sensorQuantities(ctl::Source::View);
+            q["hand"] = ctl::sensorQuantities(ctl::Source::Hand);
             f["sensors"] = q;
+            q.erase("view");  // 読むだけ
+            q.erase("hand");
             q["body"] = ctl::actuatorQuantities(ctl::Source::Body);
             q["joint"] = ctl::actuatorQuantities(ctl::Source::Joint);
             q["vehicle"] = ctl::actuatorQuantities(ctl::Source::Vehicle);

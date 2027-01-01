@@ -91,6 +91,20 @@
 //                                その名前のオブジェクトが無いときは、名前がその文字で始まる物を全部
 //                                1 つの組にする（例: contact:ball:t.touching = ball と t で始まる物のどれか）
 //
+//   view:<だれ>.<量>           … 見ている人の目。<だれ> は viewer = 見ている人（HMD を使っていれば
+//                                頭、窓モードは最後に操作した窓のカメラ、web・バッチはカメラ 0）か、
+//                                cam0 cam1 … = そのスロットのカメラ（HMD で見ているカメラなら頭）
+//       x y z                  … 目の位置 (m、ワールド。HMD は両目の中点)
+//       qw qx qy qz            … 向き（body: と同じ並び。前 = ローカルの -Z、上 = +Y）
+//       hmd                    … HMD の頭の値なら 1、カメラの値なら 0
+//   hand:<左右>.<量>           … XR の手（left / right）。見失っている間・HMD の無い起動では
+//                                tracked = 0 で、ほかも 0（四元数は qw = 1）
+//       tracked                … 握りの姿勢が分かるとき 1
+//       x y z / qw qx qy qz    … 握りの中心 (m、ワールド) と向き（前 = -Z）
+//       vx vy vz               … 握りの速度 (m/s、ワールド。取れなければ 0)
+//       grab                   … 握りボタンを押している間 1
+//                                view: と hand: は、1 つのステップの中では何度読んでも同じ瞬間の値
+//
 // ---- アクチュエータ（out ノードの name）-------------------------------------
 //   joint:<名前>.target        … モータの目標値（speed = rad/s or m/s、
 //                                position = rad or m、force = N·m or N）
@@ -207,6 +221,9 @@
 //                                CameraObject::xrRecenter。STAGE 空間の原点はプレイエリアの中心
 //                                なので、座らせた場所へ視点を合わせるときに。HMD の無い起動では
 //                                何もしない。エンジンは自分からは合わせない = いつかは式が決める）
+//   message:<名前>             … イベントのトリガー onMessage へ合図を送る（0.5 を下から上へまたいだら
+//                                1 回。同じステップの物理の後に発火する）。名前は英数字と _。計算式で
+//                                決めた瞬間から、モーション・音・色などのアクションへつなぐための口
 //   scope:<ラベル>             … 記録だけ（スコープに出る）
 //
 // ---- 変数（var:<名前>）----------------------------------------------------------
@@ -233,6 +250,7 @@ enum class Source {
     Time, Body, Joint, Vehicle, Scope, Param, Emitter, Var, Transmission, Air, Audio, Table,
     Gravity, Ray, Contact, Shm, Key, Scene, Ui, Drive,
     Shaft,  // shaft:<軸>.w angle（センサ）、shaft:<部品>.ratio torque throttle（アクチュエータ、約束 v52）
+    View, Hand,  // view:<だれ>.<量>・hand:<左右>.<量>（センサだけ）
 };
 
 enum class Quantity {
@@ -264,6 +282,8 @@ enum class Quantity {
     // shaft（約束 v52。センサ: 軸の角速度 rad/s・回転角 rad。アクチュエータ: 歯車の比・クラッチのトルクの上限・
     // 燃焼エンジンのスロットル）
     ShaftW, ShaftAngle, ShaftRatio, ShaftTorque, ShaftThrottle,
+    // view・hand（センサ。位置・向き・速度は body と同じ X.. Qw.. Vx..）
+    Hmd, Tracked, Grab,
 };
 
 struct SignalRef {
@@ -276,6 +296,9 @@ struct SignalRef {
 // 解析。読めなければ false で error に理由（英語、ログ用）。
 bool parseSensor(const std::string& name, SignalRef& out, std::string& error);
 bool parseActuator(const std::string& name, SignalRef& out, std::string& error);
+
+// view: の <だれ> → カメラのスロットの番号（viewer = -1）。読めなければ false。
+bool viewSlot(const std::string& target, int& slot);
 
 // UI の候補用: 種類ごとの量の名前（"x", "vx", ...）。
 const std::vector<std::string>& sensorQuantities(Source source);

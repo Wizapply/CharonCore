@@ -126,7 +126,7 @@ CameraRotate / CameraPan / CameraZoom**（入力の量でカメラを動かす�
   タイマー（OnTimer）・掴み（OnGrab）、アクションは色（SetColor）・力
   （ApplyImpulse）・固定（SetFixed）・引き寄せ（GrabPull）・ライトの色/強さ
   （SetLight*）・カメラ（CameraLookAt / CameraBehind / CameraOrbit）。**名前付きメッセージ
-  （OnMessage、📨「メッセージを受けたら」）**: 文書は `<node type="onMessage"
+  （OnMessage、📨「メッセージを受けたら」。計算式の `message:<名前>` からも届く）**: 文書は `<node type="onMessage"
   message="名前">`（`NodeDesc::element`、空 = どの名前でも）。送るのはブラウザの
   `event.send {name}`（ノードの ▶、名前は `sanitizeSafeName`）とシミュレートの AI で、
   どちらも `Scene::postMessage`（エディタ中は断る。積んだときの `modeEpoch` と違う
@@ -259,6 +259,27 @@ CameraRotate / CameraPan / CameraZoom**（入力の量でカメラを動かす�
     1 つずつ見て行う = 物理の 1 ステップより短い「触れて離れた」も両方発火する。触れた・離れたは 1 ステップに 1 回
     までにして、残りを次のステップへ回す（同じステップに両方あると、アクションの順が起きた順にならない）。一時停止
     などで 0.5 秒より古くなった標本と、前の走行の標本は捨てる。このトリガーを使うシーンだけで、見る物だけを調べる。
+- **近づいたトリガー（OnNear 🚶「近づいたら」）**: 見ている人（HMD の頭か、見ているカメラ。計算式の `view:viewer` と
+  同じ。`control.md`）が、物に近づいた・離れた。
+
+  ```xml
+  <event name="greet">
+    <node id="1" type="onNear" when="enter" distance="1.5"/>
+    <node id="2" type="playAnim" clip="Hello" mode="once"/>
+    <wire from="1" to="2"/>
+  </event>
+  ```
+
+  - `when` = `enter`（近づいた。既定）/ `leave`（離れた）、`distance` = m（0.1〜1000、既定 1.5）。NodeDesc では
+    prop / value。知らない `when` は warnings に出して `enter`。
+  - 距離は物の原点までの**水平の距離**（高さは見ない = 目の高さや物の置き場所の高さで変わらない）。離れたとするのは
+    `distance` の 1.1 倍より遠くなってから（境目で繰り返さない）。
+  - 開始・Reset の時点ですでに近くにいれば、最初のステップで `enter` が発火する。文脈の物は近づいた物。対象を書かずに
+    シーン全体へ付けると、どの物でも発火する。
+- **変数に書く（アクション SetVar 📦）**: 制御器の変数 `var:<名前>` に書く。触れた・押した・ぶつかったを計算式へ伝える。
+  `<node type="setVar" var="petted" value="1" add="true"/>`（`var` = 名前（`var:` は付けない）、`add` = 今の値に足す。
+  既定は置き換え。NodeDesc では element / value / prop）。計算式は次のステップから読む。開始・Reset で 0 に戻る。
+  逆向き（計算式 → イベント）は、計算式の `message:<名前>` を OnMessage で受ける（`control.md` の「イベントとの行き来」）。
 - **シーンの切り替え（アクション LoadScene、🎬「シーンを切り替える」。Unity の
   SceneManager.LoadScene + Play モード。`scene/SceneSwitch.cpp`）**: 文書は `<node
   type="loadScene" scene="名前">`（`NodeDesc::element`、assets/scenes/<名前>.xml。**空 = 今の

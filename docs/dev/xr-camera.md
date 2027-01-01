@@ -186,6 +186,9 @@ OpenXR の HMD（`server.mode="xr"`、下の「OpenXR モード」の項）が�
     `updateXrHands` は手の位置を積むだけで、判定は PHYSICS の `SceneTouch.cpp`。手の印と掴みの動作は変えない。
     確認は HMD の無い Windows 実機で、台本どおりの手を `updateXrHands` へ流して行った（触れる・離れる・境目で
     繰り返さない・震えで溜まらない・なでる・掴むと離れる・見失う・Reset）。**HMD の実機では未確認**。
+  * **計算式とイベントから頭と手を読む**: センサ `view:viewer`（頭。外すと 0.5 秒で XR カメラの目に変わる）・
+    `hand:left` / `hand:right`（`control.md`）と、トリガー OnNear（`events.md`）。確認は HMD の無い Windows 実機で、台本
+    どおりの頭と手を `setHmdHead` / `updateXrHands` へ流して行った。**HMD の実機では未確認**。
   * **掴み = 既定のイベントアセット pickup（OnGrab → grabPull）の XR 版**: マウスの掴みと同じ
     配線で、**エンジンには「手で掴んだら動く」を焼き込んでいない**（pickup を外せば手で
     掴んでも動かない）。RENDER（`updateXrHands`）が、握りボタンを押した瞬間に**手の近く**

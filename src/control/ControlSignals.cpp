@@ -1,6 +1,7 @@
 #include "control/ControlSignals.h"
 
 #include "core/KeyName.h"
+#include "core/SafeName.h"
 #include "transmission/AtSignals.h"
 
 #include <algorithm>
@@ -119,6 +120,25 @@ const std::vector<std::string>& raySensorNames() {
 }
 const std::vector<std::string>& rayActuatorNames() {
     static const std::vector<std::string> t = {"ox", "oy", "oz", "dx", "dy", "dz", "len"};
+    return t;
+}
+
+// view: と hand: の量（読むだけ）。
+const std::vector<Entry>& viewSensors() {
+    static const std::vector<Entry> t = {
+        {"x", Quantity::X},   {"y", Quantity::Y},   {"z", Quantity::Z},   {"qw", Quantity::Qw},
+        {"qx", Quantity::Qx}, {"qy", Quantity::Qy}, {"qz", Quantity::Qz}, {"hmd", Quantity::Hmd},
+    };
+    return t;
+}
+const std::vector<Entry>& handSensors() {
+    static const std::vector<Entry> t = {
+        {"tracked", Quantity::Tracked},
+        {"x", Quantity::X},   {"y", Quantity::Y},   {"z", Quantity::Z},
+        {"qw", Quantity::Qw}, {"qx", Quantity::Qx}, {"qy", Quantity::Qy}, {"qz", Quantity::Qz},
+        {"vx", Quantity::Vx}, {"vy", Quantity::Vy}, {"vz", Quantity::Vz},
+        {"grab", Quantity::Grab},
+    };
     return t;
 }
 
@@ -259,6 +279,17 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
         out = SignalRef{Source::Scene, "xr.recenter", Quantity::None, ""};
         return true;
     }
+    if (!sensor && kind == "message") {
+        // イベントの onMessage への合図（scene: と同じく Source::Scene で運ぶ。target = "message:名前"）。
+        // 名前は onMessage の側の決まり（core/SafeName.h）に揃える = 違う字だと黙って届かない。
+        const std::string what = name.substr(name.find(':') + 1);
+        if (!isSafeName(what)) {
+            error = "\"" + name + "\": needs message:<name> (letters, digits and _)";
+            return false;
+        }
+        out = SignalRef{Source::Scene, "message:" + what, Quantity::None, ""};
+        return true;
+    }
     if (kind == "param" || kind == "var") {
         // パラメータ / 変数の名前は . を含まない（英数字と _ -）ので、そのまま使う。
         // どちらもセンサ（読む）とアクチュエータ（書く）の両方になれる。
@@ -377,6 +408,23 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
     } else if (kind == "shaft") {
         src = Source::Shaft;
         table = sensor ? &shaftSensors() : &shaftActuators();
+    } else if (kind == "view" && sensor) {
+        src = Source::View;
+        table = &viewSensors();
+        int slot = -1;
+        if (!viewSlot(target, slot)) {
+            error = "\"" + name + "\": needs view:viewer.<quantity> or view:cam<N>.<quantity> (" +
+                    listOf(*table) + ")";
+            return false;
+        }
+    } else if (kind == "hand" && sensor) {
+        src = Source::Hand;
+        table = &handSensors();
+        if (target != "left" && target != "right") {
+            error = "\"" + name + "\": needs hand:left.<quantity> or hand:right.<quantity> (" +
+                    listOf(*table) + ")";
+            return false;
+        }
     } else if (kind == "emitter" && !sensor) {
         src = Source::Emitter;
         table = &emitterActuators();
@@ -385,9 +433,9 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
         table = &audioActuators();
     } else {
         error = "\"" + name + "\": unknown signal kind \"" + kind + "\" (" +
-                (sensor ? "time, body:, joint:, vehicle:, shaft:, trans:, table:, air:, gravity:, ray:, param:, var:, shm:, key:, ui:"
+                (sensor ? "time, body:, joint:, vehicle:, shaft:, trans:, table:, air:, gravity:, ray:, view:, hand:, param:, var:, shm:, key:, ui:"
                         : "body:, joint:, vehicle:, shaft:, trans:, table:, air:, gravity:, ray:, emitter:, audio:, audiogroup:, "
-                          "contact:, ui:, param:, var:, shm:, scene:, xr:, assert:, check:, scope:") +
+                          "contact:, ui:, param:, var:, shm:, scene:, xr:, message:, assert:, check:, scope:") +
                 ")";
         return false;
     }
@@ -413,6 +461,20 @@ std::vector<std::string> names(const std::vector<Entry>& table) {
 
 }  // namespace
 
+bool viewSlot(const std::string& target, int& slot) {
+    slot = -1;
+    if (target == "viewer") return true;
+    // cam<番号>（<audiolistener camera> の保存形と同じ書き方）。
+    if (target.size() < 4 || target.size() > 7 || target.compare(0, 3, "cam") != 0) return false;
+    int n = 0;
+    for (std::size_t i = 3; i < target.size(); ++i) {
+        if (target[i] < '0' || target[i] > '9') return false;
+        n = n * 10 + (target[i] - '0');
+    }
+    slot = n;
+    return true;
+}
+
 bool parseSensor(const std::string& name, SignalRef& out, std::string& error) {
     return parseWith(name, true, out, error);
 }
@@ -435,12 +497,16 @@ const std::vector<std::string>& sensorQuantities(Source source) {
     static const std::vector<std::string> joint = names(jointSensors());
     static const std::vector<std::string> vehicle = names(vehicleSensors());
     static const std::vector<std::string> shaft = names(shaftSensors());
+    static const std::vector<std::string> view = names(viewSensors());
+    static const std::vector<std::string> hand = names(handSensors());
     static const std::vector<std::string> none;
     switch (source) {
         case Source::Body: return body;
         case Source::Joint: return joint;
         case Source::Vehicle: return vehicle;
         case Source::Shaft: return shaft;
+        case Source::View: return view;
+        case Source::Hand: return hand;
         default: return none;
     }
 }

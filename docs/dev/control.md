@@ -27,7 +27,9 @@ Simulink の置き換えを目指す仕組みの第 1 段。**ノード式（�
   全部のボディに当てて一番近い当たりを返す。開始・Reset の後にまだ一度も書いていない線分は当てず hit = 0（制御器は入力を読んでから書くので、最初のステップの最初の読みは 0）。法線は始点の側を向く。テレインは当てない。Core は Chrono の RayHit、プラグインは約束 v26）、
   `contact:<名前>:<名前>.touching`（直前の物理ステップで 2 体が触れていたら 1。`PhysicsWorld::activeContactPairs` を
   ステップごとに 1 度読む = Core もプラグインも同じ。world = 地面、その名前の物が無ければ名前がその文字で始まる物を
-  全部 1 つの組にする。読むのはステップの後なので、触れた刻みの次の刻みに効く）。
+  全部 1 つの組にする。読むのはステップの後なので、触れた刻みの次の刻みに効く）、
+  `view:<viewer|camN>.x y z qw qx qy qz hmd` と `hand:<left|right>.tracked x y z qw qx qy qz vx vy vz grab`
+  （下の「見ている人の目と手」）。
   アクチュエータ: `audiogroup:<グループ>.volume`（`<audiosource group>` の音源をまとめて「文書の音量 ×
   この値」に。書くのをやめると戻る）、`joint:<名前>.target`（モータの目標値）、`joint:<名前>.enabled`（ジョイントを外す / 戻す、約束 v25）、`contact:<名前>:<名前>.enabled`（2 体の接触を切る / 戻す、world = 地面、約束 v30）、`shaft:<部品>.ratio torque throttle`（シャフト網の `<gear name>` の比・`<clutch name>` のトルクの上限・`<combustionengine name>` のスロットル、約束 v52）、`body:<名前>.fx fy fz
   tx ty tz`（ワールド）/ `lfx lfy lfz ltx lty ltz`（ローカル）、
@@ -80,6 +82,38 @@ Simulink の置き換えを目指す仕組みの第 1 段。**ノード式（�
   **単位は SI で角度は rad**（文書の度とは違う。ジョイントの目標値も換算しない）。
   名前はオブジェクト / ジョイントの name で引く（無い・重複は警告）。ポート名に
   `: . -` を通すため `sanitizePortName` を広げた（96 文字まで）。
+- **見ている人の目と手（`view:`・`hand:`。読むだけ）**: 物を人の方へ向ける、近づいたら扉を開ける、手を振ったら応える、
+  など。単位と座標はほかのセンサと同じ（m、ワールド）、向きは前 = ローカルの -Z・上 = +Y。
+
+  ```
+  # 物 pet を、縦軸のジョイント pet_turn（motor="position"）で、人の方へゆっくり向ける。
+  # 真後ろをまたいでも逆に回らない（差を -π..π にして、前の値へ足していく）。
+  want = atan2(view:viewer.x - body:pet.x, view:viewer.z - body:pet.z)
+  prev = var:yaw
+  next = prev + clamp(atan2(sin(want - prev), cos(want - prev)) * 0.05, -0.03, 0.03)
+  var:yaw = next
+  joint:pet_turn.target = next
+  ```
+
+  - `viewer` = 見ている人。HMD を使っていれば頭（両目の中点）、窓モードは最後に操作した窓のカメラ、web とバッチは
+    カメラ 0（`Scene::viewerCamera`。描画のループが伝える）。音の耳と違って `<audiolistener camera>` では変わらない。
+    `cam0` `cam1` … はそのスロットのカメラ（HMD で見ているカメラなら頭）。`<camera name>` では指せない。無いスロットは
+    警告して 0（`qw` = 1）。`hmd` は頭の値なら 1、カメラの値なら 0。
+  - `hand:` は握りの中心（OnTouch・掴みと同じ点）。`tracked` が 0（見失った・HMD が無い）の間は、ほかも 0（`qw` = 1）。
+  - **1 つのステップの中では何度読んでも同じ瞬間の値**（最初に読んだときにまとめて写す）。頭と手は 0.5 秒より古くなったら
+    使わず、頭はカメラの値に、手は `tracked` = 0 になる。Reset の前の手の値も使わない（世代で見る）。
+  - カメラが真上・真下を向いて向きが決まらない間は、位置だけ更新し、向きは直前の値のまま。
+  - **人の動きを読むので、HMD やマウスで視点を動かす走行は、走らせるたびに結果が変わる**。バッチ実行は視点が設計の
+    位置に止まっているので再現する。ただし、動く物に載せた XR カメラ（`<camera body>`）はバッチでは付いていかない
+    （目を進めるのは描画のスレッド = `updateXrRigs`）。
+  - 実装: 目は `Scene::viewPose`（板や音の耳と同じ `viewBasis`）、手は `updateXrHands` が控えた 1 組を
+    `Scene::handPoses` で読む。どちらも末端のロックだけ。使わないシーンでは何も計算しない。
+- **イベントとの行き来**: 計算式とイベントは、次の 2 つの口でつなぐ（ノードは `events.md`）。
+  - 計算式 → イベント: アクチュエータ **`message:<名前>`**。0.5 を下から上へまたいだステップに 1 回、その名前の
+    `onMessage` が発火する（物理の後 = 同じステップ）。例: `message:notice = dist < 1.2` → onMessage "notice" →
+    playAnim。名前は英数字と `_`（数式では `-` が引き算になる）。
+  - イベント → 計算式: アクション **`setVar`**（変数 `var:<名前>` へ書く・足す）。計算式は次のステップから読む。「起きた瞬間」は、
+    足す（`add="true"`）にして `increased(var:<名前>)` で見る。
 - **パラメータ**（`<control><param name value min max/>`、`ed::ParamDesc`、
   `EditorState::params()`）: 式からセンサ `param:<名前>` で読む値で、制御盤
   （下記）のスライダーで**シミュレート中に**変えられる（アクセル開度・目標値・

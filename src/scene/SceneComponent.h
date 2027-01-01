@@ -59,6 +59,12 @@ public:
     // PHYSICS スレッド。シーンのイベントからの起動依頼と、停止・やり直し時の取り消し。
     virtual void onEventCommand(Scene&, const std::string&) {}
     virtual void onEventReset() {}
+    // PHYSICS スレッド。イベントのアクション setVar: 制御器の変数 var:<name> に書く（add = 足す）。
+    virtual void onEventVar(Scene&, const std::string& name, double value, bool add) {
+        (void)name;
+        (void)value;
+        (void)add;
+    }
 
     virtual void onRender(Scene& scene) { (void)scene; }
 

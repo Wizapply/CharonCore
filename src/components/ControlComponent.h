@@ -18,7 +18,7 @@
 #include "control/ControlSignals.h"
 #include "control/TableData.h"
 #include "document/EditorTypes.h"
-#include "scene/SceneComponent.h"
+#include "scene/Scene.h"
 #include "formula/Formula.h"
 #include "formula/LuaFormula.h"
 #include "components/AtDriveline.h"
@@ -94,6 +94,7 @@ public:
     // PHYSICS: ノードの値のライブ表示は物理の 1 パスに 1 回だけ公開する（評価のたびに
     // JSON を組むと、3840 Hz の式では 1 秒に数千回になる。読むのは 0.25 秒に 1 回）。
     void onPhysicsPassEnd(Scene& scene) override;
+    void onEventVar(Scene& scene, const std::string& name, double value, bool add) override;
     // PHYSICS スレッド専用: 変数（var:<名前>）の今の値（名前は var: を付けない）。まだ誰も
     // 書いていなければ false（車輪のソフトタイヤが路面の力を読む）。
     bool varValue(const std::string& name, double& out) const {
@@ -147,6 +148,7 @@ private:
         int table = -1;     // 表の番号（table:<名前>）
         int tableCol = -1;  // 表の列の番号。kTableTime / kTableDuration / kTableChanges = 再生時刻 / 長さ / 替わった回数
         int shm = -1;       // 共有メモリのチャンネルの番号（shm:<名前>）
+        int view = -1;      // view: のカメラのスロット（-1 = viewer = 見ている人）
         int uiCanvas = -1;  // ui: の Canvas の番号（UiState の並び）
         int uiProp = -1;    // ui: の性質（ui::Prop の番号）
         bool uiBool = false;  // ui: の性質が真偽（0.5 より大きいと true）
@@ -314,6 +316,20 @@ private:
     };
     std::map<std::string, RayState> rays_;
     double readRay(Scene& scene, const std::string& name, const std::string& qty);
+    // 見ている人の目と手（view: / hand:）: ステップで最初に読んだときにまとめて写し、その
+    // ステップの間は使い回す（x と z が別の瞬間の値にならない）。キーはカメラのスロット。
+    struct ViewSample {
+        bool read = false;
+        double pos[3] = {0.0, 0.0, 0.0};
+        double rot[4] = {1.0, 0.0, 0.0, 0.0};  // 向きが決まらない間は直前の値のまま
+        bool hmd = false;
+    };
+    std::map<int, ViewSample> views_;
+    int viewerSlot_ = -1;  // このステップの viewer のカメラ（-1 = まだ見ていない）
+    bool handsRead_ = false;
+    Scene::HandPose hands_[2];
+    double readView(Scene& scene, int slot, wizengine::control::Quantity q);
+    double readHand(Scene& scene, int hand, wizengine::control::Quantity q);
     double time_ = 0.0;  // シミュレート開始からの時間（time センサ）
     // 組ごとの置き直し（文書の <jump>）。走行の始めに取り、行ったものに印を付ける。
     std::vector<wizengine::editor::JumpDesc> jumps_;

@@ -415,6 +415,10 @@ void Scene::runEventGraph(double dt) {
         return false;
     };
 
+    // 見ている人の目（OnNear。使うノードがあれば、最初の 1 つがこのステップの値を取る）。
+    ViewPose viewer;
+    bool viewerRead = false;
+
     // ---- 付いているアセットを 1 つずつ走らせる ----
     // 発火した文脈の入れ物（トリガーのノードごとに空にして使い回す）。
     std::vector<GraphContext> fires;
@@ -538,6 +542,38 @@ void Scene::runEventGraph(double dt) {
                         fires.push_back(c);
                     }
                     break;
+                case ed::NodeKind::OnNear: {
+                    if (!viewerRead) viewPose(viewerCamera(), viewer);
+                    viewerRead = true;
+                    const auto look = [&](std::size_t i) {
+                        const std::pair<int, int> key(n.id, int(i));
+                        if (i >= boxes_.size() || !boxes_[i].alive ||
+                            boxes_[i].physId == GameObject::kInvalidId) {
+                            st.near.erase(key);
+                            return;
+                        }
+                        const BodyTransform t = physics_.bodyTransform(boxes_[i].physId);
+                        const bool was = st.near.count(key) > 0;
+                        const double limit = n.value * (was ? ed::kNearLeaveRatio : 1.0);
+                        const bool is =
+                            std::hypot(t.px - viewer.pos[0], t.pz - viewer.pos[2]) <= limit;
+                        if (is == was) return;
+                        if (is) st.near.insert(key);
+                        else st.near.erase(key);
+                        if (is != (n.prop == "enter")) return;
+                        GraphContext c = base;
+                        c.object = int(i);
+                        c.camera = viewerCamera();
+                        fires.push_back(c);
+                    };
+                    const int want = n.target >= 0 ? n.target : inst.owner;
+                    if (want >= 0) {
+                        look(std::size_t(want));
+                    } else {
+                        for (std::size_t i = 0; i < boxes_.size(); ++i) look(i);
+                    }
+                    break;
+                }
                 case ed::NodeKind::OnAnimEnd:
                     for (const auto& end : graphRt_.motionEnds) {
                         if (!motionEndMatches(n, inst.owner, end.first, end.second)) continue;
@@ -852,6 +888,11 @@ void Scene::runGraphAction(const ed::NodeDesc& n, const GraphContext& ctx,
         case ed::NodeKind::RunCommand:
             if (!n.element.empty()) {
                 for (auto& c : components_) c->onEventCommand(*this, n.element);
+            }
+            return;
+        case ed::NodeKind::SetVar:
+            if (!n.element.empty()) {
+                for (auto& c : components_) c->onEventVar(*this, n.element, n.value, n.prop == "add");
             }
             return;
         case ed::NodeKind::LoadScene: {

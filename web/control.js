@@ -58,6 +58,16 @@
     for (const k of q.air || []) out.push('air:' + k);
     // 重力場（シーン全体。gravity:<量> = cx cy cz strength）。
     for (const k of q.gravity || []) out.push('gravity:' + k);
+    // 見ている人の目と XR の手（読むだけ）。
+    if (isIn) {
+      const cams = (sceneData.cameras || []).filter((c) => c.active).map((c) => 'cam' + c.index);
+      for (const who of ['viewer'].concat(cams)) {
+        for (const k of q.view || []) out.push('view:' + who + '.' + k);
+      }
+      for (const side of ['left', 'right']) {
+        for (const k of q.hand || []) out.push('hand:' + side + '.' + k);
+      }
+    }
     // パラメータは読むのも書くのもできる。変数（var:）も同じで、今ある名前を候補に。
     for (const p of controlParams()) out.push('param:' + p.name);
     if (typeof fVarNames === 'function') {
@@ -80,6 +90,15 @@
         if (!a.name) continue;
         for (const k of q.audio || []) out.push('audio:' + a.name + '.' + k);
       }
+      // イベントの onMessage への合図（受けるノードのある名前）。
+      const msgs = new Set();
+      for (const a of (sceneData.events && sceneData.events.assets) || []) {
+        for (const n of a.nodes || []) {
+          if (n.kind === 'onMessage' && n.element) msgs.add(n.element);
+        }
+      }
+      for (const m of Array.from(msgs).sort()) out.push('message:' + m);
+      out.push('message:');
       out.push('scope:');
     }
     return out;

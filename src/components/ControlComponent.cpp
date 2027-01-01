@@ -75,6 +75,8 @@ const char* sourceName(ctl::Source s) {
         case ctl::Source::Drive: return "drive";
         case ctl::Source::Scene: return "scene";
         case ctl::Source::Ui: return "ui";
+        case ctl::Source::View: return "view";
+        case ctl::Source::Hand: return "hand";
     }
     return "?";
 }
@@ -212,6 +214,7 @@ void ControlComponent::onEditorStep(Scene& scene, double dt) {
     keys_.clear();
     uiClicks_.clear();
     rays_.clear();
+    views_.clear();
     time_ = 0.0;
     // 次のシミュレート開始で必ず作り直す。
     generation_ = ~std::uint64_t(0);
@@ -239,6 +242,7 @@ void ControlComponent::onPhysicsStep(Scene& scene, double dt) {
         uiClicks_.clear();
         scene.takeUiClicks();  // 前の走行で押したぶんは数えない
         rays_.clear();
+        views_.clear();
         time_ = 0.0;
         controlVersion_ = ~std::uint64_t(0);
         // 表: 再生時刻は「書いていない」に戻し、ファイルが替わっていれば読み直す。
@@ -341,6 +345,9 @@ void ControlComponent::onPhysicsStep(Scene& scene, double dt) {
     jointResults_.clear();
     jointStatsFetched_ = false;
     for (auto& kv : rays_) kv.second.cast = false;  // 前のステップの後に物が動いた
+    for (auto& kv : views_) kv.second.read = false;
+    viewerSlot_ = -1;
+    handsRead_ = false;
     airFetched_ = false;
     contactPairsFetched_ = false;
     airWrites_ = wizengine::fluid::AirOverride{};
@@ -812,6 +819,19 @@ void ControlComponent::bind(Scene& scene, Runtime& rt, Binding& b, bool sensor) 
         case ctl::Source::Ray:
             b.ok = true;  // 宣言は要らない（var: と同じ。量の名前は parse で確かめ済み）
             return;
+        case ctl::Source::Hand:
+            b.ok = true;
+            return;
+        case ctl::Source::View: {
+            // カメラは走らせながら足せるので、無いスロットも ok にして読むときに見る。
+            b.ok = ctl::viewSlot(r.target, b.view);
+            if (b.view < 0 || scene.cameraActive(std::size_t(b.view))) return;
+            const std::string w = label + ": no camera in that slot - reads 0 (qw = 1)";
+            if (std::find(rt.warnings.begin(), rt.warnings.end(), w) == rt.warnings.end()) {
+                rt.warnings.push_back(w);  // x y z を別々に読んでも 1 回
+            }
+            return;
+        }
         case ctl::Source::Contact: {
             // contact:<a>:<b>.enabled。名前はオブジェクトの name、world は地面（-1）。
             const std::size_t slash = r.target.find(':');
@@ -1259,6 +1279,8 @@ double ControlComponent::readSensor(Scene& scene, const Binding& b) {
             return scene.gravityFieldNow(gravityIndex(r.sub));
         case ctl::Source::Ray:
             return readRay(scene, r.target, r.sub);
+        case ctl::Source::View: return readView(scene, b.view, r.quantity);
+        case ctl::Source::Hand: return readHand(scene, r.target == "right" ? 1 : 0, r.quantity);
         case ctl::Source::Contact: {
             // touching: 直前の物理ステップの接触の組に、両側の組の 1 つずつが入っているか
             if (!contactPairsFetched_) {
@@ -1311,6 +1333,67 @@ double ControlComponent::readRay(Scene& scene, const std::string& name, const st
         if (qty == kNames[i]) return s.res[i];
     }
     return 0.0;
+}
+
+double ControlComponent::readView(Scene& scene, int slot, ctl::Quantity q) {
+    if (slot < 0) {
+        if (viewerSlot_ < 0) viewerSlot_ = int(scene.viewerCamera());
+        slot = viewerSlot_;
+    } else if (!scene.cameraActive(std::size_t(slot))) {
+        return q == ctl::Quantity::Qw ? 1.0 : 0.0;
+    }
+    ViewSample& s = views_[slot];
+    if (!s.read) {
+        s.read = true;
+        Scene::ViewPose p;
+        if (scene.viewPose(std::size_t(slot), p)) {
+            for (int k = 0; k < 3; ++k) s.pos[k] = p.pos[k];
+            s.hmd = p.hmd;
+            if (p.rotValid) {
+                for (int k = 0; k < 4; ++k) s.rot[k] = p.rot[k];
+            }
+        }
+    }
+    switch (q) {
+        case ctl::Quantity::X: return s.pos[0];
+        case ctl::Quantity::Y: return s.pos[1];
+        case ctl::Quantity::Z: return s.pos[2];
+        case ctl::Quantity::Qw: return s.rot[0];
+        case ctl::Quantity::Qx: return s.rot[1];
+        case ctl::Quantity::Qy: return s.rot[2];
+        case ctl::Quantity::Qz: return s.rot[3];
+        case ctl::Quantity::Hmd: return s.hmd ? 1.0 : 0.0;
+        default: return 0.0;
+    }
+}
+
+double ControlComponent::readHand(Scene& scene, int hand, ctl::Quantity q) {
+    if (!handsRead_) {
+        handsRead_ = true;
+        scene.handPoses(hands_);
+    }
+    const Scene::HandPose& h = hands_[hand];
+    switch (q) {
+        case ctl::Quantity::Tracked: return h.tracked ? 1.0 : 0.0;
+        case ctl::Quantity::X: return h.pos[0];
+        case ctl::Quantity::Y: return h.pos[1];
+        case ctl::Quantity::Z: return h.pos[2];
+        case ctl::Quantity::Qw: return h.rot[0];
+        case ctl::Quantity::Qx: return h.rot[1];
+        case ctl::Quantity::Qy: return h.rot[2];
+        case ctl::Quantity::Qz: return h.rot[3];
+        case ctl::Quantity::Vx: return h.vel[0];
+        case ctl::Quantity::Vy: return h.vel[1];
+        case ctl::Quantity::Vz: return h.vel[2];
+        case ctl::Quantity::Grab: return h.grab ? 1.0 : 0.0;
+        default: return 0.0;
+    }
+}
+
+// イベントのアクション setVar。物理の後に走るので、制御器は次のステップで読む。
+void ControlComponent::onEventVar(Scene&, const std::string& name, double value, bool add) {
+    double& v = vars_[name];  // 要素を足しても、覚えてある置き場（Binding::slot）は動かない
+    v = add ? v + value : value;
 }
 
 // ---- アクチュエータ -----------------------------------------------------------
@@ -1552,12 +1635,15 @@ void ControlComponent::applyOutputs(Scene& scene, Runtime& rt, double dt) {
                     b.lastApplied = v;
                     break;
                 }
+                // message: 立ち上がりでイベントの onMessage へ（このステップの物理の後に発火する）。
                 // scene:reset: 立ち上がりで 1 回頼む（物理のループが次のパスの始めに Reset）。
                 // xr:recenter: 立ち上がりで HMD の位置合わせを 1 回頼む（次に描くフレーム）。
                 // scene:pause / scene:stop: 立ち上がりで一時停止 / エディタへ（無い起動は一時停止）。
                 const double prev = b.applied ? b.lastApplied : 0.0;
                 if (prev <= 0.5 && v > 0.5) {
-                    if (what == "xr.recenter") {
+                    if (what.compare(0, 8, "message:") == 0) {
+                        scene.postMessage(what.substr(8));
+                    } else if (what == "xr.recenter") {
                         scene.requestHmdRecenter();
                     } else if (what == "app.quit") {
                         scene.requestQuit();

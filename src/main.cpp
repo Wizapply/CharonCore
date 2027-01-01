@@ -1149,13 +1149,13 @@ int run(int argc, char** argv) {
         // 音: このマシンの音声デバイスへ（config.json の audio）。スピーカーは 1 つなので
         // ミキサーも 1 つで、耳 = 最後に操作した窓のカメラ（最初はいちばん先の窓。XR モードは
         // HMD のカメラ = 頭）。耳を替えても鳴っている音は続く（同じミキサーに別の耳を渡す）。
+        if (!windows.empty()) audioEar.store(windows.front().cam);  // 音が無くても「見ている人」が使う
         if (cfg.audio.enabled && !windows.empty()) {
             wizengine::streaming::AudioPlayer::Options ao;
             ao.sink = cfg.audio.sink;
             ao.volume = cfg.audio.volume;
             audioPlayer = std::make_unique<wizengine::streaming::AudioPlayer>(ao);
             audioPlayer->setMuted(cfg.audio.muted);
-            audioEar.store(windows.front().cam);
             audioClips = std::make_unique<wizengine::audio::AudioClipCache>(wizengine::kAssetRoot);
             audioClips->setFallbackDecoder(wizengine::streaming::decodeAudioFileGst);
             audioOut = std::make_unique<wizengine::audio::AudioOutput>(1, *audioClips);
@@ -1584,6 +1584,7 @@ int run(int argc, char** argv) {
     // Chrono runs here at a fixed timestep; it only writes pose snapshots.
     // False while nobody is watching: both threads go quiet (see below).
     std::atomic<bool> gActive{true};
+    scene.setViewerCamera(xrOn ? xrCam : audioEar.load());  // 最初のステップから正しいカメラに
     std::thread physicsThread([&] {
         // 壁時計駆動の固定タイムステップ（中身は app/PhysicsLoop.cpp。XR ビューアも同じ）。
         // ループの中の受け皿（guarded）の外で投げられた例外がスレッドの外へ抜けると
@@ -1763,7 +1764,7 @@ int run(int argc, char** argv) {
                 break;
             }
             // 耳にしていた窓を閉じたら、開いている最初の窓のカメラを耳にする。
-            if (audioOut && !xrOn) {
+            if (!xrOn) {
                 const std::size_t ear = audioEar.load();
                 bool earOpen = false;
                 for (const auto& w : windows) earOpen = earOpen || (w.streamer && w.cam == ear);
@@ -1895,6 +1896,7 @@ int run(int argc, char** argv) {
         // HMD のカメラ = 頭の位置と向き）をミキサーへ。HMD は描いた絵がすぐ目に出るので
         // 映像の遅れは 0、窓は読み戻しの遅れ（下の renderFrame の中で渡す）。
         const std::size_t localEar = xrOn ? xrCam : audioEar.load();
+        scene.setViewerCamera(localEar);  // 計算式の view:viewer（下の earCam とは別）
         // 映像の遅れを測る窓のカメラ。<audiolistener camera> で耳を 1 台に決めたシーンは
         // そのカメラの窓（窓が無ければ操作した窓のまま）。
         std::size_t earCam = localEar;

@@ -691,6 +691,8 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
         if (kind == ed::NodeKind::OnTouch && !msg.contains("value")) {
             args["value"] = ed::kTouchStrokeMeters;
         }
+        if (kind == ed::NodeKind::OnNear && !msg.contains("value")) args["value"] = ed::kNearMeters;
+        if (kind == ed::NodeKind::SetVar && !msg.contains("value")) args["value"] = 1.0;
         if (kind == ed::NodeKind::CameraOrbit && !msg.contains("vec")) {
             args["vec"] = {{"x", ed::kOrbitDistance},
                            {"y", ed::kOrbitElevation},

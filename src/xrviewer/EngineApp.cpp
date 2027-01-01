@@ -227,6 +227,7 @@ int runLoop(const Options& options, openxr::Session& session) {
     }
     LOGI("viewer", "HMD view: camera %zu, %d x %d per eye", xrCam, session.eyeWidth(),
          session.eyeHeight());
+    scene.setViewerCamera(xrCam);  // 計算式の view:viewer（main.cpp と同じ）
     engine->start();
 
     openxr::EyeView views[2];
@@ -250,6 +251,7 @@ int runLoop(const Options& options, openxr::Session& session) {
         if (hmd != xrCam) {
             LOGI("viewer", "HMD view: camera %zu (the scene changed)", hmd);
             xrCam = hmd;
+            scene.setViewerCamera(xrCam);
         }
         const Frame frame = session.beginFrame(views, floorLevel);
         if (frame == Frame::Quit) {
@@ -448,6 +450,7 @@ int runScreen(const Options& options) {
     Scene& scene = engine->scene();
     std::size_t cam = scene.ensureHmdCamera();
     LOGI("viewer", "screen view: camera %zu", cam);
+    scene.setViewerCamera(cam);
     engine->start();
 
     // 窓へ描くビュー（無い間は null）。呼び手が窓を手放す直前に releaseNow で壊す。
@@ -473,6 +476,7 @@ int runScreen(const Options& options) {
         engine->dispatchPosted();
         const std::size_t prevCam = cam;
         cam = scene.hmdCamera();
+        scene.setViewerCamera(cam);
         if (cam != prevCam) grab.reset(scene, prevCam);
         int w = 0, h = 0;
         void* win = screen.window ? screen.window(w, h) : nullptr;

@@ -2111,6 +2111,17 @@ xml::Element nodeElement(const NodeDesc& n) {
             e.setNumber("distance", n.value);
         }
     }
+    // 見ている人との距離のトリガー。
+    if (n.kind == NodeKind::OnNear) {
+        e.set("when", n.prop);
+        e.setNumber("distance", n.value);
+    }
+    // 制御器の変数へ書くアクション: 変数の名前（var: は付けない）と値、足すか。
+    if (n.kind == NodeKind::SetVar) {
+        if (!n.element.empty()) e.set("var", n.element);
+        e.setNumber("value", n.value);
+        if (!n.prop.empty()) e.setBool("add", true);
+    }
     // glTF のアニメーション: クリップの名前（空 = 設計のモーションへ戻す / どれでも）と流し方。
     if (nodeIsAnim(n.kind) && !n.text.empty()) e.set("clip", n.text);
     if (n.kind == NodeKind::PlayAnim) {
@@ -2234,6 +2245,28 @@ NodeDesc nodeFromXml(const xml::Element& e, Warn& warn) {
             }
             n.value = e.number("distance", kTouchStrokeMeters);
         }
+    } else if (n.kind == NodeKind::OnNear) {
+        n.prop = e.attr("when", "enter");
+        if (normalizeNearWhen(n.prop) != toLowerAscii(n.prop)) {
+            warn("<node type=\"onNear\"> when=\"" + n.prop +
+                 "\" is unknown (enter / leave) - reading as enter");
+        }
+        n.value = e.number("distance", kNearMeters);
+    } else if (n.kind == NodeKind::SetVar) {
+        n.element = e.attr("var");
+        if (!n.element.empty() && !wizengine::isSafeName(n.element)) {
+            // "var:x" と書いた等。黙って別の変数に書かない。
+            warn("<node type=\"setVar\"> var=\"" + n.element +
+                 "\" is not a variable name (letters, digits, _ and -, without \"var:\") - ignored");
+            n.element.clear();
+        }
+        n.value = e.number("value", 0.0);
+        bool add = false;
+        if (e.has("add") && !xml::parseBool(e.attr("add"), add)) {
+            warn("<node type=\"setVar\"> add=\"" + e.attr("add") +
+                 "\" is not true / false - reading as false");
+        }
+        n.prop = add ? "add" : "";
     } else if (nodeIsAnim(n.kind)) {
         n.text = e.attr("clip");
         if (n.text.size() > kMaxPartAnimBytes) {

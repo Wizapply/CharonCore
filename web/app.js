@@ -4434,7 +4434,11 @@
     onAnimEnd:      { icon: '🏁', label: 'モーションが終わったら', trigger: true, target: 'object' },
     // 手・カーソル・指が触れた（掴みとは別。固定の物でも発火する）。
     onTouch:        { icon: '✋', label: '触れたら', trigger: true, target: 'object' },
-    // メッセージ（シミュレートの AI と event.send が名前で送る合図）。
+    // 見ている人（HMD の頭か、見ているカメラ）との距離。
+    onNear:         { icon: '🚶', label: '近づいたら', trigger: true, target: 'object' },
+    // 制御器の変数（var:<名前>）。計算式がイベントを知るための口。
+    setVar:         { icon: '📦', label: '変数に書く', trigger: false, target: 'none' },
+    // メッセージ（シミュレートの AI・event.send・計算式の message:<名前> が名前で送る合図）。
     onMessage:      { icon: '📨', label: 'メッセージを受けたら', trigger: true, target: 'none' },
     // マウスの入力（シミュレート中。入力が届いたその場で評価 = 一時停止中も効く）と、
     // その量でカメラを動かすアクション（共通イベント camera_control が使う）。
@@ -5006,13 +5010,13 @@
 
   // ノード追加メニューの並び（NODE_DEF から見出しとラベルを作る）。
   const NODE_MENU_TRIGGERS = ['onCollision', 'onStart', 'onUpdate', 'onTimer', 'onGrab', 'onTouch',
-                              'onJointBreak', 'onAnimEnd', 'onUiClick', 'onMessage', 'onMouseDrag',
+                              'onNear', 'onJointBreak', 'onAnimEnd', 'onUiClick', 'onMessage', 'onMouseDrag',
                               'onWheel'];
   const NODE_MENU_ACTIONS = ['setColor', 'impulse', 'setVelocity', 'setFixed', 'grabPull',
                              'setMotor', 'lightColor', 'lightIntensity', 'cameraLookAt',
                              'cameraBehind', 'cameraOrbit', 'cameraRotate', 'cameraPan',
-                             'cameraZoom', 'setUiProp', 'playAnim', 'playAudio', 'stopAudio', 'loadScene',
-                             'runCommand', 'xrRecenter'];
+                             'cameraZoom', 'setUiProp', 'playAnim', 'playAudio', 'stopAudio', 'setVar',
+                             'loadScene', 'runCommand', 'xrRecenter'];
   function nodeMenuItems(x, y) {
     const item = (kind) => {
       const def = NODE_DEF[kind];
@@ -5287,6 +5291,11 @@
         if ((n.type === 'in' || n.type === 'out') && (n.name || '').startsWith('var:')) {
           set.add(n.name.slice(4));
         }
+      }
+    }
+    for (const a of eventAssets()) {  // イベントのアクション「変数に書く」
+      for (const n of a.nodes || []) {
+        if (n.kind === 'setVar' && n.element) set.add(n.element);
       }
     }
     const live = sceneData && sceneData.control && sceneData.control.vars;
@@ -5868,7 +5877,7 @@
       // 受ける名前（空 = どの名前でも）。シミュレート中は ▶ でここから送って試せる。
       h += ndRow('名前', '<input class="txt" type="text" maxlength="64" value="' +
                  ndEsc(n.element || '') + '" placeholder="(どの名前でも)" ' +
-                 'title="受けるメッセージの名前（英数字と _ -）。シミュレートの AI や event.send が送る" ' +
+                 'title="受けるメッセージの名前（英数字と _ -）。計算式の message:名前・シミュレートの AI・event.send が送る" ' +
                  'onchange="ndPatch(' + n.id + ',{element:this.value})">' +
                  // 名前はサーバーが英数字と _ - に揃えて返す（clampNode）= そのまま埋め込める。
                  (n.element ? '<button class="ndMini" title="シミュレート中にこの名前のメッセージを送る" ' +
@@ -5886,6 +5895,29 @@
                    n.value + '" title="触れたままこの長さを動かすごとに発火する" ' +
                    'onchange="ndPatch(' + n.id + ',{value:parseFloat(this.value)||0.15})">');
       }
+    }
+    if (n.kind === 'onNear') {
+      const opt = (v, t) => '<option value="' + v + '"' + (n.prop === v ? ' selected' : '') +
+                            '>' + t + '</option>';
+      h += ndRow('向き', '<select class="strSel" onchange="ndPatch(' + n.id +
+                 ',{prop:this.value})">' + opt('enter', '近づいた') + opt('leave', '離れた') + '</select>');
+      h += ndRow('距離 m', '<input class="num" type="number" step="0.1" min="0.1" value="' + n.value +
+                 '" title="見ている人（HMD の頭か、見ているカメラ）から対象の中心までの水平の距離。' +
+                 '離れたとするのはこの 1.1 倍から" ' +
+                 'onchange="ndPatch(' + n.id + ',{value:parseFloat(this.value)||1.5})">');
+    }
+    if (n.kind === 'setVar') {
+      const names = typeof fVarNames === 'function' ? fVarNames() : [];
+      h += ndRow('名前', '<input class="txt" type="text" maxlength="64" value="' +
+                 ndEsc(n.element || '') + '" placeholder="(変数の名前)" title="計算式が var:名前 で読む変数' +
+                 '（英数字と _ -。var: は付けない）' +
+                 (names.length ? '。今ある変数: ' + ndEsc(names.join(', ')) : '') + '" ' +
+                 'onchange="ndPatch(' + n.id + ',{element:this.value.trim().replace(/^var:/,&quot;&quot;)})">');
+      h += ndRow('値', '<input class="num" type="number" step="any" value="' + n.value + '" ' +
+                 'onchange="ndPatch(' + n.id + ',{value:parseFloat(this.value)||0})">');
+      h += ndRow('足す', '<label class="ndChk" title="今の値に足す（回数を数える。計算式は increased(var:名前) で' +
+                 '瞬間を知る）。外す = 置き換える"><input type="checkbox"' + (n.prop === 'add' ? ' checked' : '') +
+                 ' onchange="ndPatch(' + n.id + ',{prop:this.checked?&quot;add&quot;:&quot;&quot;})">する</label>');
     }
     if (n.kind === 'onGrab' || n.kind === 'onTouch') {
       // 受ける入力の種類（全部 = どれでも）。既定の pickup はマウスと XR の手、
