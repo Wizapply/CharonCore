@@ -1,7 +1,9 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "document/EditorTypes.h"
@@ -76,6 +78,18 @@ struct GameObject {
     // という姿勢と同じ原則で色も戻す（Scene::resetGraphRuntime が落とす）。
     bool hasRuntimeColor = false;
     wizengine::editor::Color3 runtimeColor;
+    // イベントグラフのアクション（PlayAnim）によるモーションの切り替え。古い順。設計のモーション
+    // （PartDesc::anim）は書き換えず、止めると空になって設計へ戻る（同上）。描画は物理より最大
+    // 1 パス遅れているので、最新の 1 つではなく並びで渡す: 描く時刻（Scene::renderSimTime）が
+    // start に届いた物から順に当てる。書くのは物理スレッド（Scene::pushMotion）。
+    struct MotionSwitch {
+        std::uint64_t serial = 0;  // Scene の中で一意・増えるだけ（0 は使わない）
+        std::string clip;          // 空 = 設計のモーションへ戻す
+        bool loop = false;
+        double start = 0.0;        // 切り替えた時刻（シミュレーションの時計）= クリップの時刻 0
+        double fade = 0.0;         // つなぎの秒数
+    };
+    std::vector<MotionSwitch> motions;
     std::vector<std::unique_ptr<ObjectAction>> actions;
     // ソフトボディの格子（desc.hasSoft のときだけ）。physId はその「代表」
     // （最初の粒子）の番号で、PhysicsWorld はその番号への操作を粒子全体に

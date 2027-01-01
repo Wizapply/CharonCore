@@ -684,6 +684,10 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
             if (!msg.contains("seconds")) args["seconds"] = ed::kSceneFadeSeconds;
             if (!msg.contains("value")) args["value"] = 0.0;
         }
+        // アニメーションのつなぎ（seconds の NodeDesc の既定 1 秒はタイマー向け）。
+        if (kind == ed::NodeKind::PlayAnim && !msg.contains("seconds")) {
+            args["seconds"] = ed::kAnimFadeSeconds;
+        }
         if (kind == ed::NodeKind::CameraOrbit && !msg.contains("vec")) {
             args["vec"] = {{"x", ed::kOrbitDistance},
                            {"y", ed::kOrbitElevation},

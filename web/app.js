@@ -4429,6 +4429,9 @@
     // オーディオ（Unity の AudioSource.Play / Stop。音はサーバーが作って映像と同じ回線で送る）。
     playAudio:      { icon: '🔊', label: '音を鳴らす', trigger: false, target: 'object' },
     stopAudio:      { icon: '🔇', label: '音を止める', trigger: false, target: 'object' },
+    // glTF のアニメーション（対象に付いたプレハブの glTF の部品）。
+    playAnim:       { icon: '🏃', label: 'モーションを流す', trigger: false, target: 'object' },
+    onAnimEnd:      { icon: '🏁', label: 'モーションが終わったら', trigger: true, target: 'object' },
     // メッセージ（シミュレートの AI と event.send が名前で送る合図）。
     onMessage:      { icon: '📨', label: 'メッセージを受けたら', trigger: true, target: 'none' },
     // マウスの入力（シミュレート中。入力が届いたその場で評価 = 一時停止中も効く）と、
@@ -5001,12 +5004,12 @@
 
   // ノード追加メニューの並び（NODE_DEF から見出しとラベルを作る）。
   const NODE_MENU_TRIGGERS = ['onCollision', 'onStart', 'onUpdate', 'onTimer', 'onGrab',
-                              'onJointBreak', 'onUiClick', 'onMessage', 'onMouseDrag',
+                              'onJointBreak', 'onAnimEnd', 'onUiClick', 'onMessage', 'onMouseDrag',
                               'onWheel'];
   const NODE_MENU_ACTIONS = ['setColor', 'impulse', 'setVelocity', 'setFixed', 'grabPull',
                              'setMotor', 'lightColor', 'lightIntensity', 'cameraLookAt',
                              'cameraBehind', 'cameraOrbit', 'cameraRotate', 'cameraPan',
-                             'cameraZoom', 'setUiProp', 'playAudio', 'stopAudio', 'loadScene',
+                             'cameraZoom', 'setUiProp', 'playAnim', 'playAudio', 'stopAudio', 'loadScene',
                              'runCommand', 'xrRecenter'];
   function nodeMenuItems(x, y) {
     const item = (kind) => {
@@ -5830,6 +5833,33 @@
                    'onchange="ndPatch(' + n.id + ',{seconds:parseFloat(this.value)||0.5})">');
         h += ndRow('色', '<input class="col" type="color" value="' + n.color +
                    '" title="画面を塗る色" onchange="ndPatch(' + n.id + ',{color:this.value})">');
+      }
+    }
+    if (n.kind === 'playAnim' || n.kind === 'onAnimEnd') {
+      // クリップの名前は glTF に書かれたまま（日本語・空白も可）。
+      const play = n.kind === 'playAnim';
+      h += ndRow('名前', '<input class="txt" type="text" value="' + ndEsc(n.text || '') +
+                 '" placeholder="' + (play ? '(設計のモーションへ戻す)' : '(どれでも)') +
+                 '" title="glTF のアニメーションの名前（大文字小文字の違いは区別しない）" ' +
+                 'onchange="ndPatch(' + n.id + ',{text:this.value.trim()})">');
+      if (play) {
+        // 名前が空（戻すだけ）なら、流し方とやり直しは使わない。
+        if (n.text) {
+          const opt = (v, t) => '<option value="' + v + '"' + (n.prop === v ? ' selected' : '') +
+                                '>' + t + '</option>';
+          h += ndRow('流し方', '<select class="strSel" onchange="ndPatch(' + n.id +
+                     ',{prop:this.value})">' + opt('once', '1 回で戻る') + opt('loop', '繰り返す') +
+                     opt('hold', '最後で止まる') + '</select>');
+        }
+        h += ndRow('つなぎ s', '<input class="num" type="number" step="0.05" min="0" max="5" value="' +
+                   n.seconds + '" title="前の動きからなめらかにつなぐ秒数（0 = すぐ切り替える）" ' +
+                   'onchange="ndPatch(' + n.id + ',{seconds:Math.max(0,parseFloat(this.value)||0)})">');
+        if (n.text) {
+          h += ndRow('やり直し', '<label class="ndChk" title="同じ動きを流している最中にもう一度発火したら、' +
+                     '最初からやり直す（外す = 流している間は何もしない）"><input type="checkbox"' +
+                     (n.value ? ' checked' : '') + ' onchange="ndPatch(' + n.id +
+                     ',{value:this.checked?1:0})">する</label>');
+        }
       }
     }
     if (n.kind === 'onMessage') {

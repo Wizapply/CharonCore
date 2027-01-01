@@ -2098,6 +2098,13 @@ xml::Element nodeElement(const NodeDesc& n) {
     }
     // 掴みのトリガー: 受ける入力の種類（空 = どれでも = 書かない）。
     if (n.kind == NodeKind::OnGrab && !n.text.empty()) e.set("source", n.text);
+    // glTF のアニメーション: クリップの名前（空 = 設計のモーションへ戻す / どれでも）と流し方。
+    if (nodeIsAnim(n.kind) && !n.text.empty()) e.set("clip", n.text);
+    if (n.kind == NodeKind::PlayAnim) {
+        e.set("mode", n.prop);
+        e.setNumber("fade", n.seconds);
+        if (n.value != 0.0) e.setBool("restart", true);
+    }
     // マウスの入力のトリガー: ボタンと修飾キー（空 = 問わない = 書かない）。
     if (nodeIsInput(n.kind)) {
         if (!n.element.empty()) e.set("button", n.element);
@@ -2205,6 +2212,26 @@ NodeDesc nodeFromXml(const xml::Element& e, Warn& warn) {
             // 知っている名前が 1 つも無い（3 つ全部書いたときの空 = どれでも、とは別）。
             warn("<node type=\"onGrab\"> source=\"" + n.text +
                  "\" names no known input (mouse / touch / hand) - reading as any");
+        }
+    } else if (nodeIsAnim(n.kind)) {
+        n.text = e.attr("clip");
+        if (n.text.size() > kMaxPartAnimBytes) {
+            warn("<node type=\"" + std::string(nodeKindName(n.kind)) + "\"> clip is longer than " +
+                 std::to_string(kMaxPartAnimBytes) + " bytes - truncated");
+        }
+        if (n.kind == NodeKind::PlayAnim) {
+            n.prop = e.attr("mode", "once");
+            if (normalizeAnimMode(n.prop) != toLowerAscii(n.prop)) {
+                warn("<node type=\"playAnim\"> mode=\"" + n.prop +
+                     "\" is unknown (once / loop / hold) - reading as once");
+            }
+            n.seconds = e.number("fade", kAnimFadeSeconds);
+            bool restart = false;
+            if (e.has("restart") && !xml::parseBool(e.attr("restart"), restart)) {
+                warn("<node type=\"playAnim\"> restart=\"" + e.attr("restart") +
+                     "\" is not true / false - reading as false");
+            }
+            n.value = restart ? 1.0 : 0.0;
         }
     } else if (nodeIsCameraInput(n.kind)) {
         n.value = e.number("scale", 0.0);

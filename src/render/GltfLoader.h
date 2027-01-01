@@ -2,9 +2,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <unordered_map>
-#include <utility>
 #include <vector>
 
 #include <utils/Entity.h>
@@ -12,6 +12,9 @@
 #include <math/mat4.h>
 #include <math/vec3.h>
 #include <math/vec4.h>
+
+#include "core/GltfClips.h"
+#include "render/GltfPlayback.h"
 
 namespace filament {
 class Engine;
@@ -75,10 +78,11 @@ public:
 
     // 実体を 1 個作り、実体番号を返す。release 済みの空きがあればそれを
     // 再利用する。失敗（範囲外・非対応ビルド）は kInvalid。RENDER スレッド。
-    // clip はその実体で流すクリップ（clip() の番号。-1 = 静止）。流すなら、そのクリップを正しく
-    // 流せる空きだけを再利用し（Playback::touched）、モーフを動かすなら 2 個目からはファイルを
-    // 読み直して作る（gltfio はモーフの形を loadResources のときに在る実体にしか渡さない）。
-    std::size_t createInstance(std::size_t modelId, int clip = -1);
+    // clip はその実体で流すクリップ（clip() の番号。-1 = 静止）。morphs = モーフを動かすクリップを
+    // 流す（あとから切り替えて流すときも含む）。モーフの形は gltfio が loadResources のときに在る
+    // 実体にしか渡さないので、2 個目からはファイルを読み直して作る = 時間が掛かるので、流す前に
+    // 頼んでおく。
+    std::size_t createInstance(std::size_t modelId, int clip = -1, bool morphs = false);
     // 実体を見えなくして（スケール 0）、同じモデルの空き番号として返す。アニメーションを流して
     // いたら静止の形（ノード・骨・モーフの重み 0）へ戻す。
     void releaseInstance(std::size_t index);
@@ -86,9 +90,12 @@ public:
     // アニメーション（クリップ）の番号を名前で引く。同じつづりを優先し、無ければ ASCII の
     // 大文字小文字だけの違いを一致とみなす。無い・長さ 0 なら -1。RENDER スレッド。
     int clip(std::size_t modelId, const std::string& name);
-    // クリップの時刻 seconds（長さで繰り返す）の姿勢にする。setInstanceTransform の**後**に呼ぶ
-    // （骨の行列は今のワールド変換の逆行列を使う。スケール 0 のままでは作れない）。
-    void setInstanceAnimation(std::size_t index, int clip, double seconds);
+    // そのクリップがモーフ（表情など）を動かすか。
+    bool clipMovesMorphs(std::size_t modelId, int clip);
+    // 時刻 at から motion を流す。fade = 前の動きからつなぐ秒数（0 = すぐ。GltfPlayback）。
+    void playInstance(std::size_t index, const ClipMotion& motion, double at, double fade);
+    // 流している動きの、時刻 now の姿勢にする。setInstanceTransform の**後**に毎フレーム呼ぶ。
+    void updateInstance(std::size_t index, double now);
 
     // 実体の姿勢と、掴み中のハイライト（モデル自身の色を明るく + エミッシブ）。amount = 0 で
     // モデル自身の色へ戻す。
@@ -105,13 +112,6 @@ public:
                                   const filament::math::mat4f& local, bool relative = false);
 
 private:
-    struct Clip {
-        std::string name;
-        float duration = 0.0f;  // 秒
-        // 動かす「ノード × 位置 / 回転 / 大きさ」（昇順・重複なし）。モーフの重みは weights。
-        std::vector<std::uint32_t> tracks;
-        bool weights = false;
-    };
     struct Model {
         filament::gltfio::FilamentAsset* asset = nullptr;
         std::string path;   // assetPath 解決後（キャッシュの鍵）
@@ -119,24 +119,12 @@ private:
         float size = 0.0f;  // バウンディングボックスの最長辺
         std::vector<std::size_t> freeInstances;  // release 済みの実体番号
         // クリップの一覧。初めて使うときに読む（アニメーションを使わないモデルは何も払わない）。
-        bool clipsRead = false;
-        std::vector<Clip> clips;
+        // 再生（GltfPlayback）が持ち続けるので共有ポインタ。
+        std::shared_ptr<const GltfClipFile> clips;
         // モーフを流す 2 個目以降の実体のために読み直したアセット（実体は 1 個ずつ）。
         std::vector<filament::gltfio::FilamentAsset*> copies;
         bool copyFailed = false;  // 読み直せなかった（以後は試さず、モーフの無い実体で流す）
     };
-    // アニメーションを流した実体の記録。
-    struct Playback {
-        int clip = -1;  // 流しているクリップ（-1 = 静止）
-        // 流す前の local の変換（ルートを除く全ノード。初めて流す直前に取る）。
-        std::vector<std::pair<utils::Entity, filament::math::mat4f>> rest;
-        // この実体で一度でも動かしたトラック（Clip::tracks の和）。gltfio は位置・回転・大きさを
-        // 別に覚えていて（TrsTransformManager。外から戻す口が無い）、一部だけ動かすクリップを
-        // 流すと残りは前のクリップの値になる。だから実体を使い回すのは、次のクリップが touched を
-        // 全部上書きするときだけにする。
-        std::vector<std::uint32_t> touched;
-    };
-
     filament::Engine& engine_;
     filament::Scene& scene_;
     filament::gltfio::AssetLoader* loader_ = nullptr;
@@ -161,7 +149,8 @@ private:
     };
     std::unordered_map<std::size_t, std::vector<MaterialColors>> restColors_;
     std::vector<std::uint8_t> morphReady_;  // 実体番号 → モーフの形を持っているか（無いモデルでも 1）
-    std::unordered_map<std::size_t, Playback> playback_;  // 実体番号 → 記録（流したことのある物だけ）
+    // 実体番号 → 再生（流したことのある物だけ）。
+    std::unordered_map<std::size_t, std::unique_ptr<GltfPlayback>> playback_;
 
     std::size_t loadFromBytes(const std::string& key, const std::string& gltfPath,
                               const std::uint8_t* data, std::size_t size);
@@ -172,7 +161,7 @@ private:
                                                filament::gltfio::FilamentInstance*& first);
     std::size_t addInstance(filament::gltfio::FilamentInstance* inst, std::size_t modelId,
                             bool morphReady);
-    void readClips(Model& m);
+    const std::vector<GltfClip>& readClips(Model& m);
     std::size_t createMorphCopy(std::size_t modelId);
 };
 

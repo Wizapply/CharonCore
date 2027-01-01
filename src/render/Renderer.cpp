@@ -195,19 +195,30 @@ int Renderer::modelClip(std::size_t modelId, const std::string& name) {
     return gltf_->clip(modelId, name);
 }
 
-void Renderer::setModelInstanceAnimation(std::size_t index, int clip, double seconds) {
-    if (index == kInvalidModel || isSplatId(index) || !gltf_) return;
-    gltf_->setInstanceAnimation(index, clip, seconds);
+bool Renderer::modelClipMovesMorphs(std::size_t modelId, int clip) {
+    if (modelId == kInvalidModel || isSplatId(modelId) || !gltf_) return false;
+    return gltf_->clipMovesMorphs(modelId, clip);
 }
 
-std::size_t Renderer::addModelInstance(std::size_t modelId, int clip) {
+void Renderer::playModelInstance(std::size_t index, const ClipMotion& motion, double at,
+                                 double fade) {
+    if (index == kInvalidModel || isSplatId(index) || !gltf_) return;
+    gltf_->playInstance(index, motion, at, fade);
+}
+
+void Renderer::updateModelInstance(std::size_t index, double now) {
+    if (index == kInvalidModel || isSplatId(index) || !gltf_) return;
+    gltf_->updateInstance(index, now);
+}
+
+std::size_t Renderer::addModelInstance(std::size_t modelId, int clip, bool morphs) {
     if (isSplatId(modelId)) {
         if (!splat_) return kInvalidModel;
         const std::size_t id = splat_->createInstance(modelId & ~kSplatIdBit);
         return id == SplatRenderer::kInvalid ? kInvalidModel : (kSplatIdBit | id);
     }
     if (!gltf_) return kInvalidModel;
-    const std::size_t id = gltf_->createInstance(modelId, clip);
+    const std::size_t id = gltf_->createInstance(modelId, clip, morphs);
     return id == GltfLoader::kInvalid ? kInvalidModel : id;
 }
 

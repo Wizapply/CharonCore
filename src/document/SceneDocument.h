@@ -312,6 +312,9 @@
 //     「明示しない」= 付いている相手（EditorTypes.h の NodeDesc 参照）。
 //     旧形式（<events> の直下に <node> / <wire> を並べた文書）も読める:
 //     "events" という名前のアセットに入れてワールドへ付ける。
+//     モーションの切り替え: <node type="playAnim" clip="名前" mode="once|loop|hold"
+//     fade="0.25" restart="false"/>（clip が空 = <part anim> へ戻す）と、終わりの
+//     トリガー <node type="onAnimEnd" clip="名前"/>（空 = どれでも）。
 //
 // ---- 拡張の手順（新しい値を足すとき）---------------------------------------
 // この文書は今後も節・属性が増えていく前提。足すときの決まりはこれだけ:

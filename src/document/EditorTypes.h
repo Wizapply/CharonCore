@@ -1563,7 +1563,26 @@ enum class NodeKind {
     XrRecenter,
     // ホストがこのシーンに許可したコマンドの名前（element）。実行ファイルや引数は持たない。
     RunCommand,
+    // ---- glTF のアニメーション（target = オブジェクト。-1 = 付けた相手 / トリガーが渡した物）。
+    // text = クリップの名前（UTF-8 のまま。element は英数字だけになるので使わない）。
+    // 対象に付いたプレハブの glTF の部品のうち、そのクリップを持つ物に効く。設計のモーション
+    // （PartDesc::anim）は書き換えず、シミュレートを止めると戻る（Scene::playMotion）。
+    PlayAnim,   // クリップを流す（text 空 = 設計のモーションへ戻す）。prop = 流し方
+                // （normalizeAnimMode）、seconds = つなぎの秒数、value != 0 = 同じクリップを
+                // 流している最中でも最初からやり直す（XML では clip / mode / fade / restart）
+    OnAnimEnd,  // once / hold のクリップが最後まで流れた（text 空 = どれでも。割り込まれた物と
+                // loop では発火しない）。同じステップで次の PlayAnim を流せる
 };
+
+// PlayAnim の流し方: once = 1 回流して設計のモーションへ戻る / loop = 流し続ける / hold = 1 回
+// 流して最後の姿勢で止まる。知らない名前は once。
+inline std::string normalizeAnimMode(const std::string& s) {
+    const std::string low = toLowerAscii(s);
+    return low == "loop" || low == "hold" ? low : std::string("once");
+}
+// 新しく作る PlayAnim のつなぎの秒数（ブラウザの追加と XML の読み込みが同じ値から始まる）。
+constexpr double kAnimFadeSeconds = 0.25;
+constexpr double kMaxAnimFadeSeconds = 5.0;
 
 // マウスの入力のトリガーか（INPUT スレッドで評価する種類。物理のステップでは見ない）。
 inline bool nodeIsInput(NodeKind k) {
@@ -1696,6 +1715,8 @@ inline const char* nodeKindName(NodeKind k) {
         case NodeKind::LoadScene: return "loadScene";
         case NodeKind::RunCommand: return "runCommand";
         case NodeKind::XrRecenter: return "xrRecenter";
+        case NodeKind::PlayAnim: return "playAnim";
+        case NodeKind::OnAnimEnd: return "onAnimEnd";
         case NodeKind::OnCollision: break;
     }
     return "onCollision";
@@ -1731,6 +1752,8 @@ inline NodeKind nodeKindFromName(const std::string& s, NodeKind fallback) {
     if (s == "loadScene" || s == "switchScene") return NodeKind::LoadScene;
     if (s == "runCommand") return NodeKind::RunCommand;
     if (s == "xrRecenter" || s == "recenter") return NodeKind::XrRecenter;
+    if (s == "playAnim") return NodeKind::PlayAnim;
+    if (s == "onAnimEnd" || s == "animEnd") return NodeKind::OnAnimEnd;
     return fallback;
 }
 
@@ -1740,7 +1763,7 @@ inline bool nodeIsTrigger(NodeKind k) {
            k == NodeKind::OnTimer || k == NodeKind::OnGrab ||
            k == NodeKind::OnJointBreak || k == NodeKind::OnUpdate ||
            k == NodeKind::OnUiClick || k == NodeKind::OnMessage ||
-           nodeIsInput(k);
+           k == NodeKind::OnAnimEnd || nodeIsInput(k);
 }
 
 // ノードの target 欄が指す種別。番号の検証・削除時の掃除・保存時の詰め替えは
@@ -1767,7 +1790,9 @@ inline NodeTargetKind nodeTargetKind(NodeKind k) {
         case NodeKind::CameraZoom: return NodeTargetKind::Camera;
         case NodeKind::SetVelocity:
         case NodeKind::PlayAudio:
-        case NodeKind::StopAudio: return NodeTargetKind::Object;
+        case NodeKind::StopAudio:
+        case NodeKind::PlayAnim:
+        case NodeKind::OnAnimEnd: return NodeTargetKind::Object;
         case NodeKind::OnJointBreak:
         case NodeKind::SetMotor: return NodeTargetKind::Joint;
         case NodeKind::OnUiClick:
@@ -1794,6 +1819,8 @@ inline bool nodeIsAudio(NodeKind k) { return k == NodeKind::PlayAudio || k == No
 inline bool nodeIsMessage(NodeKind k) { return k == NodeKind::OnMessage; }
 // シーンの切り替えか（element = 切り替え先のシーンの名前を使う。XML では scene 属性）。
 inline bool nodeIsScene(NodeKind k) { return k == NodeKind::LoadScene; }
+// glTF のアニメーションのノードか（text = クリップの名前を使う。XML では clip 属性）。
+inline bool nodeIsAnim(NodeKind k) { return k == NodeKind::PlayAnim || k == NodeKind::OnAnimEnd; }
 
 // other 欄がオブジェクト番号を指すか（OnCollision の相手フィルタと
 // CameraLookAt / CameraBehind の相手）。削除時の掃除と保存時の詰め替えに使う。
@@ -1819,7 +1846,7 @@ struct NodeDesc {
     // OnCollision: 相手のフィルタ（-2 = 何でも, -1 = 地面, n = オブジェクト）。
     // CameraLookAt / CameraBehind: 相手のオブジェクト番号（-1 = 文脈の物）。
     int other = -2;
-    double seconds = 1.0;  // OnTimer の間隔 / CameraBehind の回り込みの遅れ (s)
+    double seconds = 1.0;  // OnTimer の間隔 / CameraBehind の回り込みの遅れ / PlayAnim のつなぎ (s)
     Color3 color{0.0f, 0.0f, 0.0f};      // SetColor / SetLightColor（既定 = 黒）
     // ApplyImpulse の速度変化 / SetVelocity の速度 (m/s)。OnCollision では
     // 「求める接触の向き」（対象から見て相手の側へ向く法線。零 = 問わない。
@@ -3973,6 +4000,8 @@ inline NodeDesc clampNode(NodeDesc n) {
     } else if (n.kind == NodeKind::LoadScene) {
         // フェードの秒数（暗くなるまで）。長すぎる暗転は止まったように見えるので 10 秒まで。
         n.seconds = cl(n.seconds, 0.05, 10.0, kSceneFadeSeconds);
+    } else if (n.kind == NodeKind::PlayAnim) {
+        n.seconds = cl(n.seconds, 0.0, kMaxAnimFadeSeconds, kAnimFadeSeconds);  // 0 = すぐ切り替える
     } else {
         n.seconds = cl(n.seconds, 0.05, 3600.0, d.seconds);
     }
@@ -4006,6 +4035,9 @@ inline NodeDesc clampNode(NodeDesc n) {
     }
     // 掴みのトリガー: 受ける入力の種類（正規化した並び、空 = どれでも）。
     if (n.kind == NodeKind::OnGrab) n.text = normalizeGrabSource(n.text);
+    // アニメーションのノード: クリップの名前は <part anim> と同じ長さで切る。
+    if (nodeIsAnim(n.kind)) n.text.resize(utf8PrefixLength(n.text, kMaxPartAnimBytes));
+    if (n.kind == NodeKind::PlayAnim) n.prop = normalizeAnimMode(n.prop);
     // OnCollision の vec は「求める接触の向き」（零 = 問わない）。NodeDesc の
     // 既定 (0, 5, 0) は ApplyImpulse のためのものなので、そのまま残すと作った
     // ばかりの衝突トリガーが「上から乗ったとき」だけになる。既定値のままなら
@@ -4015,9 +4047,10 @@ inline NodeDesc clampNode(NodeDesc n) {
         n.vec = Vec3d{0.0, 0.0, 0.0};
     }
     // value の意味は種類ごと: SetFixed は 0/1、GrabPull は強さの倍率
-    // （0 以下 = 既定の 1 倍）、SetLightIntensity はルーメン、LoadScene はフェードの有無。
+    // （0 以下 = 既定の 1 倍）、SetLightIntensity はルーメン、LoadScene はフェードの有無、
+    // PlayAnim は最初からやり直すか。
     if (n.kind == NodeKind::SetFixed || n.kind == NodeKind::SetVelocity ||
-        n.kind == NodeKind::LoadScene) {
+        n.kind == NodeKind::LoadScene || n.kind == NodeKind::PlayAnim) {
         // 有限でない値（NaN と ±∞）は既定値の 0（オフ）。
         const bool isOn = std::isfinite(n.value) && n.value != 0.0;
         n.value = isOn ? 1.0 : 0.0;

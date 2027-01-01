@@ -7,11 +7,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <iterator>
 #include <memory>
 #include <vector>
-
-#include <nlohmann/json.hpp>
 
 #include <filament/Box.h>
 #include <filament/Material.h>
@@ -30,10 +27,6 @@
 #include <gltfio/ResourceLoader.h>
 #include <gltfio/TextureProvider.h>
 #include <gltfio/materials/uberarchive.h>
-
-// クリップが動かすトラックの一覧は gltfio から取れないので、自前の cgltf で JSON だけ読む。
-#include "core/CgltfPrefix.h"
-#include <cgltf.h>
 #endif
 
 namespace wizengine {
@@ -196,94 +189,49 @@ float GltfLoader::modelSize(std::size_t modelId) const {
     return modelId < models_.size() ? models_[modelId].size : 0.0f;
 }
 
-namespace {
-
-// glTF の名前（cgltf は JSON の文字列を復号しないまま渡す）→ UTF-8。\u の番号で書く書き出し
-// ツールの日本語の名前も、文書に書いた名前と比べられるようにする。
-std::string decodedName(const char* raw) {
-    const std::string s = raw ? raw : "";
-    if (s.find('\\') == std::string::npos) return s;
-    const nlohmann::json j = nlohmann::json::parse('"' + s + '"', nullptr, false);
-    return j.is_string() ? j.get<std::string>() : s;
-}
-
-// ASCII の大文字小文字だけを無視して比べる（日本語などはそのまま）。
-bool equalIgnoringAsciiCase(const std::string& a, const std::string& b) {
-    const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? char(c - 'A' + 'a') : c; };
-    return a.size() == b.size() &&
-           std::equal(a.begin(), a.end(), b.begin(),
-                      [&](char x, char y) { return lower(x) == lower(y); });
-}
-
-}  // namespace
-
-void GltfLoader::readClips(Model& m) {
-    if (m.clipsRead) return;
-    m.clipsRead = true;
+const std::vector<GltfClip>& GltfLoader::readClips(Model& m) {
+    if (m.clips) return m.clips->clips;
+    auto file = std::make_shared<GltfClipFile>();
     const auto* animator = m.asset->getInstance()->getAnimator();
     const std::size_t n = animator ? animator->getAnimationCount() : 0;
-    if (n == 0) return;
+    // 動かすトラックとノードの並びは gltfio から取れないので、ファイルから読む。読んだ後に
+    // 差し替わったファイル（数が合わない）は信じない。
+    std::string reason;
+    if (n > 0 && m.fromFile && (!readGltfClips(m.path, *file, reason) || file->clips.size() != n)) {
+        *file = GltfClipFile{};
+    }
+    const bool known = file->clips.size() == n;
+    file->clips.resize(n);
     std::string names;
     for (std::size_t i = 0; i < n; ++i) {
-        Clip c;
-        c.name = decodedName(animator->getAnimationName(i));
+        GltfClip& c = file->clips[i];
+        c.name = decodedGltfName(animator->getAnimationName(i));
         c.duration = animator->getAnimationDuration(i);
-        // どのトラックを動かすか分からないうちは「ほかのどのクリップとも違う組」とみなす
-        // （実体を使い回さず、モーフも動かすものとして扱う = 余計に作るだけで、絵は崩れない）。
-        c.tracks.push_back(0xFFFFFFFFu - std::uint32_t(i));
-        c.weights = true;
-        if (i < 20) names += (i ? ", " : "") + c.name;
-        m.clips.push_back(std::move(c));
-    }
-    LOGI("model", "'%s' has %d animation(s): %s%s", m.path.c_str(), int(n), names.c_str(),
-         n > 20 ? ", ..." : "");
-    if (!m.fromFile) return;
-
-    std::vector<uint8_t> bytes;
-    std::string reason;
-    if (!readFileBytes(utf8Path(m.path), kNoByteLimit, bytes, reason) || bytes.empty()) return;
-    cgltf_options options = {};
-    cgltf_data* data = nullptr;
-    if (cgltf_parse(&options, bytes.data(), bytes.size(), &data) != cgltf_result_success) return;
-    if (data->animations_count == n) {  // 読んだ後に差し替わったファイルは信じない
-        for (std::size_t i = 0; i < n; ++i) {
-            Clip& c = m.clips[i];
-            c.tracks.clear();
-            c.weights = false;
-            const cgltf_animation& a = data->animations[i];
-            for (cgltf_size k = 0; k < a.channels_count; ++k) {
-                const cgltf_animation_channel& ch = a.channels[k];
-                if (!ch.target_node) continue;
-                const auto node = std::uint32_t(ch.target_node - data->nodes);
-                switch (ch.target_path) {
-                    case cgltf_animation_path_type_translation: c.tracks.push_back(node * 3); break;
-                    case cgltf_animation_path_type_rotation: c.tracks.push_back(node * 3 + 1); break;
-                    case cgltf_animation_path_type_scale: c.tracks.push_back(node * 3 + 2); break;
-                    case cgltf_animation_path_type_weights: c.weights = true; break;
-                    default: break;
-                }
-            }
-            std::sort(c.tracks.begin(), c.tracks.end());
-            c.tracks.erase(std::unique(c.tracks.begin(), c.tracks.end()), c.tracks.end());
+        if (!known) {
+            // どのトラックを動かすか分からないうちは「ほかのどのクリップとも違う組」とみなす
+            // （実体を使い回さず、モーフも動かすものとして扱う = 余計に作るだけで、絵は崩れない）。
+            c.tracks.assign(1, 0xFFFFFFFFu - std::uint32_t(i));
+            c.weights = true;
         }
+        if (i < 20) names += (i ? ", " : "") + c.name;
     }
-    cgltf_free(data);
+    if (n > 0) {
+        LOGI("model", "'%s' has %d animation(s): %s%s", m.path.c_str(), int(n), names.c_str(),
+             n > 20 ? ", ..." : "");
+    }
+    m.clips = std::move(file);
+    return m.clips->clips;
 }
 
 int GltfLoader::clip(std::size_t modelId, const std::string& name) {
     if (modelId >= models_.size() || name.empty()) return -1;
-    Model& m = models_[modelId];
-    readClips(m);
-    int found = -1;
-    for (std::size_t i = 0; i < m.clips.size(); ++i) {
-        if (m.clips[i].name == name) {
-            found = int(i);
-            break;
-        }
-        if (found < 0 && equalIgnoringAsciiCase(m.clips[i].name, name)) found = int(i);
-    }
-    // 長さ 0 は流せない（gltfio が長さで剰余を取り、時刻が NaN になる）。
-    return found >= 0 && m.clips[std::size_t(found)].duration > 0.0f ? found : -1;
+    return findGltfClip(readClips(models_[modelId]), name);
+}
+
+bool GltfLoader::clipMovesMorphs(std::size_t modelId, int clip) {
+    if (modelId >= models_.size() || clip < 0) return false;
+    const auto& clips = readClips(models_[modelId]);
+    return std::size_t(clip) < clips.size() && clips[std::size_t(clip)].weights;
 }
 
 // モーフの形を持つ実体を、ファイルを読み直して作る。作れなければ 1 回だけ警告して kInvalid。
@@ -298,7 +246,7 @@ std::size_t GltfLoader::createMorphCopy(std::size_t modelId) {
                 auto* asset = loadAsset(m.path, m.path, bytes.data(), bytes.size(), inst);
                 m.copies.push_back(asset);
                 // 読んだ後に差し替わったファイルだと番号がずれるので、数が合う物だけ使う。
-                if (inst->getAnimator()->getAnimationCount() == m.clips.size()) {
+                if (inst->getAnimator()->getAnimationCount() == m.clips->clips.size()) {
                     return addInstance(inst, modelId, true);
                 }
                 reason = "the file has changed since it was loaded";
@@ -313,14 +261,14 @@ std::size_t GltfLoader::createMorphCopy(std::size_t modelId) {
     return kInvalid;
 }
 
-std::size_t GltfLoader::createInstance(std::size_t modelId, int clip) {
+std::size_t GltfLoader::createInstance(std::size_t modelId, int clip, bool morphs) {
     if (modelId >= models_.size()) return kInvalid;
     Model& m = models_[modelId];
 
-    if (clip >= 0 && std::size_t(clip) < m.clips.size()) {
-        const Clip& c = m.clips[std::size_t(clip)];
+    if (clip >= 0 || morphs) {
         bool needMorph = false;
-        if (c.weights && !m.copyFailed) {
+        if ((morphs || clipMovesMorphs(modelId, clip)) && !m.copyFailed) {
+            readClips(m);  // createMorphCopy がクリップの数を確かめる
             auto& rcm = engine_.getRenderableManager();
             const auto* inst = m.asset->getInstance();
             for (std::size_t i = 0; i < inst->getEntityCount() && !needMorph; ++i) {
@@ -328,17 +276,13 @@ std::size_t GltfLoader::createInstance(std::size_t modelId, int clip) {
                 needMorph = ri && rcm.getMorphTargetCount(ri) > 0;
             }
         }
-        // 前に動かしたトラックを全部上書きできる空きだけを使い回す（Playback::touched）。
+        // 前に流したクリップの跡を残さずに流せる空きだけを使い回す。
         const auto takeFree = [&]() {
             for (std::size_t k = m.freeInstances.size(); k-- > 0;) {
                 const std::size_t index = m.freeInstances[k];
                 if (needMorph && !morphReady_[index]) continue;
                 const auto p = playback_.find(index);
-                if (p != playback_.end() &&
-                    !std::includes(c.tracks.begin(), c.tracks.end(), p->second.touched.begin(),
-                                   p->second.touched.end())) {
-                    continue;
-                }
+                if (p != playback_.end() && !p->second->covers(clip)) continue;
                 m.freeInstances.erase(m.freeInstances.begin() + std::ptrdiff_t(k));
                 return index;
             }
@@ -375,25 +319,7 @@ void GltfLoader::releaseInstance(std::size_t index) {
                      filament::math::mat4f::scaling(
                          filament::math::float3{0.0f}));
     // 流していたアニメーションを静止の形へ戻す（次に静止で使う部品が途中の姿勢で現れない）。
-    if (const auto it = playback_.find(index); it != playback_.end() && it->second.clip >= 0) {
-        it->second.clip = -1;
-        for (const auto& [entity, local] : it->second.rest) {
-            if (const auto ti = tcm.getInstance(entity)) tcm.setTransform(ti, local);
-        }
-        auto* inst = instances_[index];
-        inst->getAnimator()->resetBoneMatrices();
-        auto& rcm = engine_.getRenderableManager();
-        for (std::size_t i = 0; i < inst->getEntityCount(); ++i) {
-            const auto ri = rcm.getInstance(inst->getEntities()[i]);
-            if (!ri) continue;
-            rcm.setCulling(ri, true);
-            // glTF が 0 以外の初期値を持っていても gltfio からは読み出せないので、0 にする。
-            if (const std::size_t n = rcm.getMorphTargetCount(ri); n > 0) {
-                const std::vector<float> zero(n, 0.0f);
-                rcm.setMorphWeights(ri, zero.data(), zero.size());
-            }
-        }
-    }
+    if (const auto it = playback_.find(index); it != playback_.end()) it->second->stop();
     // 二重 release を空きリストに二度積まない。
     auto& free = models_[instanceModel_[index]].freeInstances;
     if (std::find(free.begin(), free.end(), index) == free.end()) {
@@ -410,41 +336,22 @@ void GltfLoader::setInstanceTransform(std::size_t index,
     tcm.setTransform(tcm.getInstance(instances_[index]->getRoot()), transform);
 }
 
-void GltfLoader::setInstanceAnimation(std::size_t index, int clip, double seconds) {
-    if (index >= instances_.size() || clip < 0 || !std::isfinite(seconds)) return;
-    const Model& m = models_[instanceModel_[index]];
-    if (std::size_t(clip) >= m.clips.size()) return;
-    const Clip& c = m.clips[std::size_t(clip)];
-    if (!(c.duration > 0.0f)) return;
+void GltfLoader::playInstance(std::size_t index, const ClipMotion& motion, double at, double fade) {
+    if (index >= instances_.size() || !std::isfinite(at) || !std::isfinite(motion.start)) return;
+    Model& m = models_[instanceModel_[index]];
+    const auto& clips = readClips(m);
+    if (motion.clip >= 0 && (std::size_t(motion.clip) >= clips.size() ||
+                             !(clips[std::size_t(motion.clip)].duration > 0.0))) {
+        return;
+    }
+    auto& p = playback_[index];
+    if (!p) p = std::make_unique<GltfPlayback>(engine_, *instances_[index], m.clips, names_);
+    p->play(motion, at, fade);
+}
 
-    auto* inst = instances_[index];
-    Playback& p = playback_[index];
-    if (p.clip < 0) {
-        auto& tcm = engine_.getTransformManager();
-        auto& rcm = engine_.getRenderableManager();
-        const bool first = p.rest.empty();
-        for (std::size_t i = 0; i < inst->getEntityCount(); ++i) {
-            const utils::Entity e = inst->getEntities()[i];
-            if (first && e != inst->getRoot()) {
-                if (const auto ti = tcm.getInstance(e)) p.rest.emplace_back(e, tcm.getTransform(ti));
-            }
-            // 視錐台の判定は静止の形の箱で行われるので、動きで箱の外へ出た体が画面の端で消える。
-            if (const auto ri = rcm.getInstance(e)) rcm.setCulling(ri, false);
-        }
-    }
-    if (p.clip != clip) {
-        p.clip = clip;
-        std::vector<std::uint32_t> all;
-        std::set_union(p.touched.begin(), p.touched.end(), c.tracks.begin(), c.tracks.end(),
-                       std::back_inserter(all));
-        p.touched = std::move(all);
-    }
-    // 剰余は double のまま取る（長く動かすと float の時刻は粗くなる）。
-    double t = std::fmod(seconds, double(c.duration));
-    if (t < 0.0) t += double(c.duration);
-    auto* animator = inst->getAnimator();
-    animator->applyAnimation(std::size_t(clip), float(t));
-    animator->updateBoneMatrices();
+void GltfLoader::updateInstance(std::size_t index, double now) {
+    if (!std::isfinite(now)) return;
+    if (const auto it = playback_.find(index); it != playback_.end()) it->second->update(now);
 }
 
 bool GltfLoader::setInstanceNodeTransform(std::size_t index, const std::string& name,
@@ -614,13 +521,17 @@ bool GltfLoader::setInstanceNodeTransform(std::size_t, const std::string&, const
 
 float GltfLoader::modelSize(std::size_t) const { return 0.0f; }
 
-std::size_t GltfLoader::createInstance(std::size_t, int) { return kInvalid; }
+std::size_t GltfLoader::createInstance(std::size_t, int, bool) { return kInvalid; }
 
 void GltfLoader::releaseInstance(std::size_t) {}
 
 int GltfLoader::clip(std::size_t, const std::string&) { return -1; }
 
-void GltfLoader::setInstanceAnimation(std::size_t, int, double) {}
+bool GltfLoader::clipMovesMorphs(std::size_t, int) { return false; }
+
+void GltfLoader::playInstance(std::size_t, const ClipMotion&, double, double) {}
+
+void GltfLoader::updateInstance(std::size_t, double) {}
 
 void GltfLoader::setInstanceTransform(std::size_t,
                                       const filament::math::mat4f&) {}

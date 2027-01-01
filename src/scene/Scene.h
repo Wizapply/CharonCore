@@ -23,6 +23,7 @@
 #include "xr/XrHand.h"           // updateXrHands の手
 #include "scene/EditorState.h"
 #include "document/EditorTypes.h"
+#include "core/GltfClips.h"  // motionFiles_ の GltfClip
 #include "scene/GameObject.h"
 #include "scene/SceneComponent.h"
 #include "scene/SceneMath.h"  // cameraRay の Basis / Vec3
@@ -1025,6 +1026,22 @@ private:
     // grabPull の XR の手の版（位置 + 向き + 重力ぶん。SceneEvents.cpp）。
     void pullToHand(const wizengine::editor::NodeDesc& node, const GraphContext& ctx,
                     std::size_t obj, double mass, double dt);
+    // ---- glTF のモーションの切り替え（PlayAnim / OnAnimEnd。SceneAnimation.cpp）------
+    // 終わりは物理の時計とクリップの長さで決める（描画の有無や fps で変わらない）。
+    // runEventGraph の先頭: このステップ（終わりの時刻 now）で終わったクリップを集める。
+    void beginMotionStep(double now);
+    // runEventGraph の終わり: 終わった once のうち、次の PlayAnim が来なかった物を設計の
+    // モーションへ戻す（トリガーの後 = つなげたときに待機の姿勢を一瞬も挟まない）。
+    void finishMotionStep(double now);
+    void playMotion(const wizengine::editor::NodeDesc& node, int object, double now);
+    bool motionEndMatches(const wizengine::editor::NodeDesc& node, int owner, int object,
+                          const std::string& clip);
+    // object のプレハブの glTF の部品が持つ、名前 name のクリップ。clip = 実際のつづり、
+    // duration = 持つ部品のうちの最も長い秒数。どの部品も持たなければ false。
+    bool motionClip(int object, const std::string& name, std::string& clip, double& duration);
+    void pushMotion(int object, const std::string& clip, bool loop, double now, double fade);
+    // PlayAnim を使うシーンなら、クリップの長さをここで全部読んでおく（rebuildGraphInstances）。
+    void prepareMotions();
     // オブジェクトを対象にするノードの実際の対象番号。番号を書いてあれば
     // それ、書いていなければトリガーが渡してきた物、それも無ければ付いて
     // いる相手（ワールド付けなら -1 = 対象なし）。
@@ -2030,6 +2047,22 @@ private:
         std::vector<CameraRig> rigs;
         // このステップに届いたメッセージの名前（collectMessages が毎ステップ入れ替える）。
         std::vector<std::string> messages;
+        // PlayAnim で切り替えている最中のオブジェクト（番号で引く）。
+        struct MotionPlay {
+            std::string clip;     // 実際のつづり
+            std::string mode;     // once / loop / hold
+            double end = 0.0;     // 終わる時刻（loop では使わない）
+            double fade = 0.0;    // 設計のモーションへ戻るときのつなぎ
+            bool done = false;    // 最後まで流れた（once はこのステップで片付く）
+        };
+        std::map<int, MotionPlay> motions;
+        // このステップで終わったクリップ（オブジェクト番号とつづり）。OnAnimEnd が見る。
+        std::vector<std::pair<int, std::string>> motionEnds;
+        // 「そのクリップが無い」と警告済みの組（プレハブ名 + クリップ名）。
+        std::set<std::pair<std::string, std::string>> motionWarned;
+        // プレハブの写し（版が変わったときだけ取り直す）。
+        std::uint64_t prefabVersion = ~std::uint64_t(0);
+        std::vector<wizengine::editor::PrefabDesc> prefabs;
         // UI のノードの実行状態（SceneUiEvents.cpp）。
         struct UiPart {
             // このステップのクリック（collectUiClicks が毎ステップ入れ替える）。
@@ -2042,6 +2075,10 @@ private:
         UiPart ui;
     };
     GraphRuntime graphRt_;
+    // glTF のファイル → クリップの名前と長さ（PHYSICS。描画のモデルと同じく 1 回だけ読む）と、
+    // MotionSwitch の通し番号（止めても 0 に戻さない = 描画が前の走行の物と取り違えない）。
+    std::map<std::string, std::vector<wizengine::GltfClip>> motionFiles_;
+    std::uint64_t motionSerial_ = 0;
     // マウスの入力のトリガー（runInputEvents）が見る一覧。INPUT スレッドが使う写しで、
     // graphRt_（PHYSICS 専用）とは別に持つ。graphVersion が変わったときだけ取り直す。
     struct InputGraph {

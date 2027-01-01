@@ -203,6 +203,36 @@ CameraRotate / CameraPan / CameraZoom**（入力の量でカメラを動かす�
   （`rigGeneration_` が進む）と掛かる前の視点へ戻す。見本は
   `assets/scenes/vehicle.xml` の `follow_car`（onUpdate → 3 つ、Camera 1。
   編集の視点 = Camera 0 は取られない）。
+- **glTF のモーションの切り替え（アクション PlayAnim 🏃「モーションを流す」と、トリガー OnAnimEnd
+  🏁「モーションが終わったら」。`scene/SceneAnimation.cpp`）**: 対象のオブジェクトに付いたプレハブの、glTF の
+  部品を別のクリップへ切り替える。設計のモーション（`<part anim>`。`prefab.md`）は書き換えない。
+
+  ```xml
+  <event name="wave">
+    <node id="1" type="onMessage" message="hello"/>
+    <node id="2" type="playAnim" clip="WaveStart" mode="once" fade="0.25"/>
+    <node id="3" type="onAnimEnd" clip="WaveStart"/>
+    <node id="4" type="playAnim" clip="WaveLoop" mode="loop"/>
+    <wire from="1" to="2"/>
+    <wire from="3" to="4"/>
+  </event>
+  ```
+
+  - `playAnim`: `clip` = クリップの名前（日本語・空白も可、128 バイトまで。`NodeDesc::text`。**空 = 設計のモーションへ
+    戻す**）、`mode` = `once`（1 回流して設計のモーションへ戻る。既定）/ `loop` / `hold`（最後の姿勢で止まる）、
+    `fade` = つなぎの秒数（0〜5、既定 0.25、0 = すぐ切り替える）、`restart="true"` = 同じクリップを流している最中に
+    来たら最初からやり直す。既定の `false` では、同じ `clip` と `mode` を流している間（`hold` で止まっている間も）は
+    何もしない = `onUpdate` につないでも先頭で止まらない。知らない `mode` は読み込みの warnings に出して `once`。
+  - 効くのは見える glTF の部品すべて。そのクリップを持たない部品は変えず、どれも持たなければ英語で 1 回警告して
+    何もしない。名前の照合は `<part anim>` と同じ。同じステップに複数来たら後のものが勝つ。
+  - `onAnimEnd`: `once` と `hold` が最後まで流れたときに 1 回発火する（`loop` と割り込まれたものは発火しない）。
+    `clip` が空ならどのクリップでも。部品ごとに長さが違えば、一番長いものの終わり。文脈の物は流していた
+    オブジェクト。終わりを調べる（`beginMotionStep`）→ トリガーを走らせる → 次が無ければ設計のモーションへ戻す
+    （`finishMotionStep`）の順なので、つなげた動きの間に待機の姿勢は挟まらない。
+  - **時刻と終わりは物理の側だけで決める**（発火したステップの時刻 + クリップの長さ）。長さは glTF から直接読む
+    （`core/GltfClips`。シミュレートの最初のステップで 1 回、PlayAnim を使うシーンだけ）ので、描画の fps やバッチ
+    実行で発火するステップは変わらない。描画へは切り替えの並び `GameObject::motions` を渡し、つなぎは描画が作る
+    （`prefab.md`）。開始・停止・Reset・読み込みで捨てる（`resetGraphRuntime`）。
 - **シーンの切り替え（アクション LoadScene、🎬「シーンを切り替える」。Unity の
   SceneManager.LoadScene + Play モード。`scene/SceneSwitch.cpp`）**: 文書は `<node
   type="loadScene" scene="名前">`（`NodeDesc::element`、assets/scenes/<名前>.xml。**空 = 今の

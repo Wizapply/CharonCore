@@ -38,7 +38,11 @@ private:
     struct Slot {
         std::size_t id = 0;
         bool model = false;  // glTF 実体（true）か形状スロット（false）か
-        int clip = -1;       // 流すアニメーションの番号（Renderer::modelClip。-1 = 静止）
+        std::size_t modelId = 0;
+        int clip = -1;       // 設計のモーションの番号（Renderer::modelClip。-1 = 静止）
+        bool moves = false;  // 何かを流している（false = 一度も動かしていない静止の部品）
+        bool fresh = true;   // 作ったばかり（流している最中の作り直しは、つながずに続きから）
+        std::uint64_t motion = 0;  // 最後に当てた切り替え（GameObject::MotionSwitch::serial）
         // ソフトタイヤ（<tire soft> の車輪に付いた円柱の部品）: 形状スロット
         // だが自前の変形メッシュ（Renderer::addSoftShape）で、頂点は毎フレーム
         // VehicleComponent のスナップショット（WheelLocalPose::softMesh）から組む。
@@ -67,6 +71,11 @@ private:
         bool hasVehicle = false;
         bool showHidden = false;
         std::vector<KeyWheel> wheels;
+        // イベントの PlayAnim がこのオブジェクトで流すかもしれないクリップの名前と、それを調べた
+        // ときの入力（graphVersion / events）。
+        std::uint64_t graphVersion = ~std::uint64_t(0);
+        std::vector<std::string> events;
+        std::vector<std::string> clips;
     };
     struct Instance {
         std::string key;  // 何を描いているか（プレハブ名 + 版、または組み込みの寸法）
@@ -79,6 +88,11 @@ private:
                                const wizengine::editor::BodyDesc& desc, std::uint64_t version,
                                bool showHidden);
     void release(Scene& scene, Instance& inst);
+    // memo.clips を今のイベントから求め直す。変わったら true。
+    bool refreshClips(Scene& scene, std::size_t object,
+                      const wizengine::editor::BodyDesc& desc, KeyMemo& memo);
+    // glTF の部品 1 個を、描く時刻の姿勢にする（切り替えも当てる）。
+    void playSlot(Scene& scene, std::size_t object, Slot& slot);
 
     VehicleComponent* vehicle_;
     std::map<std::size_t, Instance> instances_;  // キーはオブジェクト番号
@@ -89,6 +103,10 @@ private:
     // 「流せるクリップが無い」と警告済みの組（メッシュ名 + クリップ名）。プレハブを編集するたびに
     // 実体を作り直すので、同じ警告を繰り返さない。シーンの読込で忘れる。
     std::set<std::pair<std::string, std::string>> warnedClips_;
+    // PlayAnim のノードを持つイベントアセットだけの写し（graphVersion が変わったら取り直す）。
+    std::uint64_t graphVersion_ = ~std::uint64_t(0);
+    std::vector<wizengine::editor::EventAssetDesc> animEvents_;
+    std::vector<std::string> worldEvents_;
     // ソフトタイヤの頂点を組む作業領域（毎フレームの再確保を避ける）。
     std::vector<float> softVerts_, softNormals_, softRest_;
 };

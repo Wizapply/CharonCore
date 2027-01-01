@@ -10,7 +10,8 @@ src/
                  読み書き）, Trash（ごみ箱へ移す）, Xml（依存の無い XML DOM）, XmlWarnings,
                  Json（型を信じない取り出し）, SafeName / AssetFileRule（名前とパスの関所）,
                  SceneLimits, Clamp, Clock, Ascii, MathConstants（kPi）, Hex / HexColor /
-                 ColorText, Guid, Utf8, Vec3d, NearestName（エンジン非依存の土台。どの層からも
+                 ColorText, Guid, Utf8, Vec3d, GltfClips（glTF のクリップの長さ・トラック。物理と描画が
+                 共用）, NearestName（エンジン非依存の土台。どの層からも
                  使える小さな部品はここに 1 つだけ置く）
   physics/       PhysicsWorld（Chrono の窓口。実装は PhysicsWorld*.cpp と、担当ごとの部品 =
                  PhysicsSystem, BodyFactory, BodyRegistry, BodyMotion, BodyLoads, Joints /
@@ -20,7 +21,7 @@ src/
                  MeshCollision（glTF / スプラットの凸包）, ModelImport（URDF 等の取込）, PhysicsTuning,
                  ShaftNetworks（1D シャフト網 = AT の駆動系）, FluidParticles（Multicore の流体粒子）,
                  ClothSim（布 1 枚を Chrono の FEA のシェルで解く。主の系とは別の系）
-  render/        Renderer（Filament）, GltfLoader, EnvironmentLoader, ImageLoader,
+  render/        Renderer（Filament）, GltfLoader, GltfPlayback（モーションの再生とつなぎ）, EnvironmentLoader, ImageLoader,
                  SplatRenderer（ガウシアンスプラッティングの描画 = 深度の前パス・重ね描き・合成）
   splat/         ガウシアンスプラッティングの純粋な計算（3DGS の .ply の読み込み = SplatCloud、
                  並べ替えと球面調和の色 = SplatSort。Chrono も Filament も知らない）
@@ -46,6 +47,7 @@ src/
                  SceneSerialize.cpp / SceneFluid.cpp / SceneAudio.cpp / SceneXr.cpp / SceneXrHands.cpp /
                  SceneXrUi.cpp（手のレイで UI の板を押す）/ SceneUiPlane.cpp（板の置き方）/
                  SceneSwitch.cpp（イベントでのシーンの切り替え）/
+                 SceneAnimation.cpp（イベントでのモーションの切り替えと終わり）/
                  SceneLibrary.cpp / SceneTerrain*.cpp / SceneUi*.cpp + 私的ヘッダ
                  SceneInternal.h）, SceneConfig,
                  EditorState, GameObject, CameraObject, BoxController,
@@ -249,14 +251,18 @@ third_parties/   サブモジュール（Chrono, Eigen, Blaze, Thrust, LuaJIT, j
   AssetError を投げ、Scene 側が球で描いて警告する。
   Filament 1.74〜1.81 Windows 版のライブラリ名は `uberz` ではなく **`uberzlib`**、また
   `shlwapi` のリンクが必要（`utils::Path`）。
-  **アニメーション**は `clip(model, 名前)` → `createInstance(model, clip)` →
-  `setInstanceAnimation(実体, clip, 秒)`（姿勢を入れた後に呼ぶ）。gltfio 1.81.2 の癖への対処:
-  - 空きを使い回すので、`releaseInstance` でノードの local・骨・モーフの重み（0）・視錐台の判定を戻す
-    （glTF が 0 以外の重みの初期値を持っていても、一度流した実体は 0 に戻る）。
-  - gltfio は位置・回転・大きさを別に覚えていて（`TrsTransformManager`）、外から戻せない。一部だけ
-    動かすクリップを流すと前のクリップの値が混ざるので、**前に動かしたトラックを次のクリップが全部
-    上書きする空きだけ**を使い回す（トラックの一覧は自前の cgltf で JSON から読む）。トラックの組が
-    クリップごとに違うモデルは、試したクリップのぶん実体が増える。
+  **アニメーション**は `clip(model, 名前)` → `createInstance(model, clip, モーフも使うか)` →
+  `playInstance(実体, 動き, 切り替えの時刻, つなぎの秒数)`、毎フレームは姿勢を入れた後に `updateInstance(実体, 秒)`。
+  再生とつなぎの本体は `GltfPlayback`（実体ごとに 1 つ。つなぎの方式は `prefab.md`）、クリップの長さ・トラック・
+  モーフの値は自前の cgltf で読む `core/GltfClips`。gltfio 1.81.2 の癖への対処:
+  - 空きを使い回すので、`releaseInstance` でノードの local・骨・モーフの重み・視錐台の判定を静止へ戻す。
+  - gltfio は位置・回転・大きさを別に覚えていて（`TrsTransformManager`）、外から戻せない。一部だけ動かすクリップを
+    流すと前のクリップの値が混ざるので、`applyAnimation` の後に、**クリップが動かさない成分を静止の値へ直す**。
+    それには実体のノードと glTF のノード番号の対応が要る（`GltfPlayback::mapNodes`。木の大きさ・名前・静止の変換で
+    合わせる）。対応が取れないモデルは、つながずに切り替え、前に動かしたトラックを次のクリップが全部上書きする
+    空きだけを使い回す。
+  - `applyAnimation` が入れるモーフの重みは最後に当てたクリップの値だけで、混ぜられない。つなぎの間は
+    `GltfClips` で値を計算して入れる（gltfio と同じ補間の式）。
   - モーフの形は `loadResources` のときに在る実体にしか渡らないので、モーフを流す 2 個目からは
     **ファイルを読み直して**作る（頂点とテクスチャもその数だけ持つ）。読み直せなければ警告して骨だけ動かす。
   - 視錐台の判定は静止の形の箱なので、流している間は切る。長さ 0 のクリップは時刻が NaN になるので流さない。

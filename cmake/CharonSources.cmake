@@ -35,6 +35,7 @@ set(WIZ_CORE_SOURCES
     ${CHARON_ROOT}/src/core/AssetError.cpp
     ${CHARON_ROOT}/src/core/CpuAffinity.cpp
     ${CHARON_ROOT}/src/core/FileBytes.cpp
+    ${CHARON_ROOT}/src/core/GltfClips.cpp
     ${CHARON_ROOT}/src/core/Log.cpp
     ${CHARON_ROOT}/src/core/PortScan.cpp
     ${CHARON_ROOT}/src/core/Trash.cpp
@@ -74,6 +75,7 @@ set(WIZ_PHYSICS_SOURCES
 set(WIZ_RENDER_SOURCES
     ${CHARON_ROOT}/src/render/EnvironmentLoader.cpp
     ${CHARON_ROOT}/src/render/GltfLoader.cpp
+    ${CHARON_ROOT}/src/render/GltfPlayback.cpp
     ${CHARON_ROOT}/src/render/ImageLoader.cpp
     ${CHARON_ROOT}/src/render/Renderer.cpp
     ${CHARON_ROOT}/src/render/RendererSettings.cpp
@@ -121,6 +123,7 @@ set(WIZ_SCENE_SOURCES
     ${CHARON_ROOT}/src/scene/SceneEdit.cpp
     ${CHARON_ROOT}/src/scene/SceneSolid.cpp
     ${CHARON_ROOT}/src/scene/SceneEvents.cpp
+    ${CHARON_ROOT}/src/scene/SceneAnimation.cpp
     ${CHARON_ROOT}/src/scene/SceneFluid.cpp
     ${CHARON_ROOT}/src/scene/SceneAudio.cpp
     ${CHARON_ROOT}/src/scene/SceneSwitch.cpp

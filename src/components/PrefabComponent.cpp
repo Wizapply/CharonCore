@@ -1,5 +1,6 @@
 #include "components/PrefabComponent.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include <math/mat4.h>
@@ -84,6 +85,83 @@ bool PrefabComponent::keyInputsMatch(const KeyMemo& memo, int kind, const ed::Bo
     return true;
 }
 
+// PlayAnim がこのオブジェクトに届き得るクリップ。モーフを動かすクリップは、流せる実体を作るのに
+// ファイルの読み直しが要る（GltfLoader::createInstance）ので、走り出してから引っかからないよう
+// 部品を作るときに知っておく。届かない物まで数えても、余計に作るだけで絵は変わらない。
+bool PrefabComponent::refreshClips(Scene& scene, std::size_t object, const ed::BodyDesc& desc,
+                                   KeyMemo& memo) {
+    EditorState& state = scene.editor();
+    if (const std::uint64_t v = state.graphVersion(); v != graphVersion_) {
+        graphVersion_ = v;
+        animEvents_ = state.eventAssets();
+        animEvents_.erase(std::remove_if(animEvents_.begin(), animEvents_.end(),
+                                         [](const ed::EventAssetDesc& a) {
+                                             return std::none_of(
+                                                 a.nodes.begin(), a.nodes.end(), [](const auto& n) {
+                                                     return n.kind == ed::NodeKind::PlayAnim;
+                                                 });
+                                         }),
+                          animEvents_.end());
+        worldEvents_ = state.worldEvents();
+    }
+    if (memo.graphVersion == graphVersion_ && memo.events == desc.events) return false;
+    memo.graphVersion = graphVersion_;
+    memo.events = desc.events;
+    const auto has = [](const std::vector<std::string>& list, const std::string& name) {
+        return std::find(list.begin(), list.end(), name) != list.end();
+    };
+    std::vector<std::string> clips;
+    for (const ed::EventAssetDesc& a : animEvents_) {
+        // 番号を書いていない PlayAnim は、付けた相手かトリガーが渡した物に効く。ワールドに
+        // 付けたイベントのトリガーは、どの物でも渡し得る。
+        bool reaches = has(worldEvents_, a.name) || has(desc.events, a.name);
+        for (const auto& n : a.nodes) {
+            reaches = reaches || (ed::nodeIsTrigger(n.kind) &&
+                                  ed::nodeTargetKind(n.kind) == ed::NodeTargetKind::Object &&
+                                  n.target == int(object));
+        }
+        for (const auto& n : a.nodes) {
+            if (n.kind != ed::NodeKind::PlayAnim || n.text.empty()) continue;
+            if (n.target >= 0 ? n.target == int(object) : reaches) clips.push_back(n.text);
+        }
+    }
+    std::sort(clips.begin(), clips.end());
+    clips.erase(std::unique(clips.begin(), clips.end()), clips.end());
+    if (clips == memo.clips) return false;
+    memo.clips = std::move(clips);
+    return true;
+}
+
+void PrefabComponent::playSlot(Scene& scene, std::size_t object, Slot& s) {
+    wizengine::Renderer& r = scene.renderer();
+    const auto& motions = scene.object(object).motions;
+    // 時刻は描く姿勢と同じシミュレーションの時刻 = 一時停止で止まり、エディタでは進まない。
+    const double now = scene.renderSimTime();
+    const wizengine::ClipMotion design{s.clip, 0.0, true};  // 設計のモーション（無ければ静止）
+    if (s.fresh || (motions.empty() && s.motion != 0)) {
+        // 作ったばかり、または止めた・Reset した（上書きが捨てられた）: つながずに設計へ。
+        if (s.moves) r.playModelInstance(s.id, design, now, 0.0);
+        s.motion = 0;
+    }
+    for (const GameObject::MotionSwitch& m : motions) {
+        if (m.serial <= s.motion) continue;
+        // 描画は物理より最大 1 パス遅れている。切り替えの時刻に届くまでは、前の動きのまま。
+        if (m.start > now) break;
+        s.motion = m.serial;
+        wizengine::ClipMotion next = design;
+        if (!m.clip.empty()) {
+            next.clip = r.modelClip(s.modelId, m.clip);
+            next.start = m.start;
+            next.loop = m.loop;
+            if (next.clip < 0) continue;  // そのクリップを持たない部品は変えない
+        }
+        s.moves = true;
+        r.playModelInstance(s.id, next, m.start, s.fresh ? 0.0 : m.fade);
+    }
+    s.fresh = false;
+    if (s.moves) r.updateModelInstance(s.id, now);
+}
+
 void PrefabComponent::onRender(Scene& scene) {
     using filament::math::float3;
     using filament::math::mat4f;
@@ -152,7 +230,8 @@ void PrefabComponent::onRender(Scene& scene) {
         Instance& inst = it->second;
         // キー（何を描くか）は入力が前のフレームと同じなら組み直さない（数値の文字列化と
         // 連結は毎フレームやるには重い）。入力は今の値と直接比べる。
-        if (!keyInputsMatch(inst.memo, keyKind, desc, ver, showHidden)) {
+        const bool clipsChanged = refreshClips(scene, i, desc, inst.memo);
+        if (clipsChanged || !keyInputsMatch(inst.memo, keyKind, desc, ver, showHidden)) {
             std::string key;
             if (keyKind == 1) {
                 key = "asset:" + desc.prefab + "#" + std::to_string(ver);
@@ -176,6 +255,8 @@ void PrefabComponent::onRender(Scene& scene) {
             }
             // 見えない部品を描くか（編集中だけ）が切り替わったら作り直す。
             if (showHidden) key += ";edit";
+            // イベントが流すクリップが変わったら、それを流せる実体に作り直す。
+            for (const auto& clip : inst.memo.clips) key += ";anim:" + clip;
             inst.wantKey = std::move(key);
             KeyMemo& m = inst.memo;
             m.kind = keyKind;
@@ -234,7 +315,17 @@ void PrefabComponent::onRender(Scene& scene) {
                                      p.mesh.c_str(), p.anim.c_str());
                             }
                         }
-                        s.id = r.addModelInstance(model, s.clip);
+                        bool morphs = false;
+                        for (const auto& clip : inst.memo.clips) {
+                            const int c = r.modelClip(model, clip);
+                            // イベントで動かすかもしれない部品は、静止のうちも glTF のノードの
+                            // 姿勢で描く（動き出しと、戻ったときに形が変わらない）。
+                            s.moves = s.moves || c >= 0;
+                            morphs = morphs || r.modelClipMovesMorphs(model, c);
+                        }
+                        s.moves = s.moves || s.clip >= 0;
+                        s.id = r.addModelInstance(model, s.clip, morphs);
+                        s.modelId = model;
                         s.model = true;
                     }
                 }
@@ -335,12 +426,8 @@ void PrefabComponent::onRender(Scene& scene) {
                 rotationEuler(p.rotation) * mat4f::scaling(partScale(p, meshScale));
             if (inst.slots[k].model) {
                 r.setModelInstanceTransform(inst.slots[k].id, m);
-                // アニメーションは姿勢の後（骨の行列が今の姿勢の逆行列を使う）。時刻は描く姿勢と同じ
-                // シミュレーションの時刻 = 一時停止で止まり、エディタでは進まない。
-                if (inst.slots[k].clip >= 0 && !scene.renderHidden(i)) {
-                    r.setModelInstanceAnimation(inst.slots[k].id, inst.slots[k].clip,
-                                                scene.renderSimTime());
-                }
+                // アニメーションは姿勢の後（骨の行列が今の姿勢の逆行列を使う）。
+                if (!scene.renderHidden(i)) playSlot(scene, i, inst.slots[k]);
             } else {
                 r.setBoxTransform(inst.slots[k].id, m);
             }

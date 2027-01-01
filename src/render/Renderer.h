@@ -18,6 +18,7 @@
 #include <utils/Entity.h>
 
 // UI の頂点の形（型だけのヘッダ。render が読んでよい唯一の ui/ のヘッダ = Q16）。
+#include "render/GltfPlayback.h"
 #include "ui/UiMeshFormat.h"
 
 namespace filament {
@@ -351,13 +352,17 @@ public:
     // <mesh scale> を決める目安として起動ログに出す。
     float modelSize(std::size_t modelId) const;
     // clip（modelClip の番号）は、その実体で流すアニメーション。静止で描くだけなら省略。
-    std::size_t addModelInstance(std::size_t modelId, int clip = -1);
+    // morphs = モーフを動かすクリップをあとから流すことがある（GltfLoader::createInstance）。
+    std::size_t addModelInstance(std::size_t modelId, int clip = -1, bool morphs = false);
     // glTF のアニメーション（クリップ）を名前で引く（大文字小文字だけの違いは一致とみなす）。
     // 無い・長さ 0・スプラットなら -1。
     int modelClip(std::size_t modelId, const std::string& name);
-    // クリップの時刻 seconds（長さで繰り返す）の姿勢にする。毎フレーム、
-    // setModelInstanceTransform の**後**に呼ぶ。releaseModelInstance で静止の形へ戻る。
-    void setModelInstanceAnimation(std::size_t index, int clip, double seconds);
+    bool modelClipMovesMorphs(std::size_t modelId, int clip);
+    // 時刻 at から motion を流す。fade = 前の動きからつなぐ秒数（0 = すぐ）。releaseModelInstance
+    // で静止の形へ戻る。
+    void playModelInstance(std::size_t index, const ClipMotion& motion, double at, double fade);
+    // 流している動きの、時刻 now の姿勢にする。毎フレーム、setModelInstanceTransform の**後**に呼ぶ。
+    void updateModelInstance(std::size_t index, double now);
     void releaseModelInstance(std::size_t instanceId);
     void setModelInstanceTransform(std::size_t index,
                                    const filament::math::mat4f& transform);

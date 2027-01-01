@@ -223,6 +223,7 @@ void Scene::rebuildGraphInstances() {
             if (n.kind == ed::NodeKind::OnGrab) graphRt_.wantGrabs = true;
         }
     }
+    prepareMotions();
 }
 
 void Scene::runEventGraph(double dt) {
@@ -231,6 +232,7 @@ void Scene::runEventGraph(double dt) {
     clearGrabLines();
     collectUiClicks();  // このステップのボタンのクリック（付いたアセットが無くても取り出す）
     collectMessages();  // 届いたメッセージ（同じく、受けるノードが無くても取り出す）
+    beginMotionStep(simClock_ + dt);  // 最後まで流れたモーション（時刻はこのステップの終わり）
 
     // グラフが変わっていたら一覧を取り直す。タイマー等は（アセット名, 付け先,
     // ノード id）で引くので、シミュレート中の編集でも残りの状態は保たれる。
@@ -244,6 +246,7 @@ void Scene::runEventGraph(double dt) {
     if (graphRt_.instances.empty()) {
         graphRt_.startFired = true;  // 後から足した OnSimStart を発火させない
         graphRt_.brokenJoints.clear();
+        finishMotionStep(simClock_ + dt);
         publishCameraRigs();
         return;
     }
@@ -505,6 +508,14 @@ void Scene::runEventGraph(double dt) {
                         fires.push_back(base);
                     }
                     break;
+                case ed::NodeKind::OnAnimEnd:
+                    for (const auto& end : graphRt_.motionEnds) {
+                        if (!motionEndMatches(n, inst.owner, end.first, end.second)) continue;
+                        GraphContext c = base;
+                        c.object = end.first;
+                        fires.push_back(c);
+                    }
+                    break;
                 default:
                     collectUiTriggers(n, base, fires);  // UI のトリガー（SceneUiEvents.cpp）
                     break;  // アクションは自分からは発火しない
@@ -527,6 +538,7 @@ void Scene::runEventGraph(double dt) {
     }
     graphRt_.startFired = true;
     graphRt_.brokenJoints.clear();  // 破断は 1 ステップだけのイベント
+    finishMotionStep(simClock_ + dt);
     publishCameraRigs();
 }
 
@@ -744,6 +756,10 @@ void Scene::runGraphAction(const ed::NodeDesc& n, const GraphContext& ctx,
                         n.kind == ed::NodeKind::PlayAudio, simClock_ + dt);
             return;
         }
+        case ed::NodeKind::PlayAnim:
+            // 発火したステップの時刻（このステップの終わり）をクリップの 0 秒にする。
+            if (objectAlive(obj)) playMotion(n, obj, simClock_ + dt);
+            return;
         case ed::NodeKind::SetVelocity: {
             if (!objectAlive(obj)) return;
             const GameObject& o = boxes_[std::size_t(obj)];
@@ -882,10 +898,14 @@ void Scene::resetGraphRuntime() {
         }
     }
     graphRt_.fixedTouched.clear();
+    graphRt_.motions.clear();
+    graphRt_.motionEnds.clear();
+    graphRt_.motionWarned.clear();
 
-    // 色・ライトの実行時上書きを捨て、dirty で実体へ設計値を再送させる。
+    // 色・ライト・モーションの実行時上書きを捨て、dirty で実体へ設計値を再送させる。
     std::lock_guard<std::mutex> lk(objectsMutex_);
     for (auto& o : boxes_) {
+        o.motions.clear();
         if (o.hasRuntimeColor) {
             o.hasRuntimeColor = false;
             o.colorDirty = true;
