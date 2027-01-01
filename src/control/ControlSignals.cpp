@@ -416,7 +416,10 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
                     listOf(*table) + ")";
             return false;
         }
-        if (pad::indexOf(pad::handButtons(), qty) >= 0 || pad::indexOf(pad::handAxes(), qty) >= 0) {
+        // x と y は X・Y ボタンの名前でもある。hand: では握りの位置なので、読める量を先に見る。
+        Quantity pose = Quantity::None;
+        if (!lookup(*table, qty, pose) &&
+            (pad::indexOf(pad::handButtons(), qty) >= 0 || pad::indexOf(pad::handAxes(), qty) >= 0)) {
             error = "\"" + name + "\": formulas do not read input - send it from an event (onHand -> setVar) "
                     "and read var:<name>";
             return false;
