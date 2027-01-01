@@ -253,7 +253,7 @@
     d.className = 'aiRockyCard';
     const wants = lines.map(aiRockyWant);
     d.append(wants.some((w) => w.boxes.length)
-      ? '次の物は仮の箱で置きました。「⚙︎ Rocky で作る」で形を作り、Rocky の「📥 Core へ配置」で箱と入れ替えてください。'
+      ? '次の物は仮の箱で置きました。「⚙︎ 3D設計で作る」で形を作り、Rocky の「📥 Core へ配置」で箱と入れ替えてください。'
       : '次の物は仮の箱で置きました（箱はもうシーンにありません）。');
     lines.forEach((line, i) => {
       const r = document.createElement('div');
@@ -263,7 +263,7 @@
       r.appendChild(s);
       if (wants[i].boxes.length) {
         const b = document.createElement('button');
-        b.textContent = '⚙︎ Rocky で作る';
+        b.textContent = '⚙︎ 3D設計で作る';
         b.addEventListener('click', () => openRocky(aiRockyWant(line)));
         r.appendChild(b);
       }

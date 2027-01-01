@@ -97,7 +97,7 @@ struct AppConfig {
     } cpu;
 
     // Charon Rocky（部品と機構の設計。別のプログラム）の住所。空 = 使わない（ブラウザの
-    // 「⚙ Rocky」を出さない）。Core は動いているかを見に行くだけで、起動はしない。
+    // 「⚙ 3D設計」を出さない）。Core は動いているかを見に行くだけで、起動はしない。
     struct Rocky {
         std::string url = "http://127.0.0.1:8100";
     } rocky;

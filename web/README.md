@@ -59,7 +59,7 @@ server reads it from at runtime (everything the program loads lives under
   the HMD button names for `onHand`)
 - `xr.js` — XR camera pages: walking keys / gamepad, the camera add menu and
   the XR fields of the camera Inspector
-- `rocky.js` — the `⚙ Rocky` button (opens Charon Rocky, a separate program;
+- `rocky.js` — the `⚙ 3D設計` button (opens Charon Rocky, a separate program;
   see `docs/dev/rocky-link.md`)
 - `panel.html` + `panel-host.js` — the stand-alone control panel page (the
   only page of the Window mode). `panel-host.js` provides what `app.js`
