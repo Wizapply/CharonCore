@@ -209,6 +209,10 @@
             <span>メッシュ</span>
             <select id="edPartMesh" class="strSel" onchange="applyPartField('mesh', this.value)"></select>
           </div>
+          <div class="edRow" id="edPartAnimRow" title="繰り返し流す glTF のアニメーションの名前（大文字小文字は区別しない）。空 = 静止。シミュレート中だけ動く">
+            <span>アニメーション</span>
+            <input id="edPartAnim" class="txt" type="text" placeholder="（静止）" onchange="applyPartField('anim', this.value.trim())">
+          </div>
           <div class="edRow">
             <span>ソケット</span>
             <select id="edPartSocket" class="strSel" title="車輪に付ける（wheel:軸:左右）。無し = 車体に固定"

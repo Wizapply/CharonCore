@@ -190,14 +190,24 @@ float Renderer::modelSize(std::size_t modelId) const {
     return gltf_ ? gltf_->modelSize(modelId) : 0.0f;
 }
 
-std::size_t Renderer::addModelInstance(std::size_t modelId) {
+int Renderer::modelClip(std::size_t modelId, const std::string& name) {
+    if (modelId == kInvalidModel || isSplatId(modelId) || !gltf_) return -1;
+    return gltf_->clip(modelId, name);
+}
+
+void Renderer::setModelInstanceAnimation(std::size_t index, int clip, double seconds) {
+    if (index == kInvalidModel || isSplatId(index) || !gltf_) return;
+    gltf_->setInstanceAnimation(index, clip, seconds);
+}
+
+std::size_t Renderer::addModelInstance(std::size_t modelId, int clip) {
     if (isSplatId(modelId)) {
         if (!splat_) return kInvalidModel;
         const std::size_t id = splat_->createInstance(modelId & ~kSplatIdBit);
         return id == SplatRenderer::kInvalid ? kInvalidModel : (kSplatIdBit | id);
     }
     if (!gltf_) return kInvalidModel;
-    const std::size_t id = gltf_->createInstance(modelId);
+    const std::size_t id = gltf_->createInstance(modelId, clip);
     return id == GltfLoader::kInvalid ? kInvalidModel : id;
 }
 

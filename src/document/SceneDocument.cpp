@@ -2341,6 +2341,7 @@ xml::Element partElement(const PartDesc& p) {
     if (!p.name.empty()) e.set("name", p.name);
     e.set("type", partKindName(p.kind));
     if (p.kind == PartKind::Mesh && !p.mesh.empty()) e.set("mesh", p.mesh);
+    if (p.kind == PartKind::Mesh && !p.anim.empty()) e.set("anim", p.anim);
     setVec3(e, "pos", p.position);
     setVec3(e, "euler", p.rotation);
     setVec3(e, "size", p.size);
@@ -2368,6 +2369,15 @@ PartDesc partFromXml(const xml::Element& e, const std::vector<MeshAssetDesc>& me
             warn(label + ": <part mesh=\"" + p.mesh +
                  "\"> is not declared in <asset> - drawing a sphere");
         }
+    }
+    p.anim = e.attr("anim");
+    if (!p.anim.empty() && p.kind != PartKind::Mesh) {
+        warn(label + ": <part anim=\"" + p.anim + "\"> only works for type=\"mesh\" - ignored");
+        p.anim.clear();
+    }
+    if (p.anim.size() > kMaxPartAnimBytes) {
+        warn(label + ": <part anim> is longer than " + std::to_string(kMaxPartAnimBytes) +
+             " bytes - cut");
     }
     p.position = getVec3(e, "pos", p.position);
     p.rotation = getVec3(e, "euler", p.rotation);

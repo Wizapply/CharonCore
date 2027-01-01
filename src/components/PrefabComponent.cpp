@@ -103,6 +103,7 @@ void PrefabComponent::onRender(Scene& scene) {
         objectsEpoch_ = scene.objectsEpoch();
         for (auto& kv : instances_) release(scene, kv.second);
         instances_.clear();
+        warnedClips_.clear();
     }
     // 消えたオブジェクトの実体を片付ける。
     for (auto it = instances_.begin(); it != instances_.end();) {
@@ -223,7 +224,17 @@ void PrefabComponent::onRender(Scene& scene) {
                     const int mi = scene.meshIndexFor(p.mesh);
                     const std::size_t model = scene.meshModelId(mi);
                     if (model != GameObject::kInvalidId) {
-                        s.id = r.addModelInstance(model);
+                        // クリップの名前は実体を作るときに 1 回だけ引く（毎フレームは番号と時刻だけ）。
+                        if (!p.anim.empty()) {
+                            s.clip = r.modelClip(model, p.anim);
+                            if (s.clip < 0 && warnedClips_.emplace(p.mesh, p.anim).second) {
+                                LOGW("prefab",
+                                     "mesh '%s' has no playable animation '%s' (missing or zero "
+                                     "length) - drawing it still",
+                                     p.mesh.c_str(), p.anim.c_str());
+                            }
+                        }
+                        s.id = r.addModelInstance(model, s.clip);
                         s.model = true;
                     }
                 }
@@ -322,8 +333,17 @@ void PrefabComponent::onRender(Scene& scene) {
                 mat4f::translation(float3{float(p.position.x), float(p.position.y),
                                           float(p.position.z)}) *
                 rotationEuler(p.rotation) * mat4f::scaling(partScale(p, meshScale));
-            if (inst.slots[k].model) r.setModelInstanceTransform(inst.slots[k].id, m);
-            else r.setBoxTransform(inst.slots[k].id, m);
+            if (inst.slots[k].model) {
+                r.setModelInstanceTransform(inst.slots[k].id, m);
+                // アニメーションは姿勢の後（骨の行列が今の姿勢の逆行列を使う）。時刻は描く姿勢と同じ
+                // シミュレーションの時刻 = 一時停止で止まり、エディタでは進まない。
+                if (inst.slots[k].clip >= 0 && !scene.renderHidden(i)) {
+                    r.setModelInstanceAnimation(inst.slots[k].id, inst.slots[k].clip,
+                                                scene.renderSimTime());
+                }
+            } else {
+                r.setBoxTransform(inst.slots[k].id, m);
+            }
         }
     }
 }

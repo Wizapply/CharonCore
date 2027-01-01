@@ -373,7 +373,12 @@ struct PartDesc {
     // 描くか（文書は <part visible="false">）。false は当たり判定だけの部品（壁や
     // 床の箱を、見た目のメッシュに重ねて置く）。プレハブの編集中だけは見せる。
     bool visible = true;
+    // Mesh のとき: 繰り返し流す glTF のアニメーション（クリップ）の名前。空 = 静止。大文字小文字の
+    // 違いは一致とみなす。Mesh 以外では使わない（文書にも書かない。mesh と同じ扱い）。
+    std::string anim;
 };
+// PartDesc::anim の上限（バイト。UTF-8 の字の途中では切らない）。
+constexpr std::size_t kMaxPartAnimBytes = 128;
 
 struct PrefabDesc {
     std::string name;
@@ -2803,6 +2808,7 @@ inline nlohmann::json toJson(const PartDesc& p) {
     j["socket"] = p.socket;
     j["collide"] = p.collide;
     j["visible"] = p.visible;
+    j["anim"] = p.anim;
     return j;
 }
 inline PartDesc partFromJson(const nlohmann::json& j, const PartDesc& base) {
@@ -2825,6 +2831,7 @@ inline PartDesc partFromJson(const nlohmann::json& j, const PartDesc& base) {
     if (j.contains("socket") && j["socket"].is_string()) p.socket = j["socket"];
     if (j.contains("collide") && j["collide"].is_boolean()) p.collide = j["collide"];
     if (j.contains("visible") && j["visible"].is_boolean()) p.visible = j["visible"];
+    if (j.contains("anim") && j["anim"].is_string()) p.anim = j["anim"];
     return p;
 }
 // 有限でない値（NaN と ±∞）は既定値（PartDesc の初期値）。
@@ -2840,6 +2847,9 @@ inline PartDesc clampPart(PartDesc p) {
     p.size.z = cl(p.size.z, 0.001, 50.0, d.size.z);
     if (p.name.size() > 64) p.name.resize(64);
     if (p.socket.size() > 32) p.socket.resize(32);
+    if (p.anim.size() > kMaxPartAnimBytes) {
+        p.anim.resize(utf8PrefixLength(p.anim, kMaxPartAnimBytes));
+    }
     p.material = clampMaterial(p.material);
     // 当たり判定は車体に固定の箱 / 球 / 円柱だけ（車輪に付く部品は動くので
     // 複合形状にできない。メッシュ部品の当たり形状は未対応）。

@@ -1599,6 +1599,8 @@
     setField('edPartName', part.name || '');
     setField('edPartType', part.type);
     document.getElementById('edPartMeshRow').hidden = part.type !== 'mesh';
+    document.getElementById('edPartAnimRow').hidden = part.type !== 'mesh';
+    setField('edPartAnim', part.anim || '');
     const meshSel = document.getElementById('edPartMesh');
     if (meshSel !== document.activeElement) {
       let found = false;

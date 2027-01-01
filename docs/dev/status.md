@@ -18,6 +18,8 @@
   配置も含め、シーンの中身はコードから文書へ全面移行。Scene.cpp の
   格子自動生成・kBoxModelPath プール・置物 kModelPath は廃止し、既定シーンは
   `assets/scenes/default.xml`）。
+- 済（Windows 実機の web / 窓モードで確認・HMD は未）: glTF のアニメーションの繰り返し再生
+  （プレハブの部品の `anim`。骨・ノード・モーフ。`prefab.md`）。未: 実行中の切り替え・つなぎ・1 回だけの再生。
 - 済（試作）: 車輪の部品（`<wheel>` を何本でも + `<powertrain>` / `<antiroll>` / `<steering>`。
   グラフ型パワートレイン + レイキャスト式の車輪、車輪の描画、ソフトタイヤ、シーンの剛体への接地。
   以前の `<vehicle>` は読み替え。上の「車輪の部品」の章）。

@@ -81,6 +81,8 @@
 //                                        PrefabDesc）。<body> の <prefab name/> で付ける。
 //                                        collide="true" の部品（箱 / 球）は付け先の
 //                                        当たり形状に足される（階段など）。
+//                                        type="mesh" の anim="Idle" は glTF のクリップを
+//                                        名前で選んで繰り返し流す（空・無し = 静止）
 //       <nodebeam name="softcar" file="nodebeams/softcar.xml"/>
 //                                    ... ノード＆ビーム構造（汎用のソフトボディの網。
 //                                        nodebeam/NodeBeamXml.h）。file があれば

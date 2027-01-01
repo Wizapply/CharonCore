@@ -193,6 +193,8 @@ public:
                           p.color, p.material);
                     break;
                 case ed::PartKind::Mesh:
+                    // 時刻が進まないビューアなので、glTF のアニメーションは流さず静止の形で描く。
+                    if (!p.anim.empty()) skipped("model animation (drawn still)");
                     meshInstance(p.mesh, local, float(p.size.x), p.color, p.material);
                     break;
             }

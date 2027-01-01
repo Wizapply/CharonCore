@@ -249,6 +249,17 @@ third_parties/   サブモジュール（Chrono, Eigen, Blaze, Thrust, LuaJIT, j
   AssetError を投げ、Scene 側が球で描いて警告する。
   Filament 1.74〜1.81 Windows 版のライブラリ名は `uberz` ではなく **`uberzlib`**、また
   `shlwapi` のリンクが必要（`utils::Path`）。
+  **アニメーション**は `clip(model, 名前)` → `createInstance(model, clip)` →
+  `setInstanceAnimation(実体, clip, 秒)`（姿勢を入れた後に呼ぶ）。gltfio 1.81.2 の癖への対処:
+  - 空きを使い回すので、`releaseInstance` でノードの local・骨・モーフの重み（0）・視錐台の判定を戻す
+    （glTF が 0 以外の重みの初期値を持っていても、一度流した実体は 0 に戻る）。
+  - gltfio は位置・回転・大きさを別に覚えていて（`TrsTransformManager`）、外から戻せない。一部だけ
+    動かすクリップを流すと前のクリップの値が混ざるので、**前に動かしたトラックを次のクリップが全部
+    上書きする空きだけ**を使い回す（トラックの一覧は自前の cgltf で JSON から読む）。トラックの組が
+    クリップごとに違うモデルは、試したクリップのぶん実体が増える。
+  - モーフの形は `loadResources` のときに在る実体にしか渡らないので、モーフを流す 2 個目からは
+    **ファイルを読み直して**作る（頂点とテクスチャもその数だけ持つ）。読み直せなければ警告して骨だけ動かす。
+  - 視錐台の判定は静止の形の箱なので、流している間は切る。長さ 0 のクリップは時刻が NaN になるので流さない。
 - `src/render/ImageLoader.{h,cpp}` — stb_image で画像を RGBA8 として読む（PNG/JPEG/TGA/BMP）。
 - `src/scene/Scene.h` + `src/scene/Scene*.cpp` — **シーンの実体管理**。実装は担当ごとに
   `Scene.cpp`（構築・ステップ・組み込みコンポーネント・描画への反映）・

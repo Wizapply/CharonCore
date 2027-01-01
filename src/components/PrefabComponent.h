@@ -4,7 +4,9 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "document/EditorTypes.h"
@@ -36,6 +38,7 @@ private:
     struct Slot {
         std::size_t id = 0;
         bool model = false;  // glTF 実体（true）か形状スロット（false）か
+        int clip = -1;       // 流すアニメーションの番号（Renderer::modelClip。-1 = 静止）
         // ソフトタイヤ（<tire soft> の車輪に付いた円柱の部品）: 形状スロット
         // だが自前の変形メッシュ（Renderer::addSoftShape）で、頂点は毎フレーム
         // VehicleComponent のスナップショット（WheelLocalPose::softMesh）から組む。
@@ -83,6 +86,9 @@ private:
     // プレハブアセットのキャッシュ（版が変わったときだけ取り直す）。
     std::uint64_t cachedVersion_ = ~std::uint64_t(0);
     std::vector<wizengine::editor::PrefabDesc> cache_;
+    // 「流せるクリップが無い」と警告済みの組（メッシュ名 + クリップ名）。プレハブを編集するたびに
+    // 実体を作り直すので、同じ警告を繰り返さない。シーンの読込で忘れる。
+    std::set<std::pair<std::string, std::string>> warnedClips_;
     // ソフトタイヤの頂点を組む作業領域（毎フレームの再確保を避ける）。
     std::vector<float> softVerts_, softNormals_, softRest_;
 };

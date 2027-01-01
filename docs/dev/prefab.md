@@ -45,6 +45,19 @@ collide 部品の外接箱、当たり判定は collide 部品だけ）が実体
   「表示」チェック、`PartDesc::visible`）: 形状スロットを作らず描かない = 見た目のメッシュに
   重ねる当たり判定だけの箱（部屋の壁・床）。collide とクリックの当たり（`pickBoxAt`）は
   今までどおりで、そのオブジェクトのプレハブ編集中だけは見せる（選んで動かせるように）。
+- **アニメーション `anim`**（文書は `<part type="mesh" mesh="robot" anim="Idle"/>`、Inspector の部品の
+  「アニメーション」欄、`PartDesc::anim`、最大 128 バイト）: glTF に入っているクリップ（骨・ノード・
+  モーフ）を名前で選び、長さで繰り返し流す。見た目だけで、物理・当たり判定・クリックの当たりは静止の
+  形のまま。
+  - 空・無し = 静止。大文字小文字（ASCII）だけの違いは一致とみなす。クリップが無い・長さが 0・
+    `.ply` は警告を 1 回出して静止で描く。`type="mesh"` 以外に書くと読み込みの warnings に出して無視する。
+  - 時刻は `Scene::renderSimTime()`（描く姿勢と同じ）= 一時停止で止まり、スローモーションに揃い、
+    エディタでは進まない（クリップの時刻 0 の姿勢で描く）。開始時刻は持たないので、全部が同じ位相で動く。
+  - PrefabComponent は部品を作るときに名前を 1 回だけ引き（`Renderer::modelClip`）、毎フレームは
+    `setModelInstanceTransform` → `setModelInstanceAnimation` の順に呼ぶ。gltfio の扱いの注意は
+    `files.md` の GltfLoader。
+  - 未: 実行中の切り替え、なめらかなつなぎ、1 回だけの再生。物理なしの簡易ビューア（`ViewerScene`）は
+    静止で描き、「描いていない物」に数える。
 - **当たり判定 `collide`**（文書は `<part collide="true"/>`、Inspector の部品
   の「当たり判定」チェック。箱 / 球 / 円柱で socket が空の部品だけ -
   `clampPart` が他を false に落とし、読み込みは警告する）。`Scene::collisionShapes` が
