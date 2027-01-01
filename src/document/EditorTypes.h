@@ -20,7 +20,9 @@
 #include "core/Guid.h"
 #include "core/HexColor.h"
 #include "core/Json.h"
+#include "core/KeyName.h"
 #include "core/MathConstants.h"
+#include "core/PadState.h"
 #include "core/SafeName.h"
 #include "core/SceneLimits.h"
 #include "core/Utf8.h"
@@ -1549,6 +1551,8 @@ enum class NodeKind {
     OnWheel,      // ホイールを回した（刻み数が文脈に乗る）
     // ---- 入力の量でカメラを動かす（target = カメラ番号、-1 = 入力が来たページのカメラ）。
     // value = 感度の倍率（0 = 1 倍、負で向きが逆）。量はトリガーが渡した移動量 / 刻み数。
+    // マウス以外（キー・ボタンなど）から繋ぐと vec の x（右 / 寄る）・y（上）だけ動かす: 回すのは度、
+    // 平行移動は px、寄るのは刻み。押している間（hold）と毎フレームは 1 秒あたり。XML では step。
     CameraRotate,  // 注視点のまわりに回す（1 px = 0.005 rad。組み込みの操作と同じ）
     CameraPan,     // 平行移動（px のまま = 組み込みの操作と同じ）
     CameraZoom,    // 寄る / 離れる（1 刻み = 距離 ×e^0.12。手前へ回すと離れる）
@@ -1587,10 +1591,59 @@ enum class NodeKind {
     // 離れた（prop = enter / leave。normalizeNearWhen）。距離は水平だけ = 目の高さや物の背丈で
     // 変わらない。XML では distance / when。
     OnNear,
-    // 制御器の変数 var:<element> に value を書く（prop = "add" なら足す）。計算式はこれで
-    // イベント（触れた・押した）を知る。次のステップから読める。XML では var / value / add。
+    // 計算式へ送る: 変数 var:<element> に value を書く（prop = 送り方。normalizeVarMode）。計算式が
+    // 入力（キー・パッド・HMD・UI のボタン）とできごと（触れた・ぶつかった）を知る唯一の口。
+    // スティックとトリガーの量から繋ぐと value × 量。XML では var / value / mode。
     SetVar,
+    // キーボードのキー / ゲームパッドのボタンを押した・離した・押している間（prop = press /
+    // release / hold。normalizePressWhen）。element = キー（core/KeyName.h）/ ボタン（core/PadState.h）
+    // の名前、空 = どれでも。OnPad の value = パッドの番号（1〜4、0 = どれでも）。
+    // OnPad と OnHand の element はスティックなどの量（pad::padAxes / handAxes）でもよく、0 でない間
+    // 毎ステップ発火する（nodeAxis）。XML では key / button / axis / pad / when。
+    OnKey,
+    OnPad,
+    // HMD の左右のコントローラのボタン（prop は OnPad と同じ）。element = ボタン（pad::handButtons の
+    // 名前、空 = どれでも）、text = "left" / "right"（空 = どちらの手でも）。XML では button / axis / hand / when。
+    OnHand,
+    // アプリの操作。prop = 何をするか（appControlNames）、element = opentable の表の名前（空 = ダイアログで
+    // 選ばせる）。どのシーンにも効く決まったキーは無い = シーンが OnKey などから繋ぐ。XML では do / table。
+    AppControl,
 };
+
+// AppControl の操作: 一時停止 / 再開、最初から、時間を 1 段遅く / 速く、音を消す / 戻す、表の CSV を
+// 選ぶダイアログ、アプリの終了。
+inline const std::array<const char*, 7>& appControlNames() {
+    static const std::array<const char*, 7> t = {"pause", "reset", "slower", "faster",
+                                                 "mute",  "opentable", "quit"};
+    return t;
+}
+// 知らない名前は空（何もしない）。
+inline std::string normalizeAppControl(const std::string& s) {
+    const std::string low = toLowerAscii(s);
+    for (const char* n : appControlNames()) {
+        if (low == n) return low;
+    }
+    return std::string();
+}
+// OnHand の手。知らない名前は空（どちらでも）。
+inline std::string normalizeHandSide(const std::string& s) {
+    const std::string low = toLowerAscii(s);
+    return low == "left" || low == "right" ? low : std::string();
+}
+
+// OnKey / OnPad の動き: press = 押した瞬間 / release = 離した瞬間 / hold = 押している間、毎ステップ。
+// 知らない名前は press。
+inline std::string normalizePressWhen(const std::string& s) {
+    const std::string low = toLowerAscii(s);
+    return low == "release" || low == "hold" ? low : std::string("press");
+}
+
+// SetVar の送り方: 空 = 置き換える / add = 今の値に足す（回数）/ while = 発火しているステップだけその値、
+// ほかは 0（同じ変数へ送る物は足し合わせる。hold なら押している間、press なら 1 ステップの合図）。
+inline std::string normalizeVarMode(const std::string& s) {
+    const std::string low = toLowerAscii(s);
+    return low == "add" || low == "while" ? low : std::string();
+}
 
 // OnNear の向き。知らない名前は enter。
 inline std::string normalizeNearWhen(const std::string& s) {
@@ -1642,6 +1695,16 @@ inline bool nodeIsCameraInput(NodeKind k) {
     return k == NodeKind::CameraRotate || k == NodeKind::CameraPan ||
            k == NodeKind::CameraZoom;
 }
+// キー・パッド・HMD のボタンのトリガーか。
+inline bool nodeIsButton(NodeKind k) {
+    return k == NodeKind::OnKey || k == NodeKind::OnPad || k == NodeKind::OnHand;
+}
+// 一時停止の間も動くアクションか（物理を触らない物。Scene::runIdleInput）。
+inline bool nodeRunsIdle(NodeKind k) { return k == NodeKind::AppControl || nodeIsCameraInput(k); }
+// 新しく作るノードの、キーで動かす量（x = 右 / 寄る）。
+constexpr double kCameraStepDegrees = 45.0;
+constexpr double kCameraStepPx = 200.0;
+constexpr double kCameraStepNotches = 5.0;
 // 入力の量の換算（組み込みの操作と同じ値 = エディタとシミュレートで手触りを揃える）。
 constexpr double kInputRotateRadPerPx = 0.005;
 constexpr double kInputZoomPerNotch = 0.12;
@@ -1769,6 +1832,10 @@ inline const char* nodeKindName(NodeKind k) {
         case NodeKind::OnTouch: return "onTouch";
         case NodeKind::OnNear: return "onNear";
         case NodeKind::SetVar: return "setVar";
+        case NodeKind::OnKey: return "onKey";
+        case NodeKind::OnPad: return "onPad";
+        case NodeKind::OnHand: return "onHand";
+        case NodeKind::AppControl: return "appControl";
         case NodeKind::OnCollision: break;
     }
     return "onCollision";
@@ -1809,6 +1876,10 @@ inline NodeKind nodeKindFromName(const std::string& s, NodeKind fallback) {
     if (s == "onTouch") return NodeKind::OnTouch;
     if (s == "onNear") return NodeKind::OnNear;
     if (s == "setVar") return NodeKind::SetVar;
+    if (s == "onKey") return NodeKind::OnKey;
+    if (s == "onPad") return NodeKind::OnPad;
+    if (s == "onHand") return NodeKind::OnHand;
+    if (s == "appControl") return NodeKind::AppControl;
     return fallback;
 }
 
@@ -1819,7 +1890,7 @@ inline bool nodeIsTrigger(NodeKind k) {
            k == NodeKind::OnJointBreak || k == NodeKind::OnUpdate ||
            k == NodeKind::OnUiClick || k == NodeKind::OnMessage ||
            k == NodeKind::OnAnimEnd || k == NodeKind::OnTouch || k == NodeKind::OnNear ||
-           nodeIsInput(k);
+           nodeIsButton(k) || nodeIsInput(k);
 }
 
 // ノードの target 欄が指す種別。番号の検証・削除時の掃除・保存時の詰め替えは
@@ -1864,6 +1935,10 @@ inline NodeTargetKind nodeTargetKind(NodeKind k) {
         case NodeKind::LoadScene:
         case NodeKind::RunCommand:
         case NodeKind::SetVar:
+        case NodeKind::OnKey:
+        case NodeKind::OnPad:
+        case NodeKind::OnHand:
+        case NodeKind::AppControl:
         case NodeKind::XrRecenter: break;
     }
     return NodeTargetKind::None;
@@ -1917,7 +1992,7 @@ struct NodeDesc {
     // OnCollision(最小接触力 N、0 = 何でも) / SetVelocity(0 = 上書き, 1 = 加算) /
     // SetMotor(モータの目標値。単位はジョイントの motor と同じ) /
     // SetUiProp(数・整数・真偽の性質の値) / OnTouch(stroke の 1 回ぶんの長さ m) /
-    // OnNear(距離 m) / SetVar(書く値)。
+    // OnNear(距離 m) / SetVar(書く値) / OnPad(パッドの番号、0 = どれでも)。
     double value = 0.0;
     // ---- UI のノード（nodeIsUi）。性質の名前は文字列のまま持つ（この型のヘッダは ui/ の
     // 性質の表を読まない）。名前と値の確かめは ui::nodePropValue（読込の警告 = SceneDocument と
@@ -1928,6 +2003,13 @@ struct NodeDesc {
     // 属性の文字列で、性質の表の読み方で読む）。
     std::string text;
 };
+
+// OnPad / OnHand がボタンではなくスティックなどの量を見るなら、その pad::Axis。違えば -1。
+inline int nodeAxis(const NodeDesc& n) {
+    if (n.kind == NodeKind::OnPad) return wizengine::pad::indexOf(wizengine::pad::padAxes(), n.element);
+    if (n.kind == NodeKind::OnHand) return wizengine::pad::indexOf(wizengine::pad::handAxes(), n.element);
+    return -1;
+}
 
 // ---- UI のノードの相手の決め方（唯一の規則）-------------------------------------
 // トリガーが UI の文脈（押された Canvas と要素）をアクションへ渡すか。UI のトリガーを足したら
@@ -4094,13 +4176,25 @@ inline NodeDesc clampNode(NodeDesc n) {
     // してから「既定値のままか」を見る。有限の値は ±100 の丸めで 0 や 5 に
     // 変わらないので、判定の結果は前と同じ）。SetUiProp の vec は UI の位置・大きさ
     // （設計上の画素）なので広い範囲（性質の表の丸めは実行時に当てる）。
-    const double vecLimit = n.kind == NodeKind::SetUiProp ? kUiNodeNumberLimit : 100.0;
+    const double vecLimit = n.kind == NodeKind::SetUiProp ? kUiNodeNumberLimit
+                            : nodeIsCameraInput(n.kind)   ? 10000.0
+                                                          : 100.0;
     n.vec.x = cl(n.vec.x, -vecLimit, vecLimit, d.vec.x);
     n.vec.y = cl(n.vec.y, -vecLimit, vecLimit, d.vec.y);
     n.vec.z = cl(n.vec.z, -vecLimit, vecLimit, d.vec.z);
     // UI の名前は名前の決まり（英数字と _ -）。文字の欄は上限で切る（字の途中で切らない）。
     // 不正な文字を取り除いて別の登録名に化けるのを防ぐ。
     if (n.kind == NodeKind::RunCommand && !wizengine::isSafeName(n.element)) n.element.clear();
+    if (n.kind == NodeKind::OnKey) n.element = wizengine::normalizeKeyName(n.element);
+    if (n.kind == NodeKind::OnPad) {
+        n.element = toLowerAscii(n.element);
+        if (wizengine::pad::indexOf(wizengine::pad::buttonNames(), n.element) < 0 && nodeAxis(n) < 0) n.element.clear();
+    }
+    if (n.kind == NodeKind::OnHand) {
+        n.element = toLowerAscii(n.element);
+        if (wizengine::pad::indexOf(wizengine::pad::handButtons(), n.element) < 0 && nodeAxis(n) < 0) n.element.clear();
+        n.text = normalizeHandSide(n.text);
+    }
     n.element = sanitizeSafeName(n.element);
     n.prop = sanitizeSafeName(n.prop);
     n.text.resize(utf8PrefixLength(n.text, kMaxNodeTextBytes));
@@ -4116,7 +4210,9 @@ inline NodeDesc clampNode(NodeDesc n) {
     if (nodeHasGrabSource(n.kind)) n.text = normalizeGrabSource(n.text);
     if (n.kind == NodeKind::OnTouch) n.prop = normalizeTouchGesture(n.prop);
     if (n.kind == NodeKind::OnNear) n.prop = normalizeNearWhen(n.prop);
-    if (n.kind == NodeKind::SetVar) n.prop = n.prop == "add" ? "add" : "";
+    if (n.kind == NodeKind::SetVar) n.prop = normalizeVarMode(n.prop);
+    if (nodeIsButton(n.kind)) n.prop = nodeAxis(n) >= 0 ? "hold" : normalizePressWhen(n.prop);
+    if (n.kind == NodeKind::AppControl) n.prop = normalizeAppControl(n.prop);
     // アニメーションのノード: クリップの名前は <part anim> と同じ長さで切る。
     if (nodeIsAnim(n.kind)) n.text.resize(utf8PrefixLength(n.text, kMaxPartAnimBytes));
     if (n.kind == NodeKind::PlayAnim) n.prop = normalizeAnimMode(n.prop);
@@ -4147,6 +4243,8 @@ inline NodeDesc clampNode(NodeDesc n) {
         n.value = cl(n.value, kMinNearMeters, kMaxNearMeters, kNearMeters);
     } else if (n.kind == NodeKind::SetVar) {
         n.value = cl(n.value, -1.0e9, 1.0e9, d.value);
+    } else if (n.kind == NodeKind::OnPad) {
+        n.value = std::floor(cl(n.value, 0.0, double(wizengine::pad::kPads), 0.0));
     } else if (n.kind == NodeKind::CameraLookAt) {
         n.value = cl(n.value, -10.0, 10.0, d.value);  // 注視点の高さのずれ (m)
     } else if (n.kind == NodeKind::CameraBehind) {

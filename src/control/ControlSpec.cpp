@@ -39,7 +39,7 @@ std::string controlSignalSpecText() {
         {"gravity:<量>", Source::Gravity, "重力場の中心・強さ"},
         {"ray:<名前>.<量>", Source::Ray, "線分の当たり（始点・向き・長さを書いて、当たりを読む）"},
         {"view:<viewer|camN>.<量>", Source::View, "見ている人の目（viewer = HMD の頭か、見ているカメラ。camN = スロット N のカメラ）。前 = ローカルの -Z、hmd は HMD の頭なら 1"},
-        {"hand:<left|right>.<量>", Source::Hand, "XR の手の握り（見失っている間・HMD が無いときは tracked = 0 でほかも 0）。grab は握りボタン"},
+        {"hand:<left|right>.<量>", Source::Hand, "XR の手の握り（見失っている間・HMD が無いときは tracked = 0 でほかも 0）。ボタンは読めない（下の「入力」）"},
         {"emitter:<名前>.<量>", Source::Emitter, "パーティクルの量（粒子 / 秒）"},
         {"audio:<名前>.<量>", Source::Audio, "音源（play は 0.5 をまたいで再生 / 停止、trigger は立ち上がりで一発）"},
         {"contact:<名前>:<名前>.<量>", Source::Contact, "2 体の接触を切る / 戻す・触れているか（world = 地面、touching は名前の頭が同じ物の組も）"},
@@ -54,9 +54,7 @@ std::string controlSignalSpecText() {
          "| `param:<名前>` | 制御盤のパラメータ（読む / 書く = 値が変わったときだけ） |\n"
          "| `var:<名前>` | 制御器の間で共有する変数（読む / 書く。最初は 0、開始・Reset で 0） |\n"
          "| `table:<名前>.<列名>` | CSV の時系列の今の値（読む）。`table:<名前>.time` は再生時刻（読む / 書く）、`.duration` は長さ、`.changes` は走行中に CSV が替わった回数 |\n"
-         "| `key:<名前>` | キーを押した回数（読む。押した瞬間は `increased(key:space)`） |\n"
-         "| `key:<名前>.down` | キーを押している間は 1、離すと 0（読む） |\n"
-         "| `ui:<Canvas>:<ボタン>.clicks` | UI のボタンを押した回数（読む。押した瞬間は `increased(ui:menu:start.clicks)`） |\n"
+         "| 入力（キーボード・ゲームパッド・HMD のボタン・UI のボタン） | 計算式からは読めない。シーンのイベント（onKey / onPad / onHand / onUiClick → setVar）が変数へ送り、計算式は `var:<名前>` を読む（mode=while は押している間その値・押した瞬間なら 1 ステップの合図、mode=add は回数 = `increased(var:<名前>)`） |\n"
          "| `table:<名前>.open` `app:quit` | 立ち上がりで CSV を選ぶダイアログを開く / アプリを終える（書く。Window / OpenXR モードだけ） |\n"
          "| `drive:throttle` `drive:brake` `drive:steer` `drive:handbrake` | 運転の入力（W / S / A / D・Space・ゲームパッド。読む。steer は + が左） |\n"
          "| `shm:<名前>` | 共有メモリのチャンネル（読む / 書く） |\n"

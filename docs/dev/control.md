@@ -28,7 +28,7 @@ Simulink の置き換えを目指す仕組みの第 1 段。**ノード式（�
   `contact:<名前>:<名前>.touching`（直前の物理ステップで 2 体が触れていたら 1。`PhysicsWorld::activeContactPairs` を
   ステップごとに 1 度読む = Core もプラグインも同じ。world = 地面、その名前の物が無ければ名前がその文字で始まる物を
   全部 1 つの組にする。読むのはステップの後なので、触れた刻みの次の刻みに効く）、
-  `view:<viewer|camN>.x y z qw qx qy qz hmd` と `hand:<left|right>.tracked x y z qw qx qy qz vx vy vz grab`
+  `view:<viewer|camN>.x y z qw qx qy qz hmd` と `hand:<left|right>.tracked x y z qw qx qy qz vx vy vz`
   （下の「見ている人の目と手」）。
   アクチュエータ: `audiogroup:<グループ>.volume`（`<audiosource group>` の音源をまとめて「文書の音量 ×
   この値」に。書くのをやめると戻る）、`joint:<名前>.target`（モータの目標値）、`joint:<名前>.enabled`（ジョイントを外す / 戻す、約束 v25）、`contact:<名前>:<名前>.enabled`（2 体の接触を切る / 戻す、world = 地面、約束 v30）、`shaft:<部品>.ratio torque throttle`（シャフト網の `<gear name>` の比・`<clutch name>` のトルクの上限・`<combustionengine name>` のスロットル、約束 v52）、`body:<名前>.fx fy fz
@@ -39,25 +39,15 @@ Simulink の置き換えを目指す仕組みの第 1 段。**ノード式（�
   volume pitch`（下の「オーディオ」の章）、パラメータの書き換え
   `param:<名前>`・変数への書き込み `var:<名前>`（下記）、表の再生時刻 `table:<名前>.time`、空気の書き換え `air:<量>`、重力場の中心・強さの書き換え `gravity:cx cy cz strength`、記録だけの `scope:<ラベル>`。
   共有メモリのチャンネル `shm:<名前>` はセンサにもアクチュエータにもなる（下の「共有メモリ」の章）。
-  **キーボード**: `key:<名前>` は開始・Reset から押した回数、`key:<名前>.down` は押している間 1、
-  離すと 0。短押しの検出には `key:space > delay(key:space)`、長押しの方向には
-  `key:d.down - key:a.down` を使える。名前は `core/KeyName.h` の `normalizeKeyName` で
-  小文字の英数字と _ にそろえる（space enter escape left …）。運転・XR の歩行と同じキーでも届く。
-  ブラウザ（`web/controlkeys.js`）と Window（`src/main.cpp`）は `key {key, down:true}` で押し、
-  `down:false` で離す。従来の `key {key}` は回数だけ増やす。長押し中は約 150 ms ごとに
-  `down:true, refresh:true` で有効期限だけ更新し、リピートを回数に含めない。状態はカメラごとに
-  保ち、いずれかで押していれば 1。通信が途絶えると実時間 800 ms で失効し、解放・Reset 後に
-  更新だけ届いても押下状態には戻らない。
+  **入力（キーボード・ゲームパッド・HMD のボタン・UI のボタン）は計算式から直接読まない**。シーンのイベントが受けて、
+  変数 `var:<名前>` で送る（下の「イベントとの行き来」）。以前のセンサ `key:` / `pad:` / `ui:….clicks` / `hand:` のボタンは廃止で、
+  書いてあると置き換え方を warnings に出して 0 を読む。
   **`scene:reset`**（アクチュエータ）= 立ち上がりで Reset を頼む（`Scene::requestReset` →
   物理のループが次のパスの始めに reset コマンドと同じ道で）。パラメータの値は残る。
   **`xr:recenter`**（アクチュエータ）= 立ち上がりで OpenXR の HMD の視点を合わせる（上の「XR カメラ」の
   章の位置合わせ。イベントのアクション XrRecenter と同じ）。
-  受け渡しは `Scene::postKey` / `takeKeyPresses`（モードの世代をまたいだ物は捨てる）、回数は
-  ControlComponent の `keys_`（世代で空）。HMD のコントローラのボタンは未。
-  **UI のボタン**: センサ `ui:<Canvas>:<ボタン>.clicks` = 開始・Reset からボタンを押した回数（key: と
-  同じ数え方。イベントの OnUiClick が取り出したのと同じクリックを `Scene::takeUiClicks` で受け取る。
-  一時停止の間のクリックは効かない）。アクチュエータ **`table:<名前>.open`** = 立ち上がりで表の CSV を
-  選ぶダイアログを開く（窓の O キーと同じ）、**`app:quit`** = 立ち上がりでアプリを終える。どちらも
+  **`table:<名前>.open`**（アクチュエータ）= 立ち上がりで表の CSV を
+  選ぶダイアログを開く（イベントの AppControl の opentable と同じ）、**`app:quit`** = 立ち上がりでアプリを終える。どちらも
   Scene に頼みを置き（`requestTableDialog` / `requestQuit`）、main の描画ループが実行する =
   Window / OpenXR モードだけ（web モードはステータスで断る。XR ビューアは見ない）。
   **`scene:freeze`**（アクチュエータ）= 0.5 より大きい間、動く物（設計で固定・キネマティック・
@@ -100,6 +90,7 @@ Simulink の置き換えを目指す仕組みの第 1 段。**ノード式（�
     `cam0` `cam1` … はそのスロットのカメラ（HMD で見ているカメラなら頭）。`<camera name>` では指せない。無いスロットは
     警告して 0（`qw` = 1）。`hmd` は頭の値なら 1、カメラの値なら 0。
   - `hand:` は握りの中心（OnTouch・掴みと同じ点）。`tracked` が 0（見失った・HMD が無い）の間は、ほかも 0（`qw` = 1）。
+  - HMD のコントローラのボタンとスティックは `hand:` では読めない。イベントの OnHand で受ける（`events.md`）。
   - **1 つのステップの中では何度読んでも同じ瞬間の値**（最初に読んだときにまとめて写す）。頭と手は 0.5 秒より古くなったら
     使わず、頭はカメラの値に、手は `tracked` = 0 になる。Reset の前の手の値も使わない（世代で見る）。
   - カメラが真上・真下を向いて向きが決まらない間は、位置だけ更新し、向きは直前の値のまま。
@@ -108,12 +99,38 @@ Simulink の置き換えを目指す仕組みの第 1 段。**ノード式（�
     （目を進めるのは描画のスレッド = `updateXrRigs`）。
   - 実装: 目は `Scene::viewPose`（板や音の耳と同じ `viewBasis`）、手は `updateXrHands` が控えた 1 組を
     `Scene::handPoses` で読む。どちらも末端のロックだけ。使わないシーンでは何も計算しない。
-- **イベントとの行き来**: 計算式とイベントは、次の 2 つの口でつなぐ（ノードは `events.md`）。
+- **イベントとの行き来**: 入力とできごとはイベントが受け、計算式へは変数で送る。流れは一方向
+  （入力 → イベント → 変数 → 計算式）で、計算式からイベントへの合図だけが逆向き（ノードは `events.md`）。
+  - イベント → 計算式: アクション **`setVar`**（📦「計算式へ送る」）が変数 `var:<名前>` へ書く。送り方 `mode` は 3 つ:
+
+    | `mode` | 変数の値 | 使い方 |
+    | --- | --- | --- |
+    | `while` | 発火しているステップだけ `value`、ほかは 0 | `hold` から繋ぐと押している間その値。`press` から繋ぐと 1 ステップだけの合図 |
+    | `add` | 発火するたびに `value` を足す | 回数。起きた瞬間は `increased(var:<名前>)` |
+    | （省く） | `value` に置き換える | 状態の切り替え |
+
+    同じ変数へ `while` で送る物は足し合わせる（D = +1、A = -1 なら、両方押すと 0）。スティックとトリガーの引き（`axis`）から
+    繋ぐと、どの送り方でも `value` × 倒した量になる:
+
+    ```xml
+    <node id="1" type="onKey" key="d" when="hold"/>
+    <node id="2" type="setVar" var="move_x" value="1" mode="while"/>
+    <node id="3" type="onKey" key="a" when="hold"/>
+    <node id="4" type="setVar" var="move_x" value="-1" mode="while"/>
+    <node id="5" type="onPad" axis="lx"/>
+    <node id="6" type="setVar" var="move_x" value="1" mode="while"/>
+    <node id="7" type="onKey" key="space" when="press"/>
+    <node id="8" type="setVar" var="jump" value="1" mode="while"/>
+    ```
+
+    計算式は `body:player.vx = 3 * var:move_x` のように読む。キー・パッドを替える・足すときは、イベントだけを直す。
+  - **周期が物理のステップより長い制御器**（`period`）は 1 ステップの合図を見落とすことがある。回数（`add`）で送り、
+    `increased(var:<名前>)` で見る。
+  - **届く時**: キー・パッド・HMD から送った値は、同じステップの計算式が読む（`Scene::runInputVars` が制御器の前に走る）。
+    UI のボタンと、触れた・ぶつかったなどは物理の後に決まるので、次のステップで読む。変数は開始・Reset で 0 に戻る。
   - 計算式 → イベント: アクチュエータ **`message:<名前>`**。0.5 を下から上へまたいだステップに 1 回、その名前の
     `onMessage` が発火する（物理の後 = 同じステップ）。例: `message:notice = dist < 1.2` → onMessage "notice" →
     playAnim。名前は英数字と `_`（数式では `-` が引き算になる）。
-  - イベント → 計算式: アクション **`setVar`**（変数 `var:<名前>` へ書く・足す）。計算式は次のステップから読む。「起きた瞬間」は、
-    足す（`add="true"`）にして `increased(var:<名前>)` で見る。
 - **パラメータ**（`<control><param name value min max/>`、`ed::ParamDesc`、
   `EditorState::params()`）: 式からセンサ `param:<名前>` で読む値で、制御盤
   （下記）のスライダーで**シミュレート中に**変えられる（アクセル開度・目標値・
@@ -181,7 +198,8 @@ Simulink の置き換えを目指す仕組みの第 1 段。**ノード式（�
   （rows・duration・rate・columns・error・warnings・今の再生時刻）。設定（rate・time など）の
   編集は 📄 XML。アセットの取込は .csv / .tsv → `data/`。
 - **表のファイルは走らせたまま替えられる**（`scene/TableImport`。冒頭が正）: 入口は 3 つで、
-  ①**Window / OpenXR モードの窓の O キー（Ctrl+O も）= Windows のファイル選択ダイアログ**
+  ①**Window / OpenXR モードの Windows のファイル選択ダイアログ**（イベントの AppControl の `opentable` か `table:<名前>.open`。
+  地震の見本は O キーと UI のボタン）
   （`app/FileDialog` = IFileOpenDialog。自分のスレッドで開く = 選んでいる間も描画・物理・HMD は
   止まらない。全画面の窓の上に出し、閉じたら映像の窓へフォーカスを返す。表が 2 つ以上なら
   ダイアログの中で選ぶ。Windows だけ）②制御盤の「表（CSV）」の段（assets/ の CSV の一覧から選ぶ =

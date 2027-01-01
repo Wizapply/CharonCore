@@ -44,15 +44,8 @@
 //   var:<名前>                 … 変数（下の「変数」）。今の値
 //   shm:<名前>                 … 共有メモリのチャンネル（src/shm/、config.json の sharedMemory）。
 //                                外のプログラムが書いた今の値（無ければ作って 0）
-//   key:<名前>                 … キーボードのキーを押した回数（シミュレートの開始・Reset から。
-//                                ブラウザ・Window の窓が押した瞬間に 1 回数える = 押しっぱなしは
-//                                1 回）。名前は小文字の英数字と _（space enter escape left s 1 …
-//                                = core/KeyName.h）。押した瞬間は「増えたか」で見る:
-//                                go = key:space > delay(key:space)
-//                                （delay の最初の値は 0。開始・Reset で回数も 0 に戻るので揃う）
-//   key:<名前>.down            … 押している間は 1、離すと 0。回数とは独立。
-//   ui:<Canvas>:<ボタン>.clicks … UI のボタンを押した回数（開始・Reset から。key: と同じく
-//                                押した瞬間は increased(ui:menu:start.clicks)）
+//   （キーボード・ゲームパッド・HMD のボタン・UI のボタンは計算式から読めない。シーンのイベント
+//    = onKey / onPad / onHand / onUiClick が受けて、アクション setVar で変数 var: に送る）
 //   drive:<量>                 … 運転の入力（ブラウザの W / S / A / D・Space・ゲームパッド、Window の
 //                                窓のキー = drive コマンドの最後の値）。throttle brake handbrake は
 //                                0..1、steer は -1..1（+ = 左）。<vehicle> の無い車（ジョイントと
@@ -102,7 +95,6 @@
 //       tracked                … 握りの姿勢が分かるとき 1
 //       x y z / qw qx qy qz    … 握りの中心 (m、ワールド) と向き（前 = -Z）
 //       vx vy vz               … 握りの速度 (m/s、ワールド。取れなければ 0)
-//       grab                   … 握りボタンを押している間 1
 //                                view: と hand: は、1 つのステップの中では何度読んでも同じ瞬間の値
 //
 // ---- アクチュエータ（out ノードの name）-------------------------------------
@@ -215,7 +207,7 @@
 //   app:quit                   … アプリを終える（0.5 を下から上へまたいだら 1 回。Window / OpenXR
 //                                モードだけ = 最後の窓を閉じたときと同じ終わり方）
 //   table:<名前>.open          … 表の CSV を選ぶファイル選択ダイアログを開く（立ち上がりで 1 回。
-//                                Window / OpenXR モードの Windows だけ。窓の O キーと同じ物）
+//                                Window / OpenXR モードの Windows だけ。イベントの appControl と同じ物）
 //   xr:recenter                … OpenXR の HMD の視点を合わせる（0.5 を下から上へまたいだら 1 回。
 //                                今の頭の水平位置と向きを HMD の XR カメラの足元とリグの前へ =
 //                                CameraObject::xrRecenter。STAGE 空間の原点はプレイエリアの中心
@@ -248,9 +240,10 @@ namespace control {
 
 enum class Source {
     Time, Body, Joint, Vehicle, Scope, Param, Emitter, Var, Transmission, Air, Audio, Table,
-    Gravity, Ray, Contact, Shm, Key, Scene, Ui, Drive,
+    Gravity, Ray, Contact, Shm, Scene, Ui, Drive,
     Shaft,  // shaft:<軸>.w angle（センサ）、shaft:<部品>.ratio torque throttle（アクチュエータ、約束 v52）
     View, Hand,  // view:<だれ>.<量>・hand:<左右>.<量>（センサだけ）
+
 };
 
 enum class Quantity {
@@ -283,7 +276,7 @@ enum class Quantity {
     // 燃焼エンジンのスロットル）
     ShaftW, ShaftAngle, ShaftRatio, ShaftTorque, ShaftThrottle,
     // view・hand（センサ。位置・向き・速度は body と同じ X.. Qw.. Vx..）
-    Hmd, Tracked, Grab,
+    Hmd, Tracked,
 };
 
 struct SignalRef {

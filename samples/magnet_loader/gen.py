@@ -122,6 +122,27 @@ def formula(name, **fields):
     return "\n".join([f'    <formula name="{name}">', *lines, "    </formula>"])
 
 
+# キー → 計算式 hoist の変数。hold = 押している間 1、press = 押した 1 ステップだけ 1。
+KEYS = (
+    ("w", "hold", "move_up"), ("s", "hold", "move_down"), ("d", "hold", "move_right"), ("a", "hold", "move_left"),
+    ("e", "hold", "move_front"), ("q", "hold", "move_back"), ("right", "hold", "roll_right"),
+    ("left", "hold", "roll_left"), ("down", "hold", "pitch_front"), ("up", "hold", "pitch_back"),
+    ("m", "press", "toggle_power"), ("k", "press", "to_manual"), ("r", "press", None),
+)
+
+
+def key_event():
+    nodes, wires = [], []
+    for i, (key, when, var) in enumerate(KEYS):
+        x, y, a, b = 40 + 560 * (i // 7), 40 + 160 * (i % 7), 2 * i + 1, 2 * i + 2
+        nodes.append(f'      <node id="{a}" type="onKey" pos="{x} {y}" key="{key}" when="{when}"/>')
+        action = f'type="setVar" pos="{x+260} {y}" var="{var}" value="1" mode="while"' if var else \
+            f'type="appControl" pos="{x+260} {y}" do="reset"'
+        nodes.append(f'      <node id="{b}" {action}/>')
+        wires.append(f'      <wire from="{a}" to="{b}"/>')
+    return "\n".join(['    <event name="keys">', *nodes, *wires, "    </event>"])
+
+
 def generate(path):
     bodies, columns, prefabs, count = scraps()
     counts = "\n".join(
@@ -143,6 +164,7 @@ def generate(path):
 {formula("hoist", pivot=PIVOT, ram_mass=RAM_MASS, length=RAM_LENGTH,
          bottom=round(SLEEVE_BOTTOM-GUIDE_Y, 3), top=round(SLEEVE_TOP-GUIDE_Y, 3))}
 {formula("magnet", scraps=columns, field=field_table(path))}
+{key_event()}
 {prefabs}
     <mesh name="magnet_head" file="models/magnet_loader.glb" scale="1"/>
     <prefab name="electromagnet">
@@ -231,6 +253,9 @@ def generate(path):
     <chart title="鉄片間の合力の最大値 (N)" signals="magnet/scope:dipole_N" span="12"/>
     <chart title="吊り点の力 (kN)" signals="hoist/scope:lift_kN hoist/scope:side_kN" span="12"/>
   </control>
+  <events>
+    <event name="keys"/>
+  </events>
 </wizengine>
 '''
 

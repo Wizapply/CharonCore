@@ -376,8 +376,9 @@ int runBatch(int argc, char** argv, wizengine::AppConfig& cfg, const std::string
             for (const auto& posted : scene.takePostedCommands()) {
                 const auto& msg = posted.second;
                 const std::string cmd = msg.value("cmd", "");
-                if (cmd == "pause" && msg.contains("paused") && msg["paused"].is_boolean() &&
-                    msg["paused"].get<bool>()) {
+                // paused の無い pause は切り替え（イベントの appControl）= 走っているので止める。
+                if (cmd == "pause" && (!msg.contains("paused") ||
+                                       (msg["paused"].is_boolean() && msg["paused"].get<bool>()))) {
                     status = control->assertFailures() > 0 ? "assert" : "paused";
                     stop = true;
                 } else if (cmd == "mode") {

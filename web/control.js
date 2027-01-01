@@ -67,6 +67,7 @@
       for (const side of ['left', 'right']) {
         for (const k of q.hand || []) out.push('hand:' + side + '.' + k);
       }
+
     }
     // パラメータは読むのも書くのもできる。変数（var:）も同じで、今ある名前を候補に。
     for (const p of controlParams()) out.push('param:' + p.name);

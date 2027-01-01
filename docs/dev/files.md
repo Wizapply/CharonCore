@@ -10,7 +10,7 @@ src/
                  読み書き）, Trash（ごみ箱へ移す）, Xml（依存の無い XML DOM）, XmlWarnings,
                  Json（型を信じない取り出し）, SafeName / AssetFileRule（名前とパスの関所）,
                  SceneLimits, Clamp, Clock, Ascii, MathConstants（kPi）, Hex / HexColor /
-                 ColorText, Guid, Utf8, Vec3d, GltfClips（glTF のクリップの長さ・トラック。物理と描画が
+                 ColorText, Guid, Utf8, Vec3d, KeyName / PadState（キーとゲームパッドの名前・状態）, GltfClips（glTF のクリップの長さ・トラック。物理と描画が
                  共用）, NearestName（エンジン非依存の土台。どの層からも
                  使える小さな部品はここに 1 つだけ置く）
   physics/       PhysicsWorld（Chrono の窓口。実装は PhysicsWorld*.cpp と、担当ごとの部品 =
@@ -48,7 +48,7 @@ src/
                  SceneXrUi.cpp（手のレイで UI の板を押す）/ SceneUiPlane.cpp（板の置き方）/
                  SceneSwitch.cpp（イベントでのシーンの切り替え）/
                  SceneAnimation.cpp（イベントでのモーションの切り替えと終わり）/
-                 SceneTouch.cpp（触れたトリガーの判定）/
+                 SceneTouch.cpp（触れたトリガーの判定）/ SceneInput.cpp（キー・ゲームパッド・HMD のボタンの受け渡しと、そのトリガー・アプリの操作）/
                  SceneLibrary.cpp / SceneTerrain*.cpp / SceneUi*.cpp + 私的ヘッダ
                  SceneInternal.h）, SceneConfig,
                  EditorState, GameObject, CameraObject, BoxController,
@@ -72,7 +72,7 @@ src/
                  TerrainComponent（テレインの筆の受け口とカーソル）, ScatterComponent（テレインの
                  散布物の描画）, UiInputComponent / UiPointerInput（UI の選択・編集・ボタン）,
                  UiRenderComponent / UiSelectionFrame（Canvas と選択枠の描画）
-  app/           起動設定（config.json の読み込み = AppConfig）、OS のファイル選択ダイアログ（FileDialog）、物理のスレッドのループ（PhysicsLoop）と
+  app/           起動設定（config.json の読み込み = AppConfig）、OS のファイル選択ダイアログ（FileDialog）、窓モードのゲームパッド（PadInput）、物理のスレッドのループ（PhysicsLoop）と
                  エンジンの係の登録（EngineComponents。どちらも本体の main と XR ビューアが共用）
   autogen/       AI によるシーン自動構築（LLM の HTTP クライアント・指示文・
                  配置の後始末と、シミュレート中の操作 AI = SceneOperator。Chrono も
@@ -449,6 +449,6 @@ third_parties/   サブモジュール（Chrono, Eigen, Blaze, Thrust, LuaJIT, j
   ポーズ・スナップショット（`poseMutex_`）とオブジェクト一覧（`objectsMutex_`）。
   reset/pause は atomic で物理へ。物理スレッドは毎パス `scene.applyPendingEdits()`
   を呼んでから**モードで分岐**し、エディタなら積分せず `scene.stepEditor()` だけ
-  回す。カメラは方位角・仰角オービットで、矢印キーで回す。
+  回す。カメラは方位角・仰角オービット（マウスか、シーンのイベントで回す）。
 - `assets/materials/*.mat` — matc でビルド時に `unlit.filamat` へコンパイル。
 - `CMakeLists.txt` — Filament / Chrono / GStreamer のリンク。

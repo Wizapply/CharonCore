@@ -2120,7 +2120,19 @@ xml::Element nodeElement(const NodeDesc& n) {
     if (n.kind == NodeKind::SetVar) {
         if (!n.element.empty()) e.set("var", n.element);
         e.setNumber("value", n.value);
-        if (!n.prop.empty()) e.setBool("add", true);
+        if (!n.prop.empty()) e.set("mode", n.prop);
+    }
+    // キーとパッドのボタン（空 = どれでも = 書かない）。
+    if (nodeIsButton(n.kind)) {
+        if (n.kind == NodeKind::OnHand && !n.text.empty()) e.set("hand", n.text);
+        const bool axis = nodeAxis(n) >= 0;
+        if (!n.element.empty()) e.set(n.kind == NodeKind::OnKey ? "key" : axis ? "axis" : "button", n.element);
+        if (n.kind == NodeKind::OnPad && n.value != 0.0) e.setNumber("pad", n.value);
+        if (!axis) e.set("when", n.prop);
+    }
+    if (n.kind == NodeKind::AppControl) {
+        if (!n.prop.empty()) e.set("do", n.prop);
+        if (!n.element.empty()) e.set("table", n.element);
     }
     // glTF のアニメーション: クリップの名前（空 = 設計のモーションへ戻す / どれでも）と流し方。
     if (nodeIsAnim(n.kind) && !n.text.empty()) e.set("clip", n.text);
@@ -2135,7 +2147,12 @@ xml::Element nodeElement(const NodeDesc& n) {
         if (!n.text.empty()) e.set("keys", n.text);
     }
     // 入力の量でカメラを動かすアクション: 感度の倍率（0 = 1 倍なら書かない）。
-    if (nodeIsCameraInput(n.kind) && n.value != 0.0) e.setNumber("scale", n.value);
+    // キーやボタンから動かす量（0 = 動かさないなら書かない）。
+    if (nodeIsCameraInput(n.kind)) {
+        if (n.value != 0.0) e.setNumber("scale", n.value);
+        const double step[2] = {n.vec.x, n.vec.y};
+        if (step[0] != 0.0 || step[1] != 0.0) e.setNumbers("step", step, 2);
+    }
     if (n.kind == NodeKind::SetUiProp) {
         if (!n.prop.empty()) e.set("prop", n.prop);
         setUiPropValue(e, n);
@@ -2261,12 +2278,63 @@ NodeDesc nodeFromXml(const xml::Element& e, Warn& warn) {
             n.element.clear();
         }
         n.value = e.number("value", 0.0);
-        bool add = false;
+        n.prop = e.attr("mode");
+        if (!n.prop.empty() && toLowerAscii(n.prop) != "set" && normalizeVarMode(n.prop).empty()) {
+            warn("<node type=\"setVar\"> mode=\"" + n.prop + "\" is unknown (set / add / while) - reading as set");
+        }
+        bool add = false;  // 以前の書き方（add="true"）
         if (e.has("add") && !xml::parseBool(e.attr("add"), add)) {
             warn("<node type=\"setVar\"> add=\"" + e.attr("add") +
                  "\" is not true / false - reading as false");
         }
-        n.prop = add ? "add" : "";
+        if (add) n.prop = "add";
+    } else if (n.kind == NodeKind::AppControl) {
+        n.prop = e.attr("do");
+        if (normalizeAppControl(n.prop).empty()) {
+            std::string all;
+            for (const char* name : appControlNames()) all += std::string(all.empty() ? "" : " / ") + name;
+            warn("<node type=\"appControl\"> do=\"" + n.prop + "\" is unknown (" + all +
+                 ") - it does nothing");
+        }
+        n.element = e.attr("table");
+    } else if (nodeIsButton(n.kind)) {
+        const bool key = n.kind == NodeKind::OnKey;
+        const bool hand = n.kind == NodeKind::OnHand;
+        const std::string type = nodeKindName(n.kind);
+        const bool axis = !key && e.has("axis");
+        n.element = e.attr(key ? "key" : axis ? "axis" : "button");
+        if (axis) {
+            n.element = toLowerAscii(n.element);
+            if (nodeAxis(n) < 0) {
+                warn("<node type=\"" + type + "\"> axis=\"" + e.attr("axis") + "\" is unknown (" +
+                     (hand ? "stickx sticky triggervalue" : "lx ly rx ry ltvalue rtvalue") + ") - reading as any button");
+                n.element.clear();
+            }
+        } else if (!n.element.empty() &&
+            (key ? wizengine::normalizeKeyName(n.element).empty()
+             : hand ? wizengine::pad::indexOf(wizengine::pad::handButtons(), toLowerAscii(n.element)) < 0
+                    : wizengine::pad::indexOf(wizengine::pad::buttonNames(), toLowerAscii(n.element)) < 0)) {
+            warn("<node type=\"" + type + "\"> " + (key ? "key" : "button") + "=\"" + n.element +
+                 "\" is unknown - reading as any");
+        }
+        n.prop = e.attr("when", "press");
+        if (normalizePressWhen(n.prop) != toLowerAscii(n.prop)) {
+            warn("<node type=\"" + type + "\"> when=\"" + n.prop +
+                 "\" is unknown (press / release / hold) - reading as press");
+        }
+        if (hand) {
+            n.text = e.attr("hand");
+            if (!n.text.empty() && normalizeHandSide(n.text).empty()) {
+                warn("<node type=\"onHand\"> hand=\"" + n.text +
+                     "\" is unknown (left / right) - reading as either hand");
+            }
+        } else if (!key) {
+            n.value = e.number("pad", 0.0);
+            if (n.value != 0.0 && !(n.value >= 1.0 && n.value <= wizengine::pad::kPads)) {
+                warn("<node type=\"onPad\"> pad=\"" + e.attr("pad") + "\" is out of range (1 to " +
+                     std::to_string(wizengine::pad::kPads) + ", 0 = any)");
+            }
+        }
     } else if (nodeIsAnim(n.kind)) {
         n.text = e.attr("clip");
         if (n.text.size() > kMaxPartAnimBytes) {
@@ -2289,6 +2357,9 @@ NodeDesc nodeFromXml(const xml::Element& e, Warn& warn) {
         }
     } else if (nodeIsCameraInput(n.kind)) {
         n.value = e.number("scale", 0.0);
+        double step[2] = {0.0, 0.0};
+        e.numbers("step", step, 2);
+        n.vec = Vec3d{step[0], step[1], 0.0};
     } else if (nodeIsUi(n.kind)) {
         // 値の欄は全部読む（書くのは性質の型で決まる 1 つ = setUiPropValue）。
         n.element = e.attr("element");

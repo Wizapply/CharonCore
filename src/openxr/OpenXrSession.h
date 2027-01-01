@@ -24,6 +24,8 @@
 #include <string>
 #include <vector>
 
+#include "core/PadState.h"
+
 namespace filament::backend {
 class Platform;
 }
@@ -69,6 +71,8 @@ struct HandPose {
     double angVel[3] = {0, 0, 0};
     bool grab = false;      // 握りボタン（squeeze）= 掴む
     bool teleport = false;  // トリガー = テレポートの狙い（離したら跳ぶ）
+    // イベント（onHand）へ渡すボタンとスティック（名前は pad::handButtons / handAxes）。
+    pad::State input;
     // Steam Frame の描画専用の押し込み量（0..1）。上の操作判定はクリックのまま。
     float triggerValue = 0, squeezeValue = 0;
 };

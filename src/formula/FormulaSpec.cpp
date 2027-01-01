@@ -165,14 +165,14 @@ for i = 1, N                      # 範囲は定数（数・前に書いた名�
 end
 v = [a, b, c]                     # 列: 要素は v[1] v[2] v[3]
 out s = sum(v) + mean(p2)         # 集計: sum prod mean minof maxof len dot(a, b) norm
-when key:space > 0                # 有効ブロック: 条件が真の間だけ進む（偽の間は値を保つ）
+when var:running > 0                # 有効ブロック: 条件が真の間だけ進む（偽の間は値を保つ）
   x = integrate(u)
 end
-on increased(key:s)               # on c = when rising(c)（立ち上がりの評価だけ）
+on increased(var:shots)               # on c = when rising(c)（立ち上がりの評価だけ）
   n = delay(n) + 1
 end
 machine mode = idle               # 状態機械（最初の状態 idle）
-  idle -> run when key:space > 0
+  idle -> run when var:start > 0
   run -> stop after 5             # 今の状態に入ってから 5 秒
   stop -> idle when mode:time > 1 and u < 0.5
 end

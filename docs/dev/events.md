@@ -118,7 +118,10 @@ CameraRotate / CameraPan / CameraZoom**（入力の量でカメラを動かす�
 別の写し `inputGraph_`（graphVersion が変わったら取り直す）を持ち、**繋いだ先で動くのは
 カメラの入力アクションだけ**（他のアクションは物理の状態を触るので繋いでも何もしない）。
 どのクライアントもカメラのドラッグは Ctrl を押している間だけ送る（Ctrl 無しの左ドラッグは
-物を掴む = pickup）。矢印キー（`camera`）はどちらのモードでも組み込みのまま。
+物を掴む = pickup）。**キーやボタンでもカメラを動かせる**: この 3 つのアクションを OnKey / OnPad / OnHand など、マウス
+以外のトリガーから繋ぐと、`step="右 上"` の量だけ動く（CameraRotate = 度、CameraPan = px、CameraZoom = 刻みで正が寄る。
+NodeDesc は vec）。押した瞬間なら 1 回の量、`hold` と OnUpdate なら 1 秒あたりの量（実時間。時間の速さに
+よらない）。矢印キーの組み込みは無い。例は `assets/events/app_keys.xml`。
 
 - **型は EditorTypes.h**（`NodeKind` / `NodeDesc` / `WireDesc` /
   `EventAssetDesc`）。トリガーは衝突（OnCollision）・開始（OnSimStart）・
@@ -276,9 +279,66 @@ CameraRotate / CameraPan / CameraZoom**（入力の量でカメラを動かす�
     `distance` の 1.1 倍より遠くなってから（境目で繰り返さない）。
   - 開始・Reset の時点ですでに近くにいれば、最初のステップで `enter` が発火する。文脈の物は近づいた物。対象を書かずに
     シーン全体へ付けると、どの物でも発火する。
-- **変数に書く（アクション SetVar 📦）**: 制御器の変数 `var:<名前>` に書く。触れた・押した・ぶつかったを計算式へ伝える。
-  `<node type="setVar" var="petted" value="1" add="true"/>`（`var` = 名前（`var:` は付けない）、`add` = 今の値に足す。
-  既定は置き換え。NodeDesc では element / value / prop）。計算式は次のステップから読む。開始・Reset で 0 に戻る。
+- **キー・ゲームパッド・HMD のボタンのトリガー（OnKey ⌨「キーを押したら」/ OnPad 🎮「パッドを押したら」/
+  OnHand 🥽「HMD のボタンを押したら」。判定は `scene/SceneInput.cpp`）**:
+
+  ```xml
+  <node id="1" type="onKey" key="space" when="press"/>
+  <node id="2" type="onPad" button="a" when="press"/>          <!-- pad="2" = 2 台目だけ -->
+  <node id="3" type="onHand" hand="right" button="a" when="press"/>  <!-- hand を省く = どちらの手でも -->
+  <node id="4" type="onPad" axis="lx"/>                        <!-- スティックなどの量 -->
+  ```
+
+  - `when` = `press`（押した。既定）/ `release`（離した）/ `hold`（押している間、毎ステップ）。`key` / `button` を省くと
+    どれでも。NodeDesc では prop / element、`pad` は value（0 = どれでも）。知らない名前は warnings に出して「どれでも」。
+  - キーの名前は `core/KeyName.h`（space enter escape left a 1 minus plus …。JIS 配列の窓では + の位置が `semicolon`）、
+    ボタンの名前は `core/PadState.h`。HMD は `trigger grab a b x y stick menu bumper up down left right`（機種に無い物は
+    押されないだけ。機種ごとの表は `xr-camera.md` の「手」）で、OnPad の「どれでも」には入らない。NodeDesc では手が text。
+  - **スティックとトリガーの引き**は `button` の代わりに `axis`（`when` は書かない）。OnPad は `lx ly rx ry`（-1..1、右・上が +。
+    真ん中の遊び 0.15 は 0）と `ltvalue rtvalue`（0..1）、OnHand は `stickx sticky triggervalue`。0 でない間、毎ステップ発火し、
+    「計算式へ送る」は値 × 量、カメラの 3 つのアクションは `step` × 量で動く。どのパッド・どちらの手でもなら、いちばん大きく
+    倒した物。ボタンの `lt` `rt` `trigger` は、半分まで引いたら押したことになる。NodeDesc では element（`editor::nodeAxis`）。
+  - **計算式は入力を直接読まない**。計算式で使うなら、ここから「計算式へ送る」へ繋ぐ（下の SetVar）。
+  - **送り手**: キーはブラウザ（`web/controlkeys.js`）と窓（`src/main.cpp`）が `key {key, down:true}` で押し、`down:false` で離す
+    （`key {key}` だけなら短く押したのと同じ）。長押しの間は約 150 ms ごとに `down:true, refresh:true` で期限だけ延ばす
+    （リピートは数えない）。運転・XR の歩行と同じキーでも届く。パッドは、web モードはページ（`web/pad.js`。Gamepad API。
+    Chrome はボタンを 1 回押すまで見えない。シーンに onPad があるときだけ送る）、窓 / XR モードは本体（`app/PadInput`。Windows は
+    XInput = Xbox 互換だけ、Linux は evdev = Xbox / PlayStation / Switch Pro）が、`pad {pad: 1〜4, buttons: [名前], lx, ly, rx,
+    ry, lt, rt, connected}` を、変わったときと 300 ms ごとに送る。窓モードは手前の窓のカメラへ送り、窓が後ろにある間は手を
+    離した扱い。ボタンの名前は `a b x y lb rb lt rt back start ls rs up down left right guide`（PlayStation は a = ×、b = ○、
+    x = □、y = △。`guide` は Windows の窓モードでは読めない）。スタンドアロンの XR ビューアは未対応。運転（`drive:`）と XR の
+    歩行・掴み・テレポートは、これとは別に同じ入力で動く。
+  - **受け渡し**: `Scene::postKey` / `postPad`（HMD はパッドの後ろの 2 つの枠）→ `collectStepInput`（物理のステップの頭で
+    1 回だけ取り出す。モードの世代をまたいだ物は捨てる）→ `runInputVars`（計算式へ送るぶん。制御器の前）→ 制御器 → 物理 →
+    `runEventGraph`（ほかのアクション）。キーはカメラごとに持ち、どれかで押していれば押している。実時間 800 ms 途絶えたら
+    離したことにし、Reset・途絶の前から押しているボタンは、いちど離すまで押したことにしない（ボタンで Reset するシーンが
+    Reset を繰り返さない）。同じパッドを 2 つのページが読んでいても、押したのは 1 回。
+  - 押したのが物理の 1 ステップより短くても、押した・離したは両方発火する（`hold` もそのステップは発火する）。一時停止の間に押したぶんは、再開したステップで
+    発火する。文脈のカメラは入力が来たページ・窓。
+  - **ステップの無い間（一時停止・スローモーションの合間）も動くアクション**がある: 下の AppControl と、カメラの
+    CameraRotate / CameraPan / CameraZoom（`editor::nodeRunsIdle`。物理を触らない物だけ）。`Scene::runIdleInput` がその場で
+    動かし、次のステップでは繰り返さない。同じトリガーから繋いだほかのアクションは次のステップで動く。
+- **アプリの操作（アクション AppControl ⏯「アプリを操作」）**: 一時停止や Reset を、シーンが選んだキーやボタンに割り当てる。
+  **どのシーンにも効く決まったキーは無い**（以前の窓モードの P / R / M / O / - / + / 矢印は廃止）。
+
+  ```xml
+  <node id="1" type="onKey" key="p" when="press"/>
+  <node id="2" type="appControl" do="pause"/>
+  <wire from="1" to="2"/>
+  ```
+
+  - `do`（NodeDesc では prop）= `pause`（一時停止 / 再開）/ `reset`（最初から）/ `slower` `faster`（時間の速さを 1 段。
+    1 / 0.5 / 0.25 / 0.1 / 0.05 / 0.02 / 0.01）/ `mute`（音を消す / 戻す）/ `opentable`（表の CSV を選ぶダイアログ。`table` =
+    表の名前、省くとダイアログで選ぶ）/ `quit`（アプリを終える）。知らない名前は warnings に出して何もしない。
+  - `opentable` と `quit` は窓 / OpenXR モードだけ（ダイアログは Windows だけ）。`mute` は Reset しても続き、エディタへ戻ると解ける。
+  - `hold` と OnUpdate から繋いでも動かない（何度も切り替わるため）。UI のボタン（OnUiClick）は一時停止の間は効かないので、
+    **再開はキー・パッド・HMD のボタンに割り当てる**。
+  - 共通イベントの見本 `assets/events/app_keys.xml`（P / R / M / O / - / + / 矢印）を、要るシーンで付ける。**最初から付いている
+    シーンは無い**。地震の見本は、自分のイベント `keys` に Space / S / O を持つ。
+- **計算式へ送る（アクション SetVar 📦）**: 制御器の変数 `var:<名前>` に書く。計算式が入力（キー・パッド・HMD・UI のボタン）と
+  できごと（触れた・ぶつかった）を知る唯一の口。`<node type="setVar" var="petted" value="1" mode="add"/>`（`var` = 名前
+  （`var:` は付けない）、`mode` = `while`（動いている間だけその値、ほかは 0）/ `add`（足す）/ 省くと置き換え。以前の `add="true"` も
+  読む。NodeDesc では element / value / prop）。使い分け・届く時・スティックの量は `control.md` の「イベントとの行き来」。
   逆向き（計算式 → イベント）は、計算式の `message:<名前>` を OnMessage で受ける（`control.md` の「イベントとの行き来」）。
 - **シーンの切り替え（アクション LoadScene、🎬「シーンを切り替える」。Unity の
   SceneManager.LoadScene + Play モード。`scene/SceneSwitch.cpp`）**: 文書は `<node

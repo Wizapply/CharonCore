@@ -72,7 +72,7 @@ struct AppConfig {
     struct Audio {
         bool enabled = true;                  // false = 音を出さない（ミキサーも回さない）
         double volume = 1.0;                  // 全体の音量（0〜2）
-        bool muted = false;                   // ミュートで始める（窓の M キーで切り替え）
+        bool muted = false;                   // ミュートで始める（イベントの appControl で戻せる）
         // GStreamer の sink の記述。autoaudiosink = OS の既定のデバイス。デバイスを選ぶなら
         // 例: "wasapi2sink device=\"...\""（gst-device-monitor-1.0 Audio/Sink で一覧）。
         std::string sink = "autoaudiosink";

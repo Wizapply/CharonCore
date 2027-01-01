@@ -319,6 +319,13 @@
 //     gesture="enter|leave|stroke" distance="0.15"/>（distance は stroke の 1 回ぶん）。
 //     見ている人との距離: <node type="onNear" when="enter|leave" distance="1.5"/>。
 //     制御器の変数へ書く: <node type="setVar" var="名前" value="1" add="false"/>。
+//     キーボード / パッド: <node type="onKey" key="space" when="press|release|hold"/>、
+//     <node type="onPad" button="a" pad="1" when="press"/>（key / button / pad を省くとどれでも）。
+//     スティックなどの量は button の代わりに axis="lx"（onHand は axis="stickx"）。
+//     HMD のコントローラ: <node type="onHand" hand="right" button="a" when="press"/>。
+//     アプリの操作: <node type="appControl" do="pause|reset|slower|faster|mute|opentable|quit"
+//     table="名前"/>（table は opentable だけ）。キーでカメラを動かす: cameraRotate / cameraPan /
+//     cameraZoom の step="右 上"（度 / px / 刻み。押している間は 1 秒あたり）。
 //
 // ---- 拡張の手順（新しい値を足すとき）---------------------------------------
 // この文書は今後も節・属性が増えていく前提。足すときの決まりはこれだけ:

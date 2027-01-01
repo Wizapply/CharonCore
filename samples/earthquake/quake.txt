@@ -18,14 +18,13 @@
 # Space = スタート（待機中だけ効く。揺れている間の Space は無視）。S = 部屋と家具を全部置いた
 # 場所へ戻して（scene:reset = Reset）待機。待機中は画面を薄暗くして真ん中にロゴを出す
 # （下の ui:standby:dim.visible。Canvas "standby" は頭の前に付いてくる板 = HMD にも出る）。
-# キーの回数は開始・Reset で 0 に戻るので、delay の最初の値 0 と揃う（Reset の直後に押した
-# ことにならない）。状態は制御盤の「地震」スイッチ（param:start）そのもの。
+# 式は入力を直接読まない: シーンのイベント keys（キー）と buttons（窓の下のボタン）が受けて、変数
+# start / stop を、押した 1 ステップだけ 1 にする（キーを変える・HMD やパッドのボタンを足すときは、
+# 式ではなくイベントを直す）。状態は制御盤の「地震」スイッチ（param:start）そのもの。
 # 窓の下のボタン（Canvas "controls" = 映像への重ね描きなので HMD には出ない）の「スタート」は
-# Space と同じ、「波形CSVロード」はファイル選択ダイアログ（O キーと同じ）、「終了」はアプリの終了。
-go = max(increased(key:space), increased(ui:controls:start.clicks))  # 押した瞬間（前の評価より増えた）
-table:quake.open = increased(ui:controls:load.clicks)
-app:quit = increased(ui:controls:quit.clicks)
-halt = increased(key:s)
+# Space と同じ、「波形CSVロード」と「終了」はイベントが直接行う。
+go = var:start
+halt = var:stop
 # 波形を最後まで流したら（終わってから 3 秒 = 揺れの名残りと物が落ち着くのを見せてから）S と同じく
 # 最初の状態へ戻して待機。duration が 0（CSV が読めない）のときは戻さない（Reset を繰り返さない）。
 # t は下で進める再生の時計（ここで読むのは前のステップの値）。

@@ -291,6 +291,8 @@ void runPhysicsLoop(const PhysicsLoopContext& ctx) {
         // 今回のパスの間を補間する = 物理 30 Hz でも 60 fps で滑らか）。
         if (stepped > 0) guarded("end of pass", [&] { scene.endPhysicsPass(); });
         else if (paused) guarded("paused pass", [&] { scene.pausedPhysicsPass(); });
+        // ステップの無い周回（一時停止・スローモーションの合間）もキーとボタンを見る。
+        if (stepped == 0) guarded("idle input", [&] { scene.runIdleInput(); });
         const auto t1 = std::chrono::steady_clock::now();
 
         if (stepped > 0) {

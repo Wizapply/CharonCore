@@ -514,9 +514,10 @@
   document.addEventListener('keydown', (e) => driveKey(e, true));
   document.addEventListener('keyup', (e) => driveKey(e, false));
 
-  // 運転・XR の歩行と同じキーでも計算式に送る。使い方はシーンの制御器が決める。
+  // 運転・XR の歩行と同じキーでも送る。使い方はシーンのイベント（onKey）が決める。
   bindControlKeys(() => owner && sceneData && sceneData.mode === 'simulate' &&
     !focusInField() && !nodeEdOpen && !xmlEdOpen);
+  bindPads(() => owner && sceneData && sceneData.mode === 'simulate' && !nodeEdOpen && !xmlEdOpen);
   window.addEventListener('blur', () => {
     for (const k in driveKeys) {
       if (driveKeys[k]) { driveKeys[k] = false; driveDirty = true; }
@@ -4436,8 +4437,15 @@
     onTouch:        { icon: '✋', label: '触れたら', trigger: true, target: 'object' },
     // 見ている人（HMD の頭か、見ているカメラ）との距離。
     onNear:         { icon: '🚶', label: '近づいたら', trigger: true, target: 'object' },
-    // 制御器の変数（var:<名前>）。計算式がイベントを知るための口。
-    setVar:         { icon: '📦', label: '変数に書く', trigger: false, target: 'none' },
+    // キーボードとゲームパッド（Xbox など）。
+    onKey:          { icon: '⌨', label: 'キーを押したら', trigger: true, target: 'none' },
+    onPad:          { icon: '🎮', label: 'パッドを押したら', trigger: true, target: 'none' },
+    // HMD の左右のコントローラのボタン（OpenXR モードと XR ビューア）。
+    onHand:         { icon: '🥽', label: 'HMD のボタンを押したら', trigger: true, target: 'none' },
+    // 一時停止・Reset・速さ・音・表の CSV・終了。キーなどから繋ぐ（決まったキーは無い）。
+    appControl:     { icon: '⏯', label: 'アプリを操作', trigger: false, target: 'none' },
+    // 制御器の変数（var:<名前>）。計算式が入力とできごとを知る唯一の口。
+    setVar:         { icon: '📦', label: '計算式へ送る', trigger: false, target: 'none' },
     // メッセージ（シミュレートの AI・event.send・計算式の message:<名前> が名前で送る合図）。
     onMessage:      { icon: '📨', label: 'メッセージを受けたら', trigger: true, target: 'none' },
     // マウスの入力（シミュレート中。入力が届いたその場で評価 = 一時停止中も効く）と、
@@ -5010,13 +5018,13 @@
 
   // ノード追加メニューの並び（NODE_DEF から見出しとラベルを作る）。
   const NODE_MENU_TRIGGERS = ['onCollision', 'onStart', 'onUpdate', 'onTimer', 'onGrab', 'onTouch',
-                              'onNear', 'onJointBreak', 'onAnimEnd', 'onUiClick', 'onMessage', 'onMouseDrag',
-                              'onWheel'];
+                              'onNear', 'onKey', 'onPad', 'onHand', 'onJointBreak', 'onAnimEnd', 'onUiClick',
+                              'onMessage', 'onMouseDrag', 'onWheel'];
   const NODE_MENU_ACTIONS = ['setColor', 'impulse', 'setVelocity', 'setFixed', 'grabPull',
                              'setMotor', 'lightColor', 'lightIntensity', 'cameraLookAt',
                              'cameraBehind', 'cameraOrbit', 'cameraRotate', 'cameraPan',
                              'cameraZoom', 'setUiProp', 'playAnim', 'playAudio', 'stopAudio', 'setVar',
-                             'loadScene', 'runCommand', 'xrRecenter'];
+                             'appControl', 'loadScene', 'runCommand', 'xrRecenter'];
   function nodeMenuItems(x, y) {
     const item = (kind) => {
       const def = NODE_DEF[kind];
@@ -5028,6 +5036,26 @@
                                          NODE_MENU_ACTIONS.map(item));
   }
 
+  // 「⌨」: 次に押したキーをノードへ入れる（ほかの所を押したらやめる）。
+  function ndCaptureKey(btn, id) {
+    btn.textContent = '…';
+    const done = () => {
+      btn.textContent = '⌨';
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('pointerdown', done, true);
+    };
+    const onKey = (e) => {
+      if (['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Tab'].includes(e.key)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      done();
+      // 日本語入力が割り込むと key は Process になる。英字と数字は位置の名前（code）から取る。
+      const code = /^(?:Key|Digit)([A-Z0-9])$/.exec(e.code || '');
+      ndPatch(id, { element: e.code === 'Space' ? 'space' : e.key === 'Process' && code ? code[1] : e.key });
+    };
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('pointerdown', done, true);
+  }
   function openNodeEditor() { nodeEdOpen = true; renderNodeEditor(true); ndFitView(); }
 
   // ---- 計算式のノードの値（シミュレート中、ノードエディタで開いている式だけ）--------
@@ -5293,7 +5321,7 @@
         }
       }
     }
-    for (const a of eventAssets()) {  // イベントのアクション「変数に書く」
+    for (const a of eventAssets()) {  // イベントのアクション「計算式へ送る」
       for (const n of a.nodes || []) {
         if (n.kind === 'setVar' && n.element) set.add(n.element);
       }
@@ -5906,6 +5934,52 @@
                  '離れたとするのはこの 1.1 倍から" ' +
                  'onchange="ndPatch(' + n.id + ',{value:parseFloat(this.value)||1.5})">');
     }
+    if (n.kind === 'onKey' || n.kind === 'onPad' || n.kind === 'onHand') {
+      const opt = (cur, v, t) => '<option value="' + v + '"' + (String(cur) === String(v) ? ' selected' : '') +
+                                 '>' + t + '</option>';
+      // 倒した量・引いた量。0 でない間、毎ステップ動く（「動き」は選べない）。
+      const axisGroup = (list) => '<optgroup label="量">' + list.map(([a, t]) => opt(n.element, a, t)).join('') + '</optgroup>';
+      const axis = (n.kind === 'onPad' ? PAD_AXES : n.kind === 'onHand' ? HAND_AXES : []).some(([a]) => a === n.element);
+      if (n.kind === 'onKey') {
+        h += ndRow('キー', '<input class="txt" type="text" maxlength="32" value="' + ndEsc(n.element || '') +
+                   '" placeholder="(どのキーでも)" title="キーの名前（space enter escape left a 1 など）。⌨ を押してから' +
+                   'キーを押しても入る" onchange="ndPatch(' + n.id + ',{element:this.value})">' +
+                   '<button class="ndMini" title="押したキーを入れる" onclick="ndCaptureKey(this,' + n.id + ')">⌨</button>');
+      } else if (n.kind === 'onHand') {
+        h += ndRow('ボタン', '<select class="strSel" title="機種に無いボタンは押されない" onchange="ndPatch(' + n.id +
+                   ',{element:this.value})">' + opt(n.element || '', '', '(どれでも)') +
+                   HAND_BUTTONS.map(([b, t]) => opt(n.element, b, t)).join('') + axisGroup(HAND_AXES) + '</select>');
+        h += ndRow('手', '<select class="strSel" onchange="ndPatch(' + n.id + ',{text:this.value})">' +
+                   opt(n.text || '', '', '(どちらでも)') + opt(n.text, 'left', '左手') +
+                   opt(n.text, 'right', '右手') + '</select>');
+      } else {
+        h += ndRow('ボタン', '<select class="strSel" onchange="ndPatch(' + n.id + ',{element:this.value})">' +
+                   opt(n.element || '', '', '(どれでも)') +
+                   PAD_BUTTONS.map((b) => opt(n.element, b, PAD_LABELS[b])).join('') + axisGroup(PAD_AXES) + '</select>');
+        h += ndRow('パッド', '<select class="strSel" title="2 人で遊ぶときなど、1 台だけを見る" onchange="ndPatch(' +
+                   n.id + ',{value:+this.value})">' + opt(n.value, 0, '(どれでも)') +
+                   [1, 2, 3, 4].map((i) => opt(n.value, i, i + ' 台目')).join('') + '</select>');
+      }
+      if (!axis) h += ndRow('動き', '<select class="strSel" onchange="ndPatch(' + n.id + ',{prop:this.value})">' +
+                 opt(n.prop, 'press', '押した') + opt(n.prop, 'release', '離した') +
+                 opt(n.prop, 'hold', '押している間') + '</select>');
+    }
+    if (n.kind === 'appControl') {
+      const opt = (v, t) => '<option value="' + v + '"' + ((n.prop || '') === v ? ' selected' : '') + '>' + t + '</option>';
+      h += ndRow('操作', '<select class="strSel" title="一時停止の間もキー・パッド・HMD のボタンから動く" onchange="ndPatch(' +
+                 n.id + ',{prop:this.value})">' + (n.prop ? '' : opt('', '(選んでください)')) +
+                 opt('pause', '一時停止 / 再開') + opt('reset', '最初から（Reset）') + opt('slower', '時間を遅く') +
+                 opt('faster', '時間を速く') + opt('mute', '音を消す / 戻す') + opt('opentable', '表（CSV）を選ぶ') +
+                 opt('quit', 'アプリを終える') + '</select>');
+      if (n.prop === 'opentable') {
+        const tables = ((sceneData.formulas && sceneData.formulas.tables) || []).map((t) => t.name);
+        if (n.element && !tables.includes(n.element)) tables.push(n.element);
+        h += ndRow('表', '<select class="strSel" title="窓 / OpenXR モードの Windows だけ" onchange="ndPatch(' + n.id +
+                   ',{element:this.value})"><option value="">(開いてから選ぶ)</option>' +
+                   tables.map((t) => '<option' + (t === n.element ? ' selected' : '') + '>' + ndEsc(t) + '</option>').join('') +
+                   '</select>');
+      }
+    }
     if (n.kind === 'setVar') {
       const names = typeof fVarNames === 'function' ? fVarNames() : [];
       h += ndRow('名前', '<input class="txt" type="text" maxlength="64" value="' +
@@ -5914,10 +5988,12 @@
                  (names.length ? '。今ある変数: ' + ndEsc(names.join(', ')) : '') + '" ' +
                  'onchange="ndPatch(' + n.id + ',{element:this.value.trim().replace(/^var:/,&quot;&quot;)})">');
       h += ndRow('値', '<input class="num" type="number" step="any" value="' + n.value + '" ' +
-                 'onchange="ndPatch(' + n.id + ',{value:parseFloat(this.value)||0})">');
-      h += ndRow('足す', '<label class="ndChk" title="今の値に足す（回数を数える。計算式は increased(var:名前) で' +
-                 '瞬間を知る）。外す = 置き換える"><input type="checkbox"' + (n.prop === 'add' ? ' checked' : '') +
-                 ' onchange="ndPatch(' + n.id + ',{prop:this.checked?&quot;add&quot;:&quot;&quot;})">する</label>');
+                 'title="スティックなどの量から繋ぐと、この値 × 量" onchange="ndPatch(' + n.id + ',{value:parseFloat(this.value)||0})">');
+      const opt = (v, t) => '<option value="' + v + '"' + ((n.prop || '') === v ? ' selected' : '') + '>' + t + '</option>';
+      h += ndRow('送り方', '<select class="strSel" title="動いている間だけ = 押している間（スティックは倒している間）その値、' +
+                 'ほかは 0。「押した」から繋ぐと 1 ステップだけの合図。足す = 回数を数える（計算式は increased(var:名前) で' +
+                 '瞬間を知る）" onchange="ndPatch(' + n.id + ',{prop:this.value})">' +
+                 opt('', '置き換える') + opt('while', '動いている間だけ') + opt('add', '足す') + '</select>');
     }
     if (n.kind === 'onGrab' || n.kind === 'onTouch') {
       // 受ける入力の種類（全部 = どれでも）。既定の pickup はマウスと XR の手、
@@ -5953,6 +6029,16 @@
       h += ndRow('感度', '<input class="num" type="number" step="0.1" min="-100" max="100" ' +
                  'title="倍率（0 = 1 倍、負 = 向きが逆）" value="' + (n.value || 0) +
                  '" onchange="ndPatch(' + n.id + ',{value:parseFloat(this.value)||0})">');
+      // マウスではなくキーやボタンから繋いだときに動く量。
+      const v = n.vec || { x: 0, y: 0 };
+      const zoom = n.kind === 'cameraZoom';
+      const num = (axis, title) => '<input class="num" type="number" step="any" style="width:52px" title="' + title +
+        '" value="' + (v[axis] || 0) + '" onchange="ndPatch(' + n.id + ',{vec:{x:' + (axis === 'x' ? 'parseFloat(this.value)||0' : v.x || 0) +
+        ',y:' + (axis === 'y' ? 'parseFloat(this.value)||0' : v.y || 0) + ',z:0}})">';
+      const unit = (n.kind === 'cameraRotate' ? '度' : zoom ? '刻み' : 'px') +
+                   '。キー・パッド・HMD のボタンから繋いだとき、押した 1 回で動く量（「押している間」なら 1 秒あたり）';
+      h += ndRow(zoom ? 'キーで' : 'キーで 右 / 上', num('x', (zoom ? '寄る量（負 = 離れる）、' : '右へ（負 = 左）、') + unit) +
+                 (zoom ? '' : num('y', '上へ（負 = 下）、' + unit)));
     }
     if (n.kind === 'grabPull') {
       h += ndRow('強さ倍率', '<input class="num" type="number" step="0.1" ' +

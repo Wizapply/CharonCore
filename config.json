@@ -54,7 +54,7 @@
   "audio": {
     "enabled": true,             // false = 音を出さない
     "volume": 1.0,               // 全体の音量（0〜2）
-    "muted": false,              // ミュートで始める（窓の M キーで切り替え）
+    "muted": false,              // ミュートで始める（イベントの「アプリを操作」で戻せる）
     // GStreamer の sink の記述。autoaudiosink = OS の既定のデバイス（HMD の音は、Quest Link /
     // SteamVR などが OS の既定のデバイスを HMD に切り替えるので、そのまま HMD から出る）。
     // デバイスを選ぶ例: "wasapi2sink device=\"...\""（gst-device-monitor-1.0 Audio/Sink で一覧）

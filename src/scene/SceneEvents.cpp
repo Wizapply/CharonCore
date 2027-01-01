@@ -224,6 +224,10 @@ void Scene::rebuildGraphInstances() {
         for (const auto& n : graphRt_.assets[inst.asset].nodes) {
             if (n.kind == ed::NodeKind::OnCollision) graphRt_.wantContacts = true;
             if (n.kind == ed::NodeKind::OnGrab) graphRt_.wantGrabs = true;
+            // 発火していない間も 0 を書く（runInputVars）。
+            if (n.kind == ed::NodeKind::SetVar && n.prop == "while" && !n.element.empty()) {
+                graphRt_.whileVars.emplace(n.element, 0.0);
+            }
             if (n.kind == ed::NodeKind::OnTouch) {
                 // 見る物だけを調べる（ワールドに付けて番号も無ければ全部）。
                 const int want = n.target >= 0 ? n.target : inst.owner;
@@ -238,6 +242,17 @@ void Scene::rebuildGraphInstances() {
     prepareMotions();
 }
 
+void Scene::refreshGraph() {
+    // グラフが変わっていたら一覧を取り直す。タイマー等は（アセット名, 付け先,
+    // ノード id）で引くので、シミュレート中の編集でも残りの状態は保たれる。
+    const std::uint64_t v = editor_.graphVersion();
+    if (v == graphRt_.version) return;
+    graphRt_.version = v;
+    graphRt_.assets = editor_.eventAssets();
+    rebuildGraphInstances();
+    compileUiNodes();  // SetUiProp の性質と値を解いて持つ（SceneUiEvents.cpp）
+}
+
 void Scene::runEventGraph(double dt) {
     // 引っぱり線は毎ステップ消してから、grabPull が引いたぶんだけ点ける
     // （スクリプトが無ければ線も出ない = 何も起きていないことが見える）。
@@ -246,15 +261,7 @@ void Scene::runEventGraph(double dt) {
     collectMessages();  // 届いたメッセージ（同じく、受けるノードが無くても取り出す）
     beginMotionStep(simClock_ + dt);  // 最後まで流れたモーション（時刻はこのステップの終わり）
 
-    // グラフが変わっていたら一覧を取り直す。タイマー等は（アセット名, 付け先,
-    // ノード id）で引くので、シミュレート中の編集でも残りの状態は保たれる。
-    const std::uint64_t v = editor_.graphVersion();
-    if (v != graphRt_.version) {
-        graphRt_.version = v;
-        graphRt_.assets = editor_.eventAssets();
-        rebuildGraphInstances();
-        compileUiNodes();  // SetUiProp の性質と値を解いて持つ（SceneUiEvents.cpp）
-    }
+    refreshGraph();
     if (graphRt_.instances.empty()) {
         graphRt_.startFired = true;  // 後から足した OnSimStart を発火させない
         graphRt_.brokenJoints.clear();
@@ -449,6 +456,8 @@ void Scene::runEventGraph(double dt) {
                     if (!graphRt_.startFired) fires.push_back(base);
                     break;
                 case ed::NodeKind::OnUpdate:
+                    base.continuous = true;
+                    base.amount = stepInput_.wallDt;
                     fires.push_back(base);  // 毎ステップ（文脈は付け先だけ）
                     break;
                 case ed::NodeKind::OnTimer: {
@@ -574,6 +583,11 @@ void Scene::runEventGraph(double dt) {
                     }
                     break;
                 }
+                case ed::NodeKind::OnKey:
+                case ed::NodeKind::OnPad:
+                case ed::NodeKind::OnHand:
+                    collectInputTriggers(n, base, stepInput_, fires);  // SceneInput.cpp
+                    break;
                 case ed::NodeKind::OnAnimEnd:
                     for (const auto& end : graphRt_.motionEnds) {
                         if (!motionEndMatches(n, inst.owner, end.first, end.second)) continue;
@@ -595,6 +609,8 @@ void Scene::runEventGraph(double dt) {
                 if (w.from != n.id) continue;
                 for (const auto& an : asset.nodes) {
                     if (an.id != w.to) continue;
+                    // 入力から計算式へ送るぶんは、このステップの頭で済ませた（runInputVars）。
+                    if (an.kind == ed::NodeKind::SetVar && ed::nodeIsButton(n.kind)) break;
                     editor_.noteNodeFired(asset.name, an.id);
                     for (const auto& ctx : fires) runGraphAction(an, ctx, dt);
                     break;
@@ -891,9 +907,7 @@ void Scene::runGraphAction(const ed::NodeDesc& n, const GraphContext& ctx,
             }
             return;
         case ed::NodeKind::SetVar:
-            if (!n.element.empty()) {
-                for (auto& c : components_) c->onEventVar(*this, n.element, n.value, n.prop == "add");
-            }
+            sendVar(n, ctx);
             return;
         case ed::NodeKind::LoadScene: {
             // 頼むだけ。読み込みはこのステップのイベントを全部終えてから（stepPhysics の
@@ -907,6 +921,14 @@ void Scene::runGraphAction(const ed::NodeDesc& n, const GraphContext& ctx,
             requestSceneSwitch(n.element, fade);
             return;
         }
+        case ed::NodeKind::AppControl:
+            runAppControl(n, ctx);
+            return;
+        case ed::NodeKind::CameraRotate:
+        case ed::NodeKind::CameraPan:
+        case ed::NodeKind::CameraZoom:
+            runCameraStep(n, ctx);
+            return;
         case ed::NodeKind::XrRecenter:
             requestHmdRecenter();  // 合わせるのは OpenXR のループ（次に描くフレーム）
             return;
@@ -947,6 +969,7 @@ void Scene::resetGraphRuntime() {
     touchWanted_.store(false);
     clearTouches();
     graphRt_.state.clear();
+    graphRt_.whileVars.clear();
     graphRt_.startFired = false;
     graphRt_.contacts.clear();
     graphRt_.contactsPrimed = false;

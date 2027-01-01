@@ -199,10 +199,9 @@ overlay の UI には後処理は掛かりません（後処理を切った 2 �
   （数 1 つか真偽の性質 = `visible` `alpha` `enabled` `fontSize` `outline` `wrap`。真偽は 0.5 より
   大きいと true）。setUiProp と同じ実行時の上書きで、値が変わったときだけ書きます
   （例: `ui:standby:dim.visible = 1 - on`）。
-- 制御器はボタンを押した回数も読めます: センサ `ui:<Canvas の名前>:<ボタンの名前>.clicks`（開始・Reset
-  から数える。押した瞬間は `increased(ui:controls:start.clicks)`）。アクチュエータ `table:<名前>.open`
-  （CSV を選ぶダイアログ）と `app:quit`（アプリの終了）につなげば、Window / OpenXR モードの窓に
-  操作のボタンを置けます。
+- ボタンを制御器（計算式）へ伝えるには、`onUiClick` を `setVar`（📦「計算式へ送る」）へ繋ぎ、計算式で
+  `var:<名前>` を読みます（`mode="while"` なら、押した 1 ステップだけ 1）。一時停止・Reset・CSV を選ぶダイアログ・
+  アプリの終了は、`appControl`（⏯「アプリを操作」）へ直接繋げます（ダイアログと終了は Window / OpenXR モードだけ）。
 - 一時停止の間に押したクリックは捨てます（再開した後に押したぶんだけ効きます）。
 
 ### OpenXR の HMD での UI（`CharonCore xr`）

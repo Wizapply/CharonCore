@@ -71,12 +71,13 @@ const char* sourceName(ctl::Source s) {
         case ctl::Source::Audio: return "audio";
         case ctl::Source::Table: return "table";
         case ctl::Source::Shm: return "shm";
-        case ctl::Source::Key: return "key";
+
         case ctl::Source::Drive: return "drive";
         case ctl::Source::Scene: return "scene";
         case ctl::Source::Ui: return "ui";
         case ctl::Source::View: return "view";
         case ctl::Source::Hand: return "hand";
+
     }
     return "?";
 }
@@ -211,8 +212,6 @@ void ControlComponent::onEditorStep(Scene& scene, double dt) {
     vars_.clear();
     ++varsEpoch_;  // 結び付きが覚えている置き場（Binding::slot）を無効にする
     asserts_.clear();
-    keys_.clear();
-    uiClicks_.clear();
     rays_.clear();
     views_.clear();
     time_ = 0.0;
@@ -238,9 +237,6 @@ void ControlComponent::onPhysicsStep(Scene& scene, double dt) {
         vars_.clear();
         ++varsEpoch_;  // 結び付きが覚えている置き場（Binding::slot）を無効にする
         asserts_.clear();
-        keys_.clear();
-        uiClicks_.clear();
-        scene.takeUiClicks();  // 前の走行で押したぶんは数えない
         rays_.clear();
         views_.clear();
         time_ = 0.0;
@@ -258,16 +254,15 @@ void ControlComponent::onPhysicsStep(Scene& scene, double dt) {
         jumpDone_.assign(jumps_.size(), 0);
     }
     applyJumps(scene);
-    // 押されたキー（key:<名前> の回数）。制御器が無くても取り出す（溜めない）。
-    for (const auto& k : scene.takeKeyPresses(heldKeys_)) keys_[k] += 1.0;
-    // 押された UI のボタン（前のステップでイベントが取り出したもの）。
-    for (const auto& c : scene.takeUiClicks()) uiClicks_[c] += 1.0;
+    // この走行の最初のステップで、上の初期化より前に届いたイベントの値。
+    for (const auto& v : pendingVars_) onEventVar(scene, v.name, v.value, v.add);
+    pendingVars_.clear();
     // 表（CSV）。一覧かファイルが変わったら、制御器の結び付き（表と列の番号）を引き直す。
     const std::uint64_t tbv = scene.editor().tableVersion();
     if (tbv != tableVersion_) {
         tableVersion_ = tbv;
         if (syncTables(scene)) rebindTables(scene);
-        // 走行の始めに読んだぶんは「替わった」に数えない（key: の回数と同じく 0 から）。
+        // 走行の始めに読んだぶんは「替わった」に数えない（0 から）。
         if (fresh) {
             for (auto& t : tables_) t.changes = 0;
         }
@@ -745,7 +740,6 @@ void ControlComponent::bind(Scene& scene, Runtime& rt, Binding& b, bool sensor) 
         case ctl::Source::Var:
             b.ok = true;  // 宣言は要らない（最初に書くまでは 0）
             return;
-        case ctl::Source::Key:
         case ctl::Source::Scene:
         case ctl::Source::Drive:
             b.ok = true;  // 名前は parse で確かめ済み
@@ -820,6 +814,7 @@ void ControlComponent::bind(Scene& scene, Runtime& rt, Binding& b, bool sensor) 
             b.ok = true;  // 宣言は要らない（var: と同じ。量の名前は parse で確かめ済み）
             return;
         case ctl::Source::Hand:
+
             b.ok = true;
             return;
         case ctl::Source::View: {
@@ -1241,11 +1236,6 @@ double ControlComponent::readSensor(Scene& scene, const Binding& b) {
         }
         case ctl::Source::Shm:
             return shm_ && b.shm >= 0 ? shm_->read(b.shm) : 0.0;
-        case ctl::Source::Key: {
-            if (r.sub == "down") return heldKeys_.count(r.target) ? 1.0 : 0.0;
-            const auto it = keys_.find(r.target);
-            return it == keys_.end() ? 0.0 : it->second;
-        }
         case ctl::Source::Drive: {
             if (!vehicles_) return 0.0;
             const VehicleComponent::DriveInput in = vehicles_->driveInput();
@@ -1255,10 +1245,7 @@ double ControlComponent::readSensor(Scene& scene, const Binding& b) {
             return in.handbrake;
         }
         case ctl::Source::Scene: return 0.0;  // アクチュエータだけ
-        case ctl::Source::Ui: {
-            const auto it = uiClicks_.find({b.uiCanvas, b.uiElement});
-            return it == uiClicks_.end() ? 0.0 : it->second;
-        }
+        case ctl::Source::Ui: return 0.0;     // アクチュエータだけ
         case ctl::Source::Table: {
             if (std::size_t(b.table) >= tables_.size()) return 0.0;
             const TableRuntime& t = tables_[std::size_t(b.table)];
@@ -1280,7 +1267,10 @@ double ControlComponent::readSensor(Scene& scene, const Binding& b) {
         case ctl::Source::Ray:
             return readRay(scene, r.target, r.sub);
         case ctl::Source::View: return readView(scene, b.view, r.quantity);
-        case ctl::Source::Hand: return readHand(scene, r.target == "right" ? 1 : 0, r.quantity);
+        case ctl::Source::Hand:
+
+            return readHand(scene, r.target == "right" ? 1 : 0, r.quantity);
+
         case ctl::Source::Contact: {
             // touching: 直前の物理ステップの接触の組に、両側の組の 1 つずつが入っているか
             if (!contactPairsFetched_) {
@@ -1385,13 +1375,18 @@ double ControlComponent::readHand(Scene& scene, int hand, ctl::Quantity q) {
         case ctl::Quantity::Vx: return h.vel[0];
         case ctl::Quantity::Vy: return h.vel[1];
         case ctl::Quantity::Vz: return h.vel[2];
-        case ctl::Quantity::Grab: return h.grab ? 1.0 : 0.0;
+
         default: return 0.0;
     }
 }
 
-// イベントのアクション setVar。物理の後に走るので、制御器は次のステップで読む。
-void ControlComponent::onEventVar(Scene&, const std::string& name, double value, bool add) {
+// イベントのアクション setVar。入力のイベントは制御器の前（同じステップで読む）、ほかは物理の後
+// （次のステップで読む）に来る。
+void ControlComponent::onEventVar(Scene& scene, const std::string& name, double value, bool add) {
+    if (scene.runGeneration() != generation_) {  // 走行の最初のステップ: 初期化の後で書く
+        pendingVars_.push_back({name, value, add});
+        return;
+    }
     double& v = vars_[name];  // 要素を足しても、覚えてある置き場（Binding::slot）は動かない
     v = add ? v + value : value;
 }
@@ -1659,8 +1654,7 @@ void ControlComponent::applyOutputs(Scene& scene, Runtime& rt, double dt) {
                 b.lastApplied = v;
                 break;
             }
-            case ctl::Source::Key: break;  // センサだけ
-            case ctl::Source::Drive: break;
+            case ctl::Source::Drive: break;  // センサだけ
             case ctl::Source::Ui: {
                 // 値が変わったときだけ書く（setUiProp と同じ上書き。Reset・停止で消える）。
                 if (b.uiCanvas < 0 || b.uiProp < 0 || !std::isfinite(v)) break;
@@ -2077,18 +2071,7 @@ std::string ControlComponent::probeJson(const std::string& formula) {
     return wizengine::jsonDumpLenient(j);
 }
 
-bool ControlComponent::readsHeldKey(const std::string& name) const {
-    const std::string signal = "key:" + name + ".down";
-    std::lock_guard<std::mutex> lk(mutex_);
-    const auto list = status_.find("controllers");
-    if (list == status_.end()) return false;
-    for (const auto& c : *list) {
-        if (!c["enabled"].get<bool>() || !c["ok"].get<bool>()) continue;
-        const auto& inputs = c["inputs"];
-        if (std::find(inputs.begin(), inputs.end(), signal) != inputs.end()) return true;
-    }
-    return false;
-}
+
 
 nlohmann::json ControlComponent::statusJson() const {
     std::lock_guard<std::mutex> lk(mutex_);

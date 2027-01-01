@@ -113,7 +113,7 @@ public:
     void xrResetRuntime();
     // 実行状態（歩いた後の足元・向き・頭）。Inspector の「今の位置を設計にする」用。
     wizengine::xr::RigState xrState() const;
-    // INPUT: 頭を回す（マウスで見回す・矢印キー）。
+    // INPUT: 頭を回す（マウスで見回す・イベントの CameraRotate）。
     void xrLook(double dYawRad, double dPitchRad);
     // INPUT: 移動の入力（押している間の値）。expiresAt（steady_clock の秒）を過ぎたら
     // 0 に戻す（ブラウザのタブが閉じても歩き続けない）。負 = 次の入力まで保つ。

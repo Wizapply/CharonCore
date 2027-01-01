@@ -54,6 +54,9 @@ server reads it from at runtime (everything the program loads lives under
 - `panel.js` — the control panel (controllers, parameters, meters, charts).
   Draws into a window opened from `index.html`, or into `panel.html` itself
 - `audio.js` — the audio source / listener sections and the mute button
+- `controlkeys.js`, `pad.js` — keyboard and gamepad state for the
+  `onKey` / `onPad` event nodes (`pad.js` also holds
+  the HMD button names for `onHand`)
 - `xr.js` — XR camera pages: walking keys / gamepad, the camera add menu and
   the XR fields of the camera Inspector
 - `rocky.js` — the `⚙ Rocky` button (opens Charon Rocky, a separate program;

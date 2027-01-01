@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 共通イベント（イベントライブラリ）: シミュレーションを操作するキー。**どのシーンにも最初からは
+     付いていない**（エンジンに決まったキーは無い）= 要るシーンで付ける（アセットパネルで「このシーンで
+     使う」→ World タブでシーン全体に付ける）。シーンの XML では <asset> の
+     <event name="app_keys" file="events/app_keys.xml"/> で参照し、ルートの <events> に
+     <event name="app_keys"/> で付ける。
+       P 一時停止 / 再開、R 最初から、M 音を消す / 戻す、O 表（CSV）を選ぶ、- / + 時間の速さ、
+       矢印（押している間）カメラを回す。
+     一部だけ要るときやキーを変えたいときは、写しを作って直す。 -->
+<event name="app_keys">
+  <node id="1" type="onKey" pos="40 40" key="p" when="press"/>
+  <node id="2" type="appControl" pos="320 40" do="pause"/>
+  <node id="3" type="onKey" pos="40 170" key="r" when="press"/>
+  <node id="4" type="appControl" pos="320 170" do="reset"/>
+  <node id="5" type="onKey" pos="40 300" key="m" when="press"/>
+  <node id="6" type="appControl" pos="320 300" do="mute"/>
+  <node id="7" type="onKey" pos="40 430" key="o" when="press"/>
+  <node id="8" type="appControl" pos="320 430" do="opentable"/>
+  <node id="9" type="onKey" pos="40 560" key="minus" when="press"/>
+  <node id="10" type="appControl" pos="320 560" do="slower"/>
+  <node id="11" type="onKey" pos="40 690" key="plus" when="press"/>
+  <node id="12" type="appControl" pos="320 690" do="faster"/>
+  <node id="13" type="onKey" pos="620 40" key="left" when="hold"/>
+  <node id="14" type="cameraRotate" pos="900 40" target="-1" step="-60 0"/>
+  <node id="15" type="onKey" pos="620 230" key="right" when="hold"/>
+  <node id="16" type="cameraRotate" pos="900 230" target="-1" step="60 0"/>
+  <node id="17" type="onKey" pos="620 420" key="up" when="hold"/>
+  <node id="18" type="cameraRotate" pos="900 420" target="-1" step="0 40"/>
+  <node id="19" type="onKey" pos="620 610" key="down" when="hold"/>
+  <node id="20" type="cameraRotate" pos="900 610" target="-1" step="0 -40"/>
+  <wire from="1" to="2"/>
+  <wire from="3" to="4"/>
+  <wire from="5" to="6"/>
+  <wire from="7" to="8"/>
+  <wire from="9" to="10"/>
+  <wire from="11" to="12"/>
+  <wire from="13" to="14"/>
+  <wire from="15" to="16"/>
+  <wire from="17" to="18"/>
+  <wire from="19" to="20"/>
+</event>

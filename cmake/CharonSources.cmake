@@ -10,7 +10,8 @@ set(WIZ_APP_SOURCES
     ${CHARON_ROOT}/src/app/EventCommands.cpp
     ${CHARON_ROOT}/src/app/RockyLink.cpp
     ${CHARON_ROOT}/src/app/BatchRun.cpp
-    ${CHARON_ROOT}/src/app/FileDialog.cpp)
+    ${CHARON_ROOT}/src/app/FileDialog.cpp
+    ${CHARON_ROOT}/src/app/PadInput.cpp)
 # 物理のループと、エンジンの係（SceneComponent）の登録。配信も config.json も知らないので、
 # 本体の main と Android の入口（xrviewer/）が同じものを使う。
 set(WIZ_ENGINE_LOOP_SOURCES
@@ -123,6 +124,7 @@ set(WIZ_SCENE_SOURCES
     ${CHARON_ROOT}/src/scene/SceneEdit.cpp
     ${CHARON_ROOT}/src/scene/SceneSolid.cpp
     ${CHARON_ROOT}/src/scene/SceneEvents.cpp
+    ${CHARON_ROOT}/src/scene/SceneInput.cpp
     ${CHARON_ROOT}/src/scene/SceneAnimation.cpp
     ${CHARON_ROOT}/src/scene/SceneTouch.cpp
     ${CHARON_ROOT}/src/scene/SceneFluid.cpp

@@ -204,15 +204,16 @@ Window / OpenXR モード: ミキサーは 1 つ（耳 = 操作した窓のカ�
     どのモードでもその物 / そのカメラが耳。
   * **映像との同期**: 窓は耳の窓の `Renderer::readbackLatency`（描いてから窓へ押し込むまで）を
     `setVideoLatency` へ、HMD が走っている間は 0（描いた絵がすぐ目に出る）。
-  * **設定**: config.json の `audio`（`enabled`・`volume` 0〜2・`muted`・`sink`）。窓の **M キー =
-    ミュートの切り替え**（ブラウザの 🔊 に当たる）。
+  * **設定**: config.json の `audio`（`enabled`・`volume` 0〜2・`muted`・`sink`）。走らせたまま消す / 戻すのは
+    イベントの **AppControl の `mute`**（`events.md`。`Scene::setAudioMuted` が耳の音量を 0 にするので、窓・HMD・ブラウザの
+    どれでも効く）。`muted` はその最初の値。
   * **確認**（Windows 実機・Window モード・`audio.xml`）: sink をファイル（`audioconvert ! wavenc !
     filesink`）にして 13 秒録り、2D の BGM・3D のエンジン音の左右の振れ（腕の 1 周 = 3 秒
     周期）・着地音・4 秒ごとのベルが入っていること。既定のデバイス（autoaudiosink）へ出して
     WASAPI のループバックで録り、同じ模様が鳴っていて 21 秒間に無音の 10 ms が 0 個
     （途切れなし）、スピーカーから実際に聞こえること。窓へキーを送って（PostMessage の
     WM_KEYDOWN）、音源を右に見るカメラと左に見るカメラの 2 窓で: 操作した窓のカメラへ耳が
-    替わって左右が入れ替わる（キーでもクリックでも）・M キーで無音になりもう一度で戻る・
+    替わって左右が入れ替わる（キーでもクリックでも）・ミュートで無音になりもう一度で戻る・
     ミュート中に替えた耳は戻したときに効いている・`<audiolistener body>` を書いたシーンは
     どの窓を操作してもその物の耳のまま・耳を替えた瞬間も 1 kHz が 1000.0 Hz のまま・
     `<audiolistener camera="back">`（カメラ 1 の name）はどの窓を操作してもカメラ 1 の耳の

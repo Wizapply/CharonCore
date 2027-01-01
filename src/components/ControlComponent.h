@@ -107,8 +107,7 @@ public:
     // ---- HTTP スレッド --------------------------------------------------------
     // 制御器ごとの状態（コンパイルの成否・警告・入出力の名前・評価回数）。
     nlohmann::json statusJson() const;
-    // Window の矢印キーをカメラより制御器に優先するため、公開済みの入力一覧から調べる。
-    bool readsHeldKey(const std::string& name) const;
+
     // since より後の記録（seq はサーバー全体の通し番号）。run が変わったら
     // ブラウザは描き直す（シミュレートのやり直し）。
     std::string samplesJson(std::uint64_t since, std::size_t maxRows = 4000) const;
@@ -298,11 +297,13 @@ private:
     std::map<std::string, std::chrono::steady_clock::time_point> probeWanted_;
     std::map<std::string, std::string> probeValues_;
     bool assertFailed_ = false;  // このステップで検証が偽になった（状態をすぐ公開する）
-    // キーを押した回数（key:<名前>）。開始・Reset で空 = 0 から数え直す。
-    std::map<std::string, double> keys_;
-    std::set<std::string> heldKeys_;  // key:<名前>.down（このステップで押しているキー）
-    // UI のボタンを押した回数（ui:<Canvas>:<ボタン>.clicks。Canvas の番号と要素の名前で引く）。
-    std::map<std::pair<int, std::string>, double> uiClicks_;
+    // 走行の最初のステップの初期化より前に届いた setVar。
+    struct PendingVar {
+        std::string name;
+        double value = 0.0;
+        bool add = false;
+    };
+    std::vector<PendingVar> pendingVars_;
     // 線分（ray:<名前>）: 書いた始点・向き・長さと、このステップに当てた結果の写し
     // （線分を書き換えるか次のステップで捨てる）。開始・Reset で空 = 既定に戻る。
     struct RayState {

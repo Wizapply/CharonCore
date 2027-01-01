@@ -103,12 +103,14 @@ void Scene::updateXrHands(std::size_t camera, const wxr::HandInput hands[2],
             p = HandPose{true,
                          {in.gripPos.x, in.gripPos.y, in.gripPos.z},
                          {in.gripRot.w, in.gripRot.x, in.gripRot.y, in.gripRot.z},
-                         {in.vel.x, in.vel.y, in.vel.z},
-                         in.grab};
+                         {in.vel.x, in.vel.y, in.vel.z}};
         }
         std::lock_guard<std::mutex> hl(handMutex_);
         handSnapshot_ = snap;
     }
+
+    // ボタンとスティックは、ゲームパッドと同じ口で制御器とイベントへ（SceneInput.cpp）。
+    for (int h = 0; h < 2; ++h) postPad(wizengine::pad::kPads + h, camera, hands[h].input);
 
     std::vector<wizengine::BatchShape> shapes[kBatchCount];
     XrGrabTarget targets[2];

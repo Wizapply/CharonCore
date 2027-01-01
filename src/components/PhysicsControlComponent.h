@@ -99,6 +99,20 @@ public:
                     LOGI("physics", "time scale -> %.3fx", v);
                 }
             }
+            // {step: -1 / 1} = いまの速さから 1 段遅く / 速く（1 倍まで。イベントの appControl）。
+            const auto st = msg.find("step");
+            if (st != msg.end() && st->is_number()) {
+                static const double kScales[] = {1, 0.5, 0.25, 0.1, 0.05, 0.02, 0.01};
+                const double cur = tuning_.timeScale.load();
+                int idx = 0;  // 今の速さにいちばん近い段
+                for (int i = 1; i < 7; ++i) {
+                    if (std::fabs(kScales[i] - cur) < std::fabs(kScales[idx] - cur)) idx = i;
+                }
+                idx = std::clamp(idx + (st->get<double>() < 0.0 ? 1 : -1), 0, 6);
+                tuning_.timeScale.store(kScales[idx]);
+                tuning_.turbo.store(false);
+                LOGI("physics", "time scale -> %.3fx", kScales[idx]);
+            }
         } else if (cmd == "solver") {
             const int iters = msg.value("iterations", 0);
             if (iters > 0 && iters <= 2000) {

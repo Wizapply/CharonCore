@@ -1,4 +1,4 @@
-// 計算式のキー入力。映像ページと単独の制御盤で押し離しを同じように扱う。
+// シーンのキー入力（イベントの onKey）。映像ページと単独の制御盤で押し離しを同じように扱う。
 function bindControlKeys(enabled, view = window) {
   const doc = view.document;
   const held = new Map();
@@ -29,8 +29,9 @@ function bindControlKeys(enabled, view = window) {
     if (e.ctrlKey || e.altKey || e.metaKey || !enabled()) return;
     const key = e.code === 'Space' || e.key === ' ' ? 'space' : e.key;
     if (!key || ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Tab'].includes(key)) return;
-    if (key === 'space' || (key.startsWith('Arrow') && sceneData.control?.controllers?.some(c =>
-      c.enabled && c.ok && c.inputs.includes('key:' + key.slice(5).toLowerCase() + '.down')))) e.preventDefault();
+    const arrow = key.startsWith('Arrow') && key.slice(5).toLowerCase();
+    if (key === 'space' || (arrow && sceneData.events?.assets?.some(a =>
+      a.nodes?.some(n => n.kind === 'onKey' && n.element === arrow)))) e.preventDefault();
     const code = e.code || key;
     if (e.repeat || held.has(code)) return;
     held.set(code, key);

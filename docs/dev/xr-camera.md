@@ -53,7 +53,8 @@ OpenXR の HMD（`server.mode="xr"`、下の「OpenXR モード」の項）が�
   ヨー（`xrEditPose` / `xrMove` / `xrRotate`。ピッチは設計に持たない = 回転 X は無効）。
   マウスのドラッグ（`mouse {type: drag}`）とタッチの空振りの 1 本指は、XR カメラでは
   **どのモードでも組み込みの見回し**（ボタンによらない。シミュレート中もイベント
-  アセットへ流さない）、ホイールは使わない。矢印キー（`camera`）も見回し。
+  アセットへ流さない）、ホイールは使わない。イベントの CameraRotate をキーやボタンから繋ぐと見回しになる
+  （CameraPan / CameraZoom は XR カメラでは何もしない）。
 - **ブラウザ**（`web/xr.js`、app.js の後に読む）: XR カメラのページ（物に載っていない）
   では W / S / A / D = 歩く、Q / E = 回る、Space / C = 上下（fly）、Shift = 走るを
   50 ms ごと（変わったとき + 押している間 250 ms ごと、ttl 1 s）に `xr.move` で送り、
@@ -189,6 +190,22 @@ OpenXR の HMD（`server.mode="xr"`、下の「OpenXR モード」の項）が�
   * **計算式とイベントから頭と手を読む**: センサ `view:viewer`（頭。外すと 0.5 秒で XR カメラの目に変わる）・
     `hand:left` / `hand:right`（`control.md`）と、トリガー OnNear（`events.md`）。確認は HMD の無い Windows 実機で、台本
     どおりの頭と手を `setHmdHead` / `updateXrHands` へ流して行った。**HMD の実機では未確認**。
+  * **ボタンとスティックをイベントへ渡す**: トリガー OnHand（`events.md`。計算式へはそこから setVar で送る）。
+    `OpenXrSession` が `input_*` のアクションを左右の subaction で読み、`HandPose::input` → `xr::HandInput::input`
+    （`pad::State`）→ `updateXrHands` → `Scene::postPad`。名前は `pad::handButtons` / `handAxes`。機種ごとにあるボタン
+    （`trigger` と `grab` はどれにもある）:
+
+    | 機種（interaction profile） | 左手 | 右手 |
+    |---|---|---|
+    | Touch / PICO | `x y stick menu` | `a b stick` |
+    | Index | `a b stick` | `a b stick` |
+    | WMR | `stick menu` | `stick menu` |
+    | Vive | `stick`（トラックパッド）`menu` | 同じ |
+    | Steam Frame | `up down left right stick menu bumper` | `a b x y stick menu bumper` |
+
+    ランタイムが断った道は後ろから落として提案し直すので、移動・掴み・テレポート・手の姿勢の割り当ては残る。確認は HMD の無い
+    Windows 実機で、台本どおりの値を `updateXrHands` へ流して行った。**HMD の実機では未確認**（割り当てが通ること・
+    ボタンの位置・メニューボタンをランタイムが取らないこと）。
   * **掴み = 既定のイベントアセット pickup（OnGrab → grabPull）の XR 版**: マウスの掴みと同じ
     配線で、**エンジンには「手で掴んだら動く」を焼き込んでいない**（pickup を外せば手で
     掴んでも動かない）。RENDER（`updateXrHands`）が、握りボタンを押した瞬間に**手の近く**

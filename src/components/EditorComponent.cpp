@@ -101,7 +101,7 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
         return true;
     }
 
-    // ---- キーを押した（制御器のセンサ key:<名前> が数える）---------------------
+    // ---- キーを押した（イベントの OnKey）---------------------
     // key {key} は従来どおり単発。down 付きは押下・解放、refresh は押下の有効期限だけを延ばす。
     // エディタでは黙って捨てる（ブラウザはモードを見ずに送ってくることがある）。
     if (cmd == "key") {
@@ -118,6 +118,25 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
             if (msg["refresh"].get<bool>()) action = Scene::KeyAction::Refresh;
         }
         scene.postKey(wizengine::normalizeKeyName(raw), camIndex, action);
+        return true;
+    }
+
+    // ---- ゲームパッドのいまの状態（イベントの OnPad）---------------
+    // pad {pad: 1〜4, buttons: [名前], lx, ly, rx, ry, lt, rt}。connected: false = 外した。
+    if (cmd == "pad") {
+        namespace pad = wizengine::pad;
+        pad::State s;
+        s.connected = !(msg.contains("connected") && msg["connected"] == false);
+        if (msg.contains("buttons") && msg["buttons"].is_array()) {
+            for (const auto& b : msg["buttons"]) {
+                const int i = b.is_string() ? pad::indexOf(pad::buttonNames(), b.get<std::string>()) : -1;
+                if (i >= 0) s.buttons |= 1u << i;
+            }
+        }
+        for (std::size_t i = 0; i < pad::kAxes; ++i) {
+            s.axis[i] = ed::jsonNumber(msg, pad::axisNames()[i], 0.0);
+        }
+        scene.postPad(ed::jsonInt(msg, "pad", 1) - 1, camIndex, s);
         return true;
     }
 
@@ -693,6 +712,14 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
         }
         if (kind == ed::NodeKind::OnNear && !msg.contains("value")) args["value"] = ed::kNearMeters;
         if (kind == ed::NodeKind::SetVar && !msg.contains("value")) args["value"] = 1.0;
+        if (kind == ed::NodeKind::AppControl && !msg.contains("prop")) args["prop"] = "pause";
+        if (ed::nodeIsCameraInput(kind) && !msg.contains("vec")) {
+            args["vec"] = {{"x", kind == ed::NodeKind::CameraRotate ? ed::kCameraStepDegrees
+                                 : kind == ed::NodeKind::CameraPan  ? ed::kCameraStepPx
+                                                                    : ed::kCameraStepNotches},
+                           {"y", 0.0},
+                           {"z", 0.0}};
+        }
         if (kind == ed::NodeKind::CameraOrbit && !msg.contains("vec")) {
             args["vec"] = {{"x", ed::kOrbitDistance},
                            {"y", ed::kOrbitElevation},

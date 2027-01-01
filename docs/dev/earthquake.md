@@ -44,19 +44,21 @@
   待ち（`param:start` の既定 0）、Space = 待機中だけ揺らし始める、S = `scene:reset` で部屋と家具を
   全部置いた場所へ戻して待機（同じ S で `xr:recenter` も立て、HMD の視点をその場で椅子へ合わせる =
   体験者を座らせてから S。上の「XR カメラ」の章の位置合わせ）。**波形を最後まで流したら、終わってから
-  3 秒で S と同じく待機へ戻る**（`fin`。視点の位置合わせはしない = S だけ）。**波形の CSV は O キーか
+  3 秒で S と同じく待機へ戻る**（`fin`。視点の位置合わせはしない = S だけ）。**波形の CSV は O キー（イベント `keys`）か
   制御盤で替えられる**（待機中に替えたら次の Space から新しい波形、揺れている間なら `swap` =
   `increased(table:quake.changes)` で待機へ戻る）。**窓の下に 3 つのボタン**「波形CSVロード」「スタート」
   「終了」（Canvas `controls` = overlay なので HMD には出ず、窓とブラウザだけ。何をするかは
-  `quake.txt` の `ui:controls:<名前>.clicks`。揺れている間は 3 つとも `visible` で消し、待機で戻す）。確認（Windows
+  イベント `buttons`。揺れている間は 3 つとも `visible` で消し、待機で戻す）。確認（Windows
   実機・Window モードの窓へマウスを送って）: スタートで揺れてボタンが消える（その間は押しても効かない）・S の後にまた
   押せる・ロードでダイアログ・終了で正常に終わる。OpenXR のミラーの窓では未確認（同じ経路）。**待機中は画面を薄暗くして真ん中にロゴ**: Canvas `standby`（camera
   の板 = 頭の前 0.25 m・2.4 × 2 m で視野を覆う = HMD の目にも出る）の幕 `dim`（黒・不透明度 0.88。
   窓の外のような HDR の明るい所は薄い幕では暗くならないので濃い）と子の `logo`
   （`assets/textures/wizapply_logo.png` = Wizapply のロゴの .ai を Windows.Data.Pdf で描いた PNG）を、
   式が `ui:standby:dim.visible = 1 - on` で揺れている間だけ隠す。待機中は `scene:freeze = 1 - on` で
-  動く物を全部その場で止める（止めないと棚の箱や瓶が接触の解き残しで細かく震え続けた）。式は `quake.txt` の先頭（センサ
-  `key:space` / `key:s`。上の「制御器」の章）。確認（Windows 実機・Window モード）: 待機の絵・Space で
+  動く物を全部その場で止める（止めないと棚の箱や瓶が接触の解き残しで細かく震え続けた）。**キーの割り当ては
+  イベント `keys`**（onKey → setVar で変数 `start` / `stop` を 1 ステップだけ 1 にする。O は onKey → appControl）、状態の式は
+  `quake.txt` の先頭（`go = var:start` など。`events.md`）。S を appControl の `reset` へ直結しないのは、Reset では `param:start` が
+  残り、揺れ始めてしまうため。確認（Windows 実機・Window モード）: 待機の絵・Space で
   幕が消えて揺れる・S で `quake.playing` 0・再生時刻 0・幕とロゴが戻る、押しっぱなしで 2 回
   Reset しない、待機中の動く物の速さが全部 0（止めないと最大 0.14 m/s）・Space で全部が動き出す。ブラウザ・HMD は未確認。
 - **CSV の値は共有メモリへも出る**（`quake.txt` の末尾、config.json の `sharedMemory.enabled` のとき）:

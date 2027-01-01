@@ -336,6 +336,7 @@ int runLoop(const Options& options, openxr::Session& session) {
                     }
                     hi.grab = hp[h].grab;
                     hi.teleport = hp[h].teleport;
+                    hi.input = hp[h].input;
                     hi.modelShown = controllerModels.shown(h);
                 }
                 const xr::Vec3 head = toWorld(views[0].pos) * 0.5 + toWorld(views[1].pos) * 0.5;

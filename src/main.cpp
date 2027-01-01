@@ -69,6 +69,7 @@
 #include "app/EngineComponents.h"
 #include "app/EventCommands.h"
 #include "app/FileDialog.h"
+#include "app/PadInput.h"
 #include "app/PhysicsLoop.h"
 #include "app/RockyLink.h"
 #include "app/XrControllerModels.h"
@@ -162,7 +163,7 @@ std::string tableUploadHandler(Scene& scene, bool allowed, const std::string& ta
     return wizengine::jsonDumpLenient(reply);
 }
 
-// 窓の O キーと制御器の table:<名前>.open（UI の「波形CSVロード」など）: ファイル選択ダイアログで
+// 制御器の table:<名前>.open（UI の「波形CSVロード」など）とイベントの appControl: ファイル選択ダイアログで
 // CSV を選び、シーンの表（<control><table>）を替える。only = 表の名前（空 = ダイアログで選ばせる）。
 // 確かめと写しはダイアログのスレッドで（描画も物理も止めない）。だめな理由はダイアログが
 // 出して、もう一度選ばせる。
@@ -708,9 +709,15 @@ int run(int argc, char** argv) {
     // 出すモニターは window.monitors）。窓のキー / マウスはその窓のカメラのコマンドになる。
     // **操作はブラウザ（app.js の映像の上の操作）に合わせる**（下の navigation の受け手）。
     struct WindowInput {  // 窓のスレッド（navigation）と描画ループが共有する
-        bool w = false, s = false, a = false, d = false, space = false;
-        bool q = false, e = false, c = false;  // XR カメラの回転（Q / E）と下降（C）
-        bool ctrlKey = false, altKey = false, shiftKey = false;  // 押し離しで覚えた修飾キー
+        using Key = std::atomic<bool>;  // 移動のキーは INPUT スレッドも読む（パッドと重ねる）
+        Key w{false}, s{false}, a{false}, d{false}, space{false};
+        Key q{false}, e{false}, c{false};  // XR カメラの回転（Q / E）と下降（C）
+        Key shiftKey{false};
+        bool ctrlKey = false, altKey = false;  // 押し離しで覚えた修飾キー
+        std::atomic<bool> focused{false};      // 手前の窓か（描画ループが約 150 ms ごとに見る）
+        // 運転・XR の移動（キーとパッドを重ねた値）。窓のスレッドと INPUT スレッドが送る。
+        std::mutex moveMutex;
+        wizengine::pad::State pad;             // 移動に使うパッド（遊びを切った値）
         bool grabbing = false;                 // 左ドラッグで物を掴んでいる
         // キーの押し離しは窓のスレッド、押下の有効期限の更新は描画ループ。
         std::mutex keyMutex;
@@ -727,14 +734,54 @@ int run(int argc, char** argv) {
         // 切り替えて HMD のカメラが変わったら描画ループが書き換える）。
         std::atomic<std::size_t> camera{0};
     };
+    // 窓のキーとパッドの移動の入力を送る（変わったときだけ）。割り当ては web/app.js・web/xr.js と同じ。
+    auto sendWindowMove = [&scene](WindowInput& win) {
+        namespace pad = wizengine::pad;
+        const std::size_t cam = win.camera.load();
+        // 歩く XR カメラか（物に載っている XR カメラは運転のまま = 車に載って運転する使い方）。
+        const CameraObject& c = scene.camera(cam);
+        const bool walking = c.isXr() && c.xrDesign().body < 0;
+        std::lock_guard<std::mutex> lk(win.moveMutex);
+        const pad::State& p = win.pad;
+        const auto on = [&p](pad::Button b) { return (p.buttons & (1u << b)) ? 1.0 : 0.0; };
+        const auto key = [](const WindowInput::Key& k) { return k.load() ? 1.0 : 0.0; };
+        // 大きく倒した方。小数 2 桁に丸める（スティックの細かい揺れで送り続けない）。
+        const auto big = [](double a, double b) {
+            return std::round((std::abs(b) > std::abs(a) ? b : a) * 100.0) / 100.0;
+        };
+        const auto changed = [](double* sent, const double* v, int n) {
+            if (std::equal(v, v + n, sent)) return false;
+            std::copy(v, v + n, sent);
+            return true;
+        };
+        if (walking) {
+            const double v[5] = {big(key(win.d) - key(win.a), p.axis[pad::Lx]),
+                                 big(key(win.w) - key(win.s), p.axis[pad::Ly]),
+                                 big(key(win.space) - key(win.c), on(pad::A) - on(pad::B)),
+                                 big(key(win.e) - key(win.q), p.axis[pad::Rx]),
+                                 std::max(key(win.shiftKey), on(pad::Ls))};
+            // 窓は離すまで押したままなので ttl は付けない（次の入力まで保つ）。
+            if (!changed(win.xrSent, v, 5)) return;
+            scene.postCommand(cam, {{"cmd", "xr.move"}, {"x", v[0]}, {"z", v[1]}, {"y", v[2]},
+                                    {"turn", v[3]}, {"run", v[4] > 0.5}});
+            return;
+        }
+        const double steer =
+            std::clamp(on(pad::Left) - on(pad::Right) - p.axis[pad::Lx], -1.0, 1.0);
+        const double v[4] = {big(key(win.w), p.axis[pad::Rt]), big(key(win.s), p.axis[pad::Lt]),
+                             big(key(win.a) - key(win.d), steer), std::max(key(win.space), on(pad::A))};
+        if (!changed(win.sent, v, 4)) return;
+        scene.postCommand(cam, {{"cmd", "drive"}, {"throttle", v[0]}, {"brake", v[1]},
+                                {"steer", v[2]}, {"handbrake", v[3]}});
+    };
     struct CameraWindow {
         std::size_t cam = 0;   // カメラの番号
         std::size_t view = 0;  // そのカメラを描くビュー
         std::unique_ptr<VideoStreamer> streamer;  // 閉じた窓は null
         std::shared_ptr<WindowInput> input;
     };
-    // 窓の O キーのファイル選択ダイアログ（自分のスレッドで開く）。窓より先に宣言 = 後に
-    // 壊れる（窓のスレッドが open を呼ぶ）。壊すと開いているダイアログを閉じて待つ。
+    // 表の CSV のファイル選択ダイアログ（自分のスレッドで開く）。窓より先に宣言 = 後に
+    // 壊れる。壊すと開いているダイアログを閉じて待つ。
     FileDialog tableDialog;
     std::vector<CameraWindow> windows;
     // 窓のタイトル（「Charon Core - シーン名」、窓が 2 つ以上なら「 - Camera N」を足す = 窓を
@@ -1155,7 +1202,7 @@ int run(int argc, char** argv) {
             ao.sink = cfg.audio.sink;
             ao.volume = cfg.audio.volume;
             audioPlayer = std::make_unique<wizengine::streaming::AudioPlayer>(ao);
-            audioPlayer->setMuted(cfg.audio.muted);
+            scene.setAudioMuted(cfg.audio.muted);  // イベントの appControl（mute）で戻せる
             audioClips = std::make_unique<wizengine::audio::AudioClipCache>(wizengine::kAssetRoot);
             audioClips->setFallbackDecoder(wizengine::streaming::decodeAudioFileGst);
             audioOut = std::make_unique<wizengine::audio::AudioOutput>(1, *audioClips);
@@ -1252,11 +1299,9 @@ int run(int argc, char** argv) {
         //   Ctrl + ホイール … 寄る / 引く（窓にはスクロールするページが無いので、
         //   Ctrl 無しのホイールも寄る / 引く）
         //   W / S / A / D・Space … 運転、Alt+F … 全画面（ブラウザと同じ）
-        // 窓にはボタンが無いので、ブラウザのボタンに当たるものをキーにも置く:
-        //   F11 / Alt+Enter … 全画面、P … 一時停止 / 再開、R … 最初から、
-        //   - / + … 時間の速さ（1 / 0.5 / 0.25 / 0.1 / 0.05 / 0.02 / 0.01）、
-        //   ← → ↑ ↓ … カメラを回す、O（Ctrl+O でも）… 表（CSV。地震波形など）を読み込む
-        //   ファイル選択ダイアログ
+        //   F11 / Alt+Enter … 全画面
+        // 一時停止・Reset などのキーは窓には無い（シーンのイベントが onKey → appControl で決める。
+        // 共通イベント assets/events/app_keys.xml がその見本）。
         // XR カメラ（一人称）の窓は運転の代わりに W / S / A / D = 歩く、Q / E = 回る、
         //   Space / C = 上下（fly）、Shift = 走る、Ctrl 無しの右ドラッグ = 見回す。
         // キー名はシンク（d3d11 / d3d12 / ximage …）で違うので、別名もまとめて受ける。
@@ -1264,8 +1309,7 @@ int run(int argc, char** argv) {
         const double videoW = double(kWidth), videoH = double(kHeight);
         for (auto& cw : windows) {
         const auto win = cw.input;
-        wizengine::streaming::AudioPlayer* const player = audioPlayer.get();
-        cw.streamer->setNavigationHandler([&scene, &tuning, &audioEar, &tableDialog, controlComp, player, win,
+        cw.streamer->setNavigationHandler([&scene, &audioEar, &sendWindowMove, win,
                                            videoW, videoH](const NavEvent& e) {
             // この窓のカメラ（XR モードのミラーはシーンの切り替えで変わることがある）。
             const std::size_t cam = win->camera.load();
@@ -1287,38 +1331,11 @@ int run(int argc, char** argv) {
                 return nlohmann::json{{"x", x / videoW * 2.0 - 1.0},
                                       {"y", 1.0 - y / videoH * 2.0}};
             };
-            auto sendDrive = [&] {
-                const double v[4] = {win->w ? 1.0 : 0.0, win->s ? 1.0 : 0.0,
-                                     (win->a ? 1.0 : 0.0) - (win->d ? 1.0 : 0.0),
-                                     win->space ? 1.0 : 0.0};
-                if (v[0] == win->sent[0] && v[1] == win->sent[1] && v[2] == win->sent[2] &&
-                    v[3] == win->sent[3]) {
-                    return;
-                }
-                for (int i = 0; i < 4; ++i) win->sent[i] = v[i];
-                post({{"cmd", "drive"}, {"throttle", v[0]}, {"brake", v[1]},
-                      {"steer", v[2]}, {"handbrake", v[3]}});
-            };
             // この窓のカメラが歩く XR カメラか（物に載っている XR カメラは運転のまま =
             // 車に載って運転する使い方）。
             auto xrWalking = [&scene, cam] {
                 const CameraObject& c = scene.camera(cam);
                 return c.isXr() && c.xrDesign().body < 0;
-            };
-            // XR カメラの移動（ブラウザと同じ xr.move。窓は離すまで押したままなので ttl は
-            // 付けない = 次の入力まで保つ）。変わったときだけ送る。
-            auto sendXr = [&] {
-                const double v[5] = {(win->d ? 1.0 : 0.0) - (win->a ? 1.0 : 0.0),
-                                     (win->w ? 1.0 : 0.0) - (win->s ? 1.0 : 0.0),
-                                     (win->space ? 1.0 : 0.0) - (win->c ? 1.0 : 0.0),
-                                     (win->e ? 1.0 : 0.0) - (win->q ? 1.0 : 0.0),
-                                     win->shiftKey ? 1.0 : 0.0};
-                bool same = true;
-                for (int i = 0; i < 5; ++i) same = same && v[i] == win->xrSent[i];
-                if (same) return;
-                for (int i = 0; i < 5; ++i) win->xrSent[i] = v[i];
-                post({{"cmd", "xr.move"}, {"x", v[0]}, {"z", v[1]}, {"y", v[2]},
-                      {"turn", v[3]}, {"run", v[4] > 0.5}});
             };
             // ブラウザの endPointer: 掴んでいれば離し、カメラのドラッグも終える。
             auto endPointer = [&] {
@@ -1354,7 +1371,7 @@ int run(int argc, char** argv) {
                 if (is({"shift", "shift_l", "shift_r", "lshift", "rshift", "left shift",
                         "right shift"})) {
                     win->shiftKey = down;
-                    if (xrWalking()) sendXr();  // XR カメラは Shift = 走る
+                    sendWindowMove(*win);  // XR カメラは Shift = 走る
                     return;
                 }
                 // OS のリピートは押した回数に足さない。解放は修飾キーに関係なく知らせる。
@@ -1368,33 +1385,16 @@ int run(int argc, char** argv) {
                         } else if (!ctrl && !alt) {
                             if (win->heldKeys.insert(kname).second)
                                 post({{"cmd", "key"}, {"key", kname}, {"down", true}});
-                            else if (is({"m", "r"})) return;
+
                         }
                     }
                 }
-                if (down && !alt && is({"o"})) {
-                    // ダイアログへフォーカスが移ると、押しているキーを離した知らせは窓に
-                    // 届かない。押しっぱなしに見えないように、ここで全部離したことにする。
-                    {
-                        std::lock_guard<std::mutex> lk(win->keyMutex);
-                        for (const auto& k : win->heldKeys)
-                            post({{"cmd", "key"}, {"key", k}, {"down", false}});
-                        win->heldKeys.clear();
-                    }
-                    win->ctrlKey = win->shiftKey = false;
-                    win->w = win->s = win->a = win->d = win->space = false;
-                    win->q = win->e = win->c = false;
-                    if (xrWalking()) sendXr();
-                    else sendDrive();
-                    endPointer();
-                    openTableDialog(scene, tableDialog);
-                    return;
-                }
+
                 // 離した移動キーは修飾キーに関係なく下ろす（ブラウザの driveKey / xr.js と
                 // 同じ）。Ctrl（カメラのドラッグ）や Alt を押している間に W を離すと、下の
                 // 関所で捨てられて「押したまま」が残り、車が走り続けた。
                 if (!down) {
-                    bool* key = nullptr;
+                    WindowInput::Key* key = nullptr;
                     if (is({"w"})) key = &win->w;
                     else if (is({"s"})) key = &win->s;
                     else if (is({"a"})) key = &win->a;
@@ -1405,8 +1405,7 @@ int run(int argc, char** argv) {
                     else if (is({"space", " ", "spacebar"})) key = &win->space;
                     if (key) {
                         *key = false;
-                        if (xrWalking()) sendXr();
-                        else sendDrive();
+                        sendWindowMove(*win);
                         return;
                     }
                 }
@@ -1418,7 +1417,7 @@ int run(int argc, char** argv) {
                 if (ctrl) return;  // Ctrl 付きは運転にしない（ブラウザと同じ）
                 if (xrWalking()) {
                     // XR カメラ: W / S / A / D = 歩く、Q / E = 回る、Space / C = 上下（fly）。
-                    bool* key = nullptr;
+                    WindowInput::Key* key = nullptr;
                     if (is({"w"})) key = &win->w;
                     else if (is({"s"})) key = &win->s;
                     else if (is({"a"})) key = &win->a;
@@ -1429,53 +1428,19 @@ int run(int argc, char** argv) {
                     else if (is({"space", " ", "spacebar"})) key = &win->space;
                     if (key) {
                         *key = down;
-                        sendXr();
+                        sendWindowMove(*win);
                         return;
                     }
                 }
-                if (is({"w"})) { win->w = down; sendDrive(); return; }
-                if (is({"s"})) { win->s = down; sendDrive(); return; }
-                if (is({"a"})) { win->a = down; sendDrive(); return; }
-                if (is({"d"})) { win->d = down; sendDrive(); return; }
-                if (is({"space", " ", "spacebar"})) { win->space = down; sendDrive(); return; }
-                if (!down) return;
-                // 傾斜などに長押しを割り当てた軸では、同時にカメラを回さない。
-                if (is({"left", "arrowleft", "right", "arrowright", "up", "arrowup", "down", "arrowdown"}) &&
-                    controlComp->readsHeldKey(wizengine::normalizeKeyName(e.key))) return;
-                if (is({"f11"})) {
-                    // シンクのプロパティは描画スレッドで触る（ここは窓のスレッド）。
-                    win->fullscreenToggle.store(true);
-                } else if (is({"left", "arrowleft"})) {
-                    post({{"cmd", "camera"}, {"yaw", -1.0}, {"pitch", 0.0}});
-                } else if (is({"right", "arrowright"})) {
-                    post({{"cmd", "camera"}, {"yaw", 1.0}, {"pitch", 0.0}});
-                } else if (is({"up", "arrowup"})) {
-                    post({{"cmd", "camera"}, {"yaw", 0.0}, {"pitch", 1.0}});
-                } else if (is({"down", "arrowdown"})) {
-                    post({{"cmd", "camera"}, {"yaw", 0.0}, {"pitch", -1.0}});
-                } else if (is({"p", "pause"})) {
-                    post({{"cmd", "pause"}});
-                } else if (is({"r"})) {
-                    post({{"cmd", "reset"}});
-                } else if (is({"m"})) {
-                    // M = 音のミュート（ブラウザの映像ヘッダーの 🔊 に当たる）。
-                    if (player) {
-                        LOGI("audio", "local audio output: %s",
-                             player->toggleMuted() ? "muted" : "unmuted");
-                    }
-                } else if (is({"-", "minus", "subtract", "num -", "kp_subtract"}) ||
-                           is({"+", "=", "plus", "equal", "add", "num +", "kp_add", ";", "^"})) {
-                    static const double kScales[] = {1, 0.5, 0.25, 0.1, 0.05, 0.02, 0.01};
-                    const bool slower =
-                        is({"-", "minus", "subtract", "num -", "kp_subtract"});
-                    const double cur = tuning.timeScale.load();
-                    int idx = 0;  // 今の速さにいちばん近い段
-                    for (int i = 1; i < 7; ++i) {
-                        if (std::fabs(kScales[i] - cur) < std::fabs(kScales[idx] - cur)) idx = i;
-                    }
-                    idx = slower ? (idx < 6 ? idx + 1 : 6) : (idx > 0 ? idx - 1 : 0);
-                    post({{"cmd", "timescale"}, {"scale", kScales[idx]}});
-                }
+                if (is({"w"})) { win->w = down; sendWindowMove(*win); return; }
+                if (is({"s"})) { win->s = down; sendWindowMove(*win); return; }
+                if (is({"a"})) { win->a = down; sendWindowMove(*win); return; }
+                if (is({"d"})) { win->d = down; sendWindowMove(*win); return; }
+                if (is({"space", " ", "spacebar"})) { win->space = down; sendWindowMove(*win); return; }
+                // F11 = 全画面（窓そのものの操作）。ほかの決まったキーは無い: 一時停止・Reset・音・
+                // 速さ・カメラ・CSV の読み込みは、シーンのイベント（onKey → appControl など）が決める。
+                // シンクのプロパティは描画スレッドで触る（ここは窓のスレッド）。
+                if (down && is({"f11"})) win->fullscreenToggle.store(true);
                 return;
             }
             if (e.type == T::MousePress) {
@@ -1566,9 +1531,8 @@ int run(int argc, char** argv) {
              listener->port());
         LOGI("app", "window input (same as the browser): drag = grab, Ctrl+drag = orbit, "
                     "Ctrl+right drag = pan, wheel = zoom, W/S/A/D drive, Space handbrake, "
-                    "Alt+F / F11 / Alt+Enter fullscreen; window only: arrows camera, "
-                    "P pause, R reset, -/+ speed, O load a CSV into the scene's table; XR camera: W/S/A/D walk, Q/E turn, "
-                    "Space/C up/down (fly), Shift run, right drag look");
+                    "Alt+F / F11 / Alt+Enter fullscreen; XR camera: W/S/A/D walk, Q/E turn, "
+                    "Space/C up/down (fly), Shift run, right drag look; other keys are up to the scene (onKey)");
     }
     for (std::size_t i = 0; i < endpoints.size(); ++i) {
         // standby = エディタの「カメラを追加」用の予備スロット。ページは
@@ -1624,7 +1588,54 @@ int run(int argc, char** argv) {
                      wizengine::jsonString(msg, "cmd", "").c_str(), camIndex);
             }
         };
+        // ゲームパッド（窓モード / XR モード。web モードはブラウザが読んで送ってくる）。手前の窓の
+        // カメラへ渡す。XR モードは窓が後ろでもかぶっている人が遊んでいるので、いつも渡す。
+        std::unique_ptr<PadInput> padInput;
+        if (!windows.empty()) padInput = std::make_unique<PadInput>();
+        struct PadSent {
+            wizengine::pad::State state;
+            WindowInput* to = nullptr;
+            std::chrono::steady_clock::time_point at{};
+        };
+        std::array<PadSent, wizengine::pad::kPads> padSent;
+        const auto sendPads = [&] {
+            namespace pad = wizengine::pad;
+            WindowInput* to = nullptr;
+            for (const auto& w : windows) {
+                if (!to && (xrOn || w.input->focused.load())) to = w.input.get();
+            }
+            const auto states = padInput->read();
+            const auto now = std::chrono::steady_clock::now();
+            pad::State all;
+            for (std::size_t i = 0; i < states.size(); ++i) {
+                PadSent& sent = padSent[i];
+                // 送り先の窓が替わったら、前の窓では手を離したことにする。
+                if (sent.to && (sent.to != to || !states[i].connected)) {
+                    scene.postPad(int(i), sent.to->camera.load(), pad::State{});
+                    sent.to = nullptr;
+                }
+                if (!to || !states[i].connected) continue;
+                pad::State tidied = states[i];
+                pad::tidy(tidied, sent.state.buttons);
+                pad::merge(all, tidied);
+                const bool same = sent.to && sent.state.buttons == tidied.buttons &&
+                                  sent.state.axis == tidied.axis;
+                sent.state = tidied;
+                if (same && now - sent.at < std::chrono::milliseconds(300)) continue;
+                sent.to = to;
+                sent.at = now;
+                scene.postPad(int(i), to->camera.load(), states[i]);
+            }
+            for (const auto& w : windows) {
+                {
+                    std::lock_guard<std::mutex> lk(w.input->moveMutex);
+                    w.input->pad = w.input.get() == to ? all : pad::State{};
+                }
+                sendWindowMove(*w.input);
+            }
+        };
         while (g_run) {
+        if (padInput) sendPads();
         for (std::size_t camIndex = 0; camIndex < endpoints.size(); ++camIndex) {
         for (const auto& body : endpoints[camIndex]->http->drainCommands()) {
             const auto msg = nlohmann::json::parse(body, nullptr, false);
@@ -1735,15 +1746,22 @@ int run(int argc, char** argv) {
                 const auto keyNow = std::chrono::steady_clock::now();
                 if (keyNow >= w.input->nextKeyRefresh) {
                     w.input->nextKeyRefresh = keyNow + std::chrono::milliseconds(150);
+                    w.input->focused.store(w.streamer->windowFocused());
                     std::lock_guard<std::mutex> lk(w.input->keyMutex);
                     if (!w.input->heldKeys.empty()) {
-                        const bool focus = w.streamer->windowFocused();
+                        const bool focus = w.input->focused.load();
                         for (const auto& k : w.input->heldKeys) {
                             nlohmann::json msg = {{"cmd", "key"}, {"key", k}, {"down", focus}};
                             if (focus) msg["refresh"] = true;
                             scene.postCommand(w.input->camera.load(), std::move(msg));
                         }
-                        if (!focus) w.input->heldKeys.clear();
+                        if (!focus) {
+                            // 離した知らせは窓に届かない（ファイル選択ダイアログ・Alt+Tab）。運転も止める。
+                            w.input->heldKeys.clear();
+                            w.input->w = w.input->s = w.input->a = w.input->d = w.input->space = false;
+                            w.input->q = w.input->e = w.input->c = w.input->shiftKey = false;
+                            sendWindowMove(*w.input);
+                        }
                     }
                 }
                 w.streamer->updateCursor();
@@ -1751,15 +1769,18 @@ int run(int argc, char** argv) {
                 if (w.streamer->pollError(why)) {
                     LOGI("app", "window of camera %zu closed (%s)", w.cam, why.c_str());
                     w.streamer.reset();
+                    w.input->focused.store(false);
                     continue;
                 }
                 ++open;
             }
             // 制御器（UI のボタンなど）の頼み: CSV を選ぶダイアログ・アプリの終了。
             std::string table;
-            if (scene.takeTableDialogRequest(table)) openTableDialog(scene, tableDialog, table);
+            if (scene.takeTableDialogRequest(table)) {
+                openTableDialog(scene, tableDialog, table == "*" ? std::string() : table);
+            }
             if (scene.takeQuitRequest()) {
-                LOGI("app", "quit requested by the scene (app:quit) - shutting down");
+                LOGI("app", "quit requested by the scene - shutting down");
                 g_run = 0;
                 break;
             }
@@ -1956,6 +1977,7 @@ int run(int argc, char** argv) {
                         }
                         hi.grab = hp[h].grab;
                         hi.teleport = hp[h].teleport;
+                        hi.input = hp[h].input;
                         hi.modelShown = xrControllerModels.shown(h);
                     }
                     // 頭 = 両目の中点。

@@ -31,7 +31,7 @@ std::string sceneLabel(const std::string& sceneFile) {
 //     まま。動かしたいシーンは共通イベント camera_control を付ける。
 //   * エディタの無い起動（Window / XR モード）… 付いていればイベント、受けるトリガーが
 //     無ければ組み込みの操作（エディタカメラが無いので、窓が見回せなくなるのを防ぐ）。
-// 矢印キー（`camera`）はどちらのモードでも組み込み。
+// キーで動かすのはシーンのイベント（onKey → cameraRotate など。SceneInput.cpp）。
 //
 // /input は誰でも叩けるので、どのコマンドも型を信じない（jsonNumber / jsonInt /
 // jsonBool / jsonString。nlohmann の value() は型違いで投げる）。
@@ -39,14 +39,14 @@ class CameraControlComponent : public SceneComponent {
 public:
     // 1 回ぶんの移動量の上限 (px)。壊れた値・巨大な値でカメラが吹き飛ばない。
     static constexpr double kMaxInputPx = 1.0e5;
-    // 矢印キーの 1 コマンドの刻みの数の上限。
+    // camera コマンド 1 回の刻みの数の上限。
     static constexpr double kMaxKeySteps = 1.0e3;
 
     bool onCommand(Scene& scene, std::size_t cam,
                    const nlohmann::json& msg) override {
         namespace ed = wizengine::editor;
         const std::string cmd = ed::jsonString(msg, "cmd", "");
-        if (cmd == "camera") {  // arrow keys: fixed-size orbit steps
+        if (cmd == "camera") {  // fixed-size orbit steps (external tools)
             scene.camera(cam).stepOrbit(
                 std::clamp(ed::jsonNumber(msg, "yaw", 0.0), -kMaxKeySteps, kMaxKeySteps),
                 std::clamp(ed::jsonNumber(msg, "pitch", 0.0), -kMaxKeySteps, kMaxKeySteps));
@@ -348,37 +348,6 @@ bool Scene::postMessage(const std::string& name) {
     return true;
 }
 
-bool Scene::postKey(const std::string& name, std::size_t camera, KeyAction action) {
-    if (name.empty() || editor_.isEditor()) return false;
-    std::lock_guard<std::mutex> lk(postMutex_);
-    const auto epoch = editor_.modeEpoch();
-    if (heldKeysEpoch_ != epoch) {
-        heldKeys_.clear();
-        heldKeysEpoch_ = epoch;
-    }
-    if (action != KeyAction::Tap) {
-        const auto id = std::make_pair(camera, name);
-        if (action == KeyAction::Up) {
-            heldKeys_.erase(id);
-            return true;
-        }
-        // 切断して離した通知が来ない場合にも止める。Reset 後に更新だけで再発進させない。
-        const auto now = std::chrono::steady_clock::now();
-        const auto until = now + std::chrono::milliseconds(800);
-        auto it = heldKeys_.find(id);
-        if (action == KeyAction::Refresh) {
-            if (it != heldKeys_.end() && it->second > now) it->second = until;
-            return true;
-        }
-        if (it != heldKeys_.end() && it->second > now) return true;
-        if (heldKeys_.size() >= 64) return false;
-        heldKeys_[id] = until;
-    }
-    if (postedKeys_.size() >= 64) postedKeys_.erase(postedKeys_.begin());
-    postedKeys_.push_back({name, epoch});
-    return true;
-}
-
 void Scene::requestTableDialog(const std::string& table) {
     std::lock_guard<std::mutex> lk(postMutex_);
     tableDialogRequest_ = table;
@@ -390,32 +359,6 @@ bool Scene::takeTableDialogRequest(std::string& table) {
     table.swap(tableDialogRequest_);
     tableDialogRequest_.clear();
     return true;
-}
-
-std::vector<std::string> Scene::takeKeyPresses(std::set<std::string>& held) {
-    std::vector<PostedMessage> taken;
-    const std::uint64_t epoch = editor_.modeEpoch();
-    held.clear();
-    {
-        std::lock_guard<std::mutex> lk(postMutex_);
-        taken.swap(postedKeys_);
-        if (heldKeysEpoch_ != epoch) heldKeys_.clear();
-        if (!heldKeys_.empty()) {
-            const auto now = std::chrono::steady_clock::now();
-            for (auto it = heldKeys_.begin(); it != heldKeys_.end();) {
-                if (it->second <= now) it = heldKeys_.erase(it);
-                else {
-                    held.insert(it->first.second);
-                    ++it;
-                }
-            }
-        }
-    }
-    std::vector<std::string> out;
-    for (auto& k : taken) {
-        if (k.modeEpoch == epoch) out.push_back(std::move(k.name));
-    }
-    return out;
 }
 
 Scene::Scene(PhysicsWorld& physics, wizengine::Renderer& renderer,
@@ -790,6 +733,8 @@ void Scene::configurePhysicsDefaults() {
 }
 
 void Scene::stepPhysics(double dt) {
+    collectStepInput();
+    runInputVars();  // 入力のイベント → 計算式の変数（制御器が走る前に届ける）
     for (auto& c : components_) c->onPhysicsStep(*this, dt);
     for (auto& obj : boxes_) {
         if (!obj.alive) continue;
@@ -849,6 +794,7 @@ void Scene::endPhysicsPass() {
 }
 
 void Scene::pausedPhysicsPass() {
+
     for (auto& c : components_) c->onPhysicsPaused(*this);
 }
 
@@ -948,11 +894,7 @@ void Scene::stepEditor(double dt) {
 // whenever the simulation is stopped.
 void Scene::reset() {
     resetSolid();
-    {
-        std::lock_guard<std::mutex> lk(postMutex_);
-        postedKeys_.clear();
-        heldKeys_.clear();
-    }
+    resetInput();
     // /scene の poseTime は「置き直してから何秒」で返す（/stats の simTime と同じ
     // 数え方。simClock_ 自体はフェードの予定に使うので戻さない）。
     poseTimeBase_ = simClock_;
@@ -1284,6 +1226,7 @@ void Scene::enterMode(ed::AppMode target) {
         endSimulationRun();
     }
     snapshot();
+    if (target == ed::AppMode::Editor) setAudioMuted(false);
     editor_.setMode(target);
     // ライト / カメラの編集はエディタモード専用なので、シミュレートに入る
     // ときは選択も畳む（アイコンも消えるため、選択だけ残ると分かりにくい）。

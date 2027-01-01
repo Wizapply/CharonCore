@@ -1,6 +1,7 @@
 #include "control/ControlSignals.h"
 
 #include "core/KeyName.h"
+#include "core/PadState.h"
 #include "core/SafeName.h"
 #include "transmission/AtSignals.h"
 
@@ -137,7 +138,7 @@ const std::vector<Entry>& handSensors() {
         {"x", Quantity::X},   {"y", Quantity::Y},   {"z", Quantity::Z},
         {"qw", Quantity::Qw}, {"qx", Quantity::Qx}, {"qy", Quantity::Qy}, {"qz", Quantity::Qz},
         {"vx", Quantity::Vx}, {"vy", Quantity::Vy}, {"vz", Quantity::Vz},
-        {"grab", Quantity::Grab},
+
     };
     return t;
 }
@@ -209,16 +210,11 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
         out = SignalRef{Source::Drive, "", Quantity::None, q};
         return true;
     }
-    if (sensor && kind == "key") {
-        // キーの名前は 1 つの綴り（core/KeyName.h）で書く: key:space / key:s。
-        if (target.empty() || normalizeKeyName(target) != target ||
-            (qty != "down" && name != "key:" + target)) {
-            error = "\"" + name + "\": needs key:<name> or key:<name>.down in lower case letters, digits and _ "
-                    "(space enter escape left right up down a..z 0..9)";
-            return false;
-        }
-        out = SignalRef{Source::Key, target, Quantity::None, qty};
-        return true;
+    if (sensor && (kind == "key" || kind == "ui" || (kind.compare(0, 3, "pad") == 0 && kind.size() <= 4))) {
+        // 入力はイベントが受けて変数で送る（以前の key: / pad: / ui:….clicks の代わり）。
+        error = "\"" + name + "\": formulas do not read input - send it from an event (" +
+                (kind == "key" ? "onKey" : kind == "ui" ? "onUiClick" : "onPad") + " -> setVar) and read var:<name>";
+        return false;
     }
     if (kind == "ui") {
         // ui:<Canvas>:<要素>.<性質>。名前（英数字と _ -）は . を含まないので、最後の . の後が性質。
@@ -229,12 +225,7 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
         if (dot == std::string::npos || colon == std::string::npos || colon == 0 ||
             colon + 1 >= dot || dot + 1 >= rest.size() ||
             rest.find(':', colon + 1) != std::string::npos) {
-            error = "\"" + name + "\": needs ui:<canvas>:<element>." +
-                    (sensor ? "clicks" : "<property> (visible alpha enabled ...)");
-            return false;
-        }
-        if (sensor && rest.substr(dot + 1) != "clicks") {
-            error = "\"" + name + "\": only ui:<canvas>:<button>.clicks can be read";
+            error = "\"" + name + "\": needs ui:<canvas>:<element>.<property> (visible alpha enabled ...)";
             return false;
         }
         out = SignalRef{Source::Ui, rest.substr(0, dot), Quantity::None, rest.substr(dot + 1)};
@@ -425,6 +416,11 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
                     listOf(*table) + ")";
             return false;
         }
+        if (pad::indexOf(pad::handButtons(), qty) >= 0 || pad::indexOf(pad::handAxes(), qty) >= 0) {
+            error = "\"" + name + "\": formulas do not read input - send it from an event (onHand -> setVar) "
+                    "and read var:<name>";
+            return false;
+        }
     } else if (kind == "emitter" && !sensor) {
         src = Source::Emitter;
         table = &emitterActuators();
@@ -433,7 +429,7 @@ bool parseWith(const std::string& name, bool sensor, SignalRef& out, std::string
         table = &audioActuators();
     } else {
         error = "\"" + name + "\": unknown signal kind \"" + kind + "\" (" +
-                (sensor ? "time, body:, joint:, vehicle:, shaft:, trans:, table:, air:, gravity:, ray:, view:, hand:, param:, var:, shm:, key:, ui:"
+                (sensor ? "time, body:, joint:, vehicle:, shaft:, trans:, table:, air:, gravity:, ray:, view:, hand:, param:, var:, shm:, drive:"
                         : "body:, joint:, vehicle:, shaft:, trans:, table:, air:, gravity:, ray:, emitter:, audio:, audiogroup:, "
                           "contact:, ui:, param:, var:, shm:, scene:, xr:, message:, assert:, check:, scope:") +
                 ")";

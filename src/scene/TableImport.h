@@ -5,7 +5,8 @@
 #include <vector>
 
 // 時系列の表（文書の <control><table>。地震波形・走行ログなどの CSV）のファイルを、
-// 走らせたまま替える口。Window / OpenXR モードのファイル選択ダイアログ（窓の O キー =
+// 走らせたまま替える口。Window / OpenXR モードのファイル選択ダイアログ（制御器の table:<名前>.open /
+// イベントの appControl =
 // app/FileDialog）・制御盤のアップロード（POST <prefix>/table）・制御盤の一覧からの選択
 // （edit.table.set）の 3 つが同じ関所を通る。
 //

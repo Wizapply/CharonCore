@@ -48,8 +48,7 @@ public:
 
     void setMuted(bool muted);
     bool muted() const;
-    // ミュートを反転して、反転した後の状態を返す。
-    bool toggleMuted();
+
 
     // いま音声デバイスへ出せているか（作れなかった・エラーで畳んだ間は false）。
     bool playing() const;

@@ -25,6 +25,7 @@
 #include "scene/EditorState.h"
 #include "document/EditorTypes.h"
 #include "core/GltfClips.h"  // motionFiles_ の GltfClip
+#include "core/PadState.h"
 #include "scene/GameObject.h"
 #include "scene/SceneComponent.h"
 #include "scene/SceneMath.h"  // cameraRay の Basis / Vec3
@@ -448,7 +449,6 @@ public:
         double pos[3] = {0.0, 0.0, 0.0};
         double rot[4] = {1.0, 0.0, 0.0, 0.0};  // w x y z
         double vel[3] = {0.0, 0.0, 0.0};
-        bool grab = false;
     };
     void handPoses(HandPose out[2]);
     // カメラ cameraIndex の画面の点（NDC）を通るレイが板の Canvas の面に当たる所の、
@@ -520,7 +520,39 @@ public:
     // 押した回数と押下状態を同時に PHYSICS へ渡す。従来の Tap は回数だけを増やす。
     enum class KeyAction { Tap, Down, Up, Refresh };
     bool postKey(const std::string& name, std::size_t camera, KeyAction action);
-    std::vector<std::string> takeKeyPresses(std::set<std::string>& held);
+    // ゲームパッド index（0 から）のいまの状態。送り手（ページ・窓）ごとに、変わったときと 300 ms
+    // ごとに呼ぶ（途絶えたら 800 ms で手を離したことにする）。どのスレッドからでも。
+    // index = pad::kPads + 手（0 = 左、1 = 右）は HMD のコントローラ（updateXrHands が毎フレーム渡す）。
+    bool postPad(int index, std::size_t camera, wizengine::pad::State state);
+    // このステップの入力（PHYSICS。stepPhysics の頭で 1 回取り出す。SceneInput.cpp）。
+    struct KeyEdge {
+        std::string name;
+        bool down = false;
+        std::size_t camera = 0;
+        bool seen = false;  // ステップの前に runIdleInput が見た
+    };
+    struct PadEdge {
+        int pad = 0;     // 0 から（pad::kPads より後ろは HMD の左右の手）
+        int button = 0;  // pad::Button
+        bool down = false;
+        std::size_t camera = 0;
+        bool seen = false;
+    };
+    struct PadSlot {
+        wizengine::pad::State state;
+        std::size_t camera = 0;  // 最後にボタンを変えた送り手のカメラ
+    };
+    struct StepInput {
+        std::vector<KeyEdge> keys;  // 押した・離した順
+        std::map<std::string, std::size_t> heldKeys;  // 押しているキー → カメラ
+        std::vector<PadEdge> pads;
+        std::array<PadSlot, wizengine::pad::kSlots> pad;  // 1 台ずつ、その後ろに HMD の左手・右手
+        double wallDt = 0.0;  // 前に入力を見てからの実時間（押している間カメラを動かす量）
+    };
+
+    // 音を全部消しているか（イベントの appControl と、窓モードの config.json の audio.muted）。
+    // エディタへ戻ると解ける。Reset とシーンの切り替えでは続く。
+    void setAudioMuted(bool muted) { audioMuted_.store(muted); }
     // シミュレートを最初から（Reset）にする頼み。制御器のアクチュエータ scene:reset が立てる。
     // 物理のループ（app/PhysicsLoop）が次のパスの始めに reset コマンドと同じ道で Reset する
     // （ステップの途中で置き直さない）。
@@ -534,12 +566,11 @@ public:
     // モードだけ。web モードでは断る）。
     void requestQuit() { quitRequested_.store(true); }
     bool takeQuitRequest() { return quitRequested_.exchange(false); }
-    // 表の CSV を選ぶダイアログの頼み（制御器の table:<名前>.open）。開くのは main の描画ループ。
+    // 表の CSV を選ぶダイアログの頼み（制御器の table:<名前>.open とイベントの appControl）。開くのは
+    // main の描画ループ。"*" = どの表に読むかもダイアログで選ばせる。
     void requestTableDialog(const std::string& table);
     bool takeTableDialogRequest(std::string& table);
-    // UI のボタンが押された記録（Canvas の番号と要素の名前）を取り出す（PHYSICS だけ。イベントが
-    // OnUiClick のために取り出したのと同じクリック。制御器の ui:<Canvas>:<ボタン>.clicks）。
-    std::vector<std::pair<int, std::string>> takeUiClicks();
+
 
     // マウスの入力 1 回ぶん（ブラウザ・Window の窓が送る `mouse` コマンド）。量はどちらも
     // 画面の px で、ホイールは 1 刻み = kWheelPxPerNotch px の縦の移動として持つ（カメラの
@@ -811,6 +842,9 @@ public:
     void endPhysicsPass();
     // PHYSICS thread: 一時停止中で 1 ステップも進めなかったパス（部品の onPhysicsPaused）。
     void pausedPhysicsPass();
+    // PHYSICS thread: 1 ステップも進めなかったパス（一時停止・スローモーションの合間）のキーとボタン。
+    // 物理を触らないアクション（再開・Reset・カメラなど。editor::nodeRunsIdle）だけをその場で動かす。
+    void runIdleInput();
     // Re-drop the boxes (browser Reset / R key).
     // Integration substeps per physics update (perf/stability trade-off).
     int substeps() const;
@@ -1049,7 +1083,24 @@ private:
         // target / element を書いていないときの相手。
         int uiCanvas = -1;
         int uiElement = -1;
+        // カメラを動かすアクション（cameraRotate など）の step に掛ける量。押した瞬間などの
+        // 1 回きりの発火は 1、押している間・毎フレームは前からの実時間（秒）= 1 秒あたり。
+        double amount = 1.0;
+        bool continuous = false;
+        double value = 1.0;     // スティックなどの量（ボタンは 1）。SetVar が掛ける
+        bool idleSeen = false;  // ステップの前に runIdleInput が済ませた押し離し
     };
+    // 一覧（graphRt_.assets / instances）をエディタの今の版に合わせる。
+    void refreshGraph();
+    // キー・パッド・HMD のボタンのトリガー（SceneInput.cpp）。in のぶんの文脈を fires へ足す。
+    void collectInputTriggers(const wizengine::editor::NodeDesc& node, const GraphContext& base,
+                              const StepInput& in, std::vector<GraphContext>& fires) const;
+    // ステップの頭で、入力のトリガーから繋いだ SetVar だけを動かす（制御器の前。SceneInput.cpp）。
+    void runInputVars();
+    void sendVar(const wizengine::editor::NodeDesc& node, const GraphContext& ctx);
+
+    void runAppControl(const wizengine::editor::NodeDesc& node, const GraphContext& ctx);
+    void runCameraStep(const wizengine::editor::NodeDesc& node, const GraphContext& ctx);
     // 発火したトリガーから繋がった 1 個のアクションを実行する。
     void runGraphAction(const wizengine::editor::NodeDesc& node,
                         const GraphContext& ctx, double dt);
@@ -2016,13 +2067,34 @@ private:
         std::uint64_t modeEpoch = 0;   // 送ったときの EditorState::modeEpoch
     };
     std::vector<PostedMessage> postedMessages_;
-    std::vector<PostedMessage> postedKeys_;    // postKey（同じ形: 名前 + モードの世代）
+    // キーボードとゲームパッド（SceneInput.cpp）。stepInput_ だけ PHYSICS 専用、ほかは postMutex_ の下。
+    struct PadSource {
+        wizengine::pad::State now;  // 無視するボタンを除いた値
+        std::uint32_t raw = 0;      // 実際に押しているボタン
+        std::uint32_t ignored = 0;  // 離すまで押したことにしないボタン（Reset・途絶の前から押している）
+        std::chrono::steady_clock::time_point until{};
+    };
+    std::vector<KeyEdge> postedKeys_;
     std::map<std::pair<std::size_t, std::string>, std::chrono::steady_clock::time_point> heldKeys_;
-    std::uint64_t heldKeysEpoch_ = 0;
+    std::vector<PadEdge> postedPads_;
+    std::map<std::pair<std::size_t, int>, PadSource> pads_;  // （カメラ, 番号）
+    std::array<PadSlot, wizengine::pad::kSlots> padSlots_;
+    std::uint64_t inputEpoch_ = 0;  // 上の入力のモードの世代
+    StepInput stepInput_;
+    double inputReadAt_ = 0.0;  // StepInput::wallDt のための時刻（PHYSICS）
+    void rollInputEpoch();
+    void clearInput();
+    void resetInput();
+    void releasePad(PadSource& p);
+    void updatePad(int index, std::size_t camera);
+    void collectStepInput();
+    void expireInput();                 // 途絶えた入力を離す（postMutex_ の下）
+    void readHeldInput(StepInput& in);  // 押しているキー・パッドの今の値（postMutex_ の下）
     std::atomic<bool> resetRequested_{false};  // requestReset
     std::atomic<bool> quitRequested_{false};   // requestQuit
+    std::atomic<bool> audioMuted_{false};      // setAudioMuted
     std::string tableDialogRequest_;           // requestTableDialog（空 = 無し。postMutex_ の下）
-    std::vector<std::pair<int, std::string>> uiClickLog_;  // takeUiClicks（PHYSICS だけ）
+
     wizengine::fluid::AirOverride airOverride_;
     std::uint64_t airOverrideGeneration_ = ~std::uint64_t(0);
     // 物理へ最後に渡した重力場（種類・cx cy cz strength）。PHYSICS スレッドだけ。
@@ -2119,6 +2191,8 @@ private:
         // カメラのアクションの注文（カメラ番号ごと、PHYSICS 専用）。毎ステップ
         // の終わりに cameraRigs_ へ写す。
         std::vector<CameraRig> rigs;
+        // SetVar（while）の変数 → 次に書く合計。一度使った名前は走行の終わりまで持つ（0 に戻すため）。
+        std::map<std::string, double> whileVars;
         // このステップに届いたメッセージの名前（collectMessages が毎ステップ入れ替える）。
         std::vector<std::string> messages;
         // PlayAnim で切り替えている最中のオブジェクト（番号で引く）。

@@ -54,19 +54,20 @@
   アクセルが入りっぱなしにならない。ブラウザの `driveKey` も同じ）、
   Alt+F = 全画面、Ctrl を離したらカメラのドラッグは終わる。修飾キーは navigation イベントの
   modifier state（GStreamer 1.22 以降、`NavEvent::ctrl / alt`）とキーの押し離しの両方で見る。
-  **窓にはボタンが無いので、ブラウザのボタンに当たるものはキーにも置く**: ← → ↑ ↓ =
-  camera（stepOrbit。有効な制御器が `key:left.down` などを読む矢印は制御器を優先）、
-  P = pause、R = reset、- / + = 速さ、M = 音のミュート、F11 = 全画面の切替、
-  O = 表（CSV。地震波形など）を読み込むファイル選択ダイアログ（下の「制御器」の章）。キー名は
-  シンクで違う（d3d11 / d3d12 は GetKeyNameText の小文字 = "f11" "num +" "ctrl"。JIS 配列の
-  + は ";"、US の = の位置は "^" と出る）ので別名をまとめて受ける。
+  F11 = 全画面の切替。**シーンによらず効くキーは、窓そのものの操作（全画面）と、運転・XR カメラの歩行だけ**。一時停止・
+  Reset・速さ・音・カメラ・CSV の読み込みは、シーンのイベントが onKey → appControl などで決める（`events.md`。見本は
+  `assets/events/app_keys.xml`）。キー名はシンクで違う（d3d11 / d3d12 は GetKeyNameText の小文字 = "f11" "num +"
+  "ctrl"。JIS 配列の + は ";"、US の = の位置は "^" と出る）ので `core/KeyName.h` で揃えてから渡す。窓がフォーカスを
+  失ったら、押しているキーは全部離したことにする（ダイアログや Alt+Tab の後に押しっぱなしにならない）。
+  **ゲームパッド**は INPUT スレッドが 4 ms ごとに読み（`app/PadInput`）、手前の窓のカメラへ渡す（XR モードは窓が後ろでも）。
+  運転・XR の歩行の割り当てはブラウザと同じで、キーと重ねて大きい方を送る（`sendWindowMove`）。
   **窓はカメラごと**（main の `windows` = `CameraWindow`: カメラ番号・ビュー・VideoStreamer・
   窓の入力の状態 `WindowInput`）: 起動時に有効なカメラ（`cameraActive`）ごとに 1 つ、
   カメラ 0 はビュー 0、他は `renderer.addView()`。描画ループは開いている窓ごとにカメラを
   ビューへ当てて `renderFrame(view)` し、その窓へ押し込む（3 窓・1080p で 60 fps を確認）。
   config.json の `window.allCameras = false` ならカメラ 0 だけ。**カメラを書かない文書は
   初期構成の 3 台**（`cameraConfigs()`、ブラウザの一覧と同じ）なので default は 3 窓になる。
-  掴み・hover・カメラの操作はその窓のカメラ、運転・P / R / 速さはどの窓からでも同じ。
+  掴み・hover・カメラの操作はその窓のカメラ、運転とシーンのキー（onKey）はどの窓からでも同じ。
   制御盤（ブラウザ）は従来どおりカメラ 0。**窓を閉じるとその窓だけ畳み**（シンクが出す
   エラーを描画ループが `VideoStreamer::pollError` で見て streamer を捨てる）、**最後の窓を
   閉じたら終わる**。

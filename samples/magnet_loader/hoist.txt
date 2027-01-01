@@ -5,14 +5,16 @@ TILT_D = 12000
 TILT_MAX = 30000
 PIVOT = @pivot
 MOVING_MASS = 940 + @ram_mass
-manual = param:mode == 0 and (delay(manual) or key:k > delay(key:k))
+# キーはイベント keys が受けて var: に送る。move_… などは押している間 1、to_manual と toggle_power は
+# 押した 1 ステップだけ 1（R の Reset はイベントが直接頼む）。
+manual = param:mode == 0 and (delay(manual) or var:to_manual)
 auto = param:mode == 0 and not manual
 keys = not auto and param:mode != 1
 # 短押しは 1 刻み。最初の 1 刻みを動く時間を過ぎたら、押している間だけ毎ステップ進める。
-def jog(plus, minus, direction, step, speed, pos, lo, hi, active) -> target
-  count = plus - minus
+def jog(plus, minus, step, speed, pos, lo, hi, active) -> target
+  direction = plus - minus
   base = select(delay(active),delay(target),pos)
-  change = count - delay(count)
+  change = (plus > delay(plus)) - (minus > delay(minus))
   age = select(active and direction != 0 and change == 0, delay(age) + dt, 0)
   advance = select(age >= step/speed, direction * speed * dt, 0)
   target = clamp(base + change * step + advance, lo, hi)
@@ -25,12 +27,12 @@ end
 roll, pitch = tilt_angles(body:loader.qw, body:loader.qx, body:loader.qy, body:loader.qz)
 roll_deg = deg(roll)
 pitch_deg = deg(pitch)
-kx = jog(key:d, key:a, key:d.down-key:a.down, 0.1, 0.5, delay(hx), -2, 2, keys)
-kz = jog(key:e, key:q, key:e.down-key:q.down, 0.1, 0.5, delay(hz), -2, 2, keys)
-ky = jog(key:w, key:s, key:w.down-key:s.down, 0.05, 0.4, delay(hy,0.92), 0.02, 1.62, keys)
-kroll = jog(key:right, key:left, key:right.down-key:left.down, 5, 25, delay(roll_deg), -25, 25, keys)
-kpitch = jog(key:down, key:up, key:down.down-key:up.down, 5, 25, delay(pitch_deg), -25, 25, keys)
-scene:reset = key:r > delay(key:r)
+kx = jog(var:move_right, var:move_left, 0.1, 0.5, delay(hx), -2, 2, keys)
+kz = jog(var:move_front, var:move_back, 0.1, 0.5, delay(hz), -2, 2, keys)
+ky = jog(var:move_up, var:move_down, 0.05, 0.4, delay(hy,0.92), 0.02, 1.62, keys)
+kroll = jog(var:roll_right, var:roll_left, 5, 25, delay(roll_deg), -25, 25, keys)
+kpitch = jog(var:pitch_front, var:pitch_back, 5, 25, delay(pitch_deg), -25, 25, keys)
+
 
 # 下降 → 巻き上げ → 右へ搬送 → 解放 → 戻り
 tx = select(auto, 1.4 * (time >= 4.6 and time < 8.8), select(keys, kx, param:x))
@@ -40,7 +42,7 @@ troll_deg = select(auto, 0, select(keys, kroll, param:roll))
 tpitch_deg = select(auto, 0, select(keys, kpitch, param:pitch))
 troll = troll_deg * pi / 180
 tpitch = tpitch_deg * pi / 180
-switch = select(keys, mod(delay(switch,1)+key:m-delay(key:m),2), not auto or time < 7.8)
+switch = select(keys, mod(delay(switch,1) + var:toggle_power, 2), not auto or time < 7.8)
 power = param:power * switch
 var:energized = power
 ui:meter:running.visible = 1

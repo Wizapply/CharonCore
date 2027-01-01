@@ -237,11 +237,7 @@ void AudioPlayer::setMuted(bool muted) {
 
 bool AudioPlayer::muted() const { return impl_->muted.load(); }
 
-bool AudioPlayer::toggleMuted() {
-    const bool next = !impl_->muted.load();
-    setMuted(next);
-    return next;
-}
+
 
 bool AudioPlayer::playing() const { return impl_->playing.load(); }
 
