@@ -150,20 +150,28 @@
         <div class="sbSecHead">ギズモ設定</div>
         <div class="edRow">
           <span>スナップ (X)</span>
-          <input id="gzSnap" type="checkbox" onchange="applyGizmo()">
+          <input id="gzSnap" type="checkbox" onchange="applyGizmo()"
+                 title="ドラッグで動かす量を、下の刻みごとに揃える">
         </div>
-        <div class="edGrid">
-          <input id="gzMoveStep" class="num" type="number" step="0.05" min="0.001"
-                 title="移動の刻み (m)" onchange="applyGizmo()">
-          <input id="gzRotStep" class="num" type="number" step="5" min="0.1"
-                 title="回転の刻み (度)" onchange="applyGizmo()">
-          <input id="gzScaleStep" class="num" type="number" step="0.05" min="0.001"
-                 title="寸法の刻み (m)" onchange="applyGizmo()">
+        <div class="edRow">
+          <span>移動の刻み (m)</span>
+          <input id="gzMoveStep" class="num" type="number" step="0.05" min="0.001" onchange="applyGizmo()">
         </div>
-        <div class="edHint">ギズモは選択中のオブジェクトに出ます。移動 / 回転 /
-          拡縮の切り替えは映像左上のボタンか W / E / R、スナップは X。矢印を
-          ドラッグで軸に沿って、四角で平面上を、中央の箱で一様に。選択中の物は
-          Delete（Mac は Backspace）か右クリックの「🗑 削除」で消せます。</div>
+        <div class="edRow">
+          <span>マス目に揃える</span>
+          <input id="gzSnapGrid" type="checkbox" onchange="applyGizmo()"
+                 title="移動先の座標そのものを刻みの倍数にする。切なら、動かし始めた位置から刻みごとに動く">
+        </div>
+        <div class="edRow">
+          <span>回転の刻み (度)</span>
+          <input id="gzRotStep" class="num" type="number" step="5" min="0.1" onchange="applyGizmo()">
+        </div>
+        <div class="edRow">
+          <span>拡縮の刻み (m)</span>
+          <input id="gzScaleStep" class="num" type="number" step="0.05" min="0.001" onchange="applyGizmo()">
+        </div>
+        <div class="edHint">刻みはスナップが入っているときに効きます。「マス目に揃える」は、移動先の座標を刻みの倍数にします。<br>
+          W 移動 / E 回転 / R 拡縮。矢印は軸に沿って、四角は平面の上を、拡縮の中央の箱は全体を同じ比率で動かします。</div>
       </section>
 
       <!-- 構造編集モード（ノード＆ビーム構造）のとき、他の節の代わりに出る。中身は
@@ -2148,6 +2156,7 @@
     </div>
     <div id="loading"><div class="spin"></div><span>connecting…</span></div>
     <div id="hit"></div>
+    <div id="gizmoReadout" hidden></div>
     <!-- 映像左上のツールバーを縦に並べる入れ物（入れ物自体はクリックを
          受けず、#hit へ通す）。 -->
     <div id="viewBars">
@@ -2165,6 +2174,8 @@
         <span class="gzSep"></span>
         <button id="gzSpace" onclick="toggleGizmoSpace()"
                 title="ギズモの座標系を切り替え（World ⇄ Local）">🌐 World</button>
+        <button id="gzDrop" onclick="dropSelection()"
+                title="真下の面に置く (End)">⤓</button>
         <span class="gzSep"></span>
         <button id="gzSettings" onclick="toggleGizmoSettings()"
                 title="ギズモ設定（スナップ・刻み）を Inspector に開く">⚙&#xFE0E;</button>

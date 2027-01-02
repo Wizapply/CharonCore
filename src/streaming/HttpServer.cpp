@@ -557,7 +557,14 @@ void HttpServer::registerRoutes(httplib::Server& srv,
                           std::lock_guard<std::mutex> lock(cmdMutex_);
                           commands_.push_back(req.body);
                       }
-                      res.set_content("ok", "text/plain");
+                      std::function<std::string()> provider;
+                      {
+                          std::lock_guard<std::mutex> lock(offerMutex_);
+                          provider = inputReplyProvider_;
+                      }
+                      const std::string reply = provider ? provider() : std::string();
+                      if (reply.empty()) res.set_content("ok", "text/plain");
+                      else res.set_content(reply, "application/json");
                   });
 }
 
@@ -604,6 +611,11 @@ void HttpServer::setViewerGoneHandler(std::function<void()> handler) {
 void HttpServer::setStatsProvider(std::function<std::string()> provider) {
     std::lock_guard<std::mutex> lock(offerMutex_);
     statsProvider_ = std::move(provider);
+}
+
+void HttpServer::setInputReplyProvider(std::function<std::string()> provider) {
+    std::lock_guard<std::mutex> lock(offerMutex_);
+    inputReplyProvider_ = std::move(provider);
 }
 
 void HttpServer::setRockyLink(std::function<std::string()> link,

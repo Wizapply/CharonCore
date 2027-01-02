@@ -371,8 +371,10 @@ bool EditorComponent::onCommand(Scene& scene, std::size_t camIndex,
         return true;
     }
 
-    // ---- 削除・複製 -------------------------------------------------------
-    if (what == "remove" || what == "duplicate") {
+    // ---- 削除・複製・下に置く ---------------------------------------------
+    if (what == "remove" || what == "duplicate" || what == "drop") {
+        // 下に置くのはエディタだけ（シミュレート中は重力の仕事）。
+        if (what == "drop" && !state.isEditor()) return true;
         const int index = msg.value("index", selectionOf(scene, camIndex));
         if (index < 0) return true;  // 何も選んでいない: 黙って無視
         EditorState::Op op;

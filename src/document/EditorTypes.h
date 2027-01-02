@@ -256,6 +256,8 @@ struct GizmoSettings {
     GizmoMode mode = GizmoMode::Translate;
     GizmoSpace space = GizmoSpace::World;
     bool snap = false;
+    // スナップの移動を、動かし始めからの差分ではなくワールドの座標そのものの倍数に揃える。
+    bool snapGrid = false;
     double moveStep = 0.25;   // m
     double rotateStep = 15.0; // 度
     double scaleStep = 0.1;   // 倍率ではなく寸法の刻み (m)
@@ -3784,6 +3786,7 @@ inline nlohmann::json toJson(const GizmoSettings& g) {
     j["mode"] = gizmoModeName(g.mode);
     j["space"] = gizmoSpaceName(g.space);
     j["snap"] = g.snap;
+    j["snapGrid"] = g.snapGrid;
     j["moveStep"] = g.moveStep;
     j["rotateStep"] = g.rotateStep;
     j["scaleStep"] = g.scaleStep;
@@ -3817,6 +3820,7 @@ inline GizmoSettings gizmoFromJson(const nlohmann::json& j,
         g.space = gizmoSpaceFromName(j["space"], g.space);
     }
     g.snap = j.value("snap", g.snap);
+    g.snapGrid = jsonBool(j, "snapGrid", g.snapGrid);
     g.moveStep = j.value("moveStep", g.moveStep);
     g.rotateStep = j.value("rotateStep", g.rotateStep);
     g.scaleStep = j.value("scaleStep", g.scaleStep);

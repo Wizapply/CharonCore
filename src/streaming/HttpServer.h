@@ -49,6 +49,9 @@ public:
     void setViewerGoneHandler(std::function<void()> handler);
     // Supplies the JSON body served at "<prefix>/stats" (performance counters).
     void setStatsProvider(std::function<std::string()> provider);
+    // "<prefix>/input" の応答の本文（JSON）。空を返せば "ok"。ドラッグ中は 1 秒に 60 回
+    // 呼ばれるので軽く作る。
+    void setInputReplyProvider(std::function<std::string()> provider);
     // Served at "<prefix>/scene": the hierarchy shown in the sidebar.
     void setSceneProvider(std::function<std::string()> provider);
     // Served at "<prefix>/scene.xml": シーンの中身そのもの（保存されるのと
@@ -145,6 +148,7 @@ private:
     std::function<std::string(const std::string&)> offerHandler_;
     std::function<void()> viewerGoneHandler_;
     std::function<std::string()> statsProvider_;
+    std::function<std::string()> inputReplyProvider_;
     std::function<std::string()> sceneProvider_;
     std::function<std::string()> sceneXmlProvider_;
     std::function<std::string()> assetTreeProvider_;

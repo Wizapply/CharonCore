@@ -254,7 +254,7 @@
         grabbing = true;
       } else if (touches.size === 2) {
         // Second finger: this is a camera gesture, not a grab.
-        if (grabbing) { grabbing = false; send('release'); }
+        if (grabbing) { grabbing = false; send('release'); showGizmoReadout(null); }
         // 筆も終えて輪を消す（2 本指の間は筆を使わない）。
         if (brushToolActive()) { endBrushStroke(); clearHover(); }
         dragButton = 2;  // 2 本指 = 右ドラッグ（既定では平行移動）
@@ -342,6 +342,7 @@
     if (grabbing) {
       grabbing = false;
       send('release');
+      showGizmoReadout(null);
     }
   }
   hitEl.addEventListener('pointerup', endPointer);
@@ -375,11 +376,50 @@
     wheelMods = { ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey };
   }, { passive: false });
 
+  // ギズモで動かした量。サーバーが drag の応答に載せてくる（ギズモを掴んでいないドラッグの
+  // 応答は "ok" だけ）。応答は前後しうるので、新しい番号のものだけを使う。
+  let dragSeq = 0, dragShownSeq = 0;
+  async function noteDragReply(seq, r) {
+    if (!r || !(r.headers.get('Content-Type') || '').includes('json')) return;
+    const g = (await r.json().catch(() => ({}))).gizmo;
+    if (!g || !grabbing || seq < dragShownSeq) return;
+    dragShownSeq = seq;
+    showGizmoReadout(g);
+  }
+  function showGizmoReadout(g) {
+    const el = document.getElementById('gizmoReadout');
+    if (!el) return;  // キャッシュされた古い index.html
+    el.hidden = !g;
+    if (!g) return;
+    const signed = (v, digits) => {
+      const s = v.toFixed(digits);
+      return Number(s) === 0 ? (0).toFixed(digits) : v > 0 ? '+' + s : s;
+    };
+    const lines = [...g.axes].map((a) => {
+      const i = 'xyz'.indexOf(a);
+      const text = g.mode === 'rotate' ? signed(g.deg, 1) + '°'
+                 : g.mode === 'scale' ? g.size[i].toFixed(3) + ' m'
+                 : signed(g.d[i], 3) + ' m';
+      return '<b class="' + a + '">' + a.toUpperCase() + '</b>' + text;
+    });
+    if (g.pos) lines.push('<small>位置 ' + g.pos.map((v) => signed(v, 3).replace('+', '')).join(', ') + '</small>');
+    el.innerHTML = lines.join('<br>');
+    // カーソルの右下。端では反対側へ出す。
+    const w = hitEl.clientWidth, h = hitEl.clientHeight;
+    const x = (grabNdc.x + 1) / 2 * w, y = (1 - grabNdc.y) / 2 * h;
+    const bw = el.offsetWidth, bh = el.offsetHeight;
+    const left = x + 22 + bw > w ? x - 14 - bw : x + 22;
+    const top = y + 22 + bh > h ? y - 14 - bh : y + 22;
+    el.style.left = Math.max(0, Math.min(w - bw, left)) + 'px';
+    el.style.top = Math.max(0, Math.min(h - bh, top)) + 'px';
+  }
+
   setInterval(() => {
     if (grabbing && grabNdc) {
+      const seq = ++dragSeq;
       send('drag', grabIsTouch
         ? { x: grabNdc.x, y: grabNdc.y, touch: true }
-        : grabNdc);
+        : grabNdc).then((r) => noteDragReply(seq, r));
     }
     if (dragButton !== null && (accX !== 0 || accY !== 0)) {
       send('mouse', { type: 'drag', button: dragButton, ...dragMods,
@@ -457,6 +497,7 @@
     if (key === 'w') { e.preventDefault(); setGizmoMode('translate'); }
     else if (key === 'e') { e.preventDefault(); setGizmoMode('rotate'); }
     else if (key === 'r') { e.preventDefault(); setGizmoMode('scale'); }
+    else if (e.key === 'End') { e.preventDefault(); dropSelection(); }
     else if (key === 'x') {
       e.preventDefault();
       const box = document.getElementById('gzSnap');
@@ -1509,6 +1550,7 @@
       { label: o.index === myCameraSelection() ? '選択を解除' : '選択',
         onClick: () => selectObject(index) },
       { label: '⧉ 複製', onClick: () => send('edit.duplicate', { index: index }) },
+      { label: '⤓ 真下の面に置く', hint: 'End', onClick: () => dropSelection(index) },
       // AI の依頼文にこの物を @名前 で入れて 🤖 を開く（autogen.js）。
       typeof aiMentionObject === 'function' &&
         { label: '🤖 AI の依頼で名指し', onClick: () => aiMentionObject(index) },
@@ -2039,6 +2081,7 @@
       mode: g.mode || 'translate',
       space: g.space || 'world',
       snap: document.getElementById('gzSnap').checked,
+      snapGrid: document.getElementById('gzSnapGrid').checked,
       moveStep: num('gzMoveStep', 0.25),
       rotateStep: num('gzRotStep', 15),
       scaleStep: num('gzScaleStep', 0.1),
@@ -2052,6 +2095,16 @@
     }, patch || {}));
   }
   function setGizmoMode(mode) { applyGizmo({ mode: mode }); }
+  // 選んでいる物を真下の面（ほかの物・地面・テレイン）に載せる。載せる物が無ければ -1。
+  function droppable() {
+    if (nodeBeamEdit() || prefabEdit() || myEditorSel().kind !== 'none') return -1;
+    const sel = myCameraSelection();
+    return sel === undefined || sel === null ? -1 : sel;
+  }
+  function dropSelection(index) {
+    const i = index === undefined ? droppable() : index;
+    if (i >= 0) send('edit.drop', { index: i });
+  }
   function setGizmoSpace(space) { applyGizmo({ space: space }); }
   function toggleGizmoSpace() {
     const g = (sceneData && sceneData.gizmo) || {};
@@ -3460,6 +3513,7 @@
         ? 'この対象（ライト / カメラ / 地面 / テレイン / 流体全体）は拡縮できません' : '拡縮 (R)';
       const rotBtn = document.getElementById('gzRot');
       rotBtn.disabled = !owner || fluidish;
+      document.getElementById('gzDrop').disabled = !owner || droppable() < 0;
       rotBtn.title = fluidish ? '水面と流体の箱は回転できません（軸に沿った箱）' : '回転 (E)';
     }
     const gz = sceneData.gizmo;
@@ -3474,6 +3528,7 @@
       document.getElementById('gzSpace').textContent =
         gz.space === 'local' ? '📦 Local' : '🌐 World';
       setField('gzSnap', gz.snap);
+      setField('gzSnapGrid', gz.snapGrid);
       setField('gzMoveStep', gz.moveStep);
       setField('gzRotStep', gz.rotateStep);
       setField('gzScaleStep', gz.scaleStep);

@@ -892,6 +892,7 @@ int run(int argc, char** argv) {
             };
 
             const std::size_t camIndex = i;
+            ep->http->setInputReplyProvider([&, camIndex] { return scene.gizmoReadout(camIndex); });
             ep->http->setStatsProvider([&, camIndex] {
                 nlohmann::json j;
                 j["physicsHz"] = stats.physicsHz.load();

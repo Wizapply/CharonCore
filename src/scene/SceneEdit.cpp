@@ -844,6 +844,12 @@ void Scene::applyEditorOp(const EditorState::Op& op) {
         return;
     }
 
+    if (op.kind == "drop") {
+        const int index = ed::jsonInt(a, "index", -1);
+        if (index >= 0) dropObject(std::size_t(index));
+        return;
+    }
+
     if (op.kind == "duplicate") {
         const int index = a.value("index", -1);
         if (index < 0 || std::size_t(index) >= boxes_.size() ||

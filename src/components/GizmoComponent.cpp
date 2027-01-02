@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <mutex>
 #include <string>
 
 #include "core/Log.h"
@@ -750,6 +751,25 @@ double snapTo(double value, double step) {
     return std::round(value / step) * step;
 }
 
+// 軸に沿った移動量 along を刻む。grid（マス目に揃える）なら、軸がワールドの軸と平行な
+// ときは移動先の座標そのものを刻みの倍数にする。斜めの軸（Local で回した物）にはマス目が
+// 無いので、動かし始めからの差分を刻む。
+double snapMove(double along, const Vec3& axis, const Vec3& start, double step, bool grid) {
+    if (grid && axis.cwiseAbs().maxCoeff() > 1.0 - 1e-9) {
+        const double base = start.dot(axis);
+        return snapTo(base + along, step) - base;
+    }
+    return snapTo(along, step);
+}
+
+nlohmann::json triple(double x, double y, double z) { return nlohmann::json::array({x, y, z}); }
+
+// ハンドルが動かす軸の名前（画面の表示用）。
+const char* handleAxes(int handle) {
+    static const char* const names[] = {"x", "y", "z", "yz", "xz", "xy", "xyz", "xyz"};
+    return handle >= 0 && handle < 8 ? names[handle] : "";
+}
+
 // アイコンの中心を NDC に投影して一番近いものを拾う。INPUT スレッド専用
 // （中でオブジェクト一覧のロックを取る）。
 struct IconHit {
@@ -914,7 +934,28 @@ struct GizmoComponent::Cam {
     Vec3 freeNormal{0, 0, 1};       // 自由移動（kFree）の面の法線 = 開始時の視線
     double prevAngle = 0.0;         // 回転: 直前の角度（巻き戻り検出用）
     double totalAngle = 0.0;        // 回転: 積算角
+
+    // 動かした量（readout）。PHYSICS が書き、INPUT（掴む・離す）が空にし、HTTP が読む。
+    mutable std::mutex readoutMutex;
+    std::string readout;
+    void setReadout(const nlohmann::json& j) {
+        std::string text = nlohmann::json{{"gizmo", j}}.dump();
+        std::lock_guard<std::mutex> lk(readoutMutex);
+        readout = std::move(text);
+    }
+    void clearReadout() {
+        std::lock_guard<std::mutex> lk(readoutMutex);
+        readout.clear();
+    }
 };
+
+std::string GizmoComponent::readout(std::size_t camIndex) const {
+    if (camIndex >= cams_.size()) return std::string();
+    const Cam& cam = *cams_[camIndex];
+    if (cam.handle.load() == kNone) return std::string();
+    std::lock_guard<std::mutex> lk(cam.readoutMutex);
+    return cam.readout;
+}
 
 // カメラごとの状態はここで作り切る（カメラは固定プールで後から増えない）。以前は
 // 最初に呼ばれたときに作っていて、起動直後に INPUT（onCommand）・PHYSICS
@@ -961,6 +1002,7 @@ bool GizmoComponent::onCommand(Scene& scene, std::size_t camIndex,
         // 1) 選択中の対象（オブジェクト / ライト / カメラ）のギズモハンドル。
         //    当たっていればこのコマンドはここで止める（選択し直しをさせない）。
         const auto startDrag = [&](int handle) {
+            cam.clearReadout();
             cam.handle.store(handle);
             cam.ndcX.store(px);
             cam.ndcY.store(py);
@@ -1157,12 +1199,16 @@ void GizmoComponent::onEditorStep(Scene& scene, double dt) {
             const double nz = cam.startPos.z + delta.z();
             if (t.type == 1) scene.moveLight(t.index, nx, ny, nz);
             else if (t.type == 2) scene.moveCamera(t.index, nx, ny, nz);
+            cam.setReadout({{"mode", "translate"}, {"axes", handleAxes(handle)},
+                            {"d", triple(delta.x(), delta.y(), delta.z())},
+                            {"pos", triple(nx, ny, nz)}});
             continue;
         }
 
         // ---- 移動 ---------------------------------------------------------
         if (mode == ed::GizmoMode::Translate) {
             Vec3 delta(0, 0, 0);
+            const Vec3 start(cam.startPos.x, cam.startPos.y, cam.startPos.z);
             if (handle >= kAxisX && handle <= kAxisZ) {
                 double s = 0.0;
                 if (!scenemath::closestOnAxis(f.origin, f.axis[handle],
@@ -1170,7 +1216,7 @@ void GizmoComponent::onEditorStep(Scene& scene, double dt) {
                     continue;
                 }
                 double along = s - cam.startParam;
-                if (g.snap) along = snapTo(along, g.moveStep);
+                if (g.snap) along = snapMove(along, f.axis[handle], start, g.moveStep, g.snapGrid);
                 delta = f.axis[handle] * along;
             } else if (handle >= kPlaneYZ && handle <= kPlaneXY) {
                 const Vec3& n = f.axis[planeNormalAxis(handle)];
@@ -1179,9 +1225,13 @@ void GizmoComponent::onEditorStep(Scene& scene, double dt) {
                 if (hit < 0.0) continue;
                 delta = basis.eye + dir * hit - cam.startPoint;
                 if (g.snap) {
-                    delta = Vec3(snapTo(delta.x(), g.moveStep),
-                                 snapTo(delta.y(), g.moveStep),
-                                 snapTo(delta.z(), g.moveStep));
+                    // 面の中の 2 軸に沿って刻む（面の外へは動かさない）。
+                    Vec3 snapped(0, 0, 0);
+                    for (int k = 1; k <= 2; ++k) {
+                        const Vec3& a = f.axis[(planeNormalAxis(handle) + k) % 3];
+                        snapped += a * snapMove(delta.dot(a), a, start, g.moveStep, g.snapGrid);
+                    }
+                    delta = snapped;
                 }
             } else {
                 continue;
@@ -1212,6 +1262,10 @@ void GizmoComponent::onEditorStep(Scene& scene, double dt) {
             } else {
                 scene.moveObject(t.index, nx, ny, nz);
             }
+            cam.setReadout({{"mode", "translate"}, {"axes", handleAxes(handle)},
+                            {"d", triple(delta.dot(f.axis[0]), delta.dot(f.axis[1]),
+                                         delta.dot(f.axis[2]))},
+                            {"pos", triple(nx, ny, nz)}});
             continue;
         }
 
@@ -1265,6 +1319,8 @@ void GizmoComponent::onEditorStep(Scene& scene, double dt) {
             } else {
                 scene.rotateObject(t.index, euler.x(), euler.y(), euler.z());
             }
+            cam.setReadout({{"mode", "rotate"}, {"axes", handleAxes(handle)},
+                            {"deg", applied * 180.0 / scenemath::kPi}});
             continue;
         }
 
@@ -1319,6 +1375,10 @@ void GizmoComponent::onEditorStep(Scene& scene, double dt) {
         else if (t.type == 8) scene.resizeWater(size.x, size.z);
         else if (t.type == 9) scene.resizeFluidBlock(int(t.index), size.x, size.y, size.z);
         else scene.resizeObject(t.index, size.x, size.y, size.z);
+        cam.setReadout({{"mode", "scale"},
+                        // 水面は高さを持たない。
+                        {"axes", !uniform ? handleAxes(handle) : t.type == 8 ? "xz" : "xyz"},
+                        {"size", triple(size.x, size.y, size.z)}});
     }
 }
 

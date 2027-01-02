@@ -13,6 +13,7 @@
 //   edit.add          … ボックス・球を置く
 //   edit.remove       … 消す（省略時はそのカメラの選択）
 //   edit.duplicate    … 複製
+//   edit.drop         … 真下の面（物・地面・テレイン）に載せる
 //   edit.set          … 位置・回転・大きさ・質量・固定・色・名前の変更
 //   edit.joint.add    … ジョイントを作る
 //   edit.joint.remove … ジョイントを消す

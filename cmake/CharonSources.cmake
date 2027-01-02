@@ -122,6 +122,8 @@ set(WIZ_SCENE_SOURCES
     ${CHARON_ROOT}/src/scene/PrefabDefaults.cpp
     ${CHARON_ROOT}/src/scene/Scene.cpp
     ${CHARON_ROOT}/src/scene/SceneEdit.cpp
+    ${CHARON_ROOT}/src/scene/SceneDrop.cpp
+    ${CHARON_ROOT}/src/scene/DropPlacement.cpp
     ${CHARON_ROOT}/src/scene/SceneSolid.cpp
     ${CHARON_ROOT}/src/scene/SceneEvents.cpp
     ${CHARON_ROOT}/src/scene/SceneInput.cpp

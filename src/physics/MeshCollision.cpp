@@ -6,6 +6,10 @@
 #include <unordered_set>
 
 #include <chrono/geometry/ChTriangleMeshConnected.h>
+#if __has_include(<chrono/collision/bullet/ChCollisionUtilsBullet.h>)
+#include <chrono/collision/bullet/ChCollisionUtilsBullet.h>
+#define WIZ_HAVE_HULL_LIBRARY 1
+#endif
 
 #include "core/CgltfPrefix.h"
 #define CGLTF_IMPLEMENTATION
@@ -240,6 +244,20 @@ CollisionTriangles loadCollisionTriangles(const std::string& name, double scale)
     for (const auto& t : tris) {
         out.triangles.push_back({int(t.x()), int(t.y()), int(t.z())});
     }
+    return out;
+}
+
+CollisionTriangles convexHullTriangles(const std::vector<ChVector3d>& points) {
+    CollisionTriangles out;
+#ifdef WIZ_HAVE_HULL_LIBRARY
+    if (points.size() < 4) return out;
+    ChTriangleMeshConnected hull;
+    chrono::bt_utils::ChConvexHullLibraryWrapper().ComputeHull(points, hull);
+    out.vertices = hull.GetCoordsVertices();
+    for (const ChVector3i& f : hull.GetIndicesVertexes()) {
+        out.triangles.push_back({f.x(), f.y(), f.z()});
+    }
+#endif
     return out;
 }
 

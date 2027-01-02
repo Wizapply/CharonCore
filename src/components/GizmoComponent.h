@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstddef>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include <math/vec3.h>
@@ -35,6 +36,11 @@ public:
                    const nlohmann::json& msg) override;
     void onEditorStep(Scene& scene, double dt) override;
     void onRender(Scene& scene) override;
+
+    // ドラッグ中の動かした量（JSON。掴んでいない・まだ動かしていないなら空）。どのスレッドからでも。
+    //   {"gizmo": {mode: "translate", axes: "xz", d: [x, y, z], pos: [x, y, z]}}  d は軸ごとの移動 (m)
+    //   {"gizmo": {mode: "rotate", axes: "y", deg}} / {"gizmo": {mode: "scale", axes, size: [x, y, z]}}
+    std::string readout(std::size_t camIndex) const;
 
 private:
     struct Cam;                          // 実装は .cpp（atomic を含むので）

@@ -44,8 +44,12 @@
 #include "terrain/TerrainFile.h"     // TerrainLayers（層の定義を値で持つ）
 #include "terrain/TerrainUndo.h"     // TerrainEdit / GridRect（ストロークの状態が値で持つ）
 
+class GizmoComponent;
 namespace wizengine {
 class Renderer;
+namespace drop {
+struct Shape;
+}
 namespace terrain {
 class HeightField;
 class TerrainLibrary;
@@ -507,6 +511,9 @@ public:
     // INPUT thread: offers a browser command to every component; true when one
     // of them consumed it.
     bool dispatchCommand(std::size_t camIndex, const nlohmann::json& msg);
+    // ギズモをドラッグしている間の動かした量（/input の応答に載せる。どのスレッドからでも）。
+    // 掴んでいなければ空。
+    std::string gizmoReadout(std::size_t camIndex) const;
     // ほかのスレッド（シミュレートの AI = AutoGenComponent の操作のワーカー）からコマンドを
     // 積む。INPUT スレッドが takePostedCommands で取り出して dispatchCommand へ渡す = ブラウザの
     // コマンドと同じ口・同じスレッド（コンポーネントの onCommand は INPUT スレッドだけが呼ぶ、
@@ -975,6 +982,9 @@ private:
     // 作り直す（エディタ中は physDirty だけ、シミュレート中は即 rebuildBody）。
     void markPrefabUsersDirty(const std::string& prefab);
     void destroyObject(std::size_t index);
+    // 「下に置く」（edit.drop、SceneDrop.cpp）: 真下の面（物・地面・テレイン）にぴったり載せる。
+    void dropObject(std::size_t index);
+    std::vector<wizengine::drop::Shape> dropShapes(std::size_t index, bool mover);
     // 形・大きさ・質量が変わったオブジェクトの Chrono ボディを作り直す。
     // physDirty が立っているものだけが対象。
     void rebuildBody(std::size_t index);
@@ -1656,6 +1666,7 @@ private:
     SceneSystemConfig sys_;
     bool jointLinesAllowed_ = true;  // setJointLinesAllowed
     std::vector<std::unique_ptr<SceneComponent>> components_;
+    GizmoComponent* gizmo_ = nullptr;  // components_ の中の 1 つ（gizmoReadout 用）
     EditorState editor_;
     wizengine::UiState ui_;
     // /scene の "ui" の写しと JSON（版と選択が変わったときだけ組み直す。HTTP スレッド。

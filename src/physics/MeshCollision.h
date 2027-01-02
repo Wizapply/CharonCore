@@ -46,4 +46,7 @@ struct CollisionTriangles {
 };
 CollisionTriangles loadCollisionTriangles(const std::string& name, double scale);
 
+// 点の凸包の三角形（Chrono が凸包の当たり判定に使う計算と同じ）。作れなければ空。
+CollisionTriangles convexHullTriangles(const std::vector<chrono::ChVector3d>& points);
+
 }  // namespace wizengine

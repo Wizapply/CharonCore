@@ -407,7 +407,9 @@ Scene::Scene(PhysicsWorld& physics, wizengine::Renderer& renderer,
     addComponent(std::make_unique<UiInputComponent>(cameras_.size()));
     // 次がギズモ。pick / drag をカメラやグラブより先に見て、ハンドルに
     // 当たっていればそこで止める（選択し直しや自由移動をさせないため）。
-    addComponent(std::make_unique<GizmoComponent>(cameras_.size()));
+    auto gizmo = std::make_unique<GizmoComponent>(cameras_.size());
+    gizmo_ = gizmo.get();
+    addComponent(std::move(gizmo));
     addComponent(std::make_unique<CameraControlComponent>());
     addComponent(std::make_unique<BoxControlComponent>());
     // UI の描画。onRender（ロックの中）はカメラの写しだけで、組み立てと転送は
@@ -426,6 +428,8 @@ Scene::Scene(PhysicsWorld& physics, wizengine::Renderer& renderer,
 // 消え、その間に別スレッドを持つ係（AutoGenComponent の生成スレッドが
 // 結果を EditorState へ積む）が消えたものを触りうる。
 Scene::~Scene() { components_.clear(); }
+
+std::string Scene::gizmoReadout(std::size_t camIndex) const { return gizmo_->readout(camIndex); }
 
 bool Scene::cameraRay(std::size_t cameraIndex, double ndcX, double ndcY,
                       scenemath::Basis& basis, scenemath::Vec3& dir) const {

@@ -8,6 +8,7 @@
 //
 //   Scene.cpp           : 構築・ステップ・組み込みコンポーネント・描画への反映
 //   SceneEdit.cpp       : エディタ操作（PHYSICS スレッドで Op を実行）
+//   SceneDrop.cpp       : 「下に置く」（物の形を集めて真下の面に載せる）
 //   SceneEvents.cpp     : マウスの掴みとイベントグラフの実行
 //   SceneSerialize.cpp  : シーン文書（XML）との相互変換とブラウザ向け JSON
 //   SceneTerrain.cpp    : テレインの実体（格子・当たり判定・描画）の同期

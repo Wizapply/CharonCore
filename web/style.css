@@ -175,6 +175,19 @@
     background:#2f4a72; border-color:#4a70ad; color:#eaf1fb;
   }
   #gizmoBar #gzSpace { font-size:11.5px; }
+  /* ドラッグ中の動かした量（カーソルの横。位置は app.js）。 */
+  #gizmoReadout {
+    position:absolute; z-index:2; pointer-events:none; white-space:nowrap;
+    padding:4px 8px; border-radius:6px; font-size:12.5px; line-height:1.45;
+    font-variant-numeric:tabular-nums; color:#e6e9ee;
+    background:rgba(23,24,28,.86); border:1px solid rgba(58,61,69,.85);
+  }
+  #gizmoReadout[hidden] { display:none; }
+  #gizmoReadout b { display:inline-block; width:1.1em; }
+  #gizmoReadout .x { color:#ff7b74; }
+  #gizmoReadout .y { color:#7ed67a; }
+  #gizmoReadout .z { color:#7fb0ff; }
+  #gizmoReadout small { color:#9aa1ad; font-size:11px; }
   #gizmoBar .gzSep, #terrainBar .gzSep {
     width:1px; height:16px; background:#3a3d45; margin:0 3px;
   }
@@ -678,13 +691,14 @@
   .edRow > .nowrap { white-space: nowrap; }
   .edRow.btnRow { justify-content: stretch; }
   .edRow.btnRow button { flex: 1 1 0; min-width: 0; }
-  .edRow button, #paneEditor .sbSec > button {
+  /* 節の見出し（開閉ボタン）は除く。:where は強さを変えないため（.danger などに勝たせない）。 */
+  .edRow button, #paneEditor .sbSec > button:where(:not(.sbSecHead)) {
     margin: 0; padding: 5px 8px; font-size: 11.5px;
     background: #2a2d34; color: #dfe2e7; border: 1px solid #3a3d45;
     border-radius: 4px;
   }
   .edRow button:hover:enabled,
-  #paneEditor .sbSec > button:hover:enabled { background: #343841; }
+  #paneEditor .sbSec > button:where(:not(.sbSecHead)):hover:enabled { background: #343841; }
   #paneEditor button.danger { border-color: #6b3535; color: #e7b4b4; }
   #paneEditor button.danger:hover:enabled { background: #4a2a2a; }
   /* 選ばれているギズモモード / 座標系。押しっぱなしのトグルに見せる。 */
