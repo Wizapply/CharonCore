@@ -167,7 +167,11 @@ git submodule update --init --recursive
 リポジトリのルートで実行します。ジェネレータは入っている Visual Studio に
 合わせます（2022 = `"Visual Studio 17 2022"`、2026 = `"Visual Studio 18 2026"`）。
 
+最初に、同梱の Chrono 10.0.0 へ `third_parties/patches/` の直しを当てます（下の
+「Chrono への直し」）。
+
 ```powershell
+git -C third_parties/chrono apply ../patches/chrono-10.0.0-nsc-rolling-contacts.patch
 $env:CXXFLAGS = "/utf-8"   # 日本語の Windows で Chrono のソースを正しく読ませる
 $root = "$PWD".Replace('\', '/')   # \ のままだと Chrono の設定ファイルが読めなくなる
 cmake -S third_parties/chrono -B build-chrono -G "Visual Studio 17 2022" -A x64 `
@@ -190,6 +194,21 @@ Multicore（大量の剛体・ソフトボディ・流体粒子の並列化）�
 `MULTICORE` / `blaze` / `Thrust` の 3 行を外します。Chrono 側の
 `CH_USE_MSVC_STATIC_RUNTIME` は **OFF（/MD）** のままにしてください。Filament と
 GStreamer が /MD 前提なので、食い違うとリンクエラーになります。
+
+### Chrono への直し（`third_parties/patches/`）
+
+| パッチ | 中身 |
+|---|---|
+| `chrono-10.0.0-nsc-rolling-contacts.patch` | 上流の 2c29ee4a23（11.0.0-beta に入った直し）を 10.0.0 に当てる物。`ChContactContainerNSC::InsertContact` が転がり摩擦のある接触を使い回すとき、転がりの一覧ではなく転がりなしの一覧の位置を進めていたため、転がり摩擦のある接触が 1 刻みおきに消えていた（#117）。10.0.x の修正版は出ていない |
+
+当たっているかは `git -C third_parties/chrono apply --reverse --check ../patches/<パッチ>`
+が通るかで分かります（通れば当たっている）。サブモジュールを更新し直すと外れるので、
+`git submodule update` の後は当て直します。CMake は Chrono のソースに直しが無いと警告を出します
+（見るのはソースだけで、入れてあるライブラリが直しを含むかは分かりません）。
+
+**入れてある Chrono に後から当てるとき**は、パッチを当ててから上の `cmake --build` と
+`cmake --install` をもう一度実行し（変わるのは `Chrono_core` の .cpp 1 つだけ）、Charon Core を
+ビルドし直します（ヘッダは変わらないので、ビルドし直しは新しい DLL を exe の隣へ写すためです）。
 
 ### Charon Core のビルド
 

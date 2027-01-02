@@ -1,0 +1,28 @@
+commit 2c29ee4a2329fb27f1c53144a4ecf4e19af55620
+Author: Radu Serban <serban@wisc.edu>
+Date:   Tue Sep 8 21:39:09 2026 +0200
+
+    Fix bug in adding NSC rolling contacts (wrong iterator incremented)
+
+diff --git a/src/chrono/physics/ChContactContainerNSC.cpp b/src/chrono/physics/ChContactContainerNSC.cpp
+index 7f0583599d..b6d7e4ff89 100644
+--- a/src/chrono/physics/ChContactContainerNSC.cpp
++++ b/src/chrono/physics/ChContactContainerNSC.cpp
+@@ -150,7 +150,7 @@ void ChContactContainerNSC::InsertContact(const ChCollisionInfo& cinfo, const Ch
+         if (last_contact_rolling != contacts_rolling.end()) {
+             // reuse old contacts
+             (*last_contact_rolling)->Reset(contactableA, contactableB, cinfo, cmat, GetMinBounceSpeed());
+-            last_contact++;
++            ++last_contact_rolling;
+         } else {
+             // add new contact
+             auto c = new ChContactNSCrolling(this, contactableA, contactableB, cinfo, cmat, GetMinBounceSpeed());
+@@ -162,7 +162,7 @@ void ChContactContainerNSC::InsertContact(const ChCollisionInfo& cinfo, const Ch
+         if (last_contact != contacts.end()) {
+             // reuse old contacts
+             (*last_contact)->Reset(contactableA, contactableB, cinfo, cmat, GetMinBounceSpeed());
+-            last_contact++;
++            ++last_contact;
+         } else {
+             // add new contact
+             auto c = new ChContactNSC(this, contactableA, contactableB, cinfo, cmat, GetMinBounceSpeed());
