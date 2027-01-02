@@ -1319,7 +1319,7 @@
   /* ---- AI アシスタント（右サイドバー。web/autogen.js）-------------------- */
   /* 左のサイドバーと同じ作り（sticky で画面の高さ、幅は変数でつまみが変える）。
      中身は上から見出し・接続先・会話（伸びる）・入力欄。 */
-  :root { --ai-width: 340px; }
+  :root { --ai-width: 340px; --tool-width: 270px; }
   #aiSidebar {
     flex: 0 0 var(--ai-width); width: var(--ai-width); box-sizing: border-box;
     background: #17181c; border-left: 1px solid #303239;
@@ -1327,25 +1327,26 @@
     position: sticky; top: 0; align-self: flex-start;
     height: 100vh; overflow: hidden;
   }
-  #aiSidebar[hidden], #aiResize[hidden] { display: none; }
+  #aiSidebar[hidden], #aiResize[hidden], #toolResize[hidden] { display: none; }
   /* シミュレートの AI（操作）には、生成のしかた・Rocky への案内・名指しの欄は無い。 */
   #aiSidebar.sim .aiModes, #aiSidebar.sim .aiOpts, #aiSidebar.sim #aiMentions { display: none; }
   #aiSidebar.sim .aiTitle { color: #9fe0b0; }
   .ndRow .ndMini { flex: 0 0 auto; margin: 0; padding: 1px 7px; font-size: 11px;
                    background: #2c5b3a; color: #eafbee; border-radius: 4px; }
   .ndRow .ndMini:hover:enabled { background: #367048; }
-  #aiResize {
+  #aiResize, #toolResize {
     flex: 0 0 10px; margin-left: -4px; margin-right: -5px; z-index: 41;
     cursor: col-resize; touch-action: none; align-self: stretch;
     background: transparent; position: relative;
     display: flex; align-items: center; justify-content: center;
   }
-  #aiResize::after {
+  #aiResize::after, #toolResize::after {
     content: ''; position: relative; width: 4px; height: 42px;
     border-radius: 2px; background: #4a4e58;
     box-shadow: 0 0 0 3px #20242c;
   }
-  #aiResize:hover::after, #aiResize.dragging::after { background: #7c828e; }
+  #aiResize:hover::after, #aiResize.dragging::after,
+  #toolResize:hover::after, #toolResize.dragging::after { background: #7c828e; }
   .aiHead {
     display: flex; align-items: center; gap: 6px;
     padding: 10px 10px 6px;
@@ -1469,28 +1470,44 @@
   }
   #aiBarFill { height: 100%; width: 0; background: #4a8ae0; transition: width .4s; }
 
+  /* ツールの一覧（右サイドバー。tools.js）。1 つのツール = アイコン・名前・状態のボタン。 */
+  #toolSidebar {
+    flex: 0 0 var(--tool-width); width: var(--tool-width); box-sizing: border-box;
+    background: #17181c; border-left: 1px solid #303239;
+    display: flex; flex-direction: column;
+    position: sticky; top: 0; align-self: flex-start; height: 100vh; overflow: hidden;
+  }
+  #toolSidebar[hidden] { display: none; }
+  .toolList { flex: 1 1 auto; min-height: 0; overflow-y: auto;
+              display: flex; flex-direction: column; gap: 6px; padding: 4px 10px 10px; }
+  .toolItem {
+    display: flex; align-items: center; gap: 10px; width: 100%; margin: 0; padding: 9px 10px;
+    text-align: left; cursor: pointer;
+    background: #24262c; color: #dfe2e7; border: 1px solid #3a3d45; border-radius: 6px;
+  }
+  .toolItem[hidden] { display: none; }
+  #toolAdd { flex: 0 0 auto; margin: 10px; padding: 8px 10px; font-size: 13px; border-radius: 6px; }
+  #toolAdd:disabled { background: #2a2d34; color: #7b7f88; border: 1px solid #3a3d45; }
+  .toolItem:hover:enabled { background: #30333a; border-color: #4e77aa; }
+  .toolIcon { flex: 0 0 auto; width: 34px; height: 34px; }
+  .toolText { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .toolText b { font-size: 13px; font-weight: 600; }
+  /* 動いていれば緑の点。 */
+  .toolState { font-size: 11px; color: #8b8f99; }
+  .toolState::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 5px;
+                       border-radius: 50%; background: #5c616b; }
+  .toolItem.on .toolState::before { background: #5fb37a; }
+
   /* 映像ヘッダー右端の 🤖 AI（右サイドバーの開閉）。開いている間は青く、
      閉じたまま生成中なら右上に点を出す。 */
-  #vhAi {
+  #vhAi, #vhTools {
     position: relative; font-size: 13px; padding: 5px 11px; margin: 0; cursor: pointer;
     background: #24262c; color: #ddd; border: 1px solid #3a3d45; border-radius: 5px;
     flex: 0 0 auto;
   }
-  #vhAi:hover { background: #30333a; }
-  #vhAi.on { background: #2f5ea8; border-color: #3d6fc0; color: #fff; }
-  /* Charon Rocky への入口。動いていれば緑の点（rocky.js）。 */
-  #vhRocky {
-    position: relative; font-size: 13px; padding: 5px 11px; margin: 0; cursor: pointer;
-    background: #24262c; color: #9aa0aa; border: 1px solid #3a3d45; border-radius: 5px;
-    flex: 0 0 auto;
-  }
-  #vhRocky:hover { background: #30333a; }
-  #vhRocky.on { color: #ddd; }
-  #vhRocky.on::after {
-    content: ''; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px;
-    border-radius: 50%; background: #5fb37a; box-shadow: 0 0 0 2px #17181c;
-  }
-  #vhRocky[hidden], body.popup #vhRocky { display: none; }
+  #vhAi:hover, #vhTools:hover { background: #30333a; }
+  #vhAi.on, #vhTools.on { background: #2f5ea8; border-color: #3d6fc0; color: #fff; }
+  #vhTools[hidden], body.popup #vhTools, body.popup #toolSidebar, body.popup #toolResize { display: none; }
   #vhAi.busy::after {
     content: ''; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px;
     border-radius: 50%; background: #4a8ae0; box-shadow: 0 0 0 2px #17181c;
@@ -1503,7 +1520,12 @@
       position: fixed; right: 0; top: 0; bottom: 0; z-index: 40;
       width: min(var(--ai-width), 100vw); box-shadow: 0 0 24px rgba(0,0,0,.6);
     }
-    #aiResize { display: none; }
+    #aiResize, #toolResize { display: none; }
+    #toolSidebar {
+      width: min(var(--tool-width), 100vw);
+      position: fixed; right: 0; top: 0; bottom: 0; z-index: 40;
+      box-shadow: 0 0 24px rgba(0,0,0,.6);
+    }
   }
 
   /* ---- スコープ（制御器の時系列。control.js）---------------------------- */

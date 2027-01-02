@@ -46,6 +46,7 @@
   let aiPending = null;
 
   function setAiOpen(open) {
+    if (open) closeTools();  // 同じ場所に出るので片方だけ（tools.js）
     aiGenOpen = open;
     document.getElementById('aiSidebar').hidden = !open;
     document.getElementById('aiResize').hidden = !open;

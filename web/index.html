@@ -2132,8 +2132,9 @@
     <button id="vhMode" class="modeSwitch" role="switch" aria-checked="false"
             onclick="toggleMode()"><span class="msOpt msEdit">✎ エディタ</span><span
             class="msOpt msSim">▶ シミュレート</span></button>
-    <!-- Charon Rocky（部品の設計。別のポートの別のプログラム）を開く。rocky.js。 -->
-    <button id="vhRocky" onclick="openRocky()" hidden>⚙&#xFE0E; 3D設計</button>
+    <!-- 右サイドバーのツールの一覧の表示 / 非表示（tools.js）。 -->
+    <button id="vhTools" onclick="toggleTools()" hidden
+            title="ツールの一覧（右サイドバー）の表示 / 非表示">🧰&#xFE0E; ツール</button>
     <!-- 右サイドバー（AI アシスタント）の表示 / 非表示。生成中は印が付く。 -->
     <button id="vhAi" onclick="toggleAiGen()"
             title="AI アシスタント（右サイドバー）の表示 / 非表示">🤖&#xFE0E; AI</button>
@@ -2493,6 +2494,29 @@
   <div id="link">connecting...</div>
   </main>
 
+  <!-- ツールの一覧（web/tools.js）。AI アシスタントと同じ場所に、どちらか片方だけ出す。 -->
+  <div id="toolResize" hidden title="ドラッグで幅を変える"></div>
+  <aside id="toolSidebar" aria-label="ツール" hidden>
+    <div class="aiHead">
+      <span class="aiTitle">🧰&#xFE0E; ツール</span>
+      <button onclick="closeTools()" title="閉じる">✕</button>
+    </div>
+    <div class="toolList">
+      <!-- Charon Rocky（部品と機構の設計。別のポートの別のプログラム）。状態は rocky.js が書く。 -->
+      <button id="toolRocky" class="toolItem" onclick="openRocky()" hidden>
+        <svg class="toolIcon" viewBox="0 0 40 40" aria-hidden="true">
+          <path d="M18 5 31 12 18 19 5 12z" fill="#a9d0ff"/>
+          <path d="M5 12 18 19V34L5 27z" fill="#4a8ae0"/>
+          <path d="M31 12 18 19V34L31 27z" fill="#2f5ea8"/>
+          <path d="M35 12.5V27.5M33 12.5h4M33 27.5h4" fill="none" stroke="#f0c060" stroke-width="1.6" stroke-linecap="round"/>
+        </svg>
+        <span class="toolText"><b>Charon Rocky：3D設計</b><span class="toolState"></span></span>
+      </button>
+    </div>
+    <!-- まだ無い機能（場所だけ）。 -->
+    <button id="toolAdd" disabled title="準備中">＋ ツール追加</button>
+  </aside>
+
   <!-- AI アシスタント（web/autogen.js）。映像の右に出す開閉式のサイドバーで、
        映像ヘッダー右端の 🤖 AI が開け閉めする（入口はここだけ）。
        #stage の外 = 映像の入力・自前カーソルの対象外（普通のフォーム）。
@@ -2565,6 +2589,7 @@
 <script src="terrain-files.js"></script>
 <script src="terrain-brush.js"></script>
 <script src="terrain-scatter.js"></script>
+<script src="tools.js"></script>
 <script src="autogen.js"></script>
 <script src="controlcore.js"></script>
 <script src="control.js"></script>
