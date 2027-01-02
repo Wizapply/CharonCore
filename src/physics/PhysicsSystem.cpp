@@ -239,7 +239,14 @@ void PhysicsSystem::create() {
         smc->SetContactForceModel(ChSystemSMC::ContactForceModel::Hertz);
         core = smc;
     } else {
-        core = chrono_types::make_shared<ChSystemNSC>();
+        auto nsc = chrono_types::make_shared<ChSystemNSC>();
+        // 跳ね返る最低の速さ（m/s）。これより遅い当たりは跳ねずに止まる。
+        // Chrono 9.0・10.0 の ChContactContainerNSC はこの値を初期化しない
+        // （文書の既定は 0.15）ので、明示しないと不定の値になる。小さな値に
+        // なると、床に置いただけの物の接触が毎刻み「跳ね返り」扱いになり、
+        // 重なりを戻す補正が掛からずに沈み続ける（restitution > 0 のとき）。
+        nsc->SetMinBounceSpeed(0.15);
+        core = nsc;
     }
     core->SetCollisionSystemType(ChCollisionSystem::Type::BULLET);
     // BARZILAI-BORWEIN は積み重なった接触で既定の SOR よりずっとよく収束する。
